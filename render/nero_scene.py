@@ -1,4 +1,4 @@
-"""Three offline NERO development views, using only frozen geometry and recorded states."""
+"""Offline NERO development views, using only frozen geometry and recorded states."""
 
 import json
 import sys
@@ -21,15 +21,38 @@ def mount(scene, name, data):
     return obj
 
 
-def build(scene, m, meshes, visuals):
+def conveyor(name, travel):
+    n = sc.Nodes(name)
+    offset = n.new("ShaderNodeVectorMath", operation="ADD")
+    n.t.links.new(n.coord(), offset.inputs[0])
+    offset.inputs[1].default_value = (-float(travel), 0, 0)
+    coords = offset.outputs[0]
+    dye = (0.041, 0.075, 0.104) if name == "feed_belt" else (0.048, 0.174, 0.156)
+    rubber = n.bsdf(dye, 0.63, coat=0.045)
+    grain = n.noise(coords, 175, 3)
+    n.t.links.new(
+        n.ramp(grain, tuple(v * 0.68 for v in dye), tuple(v * 1.35 for v in dye)), rubber.inputs["Base Color"]
+    )
+    n.bump(grain, 0.09, 0.00024, rubber)
+    return n.finish(rubber)
+
+
+def build(scene, m, meshes, visuals, boxes, travel):
     parts = []
     cache = {}
-    for g, key in {0: "belt", 1: "parcel", **visuals}.items():
+    for g, key in {**dict(enumerate(boxes)), **visuals}.items():
         if key not in cache:
-            if g < 2:
+            if g not in visuals:
                 v, f = sc.box(*m["geom_size"][g])
                 v = v @ nr.rot(m["geom_quat"][g]).T + m["geom_pos"][g]
-                mat = sc.mat_cardboard(key, tape=False) if g else feed_scene.studio_material("belt", None)
+                if key in ("feed_belt", "receive_C"):
+                    mat = conveyor(key, travel if key == "receive_C" else 0)
+                elif key.startswith("post"):
+                    mat = sc.mat_paint(key, (0.15, 0.19, 0.235), 0.34, metal=0.65, coat=0.14)
+                elif key == "feed_000":
+                    mat = sc.mat_cardboard(key)
+                else:
+                    mat = sc.mat_cardboard(key, tape=False) if g else feed_scene.studio_material("belt", None)
             else:
                 v, f, color = meshes[key]
                 rgb = {
@@ -41,7 +64,7 @@ def build(scene, m, meshes, visuals):
             # Stock links 2 and 4 contain coincident triangles. Keep their original indices.
             mesh = bpy.data.meshes.new(key)
             mesh.from_pydata(v.tolist(), [], np.asarray(f).tolist())
-            if g >= 2:
+            if g in visuals:
                 mesh.shade_smooth()
                 mesh.set_sharp_from_angle(angle=0.610865)
             loops = np.empty(len(mesh.loops), np.int32)
@@ -58,6 +81,7 @@ def build(scene, m, meshes, visuals):
 
 def place(parts, poses):
     for obj, b, _ in parts:
+        obj.rotation_mode = "QUATERNION"
         obj.matrix_world = Matrix(poses[b].tolist())
     bpy.context.view_layer.update()
     error = 0.0
@@ -68,12 +92,16 @@ def place(parts, poses):
         got = local.reshape(-1, 3) @ mat[:3, :3].T + mat[:3, 3]
         want = v @ poses[b, :3, :3].T + poses[b, :3, 3]
         error = max(error, float(np.max(abs(want - got))))
-    nr.check(error < 2e-6, "world mesh")
+    nr.check(error < 2e-6, f"world mesh {error}")
     return error
 
 
-def studio(scene, shot):
+def studio(scene, shot, center):
     target, eye, width = {
+        "overview": ((0.02, 0, -0.06), (1.2, -0.40, 0.72), 3.12),
+        "raise": (center, (-0.58, -1, 0.33), 1.23),
+        "cross": (center, (0.36, -1, 1.65), 2.49),
+        "place": (center, (0.69, -1, 0.59), 2.10),
         "wide": ((0, 0, 0.47), (1, -0.54, 0.36), 2.66),
         "lift": ((0, 0, 0.116), (0.51, -1, 0.126), 0.54),
         "tips": ((0, 0, 0.109), (-0.35, -1, 0.25), 0.225),
@@ -86,6 +114,13 @@ def studio(scene, shot):
     scene.camera = cam
     scene.world = bpy.data.worlds.new("ambient")
     scene.world.color = (0.19, 0.23, 0.28)
+    if shot in nr.TRANSFER_SHOTS:
+        if scene.world.node_tree is None:
+            scene.world.use_nodes = True
+        tree = scene.world.node_tree
+        bg = tree.nodes.get("Background")
+        bg.inputs["Color"].default_value = (0.045, 0.067, 0.095, 1)
+        bg.inputs["Strength"].default_value = 0.82
     for name, p, size, power, color in [
         ("window", (1, -1.5, 2), 1.55, 190, (1, 0.93, 0.83)),
         ("sky", (-1, 0.65, 1.65), 1.1, 165, (0.77, 0.88, 1)),
@@ -99,19 +134,22 @@ def studio(scene, shot):
 
 
 def main(tag, shots):
-    nr.check(shots and set(shots) <= nr.SHOTS.keys() and len(set(shots)) == len(shots), "shot list")
-    poses, z, m, meshes, visuals, log = nr.load_run()
+    transfer = bool(set(shots) & nr.TRANSFER_SHOTS.keys())
+    plan = nr.TRANSFER_SHOTS if transfer else nr.SHOTS
+    nr.check(shots and set(shots) <= plan.keys() and len(set(shots)) == len(shots), "shot list")
+    poses, z, m, meshes, visuals, log = nr.load_run(transfer)
     out = feed.output(tag)
     log["images"] = []
     for stem in shots:
-        i = nr.SHOTS[stem]
+        i = plan[stem]
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
         sc.setup_render(scene, "full", "CYCLES", "METAL", 24, 2, 0)
         scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1920, 1080, 100
-        parts = build(scene, m, meshes, visuals)
+        travel = float(z["travel"][i]) if transfer else 0.0
+        parts = build(scene, m, meshes, visuals, log.get("boxes", ["belt", "parcel"]), travel)
         error = place(parts, poses[i])
-        camera = studio(scene, stem)
+        camera = studio(scene, stem, tuple(poses[i, 1, :3, 3]))
         path = out / (stem + ".png")
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str(path)
@@ -121,11 +159,23 @@ def main(tag, shots):
             (f"左臂夹持   ·   仿真 {z['t'][i]:.3f} s", 0.978, 0.95, "RIGHT", 25),
             ("180 g   ·   稳持期间仍有滑移", 0.022, 0.05, "LEFT", 23),
         ]
+        if transfer:
+            title = {"overview": "双臂工位", "raise": "起升段", "cross": "跨带段", "place": "释放后"}[stem]
+            note = f"大箱试验失败   ·   搬运滑移 {max(log['wrist_slip_mm']):.2f} mm"
+            if stem == "place":
+                note += "   ·   释放后仍有指端接触"
+            lines = [
+                ("NERO   /   跨带开发仿真 · 离线重建", 0.022, 0.953, "LEFT", 25),
+                (f"{title}   ·   {z['t'][i]:.3f} s", 0.978, 0.953, "RIGHT", 25),
+                (note, 0.022, 0.048, "LEFT", 22),
+            ]
         feed_scene.compose(scene, path, lines)
         hits = z["contact_step"] == i
         log["images"].append(
             dict(
                 shot=stem,
+                labels=[x[0] for x in lines],
+                receive_travel_m=travel,
                 step=i,
                 t=float(z["t"][i]),
                 camera=camera,

@@ -1,4 +1,4 @@
-"""Offline NERO visual FK from the pinned left_parcel replay inputs."""
+"""Offline NERO visual FK from pinned bench and transfer inputs."""
 
 import hashlib
 import io
@@ -145,19 +145,66 @@ def bounds(v, m, g):
     return error
 
 
-def load_run():
-    report = json.loads(read(RUN / "report.json", PIN))
+TRANSFER_RUN = ROOT / "sim/out/nero_transfer/t01/large"
+TRANSFER_PIN = "f99d4f1f578474964f029e29a3c3bdaf730686d23449fd88f511705bb33ecaef"
+TRANSFER_SHOTS = {"overview": 4750, "raise": 6250, "cross": 12450, "place": 17125}
+
+
+def transfer_checks(report, xml, m, z):
+    names = fixture(xml, m)
+    check(names == report["geoms"][:5] and names[-1] == "feed_000", "fixture order")
+    check(report["options"]["timestep"] == 0.002 and report["name"] == "large", "transfer input")
+    check(np.allclose(report["parcel"][:3], 2 * m["geom_size"][4]), "parcel")
+    phases = report["phases"]
+    count = phases["stop"][1]
+    check(count == 22250 and float(xml.find("option").get("timestep")) == 0.002, "span")
+    clock(z["t"], z["final_t"], count)
+    for i, label in zip(TRANSFER_SHOTS.values(), ("raise", "hold", "transfer", "settle"), strict=True):
+        lo, hi = phases[label]
+        check(lo <= i < hi, "phase " + label)
+    speed = z["speed"]
+    travel = belt_travel(z["t"], z["final_t"], speed)
+    lo, hi = phases["convey"]
+    check(not speed[:lo].any() and not speed[hi:].any() and abs(travel[-1] - 0.30) < 1e-8, "convey")
+    check(hi - lo == 1250 and hi == count - 250, "convey interval")
+    u = np.minimum(np.arange(1, 1251), np.arange(1249, -1, -1)).clip(0, 250) / 250
+    expected = 0.15 * u**3 * (10 - 15 * u + 6 * u * u)
+    check(np.max(abs(speed[lo:hi] - expected)) < 1e-10, "speed timing")
+    z["travel"] = travel
+    start, end = phases["raise"][0], phases["lower"][1]
+    slips = []
+    for wrist in (1, 4):
+        delta = z["xpos"][start:end, 0] - z["xpos"][start:end, wrist]
+        local = rot(z["xquat"][start:end, wrist]).transpose(0, 2, 1) @ delta[..., None]
+        slips.append(float(np.linalg.norm(local - local[0], axis=1).max() * 1000))
+
+    return dict(
+        boxes=names,
+        wrist_slip_mm=slips,
+        parcel=report["parcel"],
+        phases=phases,
+        warnings=report["warnings"],
+        travel_m=float(travel[-1]),
+        axis="+x",
+        speed_max=float(speed.max()),
+        parcel_dx_m=float(z["final_qpos"][0] - z["qpos"][lo, 0]),
+    )
+
+
+def load_run(transfer=False):
+    folder, pin = (TRANSFER_RUN, TRANSFER_PIN) if transfer else (RUN, PIN)
+    report = json.loads(read(folder / "report.json", pin))
     pins = report["sha256"]
-    read(RUN / "scene.xml", pins["scene.xml"])
-    with np.load(io.BytesIO(read(RUN / "model.npz", pins["model.npz"])), allow_pickle=False) as a:
+    scene_xml = ET.fromstring(read(folder / "scene.xml", pins["scene.xml"]))
+    with np.load(io.BytesIO(read(folder / "model.npz", pins["model.npz"])), allow_pickle=False) as a:
         m = {k[5:]: a[k] for k in a.files if k.startswith("dual_")}
-    with np.load(io.BytesIO(read(RUN / "trace.npz", pins["trace.npz"])), allow_pickle=False) as a:
+    with np.load(io.BytesIO(read(folder / "trace.npz", pins["trace.npz"])), allow_pickle=False) as a:
         z = {
             k: a[k]
             for k in (
                 "qpos",
                 "t",
-                "belt",
+                "speed" if transfer else "belt",
                 "xpos",
                 "xquat",
                 "final_qpos",
@@ -167,8 +214,13 @@ def load_run():
                 "contact_pos",
             )
         }
-    clock(z["t"], z["final_t"])
-    check(not z["belt"].any() and z["qpos"].shape == (12750, 25), "station")
+    if transfer:
+        extra = transfer_checks(report, scene_xml, m, z)
+    else:
+        extra = {}
+        clock(z["t"], z["final_t"])
+        check(not z["belt"].any(), "station")
+    check(z["qpos"].shape == (len(z["t"]), 25), "pose count")
     poses = fk(m, np.vstack([z["qpos"], z["final_qpos"]]))
     names = list(m["name_body"])
     ids = [names.index(name) for name in report["bodies"]]
@@ -182,7 +234,7 @@ def load_run():
             np.allclose(p[:3, 3], pos) and np.allclose(p[:3, :3], rot([np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)])),
             "mount",
         )
-    manifest = read(ROOT / "research/nero.sha256", report["stock_manifest_sha256"])
+    manifest = read(ROOT / "research/nero.sha256", pins["nero.sha256"] if transfer else report["stock_manifest_sha256"])
     assets = {name: read(STOCK / name, pin) for pin, name in (line.split() for line in manifest.decode().splitlines())}
     xml = ET.fromstring(assets["nero_arm.xml"])
     visuals = xml.findall(".//worldbody//geom[@group='1']")
@@ -200,7 +252,9 @@ def load_run():
             v = v @ local.T + np.fromstring(geom.get("pos", "0 0 0"), sep=" ")
             meshes[key] = (v, f, geom.get("material", "gripper_gray"))
         errors.append(bounds(meshes[key][0], m, g))
-    audit = dict(report=PIN, hashes=pins, pose_max=float(err), bounds_max_m=max(errors), final_t=float(z["final_t"]))
+    audit = dict(
+        report=pin, **extra, hashes=pins, pose_max=float(err), bounds_max_m=max(errors), final_t=float(z["final_t"])
+    )
     return poses, z, m, meshes, dict(zip(gids, [e.get("mesh") for e in visuals] * 2, strict=True)), audit
 
 
