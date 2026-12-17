@@ -295,6 +295,11 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_journal_reader(self):
+        self.assertFalse(rules(pl.CUSTODY, "def checkpoint(self):\n    load(self.fd)"))
+        self.assertTrue(rules(pl.CUSTODY, "def checkpoint(self):\n    np.load(self.fd)"))
+        self.assertTrue(rules(pl.CUSTODY, "def checkpoint(self):\n    load(path)"))
+
     def test_fixed_paper_home(self):
         for code in (
             "command = d.qpos",

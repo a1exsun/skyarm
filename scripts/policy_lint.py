@@ -208,6 +208,8 @@ P01 = "perception/paper_read.py"
 P01_CAPTURE = "perception/paper_capture.py"
 P01_SCORE = "perception/paper_score.py"
 P01_TEST = "perception/test_paper_read.py"
+CUSTODY = "evaluation/nero_custody.py"
+CUSTODY_TEST = "evaluation/test_nero_custody.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -424,6 +426,8 @@ ROLES = [
     (P01_CAPTURE, "plant"),
     (P01_SCORE, "audit"),
     (P01_TEST, "audit"),
+    (CUSTODY, "audit"),
+    (CUSTODY_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -688,6 +692,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    CUSTODY_TEST: {"sys", "tempfile", "unittest", "pathlib", "nero_custody"},
+    CUSTODY: {"fcntl", "os", "stat", "json", "pathlib", "evaluation", "nero_blind", "nero_three"},
     P01_TEST: {"numpy", "unittest", "perception"},
     P01_SCORE: {"numpy", "hashlib", "json", "pathlib"},
     P01: {"numpy", "math", "perception"},
@@ -871,6 +877,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    CUSTODY_TEST: {CUSTODY},
+    CUSTODY: {BLIND, THREE},
     P01_TEST: {P01, P01_SCORE},
     P01_SCORE: set(),
     P01_CAPTURE: {PRIVATE_FIXTURE, FEED_READ, P01, INLET, INLET_RUN, ARRIVAL, JOIN_PLAN, JOIN_RUN},
@@ -1371,6 +1379,12 @@ class Visitor(ast.NodeVisitor):
                     or ast.unparse(node) != "bpy.data.images.load(str(nr.paper_file(index)))"
                 ):
                     self.hit(node, "D2", "only the two original pinned prints are available")
+                return self.generic_visit(node)
+            if self.path == CUSTODY and (tuple(self.funcs), ast.unparse(node)) in {
+                (("__enter__",), "load(fd)"),
+                (("_append",), "load(self.fd)"),
+                (("checkpoint",), "load(self.fd)"),
+            }:
                 return self.generic_visit(node)
             if self.path == MESH_SCENE and ast.unparse(node) == (
                 "bpy.data.fonts.load(str(Path(bpy.utils.system_resource('DATAFILES', path='fonts'))"

@@ -496,6 +496,13 @@ REQUIRED = {
         "test_batch.SealedConfig.test_synthetic_handshake_and_input_tamper",
     ),
     "evaluation": (
+        "test_nero_custody.Custody.test_failure_while_committing_draw",
+        "test_nero_custody.Custody.test_direct_reserve_cannot_skip_domain",
+        "test_nero_custody.Custody.test_conflicting_destination",
+        "test_nero_custody.Custody.test_truncation_and_substitution",
+        "test_nero_custody.Custody.test_domain_denied_and_empty_directory_burned",
+        "test_nero_custody.Custody.test_no_restart_after_reservation",
+        "test_nero_custody.Custody.test_interrupted_slot_never_reissued",
         "test_nero_three.Three.test_abort_retains_slots",
         "test_nero_three.Three.test_permission_time_limits",
         "test_nero_three.Three.test_protocol_mutations",
