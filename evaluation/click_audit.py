@@ -355,7 +355,9 @@ def _edges(native, attempts, session, pin):
     reg = native["registration"]
     fields(reg, "window session registered_ns expires_ns commitments")
     require(token(reg["window"], 16) != token(reg["session"], 16), "shared_origin")
-    require(digest(dict(registration_sha256=digest(reg), page_session=session)) == token(pin), "binding")
+    page_hash = hashlib.sha256(session.encode("ascii")).hexdigest()
+    require(pin is not None, "missing_binding")
+    require(digest(dict(registration_sha256=digest(reg), page_session_sha256=page_hash)) == token(pin), "binding")
     require(
         number(native["item"]) == 1 and type(reg["commitments"]) is list and len(reg["commitments"]) == 1, "single_item"
     )

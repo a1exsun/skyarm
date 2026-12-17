@@ -136,7 +136,12 @@ class Nero(unittest.TestCase):
     def setUp(self):
         session = "f" * 32
         reg = dict(window="a" * 16, session="b" * 16, registered_ns=1, expires_ns=500, commitments=["c" * 64])
-        self.pin = audit.digest(dict(registration_sha256=audit.digest(reg), page_session=session))
+        self.pin = audit.digest(
+            dict(
+                registration_sha256=audit.digest(reg),
+                page_session_sha256=audit.hashlib.sha256(session.encode("ascii")).hexdigest(),
+            )
+        )
         edges = [
             dict(order=i, click_seq=1, item=1, down=i == 1, ns=40 + i, target=[512, 512], viewport=[1200, 800])
             for i in (1, 2)
@@ -222,12 +227,17 @@ class Nero(unittest.TestCase):
         self.assertEqual(result["alignment"], "incomplete")
         self.assertEqual(result["issue"], reason)
         self.assertEqual(result.get("paired"), paired)
-        self.assertNotIn(self.pin, json.dumps(result))
+        if self.pin is not None:
+            self.assertNotIn(self.pin, json.dumps(result))
         return result
 
     def test_pair_diagnostic(self):
         self.check_issue("missing_independent_session", 1)
-        self.pin = "0" * 64
+        self.pin = None
+        self.check_issue("missing_binding")
+        self.pin = audit.digest(
+            dict(registration_sha256=audit.digest(self.native["registration"]), page_session=self.public["session"])
+        )
         self.check_issue("binding")
         self.native = None
         self.check_issue("missing_native")
