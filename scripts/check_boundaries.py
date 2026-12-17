@@ -1,6 +1,7 @@
 """Review-sensitive interfaces. Parse sources as data, never run a window or a collector."""
 
 import ast
+import hashlib
 import sys
 from pathlib import Path
 
@@ -9,6 +10,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def structure(node):
     return ast.dump(node, include_attributes=False)
+
+
+# Pin the entire reviewed launch surface, including cleanup and the code before the dry-run branch.
+WINDOW_SHA = "01418b0c113c6f65aa771d3cbe1d65639faaf71ec8c46cd1dce2c0790c8fce0c"
+
+
+def window_errors(data):
+    if hashlib.sha256(data).hexdigest() != WINDOW_SHA:
+        return ["cockpit/window.swift changed: review origin, isolated profile, arguments and bounded EOF cleanup"]
+    return []
 
 
 def runner_errors(source):
@@ -71,6 +82,7 @@ def runner_errors(source):
 
 def main():
     errors = runner_errors((ROOT / "runner/batch.py").read_text(encoding="utf-8"))
+    errors.extend(window_errors((ROOT / "cockpit/window.swift").read_bytes()))
     for error in errors:
         print(error, file=sys.stderr)
     return int(bool(errors))

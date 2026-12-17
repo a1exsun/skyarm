@@ -4,7 +4,7 @@
 # Runs in bash.
 #
 # Usage: scripts/check.sh [--rev REV] [static | full | SECTION...]
-#   static (default) py web sh text boundaries policy html research commits negatives. Linters and pure unit tests only: never
+#   static (default) py web sh swift text boundaries policy html research commits negatives. Linters and pure unit tests only: never
 #                    starts a simulation, replay, Blender, demo.py or a server. This is the entry for the Mac.
 #   full             static, then mvp (demo.py regression) and tests + render (every module's own suite, with physics and
 #                    rendering). The entry for a later full re-verification; run it alone, at low priority.
@@ -95,6 +95,14 @@ text() {
 sh() {
   on_files "${SHELLCHECK[@]}" -- '*.sh'
   on_files "${SHFMT[@]}" -d -- '*.sh'
+}
+
+swift() {
+  # One reviewed executable. Never compile and run it, even for a negative test.
+  [ "$(files '*.swift')" = "cockpit/window.swift" ] && [ ! -L cockpit/window.swift ] ||
+    { echo "expected only cockpit/window.swift" >&2 && return 1; }
+  xcrun swift-format lint --strict cockpit/window.swift
+  xcrun swiftc -warnings-as-errors -typecheck -module-cache-path "$cache/swift" cockpit/window.swift
 }
 
 boundaries() {
@@ -204,6 +212,10 @@ negatives() {
   local tmp fail=0
   tmp=$(mktemp -d "$TMPDIR/neg.XXXXXX") # BSD mktemp -d ignores TMPDIR without a template
   expect_fail() { if "$@" >/dev/null 2>&1; then echo "gate accepted bad input: $*" >&2 && fail=1; fi; }
+  printf 'let a: Int = "wrong"\n' >"$tmp/bad_type.swift"
+  expect_fail xcrun swiftc -warnings-as-errors -typecheck -module-cache-path "$cache/swift" "$tmp/bad_type.swift"
+  printf 'let a=1\n' >"$tmp/bad_format.swift"
+  expect_fail xcrun swift-format lint --strict "$tmp/bad_format.swift"
   expect_fail "${COMMITLINT[@]}" <<<"Fixed stuff"
   printf 'x = {  "a":1 }\n' >"$tmp/bad_format.py"
   expect_fail "${RUFF[@]}" format --check --config ruff.toml "$tmp/bad_format.py"
@@ -246,7 +258,7 @@ negatives() {
   return "$fail"
 }
 
-static=(py web sh text boundaries policy html research commits negatives)
+static=(py web sh swift text boundaries policy html research commits negatives)
 all=("${static[@]}" mvp tests render)
 case "${1:-static}" in
   static) set -- "${static[@]}" ;;

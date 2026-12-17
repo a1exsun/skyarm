@@ -8,6 +8,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_boundaries as checks  # noqa: E402
 
 
+class Window(unittest.TestCase):
+    def test_only_the_reviewed_helper(self):
+        data = (checks.ROOT / "cockpit/window.swift").read_bytes()
+        self.assertEqual(checks.window_errors(data), [])
+        for before, after in (
+            (b"--app=http://127.0.0.1", b"--app=https://example.org"),
+            (b"<-loopback>;127.0.0.1", b"*"),
+            (b"--disable-quic", b"--remote-debugging-port=9222"),
+            (b"--disable-sync", b"--remote-debugging-pipe"),
+            (b"UUID().uuidString", b"NSUserName()"),
+            (b"profile.path", b"NSHomeDirectory()"),
+            (b"createsNewApplicationInstance = true", b"createsNewApplicationInstance = false"),
+            (b"--disable-background-mode", b"--no-startup-window"),
+            (b"FileHandle.standardInput.readDataToEndOfFile()", b"sleep(999999)"),
+            (b"app.forceTerminate()", b"app.isTerminated"),
+            (b"exit(1)", b"RunLoop.main.run()"),
+        ):
+            with self.subTest(after=after):
+                self.assertIn(before, data)
+                self.assertTrue(checks.window_errors(data.replace(before, after)))
+
+
 class Runner(unittest.TestCase):
     def test_independent_handoff(self):
         source = (checks.ROOT / "runner/batch.py").read_text(encoding="utf-8")

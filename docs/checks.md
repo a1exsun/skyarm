@@ -4,7 +4,7 @@
 
 两个入口分开：
 
-- **`static`（默认）**：`py web sh text policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
+- **`static`（默认）**：`py web sh swift text boundaries policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
 - **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
 - **缺运行环境不能算过**：没有 `sim/.venv`、没有 `BLENDER`、仍有 skipped 的测试，或本平台没有 `trace.json` 基线，都列为 `UNTESTED`，门禁以“incomplete”结束，退出码 3。
 
@@ -21,6 +21,8 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 |---|---|
 | `py` | Ruff 0.17.7 lint 和格式；覆盖校验：每个第一方 `.py` 都必须真的被 Ruff 检查，只排除 `research/clones` 和 `research/work` |
 | `web` | Biome 2.6.11 对 JS/CSS/HTML（含内联脚本和样式）的格式与 lint，html-validate 11.29.0 校验 HTML。文件按 git 模式列出，所以 `cockpit/` 等任意深度的新网页都在内，只有 `results/` 例外。出现没有门禁的语言（TS、Vue、Svelte、Sass、Less 等）即失败 |
+| `swift` | 只允许 `cockpit/window.swift`，用本机 Xcode 的 `xcrun swift-format lint --strict` 和 `swiftc -warnings-as-errors -typecheck`。不运行 Swift 程序，类型和格式各有一个反例 |
+| `boundaries` | 检查窗口助手、runner 跨段管道与独立证据路径，运行内存变异反例，见下文 |
 | `sh` | ShellCheck 0.12.0 和 shfmt 3.15（两格缩进） |
 | `text` | 根目录 `.gitattributes` 为 `* -text`：不做换行转换，`core.autocrlf` 改写不了哈希证据。每个文本文件必须是 LF，出现 CR 即失败 |
 | `policy` | `scripts/policy_lint.py`，见下文；先跑它的反例单测 |
@@ -33,6 +35,12 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 | `tests`（仅 full） | 各模块自己的单测，见上 |
 
 `scripts/check_html.py` 只用于旧版回放：`results/index.html`，以及 `demo.py` 和 `benchmark.replay` 的生成页。它不会套用到 `cockpit/` 等新网页上，新网页只走 `web` 分区。它只读：页面只能有一个内联脚本，不能留模板占位符，不能引用网络，每步三视图都要解析成完整 PNG（逐块 CRC 和 IEND），嵌入数据要等于给定 trace 或与归档指标一致。
+
+## 窗口和取证边界
+
+`scripts/check_boundaries.py` 固定已审阅的 Swift 文件 SHA-256。改动后先逐行复核，再更新摘要。窗口助手只接收本地端口和可选的 `--segments`，使用全新 Chrome 实例和私有 UUID 目录，关闭同步、扩展及后台模式。启动地址和代理例外仅指向该端口的 127.0.0.1，不开调试端口。管道 EOF 后请求退出，4 秒后仅强退该实例，8 秒后助手以失败退出。异常时私有目录可能残留。参数检查不能证明操作系统级封网或实际窗口行为。
+
+runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidence/NN.json`，不得用工位事件、操作回执或评分结果写入。检查器按 AST 核对调用和路径，脚本拼接、别名和运行时数据流仍需独立复审。
 
 ## 策略检查
 
