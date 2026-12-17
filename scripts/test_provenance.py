@@ -148,6 +148,9 @@ class Provenance(unittest.TestCase):
         for track in ("script", "human"):
             r = self.report(track)
             self.assertEqual(self.summary(r)["denominator"], 30)
+            if track == "script":
+                self.assertIn("关卡 通过", self.grade.markdown(dict(r, gate_eligible=True)))
+                self.assertNotIn("关卡 通过", self.grade.markdown(dict(r, gate_eligible=False)))
             for bad in ({"level": OLD}, {"level": WINDOW}, {"system_verified": True}, False, []):
                 with self.subTest(track=track, bad=bad), self.assertRaises(ValueError):
                     self.summary(dict(r, provenance_check=bad))
@@ -160,6 +163,24 @@ class Provenance(unittest.TestCase):
             self.assertEqual(result["denominator"], 30)
             self.assertEqual((result["normal_success"], result["abnormal_quarantined"]), (0, 0))
             self.assertEqual((result["misdelivery"], result["dangerous_collision_steps"]), (1, 3))
+
+    def test_human_registration_only_counts_physics(self):
+        root = self.root
+        for plan, line in ((False, None), (False, "continuous30_v1"), (True, None)):
+            with self.subTest(plan=plan, line=line):
+                self.root = root / f"{plan}-{line}"
+                self.root.mkdir()
+                r = self.report("human", plan=plan, line=line)
+                r["gate_eligible"] = True
+                text = self.grade.markdown(r)
+                self.assertNotIn("关卡 通过", text)
+                self.assertNotIn("STALE CLAIM", text)
+                self.assertIn("未证实操作者", text)
+                result = self.summary(r)
+                self.assertIs(result["gate_eligible"], False)
+                self.assertIn("未证实操作者", result["provenance"])
+                self.assertEqual((result["normal_success"], result["abnormal_quarantined"]), (20, 10))
+                self.assertEqual(result["denominator"], 30)
 
     def test_nested_legacy_plan(self):
         r = self.report("script", plan=True)
@@ -179,13 +200,22 @@ class Provenance(unittest.TestCase):
 
     def test_both_grading_paths_require_scored_source(self):
         self.assertEqual(set(self.grade.SCORED), {"script", "human"})
+        self.assertEqual(set(self.grade.GATE_TRACKS), {"script"})
         tree = ast.parse(SOURCE.read_text())
         main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
         returns = [ast.unparse(n) for n in ast.walk(main) if isinstance(n, ast.Return)]
         self.assertEqual(returns.count("return 0 if r['valid'] else 1"), 2)
         self.assertIn("return int(r['level'] != 'window_consistent')", returns)
-        for fn, guard in (("grade", "source in SCORED"), ("grade_plan", "pl.get('source') in SCORED")):
+        for fn, guard in (("grade", "source in GATE_TRACKS"), ("grade_plan", "pl.get('source') in GATE_TRACKS")):
             body = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == fn)
+            eligible = [
+                ast.unparse(v)
+                for n in ast.walk(body)
+                if isinstance(n, ast.Dict)
+                for k, v in zip(n.keys, n.values, strict=True)
+                if isinstance(k, ast.Constant) and k.value == "gate_eligible"
+            ]
+            self.assertEqual(eligible, [guard])
             passes = [
                 v
                 for n in ast.walk(body)
