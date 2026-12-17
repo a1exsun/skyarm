@@ -1,0 +1,120 @@
+"""Each policy rule rejects its bad sample and leaves the legal neighbour alone; exemptions are exact."""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import policy_lint as pl  # noqa: E402
+
+
+def rules(path, src):
+    return [(rule, msg) for _, rule, msg in pl.check_source(path, src)]
+
+
+class StaticRules(unittest.TestCase):
+    def test_b1_truth_reads_only_in_policy_role(self):
+        self.assertEqual(rules("perception/decoder.py", "x = d.xpos[3]\n"), [("B1", "reads xpos")])
+        self.assertEqual(rules("perception/router.py", "y = getattr(d, 'contact')\n"), [("B1", "getattr contact")])
+        self.assertEqual(rules("sim/runtime.py", "x = d.xpos[3]\n"), [])
+        self.assertEqual(rules("perception/decoder.py", "d.ctrl[0] = 1\n"), [])
+
+    def test_unclassified_file_fails_closed_to_policy(self):
+        self.assertEqual(rules("gateway/server.py", "x = d.geom_xpos\n"), [("B1", "reads geom_xpos")])
+        self.assertEqual(rules("perception/test_decoder.py", "x = d.geom_xpos\n"), [])
+
+    def test_b2_writes_aliases_and_teleports(self):
+        for src in (
+            "d.eq_active[i] = 1\n",
+            "d.qpos[:] = q\n",
+            "d.mocap_pos += 1\n",
+            "def step(d):\n    q = d.qpos\n    q[0] = 1\n",
+            "def step(d):\n    q = d.qvel[3:6]\n    q *= 0\n",
+            "np.copyto(d.qpos, q)\n",
+            "d.xfrc_applied.fill(0)\n",
+            "setattr(d, 'qpos', q)\n",
+            "mujoco.mj_setState(m, d, s, spec)\n",
+        ):
+            with self.subTest(src=src):
+                self.assertEqual([r for r, _ in rules("sim/runtime.py", src)], ["B2"])
+        self.assertEqual(rules("sim/runtime.py", "q = d.qpos.copy()\nq[0] = 1\nd.ctrl[:] = 0\n"), [])
+
+    def test_b2_weld_in_code_and_mjcf_not_in_docstrings(self):
+        skydivetolab = "spec.add_equality(type=mujoco.mjtEq.mjEQ_WELD)\n"  # policy: allow B2 audit -- negative sample
+        assist = "grasp_assist = 'weld'\n"  # policy: allow B2 audit -- negative sample
+        doc = '"""Grasping is contact only: no weld."""\n'  # policy: allow B2 audit -- legal sample
+        mjcf = "<equality>\n  <weld body1='a'/>\n</equality>\n"  # policy: allow B2 audit -- negative sample
+        self.assertEqual([r for r, _ in rules("sim/skills.py", skydivetolab)], ["B2"])
+        self.assertEqual([r for r, _ in rules("sim/skills.py", assist)], ["B2"])
+        self.assertEqual(rules("sim/skills.py", doc), [])
+        self.assertEqual([r for r, _ in rules("sim/cell.xml", mjcf)], ["B2"])
+
+
+class Exemptions(unittest.TestCase):
+    def test_init_exemption_only_in_init_of_plant(self):
+        ok = "class C:\n    def __init__(self, d):\n        d.qpos[0] = 1  # policy: allow B2 init -- home pose\n"
+        self.assertEqual(rules("sim/runtime.py", ok), [])
+        late = ok.replace("__init__", "step")
+        self.assertEqual(sorted(r for r, _ in rules("sim/runtime.py", late)), ["B2", "EX"])
+        self.assertEqual(sorted(r for r, _ in rules("telemetry/recorder.py", ok)), ["B2", "EX"])
+
+    def test_audit_exemption_only_in_audit_role(self):
+        src = "d2.qpos[:] = d.qpos  # policy: allow B2 audit -- private kinematics copy\n"
+        self.assertEqual(rules("telemetry/recorder.py", src), [])
+        self.assertEqual(sorted(r for r, _ in rules("sim/runtime.py", src)), ["B2", "EX"])
+        b1 = "x = d.xpos  # policy: allow B1 audit -- grader\n"
+        self.assertEqual(sorted(r for r, _ in rules("perception/decoder.py", b1)), ["B1", "EX"])
+
+    def test_exemption_is_rule_exact_reasoned_and_used(self):
+        wrong_rule = "def init(d):\n    d.qpos[0] = 1  # policy: allow B1 init -- home\n"
+        self.assertEqual(sorted(r for r, _ in rules("sim/runtime.py", wrong_rule)), ["B2", "EX"])
+        no_reason = "def init(d):\n    d.qpos[0] = 1  # policy: allow B2 init\n"
+        self.assertEqual(sorted(r for r, _ in rules("sim/runtime.py", no_reason)), ["B2", "EX"])
+        unused = "def init(d):\n    d.ctrl[0] = 1  # policy: allow B2 init -- nothing here\n"
+        self.assertEqual(rules("sim/runtime.py", unused), [("EX", "unused exemption for B2")])
+        other_line = "def init(d):\n    # policy: allow B2 init -- above\n    d.qpos[0] = 1\n"
+        self.assertEqual(sorted(r for r, _ in rules("sim/runtime.py", other_line)), ["B2", "EX"])
+
+
+class Dependencies(unittest.TestCase):
+    def test_d1_no_research_clones(self):
+        self.assertEqual([r for r, _ in rules("sim/x.py", "import research.clones.skyrua\n")], ["D1"])
+        self.assertEqual([r for r, _ in rules("sim/x.py", "sys.path.insert(0, 'research/clones/SkyRUA')\n")], ["D1"])
+
+    def test_d2_policy_imports_and_environments(self):
+        self.assertEqual([r for r, _ in rules("perception/decoder.py", "import mujoco\n")], ["D2"])
+        self.assertEqual([r for r, _ in rules("perception/decoder.py", "from perception import labels\n")], ["D2"])
+        self.assertEqual(rules("perception/decoder.py", "import numpy as np\nimport zxingcpp\nimport re\n"), [])
+        self.assertEqual([r for r, _ in rules("sim/x.py", "import station\n")], ["D2"])
+        self.assertEqual([r for r, _ in rules("vision.py", "from perception import decoder\n")], ["D2"])
+        self.assertEqual([r for r, _ in rules("scripts/x.py", "import numpy\n")], ["D3"])
+
+    def test_d3_undeclared_third_party(self):
+        self.assertEqual([r for r, _ in rules("station.py", "import mujoco\n")], ["D3"])
+        self.assertEqual(rules("station.py", "import qrcode\nfrom PIL import Image\n"), [])
+        self.assertEqual(rules("sim/x.py", "import mink\nfrom PIL import Image\n"), [])
+
+
+class Throughput(unittest.TestCase):
+    def batch(self, clock="continuous", paused=False, report=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        d = Path(tmp.name)
+        (d / "manifest.json").write_text(json.dumps({"clock": clock}))
+        rows = [{"seq": i, "clock": clock, "paused": paused and i == 1, "kind": "belt"} for i in range(3)]
+        (d / "events.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        if report is not None:
+            (d / "report.json").write_text(json.dumps(report))
+        return d
+
+    def test_b8_paused_batch_reports_no_throughput(self):
+        self.assertEqual(pl.batch_errors(self.batch(report={"throughput": 1.2})), [])
+        self.assertEqual(len(pl.batch_errors(self.batch(paused=True, report={"summary": {"throughput": 1.2}}))), 1)
+        self.assertEqual(len(pl.batch_errors(self.batch(clock="paused", report={"节拍": 3}))), 1)
+        self.assertEqual(pl.batch_errors(self.batch(paused=True, report={"throughput": None, "ok": 18})), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
