@@ -210,6 +210,9 @@ P01_SCORE = "perception/paper_score.py"
 P01_TEST = "perception/test_paper_read.py"
 CUSTODY = "evaluation/nero_custody.py"
 CUSTODY_TEST = "evaluation/test_nero_custody.py"
+DUAL_SUP = "runner/j02_supervisor.py"
+DUAL_CELL = "runner/j02_cell.py"
+DUAL_TEST = "runner/test_j02_supervisor.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -428,6 +431,9 @@ ROLES = [
     (P01_TEST, "audit"),
     (CUSTODY, "audit"),
     (CUSTODY_TEST, "audit"),
+    (DUAL_SUP, "audit"),
+    (DUAL_CELL, "plant"),
+    (DUAL_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -692,6 +698,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    DUAL_TEST: {"unittest", "runner"},
+    DUAL_CELL: {"json", "os", "sys", "threading", "pathlib", "cockpit", "runner"},
+    DUAL_SUP: {"ast", "json", "os", "secrets", "signal", "stat", "subprocess", "sys", "time", "pathlib", "runner"},
     CUSTODY_TEST: {"sys", "tempfile", "unittest", "pathlib", "nero_custody"},
     CUSTODY: {"fcntl", "os", "stat", "json", "pathlib", "evaluation", "nero_blind", "nero_three"},
     P01_TEST: {"numpy", "unittest", "perception"},
@@ -877,6 +886,9 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    DUAL_TEST: {DUAL_CELL, DUAL_SUP, FOREGROUND_TEST},
+    DUAL_CELL: {J02, J02_STATION},
+    DUAL_SUP: {FOREGROUND, SUPERVISOR},
     CUSTODY_TEST: {CUSTODY},
     CUSTODY: {BLIND, THREE},
     P01_TEST: {P01, P01_SCORE},
@@ -3325,20 +3337,22 @@ def check_source(path, src):
                     if path == V4_TEST and ast.unparse(op) == "v4.main":
                         continue
                     v.hit(op, "D2", "V4 assembly is read-only")
-        if path == OBSERVE:
+        if path in {OBSERVE, DUAL_SUP}:
+            pins = "FIXED" if path == DUAL_SUP else "nero_v4.BINARIES"
+            cell = "runner.j02_cell" if path == DUAL_SUP else "runner.nero_v4_cell"
             expected = {
                 "start_background": (
                     "[str(binary)]",
                     "subprocess.PIPE",
-                    "base.read(binary, nero_v4.BINARIES[BACKDROP])",
+                    f"base.read(binary, {pins}[BACKDROP])",
                 ),
                 "start_host": (
                     "[str(binary), str(port), '--audit', '--supervised']",
                     "out",
-                    "base.read(binary, nero_v4.BINARIES[HOST])",
+                    f"base.read(binary, {pins}[HOST])",
                 ),
                 "start_station": (
-                    "[str(base.PYTHON), '-B', '-s', '-m', 'runner.nero_v4_cell']",
+                    f"[str(base.PYTHON), '-B', '-s', '-m', '{cell}']",
                     "subprocess.PIPE",
                     "base.read(self.snapshot / CELL, self.cell_pin)",
                 ),
@@ -3361,7 +3375,16 @@ def check_source(path, src):
                         launches.remove(call)
                         break
             if expected or launches:
-                v.hit(ast.Pass(lineno=1), "D2", "only the three pinned V4 observation children")
+                v.hit(ast.Pass(lineno=1), "D2", "only the three pinned supervisor children")
+        if path == DUAL_SUP:
+            for fn in ast.walk(tree):
+                if isinstance(fn, ast.FunctionDef) and fn.name == "start_station":
+                    if [ast.unparse(stmt) for stmt in fn.body[2:5]] != [
+                        "base.read(self.folder / 'preregistration.json', self.preregistration_pin)",
+                        "base.read(self.snapshot / 'mode.json', base.digest(self.mode))",
+                        "base.read(self.snapshot / CELL, self.cell_pin)",
+                    ]:
+                        v.hit(fn, "D2", "bind the mode and preregistration before launching the cell")
         if path == OBS_CELL:
             for item in ast.walk(tree):
                 if isinstance(item, ast.Attribute) and item.attr in {
@@ -3446,6 +3469,8 @@ def check_source(path, src):
                 SESSION,
                 SUPERVISOR,
                 FOREGROUND,
+                DUAL_SUP,
+                DUAL_CELL,
                 OBSERVE,
                 OBS_CELL,
                 CLICK,
@@ -3462,7 +3487,7 @@ def check_source(path, src):
                     if kw.arg in {"score", "certified"} and ast.unparse(kw.value) != "False":
                         v.hit(kw, "B1", "diagnostic sessions cannot score or certify")
             if (
-                path in {SUPERVISOR, FOREGROUND, SESSION, OBSERVE, OBS_CELL}
+                path in {SUPERVISOR, FOREGROUND, SESSION, OBSERVE, OBS_CELL, DUAL_SUP, DUAL_CELL}
                 and isinstance(n.func, ast.Attribute)
                 and (
                     n.func.attr

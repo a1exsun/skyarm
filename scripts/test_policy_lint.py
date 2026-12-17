@@ -312,6 +312,12 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.P01, "from perception import private_fixture"))
         self.assertTrue(rules(pl.P01_SCORE, "from perception import paper_read"))
 
+    def test_supervised_camera_mode(self):
+        source = (pl.ROOT / pl.DUAL_SUP).read_text()
+        for old in ('base.read(self.snapshot / "mode.json", base.digest(self.mode))', "base.read(binary, FIXED[HOST])"):
+            self.assertIn(old, source)
+            self.assertTrue(rules(pl.DUAL_SUP, source.replace(old, "pass")))
+
     def test_film_decode_only(self):
         self.assertFalse(rules(pl.FILM, "def batch_frames():\n    Image.open(io.BytesIO(raw))"))
         for expr in ("Image.open(path)", "open(path)", "Image.open(io.BytesIO(other))", "import subprocess"):

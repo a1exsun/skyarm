@@ -144,6 +144,12 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "runner/test_j02_supervisor.py": "8b8c9dc03b6e9e004bf21af37df76007b3b093a689e14aef80bb8dbfced1513b",
+    "runner/j02_cell.py": "162e025366275b7899bc9bd9afb41f3cd545af01a96797ee539a3393ad0d8a28",
+    "runner/j02_supervisor.py": "c77ba6fae11f2ba9ff24bd0d4fe37289904adf400520f0ed32d1d3f94b59195b",
+    "cockpit/native/j02/Backdrop.swift": "b50e292b4de83cb85daf9870da416db1d5f02731a67b566e17fab78b033441cf",
+    "cockpit/native/j02/Checks.swift": "bc01de6836033a5c0cad2cc28aadc8324a9314e0b044946a02fc9b81d924c3d2",
+    "cockpit/native/j02/Audit.swift": "a8ad06f623160b6594c58683815e2795fe35d068e586e2a05999ccbb50da2ac2",
     "perception/test_paper_read.py": "de73f760a2ef0572130f2d8c656cbbd7fb1dc11b246947192e1d989dd8947ed0",
     "perception/paper_score.py": "212c1cbd2120c25ab29994af2f0cce4c882faaccf1c74239bce8a352a6fa03bc",
     "perception/paper_read.py": "5090733f0b54cfffead42525d7baa9b1b204460fc49a8d4f323cee0d88e9c3ae",
