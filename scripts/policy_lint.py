@@ -3157,45 +3157,30 @@ def arm_checks(v, tree):
                     }
                 ):
                     allowed.update(ast.walk(op))
+            fan_public = set()
+            if v.path == FAN_RUN:
+                for call in ast.walk(fn):
+                    if isinstance(call, ast.Call) and (fn.name, ast.unparse(call)) in {
+                        ("survey", "m.mj_ray(model, data, point, ray, None, True, -1, None)"),
+                        ("update", "self.latch.observe(k - slope.START, enc[35], ranges)"),
+                        ("run", "fixture.build('reference')"),
+                        ("run", "samples.append((k, *survey(model, data, line, grid[1, :273], enc[0])))"),
+                        ("run", "np.asarray([row[i] for row in samples])"),
+                    }:
+                        fan_public.update(ast.walk(call))
             for op in ast.walk(fn):
-                if v.path == FAN_RUN:
-                    if (
-                        fn.name == "update"
-                        and isinstance(op, ast.Assign)
-                        and ast.unparse(op)
-                        == ("self.speed = self.limit * dock.ramp((self.step - slope.START) / self.rise)")
-                    ):
-                        allowed.update(ast.walk(op))
-                    if isinstance(op, ast.Attribute) and op.attr in {"mj_ray", "observe", "classify", "build"}:
-                        if not any(
-                            isinstance(call, ast.Call)
-                            and call.func is op
-                            and (fn.name, ast.unparse(call))
-                            in {
-                                ("survey", "m.mj_ray(model, data, point, ray, None, True, -1, None)"),
-                                ("update", "self.latch.observe(k - slope.START, enc[35], ranges)"),
-                                ("run", "fixture.build('reference')"),
-                            }
-                            for call in ast.walk(fn)
-                        ):
-                            v.hit(op, "B1", "only unfiltered measurement rays and public stop signals")
-                    if (
-                        isinstance(op, ast.Name)
+                if (
+                    v.path == FAN_RUN
+                    and op not in fan_public
+                    and (
+                        isinstance(op, ast.Attribute)
+                        and op.attr in {"mj_ray", "observe", "classify", "build"}
+                        or isinstance(op, ast.Name)
                         and op.id == "samples"
                         and isinstance(op.ctx, ast.Load)
-                        and not any(
-                            isinstance(parent, (ast.Attribute, ast.comprehension))
-                            and (
-                                isinstance(parent, ast.Attribute)
-                                and parent.value is op
-                                and parent.attr == "append"
-                                or isinstance(parent, ast.comprehension)
-                                and parent.iter is op
-                            )
-                            for parent in ast.walk(fn)
-                        )
-                    ):
-                        v.hit(op, "B1", "diagnostics cannot steer the stop")
+                    )
+                ):
+                    v.hit(op, "B1", "only unfiltered measurement rays and public stop signals")
                 if op not in allowed and (
                     isinstance(op, ast.Attribute)
                     and op.attr
