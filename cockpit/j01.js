@@ -249,10 +249,11 @@ function guide() {
   return can("select") ? "点击广角图中的表面" : "工位未授权";
 }
 let executionId = null;
+let requestedLane = null;
 let expires = 0;
 let generation = 0;
 function outcome(t) {
-  if (!t) return "落道待核";
+  if (!t) return requestedLane ? `请求 ${requestedLane} · 落道待核` : "落道待核";
   if (t.status === "estop") return "安全停已确认";
   if (t.status === "rejected" || t.status === "failed") return `拒绝或失败 · ${t.reason} · 未确认隔离`;
   if (
@@ -262,6 +263,10 @@ function outcome(t) {
     t.id === executionId &&
     lanes.includes(t.actual_lane)
   ) {
+    if (t.actual_lane !== requestedLane) {
+      const actual = t.actual_lane === "Q" ? "Q（已隔离）" : t.actual_lane;
+      return `错道 · 请求 ${requestedLane} · 实际 ${actual}`;
+    }
     return t.actual_lane === "Q" ? "已独立核实隔离至 Q" : `已核实实际接收带 ${t.actual_lane}`;
   }
   return `终止 · ${t.reason} · 实际落道待核`;
@@ -413,6 +418,7 @@ async function submit(id, e) {
   if (action === "execute") {
     committed = true;
     executionId = key;
+    requestedLane = lane;
   }
   revision++;
   pending = key;

@@ -270,3 +270,12 @@ assert.equal(commands.length, 3);
 state.rules = "changed";
 await poll();
 assert.match(get("phase").textContent, /锁定/);
+
+await start();
+for (const id of ["rgb", "confirm", "D", "execute"]) await click(id);
+assert.match(get("result").textContent, /请求 D · 落道待核/);
+state.terminal = { id: commands.at(-1).id, status: "verified", reason: "checked", actual_lane: "Q", verified: true };
+await poll();
+assert.match(get("result").textContent, /错道 · 请求 D · 实际 Q（已隔离）/);
+assert.equal(commands.at(-1).lane, "D");
+assert.equal(commands.length, 4);
