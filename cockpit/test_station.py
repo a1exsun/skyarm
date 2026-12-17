@@ -134,6 +134,26 @@ def outlet_of(st, name):
 class Interlocks(unittest.TestCase):
     """No simulator construction, only command responses and public sensor transitions."""
 
+    def test_fixed_support_configuration(self):
+        for value in (1, 0, "true", None):
+            for entry in (station.Station, station.run_batch):
+                with self.assertRaisesRegex(ValueError, "support must be boolean"):
+                    entry([], {}, None, support=value)
+        for options in ({}, {"support": False}, {"support": True}):
+            expected = options.get("support", False)
+            with patch.object(station, "Station", side_effect=InterruptedError) as make:
+                with self.assertRaises(InterruptedError):
+                    station.run_batch([], {}, None, **options)
+                self.assertIs(make.call_args.kwargs["support"], expected)
+            with (
+                patch.object(station, "Sim", side_effect=InterruptedError) as make,
+                patch.object(station, "check_layout"),
+                patch.object(station.pathlib, "Path"),
+            ):
+                with self.assertRaises(InterruptedError):
+                    station.Station([], {}, None, **options)
+                self.assertIs(make.call_args.kwargs["support"], expected)
+
     def test_local_reply_is_explicit_and_only_for_recorded_window_demo(self):
         args = ["--window", "--ax-reply", "--result-hold", "45"]
         with patch.object(station, "demo_input", return_value=([None], {})), patch.object(station, "run_batch") as run:

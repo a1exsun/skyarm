@@ -195,7 +195,11 @@ class Station:
         seen_cmd_ids=(),
         prior_codes=(),
         standby=False,
+        support=False,
     ):
+        if type(support) is not bool:
+            raise ValueError("support must be boolean")
+        self.support = support
         if source not in SOURCES:
             raise ValueError(f"source must be one of {SOURCES}, got {source!r}")
         self.reads = PublicReads(prior_codes)
@@ -208,7 +212,7 @@ class Station:
         check_layout(parcels)
         self._count = len(parcels)
         self.challenge = os.urandom(16).hex()
-        self.sim = sim = Sim(parcels, seed_sha256=seed_sha256, clock="continuous")
+        self.sim = sim = Sim(parcels, seed_sha256=seed_sha256, clock="continuous", support=support)
         self.cell = skills.Cell(sim)
         self.m, self.dt = sim.model, sim.model.opt.timestep
         self.ops = OpsLog(self.out / "ops.jsonl")
@@ -240,7 +244,13 @@ class Station:
             prior_codes=self.reads.before(0),
             identity=self.identity,
             # what a grader needs to rebuild the same Sim for a clean physics reference (telemetry physbench)
-            sim_kwargs={"dt": self.dt, "grip_force": scene.GRIP_FORCE, "leak_extra": sim.leak_extra},
+            sim_kwargs={
+                "dt": self.dt,
+                "grip_force": scene.GRIP_FORCE,
+                "leak_extra": sim.leak_extra,
+                "support": support,
+            },
+            **({"support": True} if support else {}),
             parcels=[_parcel_spec(p) for p in parcels],
         )
         self._tev = collections.deque()  # telemetry events from other threads, emitted by the physics thread
@@ -383,6 +393,7 @@ class Station:
             "belt_stopped_s": self.belt_stopped_s,
             "estops": self.estops,
             "items": self.item_seq,
+            "support": self.support,
             "steps": self.sim.step_count,
             "t_sim": self.sim.t,
             "wall_s": time.monotonic() - (self.wall_start or time.monotonic()),
@@ -1224,10 +1235,13 @@ def run_batch(
     standby=False,
     result_hold_s=0.0,
     ax_reply=False,
+    support=False,
 ):
     """Run one batch behind the HTTP gateway until every parcel had an item and it closed, the batch times out, or
     no new item opens for idle_end_s after the last one closed. Operators (browser, Skydive, baseline.py) all use
     the same HTTP endpoints. on_ready(url) is called once the gateway listens. Returns batch.json as a dict."""
+    if type(support) is not bool:
+        raise ValueError("support must be boolean")
     import server
 
     if ax_reply and (not record or source != "unverified" or result_hold_s != 45 or len(parcels) != 1 or not standby):
@@ -1248,6 +1262,7 @@ def run_batch(
         seen_cmd_ids=seen_cmd_ids,
         prior_codes=prior_codes,
         standby=standby,
+        support=support,
     )
     httpd = server.serve(st.observe, st.frame, st.submit, st.beat, st.set_view, port=port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
@@ -1361,6 +1376,7 @@ def main(argv=None):
     ap.add_argument("--window", action="store_true", help="macOS isolated app window for one standby demo")
     ap.add_argument("--ax-reply", action="store_true", help="local reply after sealing a window demo")
     ap.add_argument("--result-hold", type=float, default=0.0, help="seconds to show read-only single demo history")
+    ap.add_argument("--support", action="store_true", help="fit instrumented forks for the entire run")
     ap.add_argument("--single", action="store_true", help="one labelled demo parcel")
     ap.add_argument("--standby", action="store_true", help="wait for start before feeding")
     ap.add_argument("--routes", help="public routes.json")
@@ -1416,6 +1432,7 @@ def main(argv=None):
             out,
             port=a.port,
             standby=a.standby,
+            support=a.support,
             result_hold_s=a.result_hold,
             ax_reply=a.ax_reply,
             source=a.source,
