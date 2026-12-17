@@ -1,15 +1,17 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" translate="no">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="cockpit-session" content="__SESSION__">
+    <meta name="google" content="notranslate">
     <title>SkyArm 合成分拣台</title>
     <link rel="stylesheet" href="/app.css">
     <script src="/app.js" defer></script>
   </head>
   <body>
     <div class="overlay-gap" aria-hidden="true"></div>
+    <h1 id="challenge">挑战码 __SESSION__</h1>
     <header class="bar">
       <strong>SkyArm 合成分拣台</strong>
       <span>仿真时钟 <b id="clock">0.0</b> s</span>
@@ -18,7 +20,6 @@
       <span>皮带 <b id="belt">-</b></span>
       <span>滞后峰值 <b id="lag">0</b> ms</span>
       <span>来源 <b id="source">-</b></span>
-      <b id="challenge">挑战码 -</b>
       <span id="link" class="pill">连接中</span>
       <span id="estop-state" class="pill">运行</span>
       <span id="alarms" class="pill">无报警</span>

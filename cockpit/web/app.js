@@ -41,8 +41,9 @@ function receiptRow(r) {
   const li = document.createElement("li");
   li.className = r.status;
   li.dataset.cmd = r.cmd_id;
-  const id = document.createElement("code");
+  const id = document.createElement("h3");
   id.textContent = `#${r.seq} ${r.cmd_id.slice(-8)} ${r.skill} ${r.status}`;
+  id.setAttribute("aria-label", id.textContent);
   const detail = document.createElement("span");
   detail.textContent = `${STATUS_NAME[r.status]} ${r.reason}`;
   li.append(id, detail);
@@ -53,7 +54,7 @@ function readOnly({ source, history }) {
   const bar = document.querySelector(".bar");
   const title = document.createElement("strong");
   title.textContent = `SkyArm 合成分拣台 · 本件已结束 · 只读 · 来源 ${source}`;
-  bar.replaceChildren(title, $("challenge"));
+  bar.replaceChildren(title);
   const main = document.querySelector("main");
   main.className = "history";
   main.replaceChildren();
@@ -258,7 +259,15 @@ async function send(btn) {
   });
 }
 
-text($("challenge"), `挑战码 ${SESSION}`);
+// A running gateway may still serve the previous session template.
+const challenge = document.querySelector("h1#challenge") || document.createElement("h1");
+challenge.textContent = `挑战码 ${SESSION}`;
+challenge.setAttribute("aria-label", challenge.textContent);
+if (!challenge.isConnected) {
+  $("challenge").remove();
+  challenge.id = "challenge";
+  document.querySelector(".bar").before(challenge);
+}
 $("top").addEventListener("click", placePoint);
 for (const b of document.querySelectorAll("button[data-skill]")) b.addEventListener("click", () => send(b));
 poll();

@@ -88,6 +88,13 @@ const findParcel = () =>
 
 await page.goto(url);
 await page.waitForSelector("#top[data-frame]");
+const challenge = page.getByRole("heading", { level: 1, name: /^挑战码 [a-f0-9]{32}$/ });
+await challenge.waitFor({ state: "visible" });
+const token = await challenge.textContent();
+if (await page.locator("header #challenge").count()) throw new Error("challenge folded into status bar");
+if (!(await page.locator('html[lang="zh-CN"][translate="no"] meta[name="google"][content="notranslate"]').count())) {
+  throw new Error("translation opt-out missing");
+}
 await snap("loaded");
 if (await page.isVisible("#start")) note({ start: await press("启动进料") });
 for (let k = 0; k < items; k++) {
@@ -103,6 +110,7 @@ for (let k = 0; k < items; k++) {
   const box = await page.locator("#top").boundingBox();
   await page.mouse.click(box.x + p.u * box.width, box.y + p.v * box.height);
   note({ pick: await press("在选点吸取") });
+  await page.getByRole("heading", { level: 3, name: /^#\d+ [a-f0-9]{8} pick done$/ }).waitFor();
   await snap(`item${k + 1}_picked`);
   note({ scan: await press("扫码 0°") });
   await page.waitForFunction(() => document.querySelectorAll("#scans li").length >= 2 || null, null, {
@@ -128,9 +136,8 @@ for (let k = 0; k < items; k++) {
 if (process.env.EXPECT_HISTORY === "1") {
   await page.waitForSelector("main.history", { timeout: 15000 });
   if (await page.locator("button").count()) throw new Error("controls exposed after closure");
-  if (!/^挑战码 [a-f0-9]{32}$/.test(await page.textContent("#challenge"))) throw new Error("missing challenge");
-  const receipts = await page.locator(".history code").allTextContents();
-  if (!receipts.some((s) => /^#\d+ [a-f0-9]{8} item_done done$/.test(s))) throw new Error("missing last receipt");
+  if ((await challenge.textContent()) !== token) throw new Error("challenge changed");
+  await page.getByRole("heading", { level: 3, name: /^#\d+ [a-f0-9]{8} item_done done$/ }).waitFor();
   await snap("history");
 }
 writeFileSync(`${out}/e2e_log.json`, JSON.stringify(log, null, 1));
