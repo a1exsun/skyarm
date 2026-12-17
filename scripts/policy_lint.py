@@ -779,6 +779,29 @@ def feed_checks(visitor, tree):
                     allowed.update(ast.walk(stmt))
                 elif not (isinstance(stmt, ast.Expr) and id(stmt.value) in visitor.docs):
                     visitor.hit(stmt, "B1", "drive must only pass through open-loop settings")
+        if fn.name == "layer_xml":
+            layers = [
+                ast.unparse(n) for n in ast.walk(fn) if isinstance(n, ast.Call) and ast.unparse(n.func) == "layer"
+            ]
+            if layers != [
+                "layer(root, kind, 'outer', 0.03, False)",
+                "layer(root, kind, 'inner', 0.15 if kind == 'PB' else 0.11, rigid)",
+            ]:
+                visitor.hit(fn, "B2", "require separate inner and outer models")
+        if fn.name == "layer":
+            calls = [ast.unparse(n) for n in ast.walk(fn) if isinstance(n, ast.Call)]
+            required = {
+                "free(world, 'inner_shell', center)",
+                "ET.SubElement(world, 'body', pos=vec(center + p), name=f'{name}{i}')",
+                "ET.SubElement(b, 'joint', type='slide', axis=vec(axis))",
+                "ET.SubElement(b, 'site', name=f'{name}_n{i}', size='.0001')",
+                "ET.SubElement(t, 'site', site=f'{name}_n{i}')",
+            }
+            if not required.issubset(calls) or sum("'site'" in c for c in calls) != 2:
+                visitor.hit(fn, "B2", "each layer needs independent bodies and same-layer spring endpoints")
+            for n in ast.walk(fn):
+                if isinstance(n, ast.keyword) and n.arg == "body" and ast.unparse(n.value) != "bodies":
+                    visitor.hit(n, "B2", "flex must use its own bodies")
         if fn.name in {"free", "bag", "build"}:
             calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
             if fn.name == "free" and not any(ast.unparse(n) == "ET.SubElement(b, 'freejoint')" for n in calls):

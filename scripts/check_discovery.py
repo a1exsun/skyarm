@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # Required modules, classes and critical methods. A green sibling cannot replace a removed stream case.
 REQUIRED = {
     "sim": (
+        "test_mixed_feed.MixedFeed.test_partition_tiles",
+        "test_mixed_feed.MixedFeed.test_layer_isolation",
         "test_line",
         "test_interlocks",
         "test_support",
@@ -19,8 +21,20 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_placement",
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
-    "perception": ("test_projection",),
+    "perception": (
+        "test_mixed_sensor.MixedSensor.test_rotating_drum_and_opposite_wall",
+        "test_mixed_sensor.MixedSensor.test_cap_hides_side",
+        "test_mixed_sensor.MixedSensor.test_barycentric_material_point_follows_skin",
+        "test_mixed_sensor.MixedSensor.test_no_credit_for_conflict_or_neighbor",
+        "test_mixed_sensor.MixedSensor.test_off_axis_arc_and_cap_miss",
+        "test_mixed_sensor.MixedSensor.test_oblique_triangle_rejects_behind_and_outside",
+        "test_projection",
+    ),
     "validation": (
+        "test_enclosure.Enclosure.test_transform",
+        "test_enclosure.Enclosure.test_flat_slide_rotate_stretch_and_fold",
+        "test_enclosure.Enclosure.test_clearance",
+        "test_enclosure.Enclosure.test_crossing_sheet",
         "test_enclosure.Enclosure.test_all_corners_inside_but_edge_out",
         "test_enclosure.Enclosure.test_control_and_tangent",
         "test_enclosure.Enclosure.test_no_corner_or_edge_in_face",

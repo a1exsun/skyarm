@@ -226,6 +226,18 @@ class ReplayIsolation(unittest.TestCase):
 
 
 class MixedFeed(unittest.TestCase):
+    def test_no_interlayer_bindings(self):
+        src = (pl.ROOT / pl.FEED).read_text()
+        self.assertFalse(rules(pl.FEED, src))
+        for before, after in (
+            ('site=f"{name}_n{i}"', 'site=f"outer_n{i}"'),
+            ('free(world, "inner_shell", center)', 'free(outer, "inner_shell", center)'),
+            ("body=bodies", 'body="outer0"'),
+            ('layer(root, kind, "inner"', 'layer(root, kind, "outer"'),
+        ):
+            with self.subTest(before=before):
+                self.assertIn("B2", {rule for rule, _ in rules(pl.FEED, src.replace(before, after))})
+
     def test_exact_import_boundary(self):
         self.assertEqual(pl.role(pl.FEED), "plant")
         self.assertEqual(pl.role(pl.FEED_TEST), "policy")
