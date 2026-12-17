@@ -8,6 +8,7 @@ from validation.pick import (
     contact_breaks,
     coverage_check,
     delivered,
+    hold_windows,
     inactive,
     layer_points,
     owned_touch,
@@ -28,6 +29,18 @@ from validation.pick import (
 
 
 class Pick(unittest.TestCase):
+    def test_hold_windows(self):
+        samples = np.tile([0.0, 0.97, 0.03, 2, 2, 0.03, 0, 0], (105, 1))
+        samples[:, 0] = np.arange(105) - 1
+        samples[0] = np.nan
+        samples[52, 0] -= 1
+        self.assertEqual(runs(hold_windows(samples, 1, True)[1]).tolist(), [[51, 52], [103, 105]])
+        samples[-1, 1:6] = [1.01, -0.01, 2, 2, -0.01]
+        self.assertTrue(hold_windows(samples, 1, False)[1][-1])
+        self.assertFalse(hold_windows(samples, 1, True)[1][-1])
+        samples[-1, 1:6] = [0.97, 0.03, 0, 2, 0.03]
+        self.assertFalse(hold_windows(samples, 1, True)[1][-1])
+
     def test_wrong_paper(self):
         sheet = np.array([[0.0, 0.0, 0.0], [0.028, 0, 0], [0.028, 0.028, 0], [0, 0.028, 0]])
         points = sheet * 0.5 + 0.005

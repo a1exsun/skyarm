@@ -2766,5 +2766,288 @@ def paper_review():
     return dict(index=digest(index), predictions=digest(pred), cases=[results[i] for i in range(8)])
 
 
+HOLD_REPORTS = {
+    "h06/normal": "1bee471014a12b9df8f550316bbee4cfcec2367de3a72c474014aad66f1773e9",
+    "h07/normal": "16075e6f82c6599adde3c1d8b7e654822a559f8f69544a4665f27d011cd24ff0",
+    "h07/late": "e78615c6570c3b4e37a0c2a41ed54055e21a15f29a79f94e1c092bed0bd3248c",
+    "h07/brake": "9b4b3cf7ee000d524e78d175eac64886b88d3a6d24b859ea51de1160f731714f",
+}
+
+
+def instruments(raw, model):
+    """Reconstruct the public measurement in the right base from encoder rotations."""
+    fixed = rotations(model["body_quat"][13:])
+    same(model["jnt_axis"][-9:-2], np.tile([0, 0, 1], (7, 1)), "hinges")
+    vertical = np.tile(fixed[0, 2], (len(raw), 1))
+    for base, angle in zip(fixed[1:8], raw[:, -7:].T, strict=True):
+        x, y, z = (vertical @ base).T
+        c, s = np.cos(angle), np.sin(angle)
+        vertical = np.column_stack((x * c + y * s, y * c - x * s, z))
+    axes = np.stack([vertical, vertical @ fixed[8], vertical @ fixed[9]], 1)
+    sensors = raw[:, 3:21].reshape(-1, 3, 6)
+    inertia = sensors[:, :, 3:] * model["body_mass"][-3:, None]
+    wrist = (vertical * sensors[:, 0, :3]).sum(1) - (axes * inertia).sum((1, 2))
+    pads = sensors[:, 1:, :3] - inertia[:, 1:]
+    rates = abs(raw[:, 21:39].reshape(-1, 2, 9))
+    return np.column_stack(
+        (
+            np.arange(len(raw)),
+            raw[:, 2],
+            wrist,
+            -pads[:, :, 2],
+            (axes[:, 1:] * pads).sum((1, 2)),
+            rates[:, :, :7].max((1, 2)),
+            rates[:, :, 7:].max((1, 2)),
+        )
+    )
+
+
+def hold_windows(samples, weight, strict):
+    """Each row is delivered at the decision tick. Never bridge a stale packet."""
+    tick, deck, wrist, a, b, pads, arm, slide = samples.T
+    fresh = tick == np.arange(len(samples)) - 1
+    tol = 0.05 * weight
+    quiet = (arm <= 0.01) & (slide <= 0.0005) & (abs(deck + wrist - weight) <= tol) & (abs(wrist - pads) <= tol)
+    valid = fresh & quiet & (a > 0) & (b > 0) & (deck <= 1.05 * weight) & (deck >= 0.2 * weight) & (wrist >= -tol)
+    release = valid & (deck >= 0.95 * weight) & (abs(wrist) <= tol)
+    if strict:
+        valid &= (wrist >= 0) & (pads >= 0)
+        release &= (pads >= 0) & (pads <= tol)
+
+    def window(x):
+        return np.lib.stride_tricks.sliding_window_view(x, 51)
+
+    stable = np.ptp(window(deck), axis=1) <= tol
+
+    def full(x):
+        return np.r_[np.zeros(50, bool), stable & window(x).all(1)]
+
+    return (
+        full(valid),
+        full(release),
+        full(valid & (deck < 0.95 * weight) & (wrist > tol) & (pads > tol)),
+        np.r_[np.zeros(50, bool), stable] & quiet & fresh & (a > 0) & (b > 0) & (wrist > 0) & (deck >= -tol),
+    )
+
+
+def hold_case(name, previous):
+    folder = OUT / "nero_handover" / name
+    require(digest(folder / "report.json") == HOLD_REPORTS[name])
+    report = json.loads((folder / "report.json").read_text())
+
+    def read(file):
+        path = folder / file
+        require(digest(path) == report["sha256"][file])
+        with np.load(path, allow_pickle=False) as z:
+            return dict(z)
+
+    model = read("model.npz")
+    rows = read("commands.npz")["command"]
+    d = read("trace.npz")
+    n = len(d["t"])
+    step = np.arange(n)
+    q = np.vstack([d["qpos"], d["final_qpos"]])
+    v = np.vstack([d["qvel"], d["final_qvel"]])
+    same(d["integration"][:, :50], np.column_stack((DT * np.arange(n + 1), q, v)), "boundaries")
+    same(d["t"], DT * step, "clock")
+    same(d["final_t"], DT * n, "end")
+    same(d["sensordata"][:, 21:], np.column_stack((v[:-1, 6:], q[:-1, 16:23])), "encoders")
+    p = instruments(d["sensordata"], model)
+    same(p, d["packet"], "instrument")
+    delivered = np.vstack([np.full(8, np.nan), p[:-1]])
+    if name == "h07/late":
+        delivered[15150:15170] = p[15148]
+    if "delivered" in d:
+        same(d["delivered"][1:], delivered[1:], "delivery")
+        same(d["emergency"], (step == 14500) & (name == "h07/brake"), "emergency")
+    w = p[148:199, 1].mean()
+    require(w > 0 and np.ptp(p[148:199, 1]) <= 0.05 * w)
+    strict = name.startswith("h07")
+    preload, release, adjust, rest = hold_windows(delivered, w, strict)
+
+    def first(mask):
+        at = np.flatnonzero(mask)
+        return int(at[0]) if len(at) else None
+
+    start = first(preload & (step >= 15150))
+    trim = np.zeros(n)
+    if name == "h07/brake":
+        lock = 14500
+        start = None
+        index = np.minimum(step, lock - 1)
+        opening = None
+    else:
+        opening = start + 450
+        _, deck, wrist, a, b, pads, _, _ = delivered.T
+        invalid = (
+            (abs(deck + wrist - w) > 0.05 * w)
+            | (abs(wrist - pads) > 0.05 * w)
+            | (np.minimum(wrist, pads) < 0)
+            | (deck > 1.05 * w)
+        )
+        invalid |= (a <= 0) | (b <= 0) | (deck < 0.2 * w)
+        lock = first((step > start) & invalid) if strict else opening + 999
+        index = np.where(step < 15150, step, np.clip(15150 + step - start, 15149, 15599))
+        if strict:
+            err = np.minimum(np.minimum(w - deck, wrist), pads) / w - 0.04
+            trim = np.minimum(
+                0.0018,
+                np.cumsum(np.where(adjust & (step >= opening) & (step < lock), np.minimum(3e-6, 30e-6 * err), 0)),
+            )
+        require(not release[opening : lock + 1].any())
+    same(d["index"], index, "plan")
+    direction = rows[15599, 8:15] - rows[15149, 8:15]
+    cmd = rows[index].copy()
+    cmd[:, 8:15] += trim[:, None] * direction / abs(direction).max()
+    same(d["ctrl"], cmd, "commands")
+    same(d["gate"][:, 5], step >= lock, "lock")
+    same(d["gate"][:, 6], step >= (n if start is None else start), "preload")
+    if strict:
+        same(d["trim"][:, 1], trim, "trim")
+    require(not d["gate"][:, 7:].any() and n - lock == 2501)
+    rest[: lock + int(not strict)] = False
+    streak = step - np.maximum.accumulate(np.where(rest, -1, step))
+    same(d["gate"][:, 3], streak, "rest")
+    x = d["xpos"]
+    r = rotations(d["xquat"].reshape(-1, 4)).reshape(n, 7, 3, 3)
+    same(x[:, 0], q[:-1, :3], "box")
+    same(d["xquat"][:, 0], q[:-1, 3:7], "pose")
+    _, t, other, f, _, push, lift, valid, bad = grasp(d, r, range(4), False)
+    require(np.all(valid | (other == 3)))
+    deck = np.bincount(t, weights=f[:, 2] * (other == 3), minlength=n)
+    right = lift[:, 2:].sum(1)
+    support = deck + lift.sum(1)
+    residual = 0.18 * (np.diff(v[:, 2]) / DT + 9.81) - support
+    errors = abs(np.column_stack((deck, right, push[:, 2:], right)) - p[:, 1:6]).max(0)
+    require(errors.max() < 1e-6)
+    motion = {}
+    for i, body in enumerate((1, 4)):
+        both = push[:, 2 * i : 2 * i + 2] > 0
+        a = max(first(col) for col in both.T)
+        b = min(np.flatnonzero(col)[-1] for col in both.T) + 1
+        c = runs(both.all(1))[-1, 0]
+        for label, k in (("full", a), ("continuous", c)):
+            local = np.einsum("tnji,tnj->tni", r[k:b, body : body + 3], x[k:b, 0, None] - x[k:b, body : body + 3])
+            travel = np.linalg.norm(local - local[0], axis=2)
+            motion[f"{i}_{label}"] = dict(
+                first_mm=[int(k + np.argmax(col > 0.001)) if col.max() > 0.001 else None for col in travel.T],
+                window=[int(k), int(b)],
+                missing=int((~both[k:b].all(1)).sum()),
+                **relative_motion(x[k:b], r[k:b], range(body, body + 3)),
+            )
+
+    def drift(k):
+        mm = 1000 * np.linalg.norm(q[k:, :3] - q[k, :3], axis=1)
+        deg = 2 * np.degrees(np.arccos(np.clip(abs(q[k:, 3:7] @ q[k, 3:7]), 0, 1)))
+        speed = 1000 * np.linalg.norm(v[k:, :3], axis=1)
+        return dict(
+            mm=mm.max(),
+            deg=deg.max(),
+            speed_mm_s=[speed[0], speed.max(), speed[-1]],
+            first_mm=first((step >= k) & (1000 * np.linalg.norm(q[:-1, :3] - q[k, :3], axis=1) > 1)),
+            first_deg=first((step >= k) & (abs(q[:-1, 3:7] @ q[k, 3:7]) < np.cos(np.deg2rad(0.5)))),
+        )
+
+    diff = {}
+    if previous:
+        for key in ["integration", "ctrl", "packet", "contact_force", "contact_geom", "contact_step"]:
+            old = previous[key]
+            new = d[key]
+            m = min(len(old), len(new))
+            diff[key] = first((old[:m] != new[:m]).reshape(m, -1).any(1))
+    touch = first((step >= 13050) & (deck > 0))
+    air = int(np.flatnonzero(np.bincount(t[(other == 3) & (t < 13050)]))[-1] + 1)
+    gaps = (step >= touch) & (deck <= 0)
+    rails = q[:, [14, 15, 23, 24]] * [1, -1, 1, -1]
+    peak = int(lock + np.argmax(deck[lock:])) if not opening else int(opening + np.argmax(deck[opening:lock]))
+    event = touch if not opening else peak
+    count = np.bincount(t[other == 3], minlength=n)
+    samples = np.column_stack(
+        (
+            step,
+            deck,
+            right,
+            count,
+            1000 * v[:-1, 2],
+            1000 * np.linalg.norm(v[:-1, :3], axis=1),
+            1000 * (x[:, 0, 2] - abs(r[:, 0, 2]) @ [0.03, 0.05, 0.04]),
+        )
+    )
+    out = dict(
+        report=HOLD_REPORTS[name],
+        event=samples[event - 2 : event + 4].tolist(),
+        locked_rail_min_mm=(1000 * rails[lock:, 2:].min(0)).tolist(),
+        max_open_mm=1000 * rails.max(),
+        peak_drive_N=abs(d["actuator_force"][:, 7::8]).max(0).tolist(),
+        takeoff=air,
+        deck_missing=int(gaps.sum()),
+        missing_right_N=right[gaps].min() if gaps.any() else None,
+        candidate_motion=drift(first(streak >= 501)),
+        terminal_error_deg=np.degrees(np.arccos(-rotations(q[-1:, 3:7])[0, 2, 2])),
+        n=n,
+        weight=w,
+        start=start,
+        opening=opening,
+        lock=lock,
+        first_trim=first(trim > 0),
+        trim_rad=trim.max(),
+        stale=(runs(delivered[1:, 0] != step[:-1]) + 1).tolist(),
+        first_candidate=first(streak >= 501),
+        rest=int(streak[-1]),
+        locked=drift(lock),
+        tail=drift(n - 501),
+        contact_error_N=errors.tolist(),
+        balance_error_N=abs(residual).max(),
+        finger_violations=bad,
+        vertical_min_N=support[air:].min(),
+        air_gap_first_mm=samples[air, 6],
+        locked_gap_mm=samples[lock, 6],
+        last_v_mm_s=(1000 * v[-1, :3]).tolist(),
+        locked_turn_deg_s=np.degrees(np.linalg.norm(v[[lock, -1], 3:6], axis=1)).tolist(),
+        candidate_intervals=runs(streak >= 501).tolist(),
+        deck_count_after_lock=np.unique(count[lock:]).tolist(),
+        contact_changes=samples[lock:][np.r_[True, np.diff(count[lock:]) != 0]].tolist(),
+        transfer=(
+            runs((push > 0).all(1) & (lift[:, :2].sum(1) > 0) & (right > 0) & (abs(support - w) <= 0.05 * w))
+        ).tolist(),
+        deck_first_last=(runs(deck[13050:] > 0)[[0, -1]] + 13050).tolist(),
+        right_min_N=push[lock:, 2:].min(0).tolist(),
+        motion=motion,
+        diff_rows=diff,
+        limits_mm=(1000 * q[:, [14, 15, 23, 24]] * [1, -1, 1, -1]).min(0).tolist(),
+        warnings=int(d["warnings"].max()),
+        penetration_mm=-1000 * d["contact_dist"].min(),
+        tail_min_max_N=np.stack([p[-501:, 1:3].min(0), p[-501:, 1:3].max(0)]).tolist(),
+        lock_N=p[lock - 2 : lock + 2, :3].tolist(),
+        post_release_windows=runs(release & (step >= lock)).tolist(),
+    )
+    if opening:
+        sl = slice(opening, lock)
+        out.update(
+            best_floor_N=np.lib.stride_tricks.sliding_window_view(deck[sl], 51).min(1).max(),
+            last_unload_included_N=np.lib.stride_tricks.sliding_window_view(deck[opening - 1 : lock], 51).min(1).max(),
+            including_unload_N=np.lib.stride_tricks.sliding_window_view(deck[opening - 51 : lock], 51).min(1).max(),
+            pre_peak_N=deck[peak - 51 : peak].tolist()[::10],
+            wait_ctrl_mrad=1000 * np.ptp(cmd[sl, 8:15], axis=0).max(),
+            pre_peak_arm_mrad=1000 * np.ptp(q[peak - 51 : peak, 16:23], axis=0).max(),
+            arm_range_mrad=1000 * np.ptp(q[sl, 16:23], axis=0).max(),
+            negative_wrist=(runs(right[opening:] < 0) + opening).tolist(),
+        )
+    return out, {
+        key: d[key] for key in ("integration", "ctrl", "packet", "contact_force", "contact_geom", "contact_step")
+    }
+
+
+def holds():
+    prior = None
+    output = {}
+    for name in HOLD_REPORTS:
+        output[name], data = hold_case(name, prior)
+        if name.endswith("normal"):
+            prior = data
+        del data
+    return output
+
+
 if __name__ == "__main__":
     print(json.dumps(dict(p01=pick(), live02=live()), indent=2, allow_nan=False))
