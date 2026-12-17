@@ -1,0 +1,163 @@
+"""Synthetic AX snapshots only. No access to running applications."""
+
+import base64
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import capture as c  # noqa: E402
+
+
+class Synthetic(unittest.TestCase):
+    def setUp(self):
+        root = c.ROOT / "evaluation/out"
+        root.mkdir(exist_ok=True)
+        tmp = tempfile.TemporaryDirectory(dir=root)
+        self.addCleanup(tmp.cleanup)
+        self.out = pathlib.Path(tmp.name).resolve() / "00.json"
+        self.prompt = "Synthetic task 123"
+        self.args = c.options(
+            [
+                "--browser-pid",
+                "112",
+                "--window-id",
+                "343",
+                "--launcher-pid",
+                "114",
+                "--seconds",
+                "7",
+                "--bundle",
+                c.BUNDLE,
+                "--title",
+                c.TITLE,
+                "--out",
+                str(self.out),
+                "--prompt-sha256",
+                c.sha(self.prompt.encode()),
+            ]
+        )
+        self.chrome = f'''App=com.google.Chrome (pid 112)
+Window: "{c.TITLE}", App: Google Chrome.
+0 standard window {c.TITLE}
+ 1 container {c.TITLE}
+ 2 scroll area
+ 3 HTML content {c.TITLE}
+ 4 container, Text: {c.TITLE} 仿真时钟 29.8 s 当前件 待命 本件用时 0.0
+ 5 text 挑战码 {"a" * 32}'''
+        self.launcher = f"""App={c.BUNDLE} (pid 114)
+Window: "Skydive Launcher", App: Skydive.
+0 system dialog Skydive Launcher
+ 2 scroll area, Secondary Actions: scroll up, scroll down
+ 3 text entry area (settable) Instructions {self.prompt}, Placeholder: Control computer
+ 4 button Stop Skydive
+ 5 button Speak to Skydive
+ 6 text Control computer
+ 9 button Dismiss usage notice
+ 10 text Usage Weekly usage · 25%
+The focused UI element is 0 system dialog Skydive Launcher."""
+        self.tick = 0
+        self.calls = []
+        self.wid = 343
+
+    def fetch(self, cmd, timeout):
+        self.calls.append(cmd)
+        browser = "pid:112" in cmd
+        tree = self.chrome if browser else self.launcher
+        if self.tick >= 1:
+            if browser:
+                tree += "\n 8 text #9 0022abcd start done"
+                if self.tick >= 2:
+                    tree += "\n 20 text #11 2211abcd item_done done"
+            else:
+                tree = tree.replace(" " + self.prompt, "") + "\n 7 container Working"
+        return {
+            "snapshot": {"treeText": tree},
+            "screenshotStatus": {"metadata": {"windowId": self.wid if browser else 444}},
+            "screenshot": {"data": base64.b64encode(b"\xff\xd8\xffsynthetic\xff\xd9").decode()},
+        }
+
+    def collect(self):
+        def wait(seconds):
+            self.tick += seconds
+
+        return c.collect(self.args, self.fetch, lambda: self.tick, wait)
+
+    def test_two_windows(self):
+        self.collect()
+        raw = self.out.read_text()
+        self.assertNotIn(self.prompt, raw)
+        data = json.loads(raw)
+        self.assertEqual(data["input_sha256"], self.args.prompt_sha256)
+        self.assertEqual(len(data["receipts"]), 2)
+        self.assertEqual(len(data["events"]), 3)
+        for cmd in self.calls:
+            self.assertEqual(cmd[:6], [c.ORCA, "computer", "get-app-state", "--environment", "local", "--json"])
+            self.assertNotIn("--restore-window", cmd)
+            self.assertIn(cmd[7], ["pid:112", "pid:114"])
+            if cmd[7] == "pid:112":
+                self.assertEqual(cmd[8:10], ["--window-id", "343"])
+        with self.assertRaises(ValueError):
+            self.collect()
+
+    def test_stop_before_pixels(self):
+        for k, (attr, old, new) in enumerate(
+            [
+                ("launcher", self.prompt, "other"),
+                ("launcher", "container", "container"),
+                ("chrome", c.TITLE, "Inbox"),
+                ("chrome", "pid 112", "pid 113"),
+                ("launcher", c.BUNDLE, "other.bundle"),
+                ("chrome", "挑战码", "private"),
+                ("launcher", "button Stop Skydive", "text unrelated"),
+                ("chrome", "scroll area", "text unrelated"),
+            ]
+        ):
+            self.args.out = self.out.parent / f"bad{k}.json"
+            prev = getattr(self, attr)
+            setattr(self, attr, prev.replace(old, new) if old != new else prev + "\n 23 text unrelated")
+            with self.assertRaises(ValueError):
+                self.collect()
+            setattr(self, attr, prev)
+        self.assertTrue(all("--no-screenshot" in cmd for cmd in self.calls))
+
+    def test_reject_paths_and_changed_launcher_id(self):
+        with self.assertRaises(ValueError):
+            c.image_data({"screenshot": {"path": str(self.out)}})
+
+        def switch(cmd, timeout):
+            r = self.fetch(cmd, timeout)
+            if "pid:114" in cmd and "--no-screenshot" not in cmd:
+                r["screenshotStatus"]["metadata"]["windowId"] = 445
+            return r
+
+        with self.assertRaisesRegex(ValueError, "Launcher window changed"):
+            c.collect(self.args, switch)
+        self.assertFalse(self.out.exists())
+
+    def test_reject_suffix_collision(self):
+        def collide(cmd, timeout):
+            r = self.fetch(cmd, timeout)
+            tree = r["snapshot"]["treeText"]
+            r["snapshot"]["treeText"] = tree.replace("2211abcd", "0022abcd")
+            return r
+
+        with self.assertRaisesRegex(ValueError, "suffix collision"):
+            c.collect(self.args, collide, lambda: self.tick, lambda seconds: setattr(self, "tick", self.tick + seconds))
+        self.assertFalse(self.out.exists())
+
+    def test_window_and_symlink(self):
+        self.wid = 345
+        with self.assertRaises(ValueError):
+            self.collect()
+        self.assertEqual(len(self.calls), 1)
+        self.out.symlink_to(self.out.parent / "missing")
+        with self.assertRaises(ValueError):
+            self.collect()
+        self.assertEqual(len(self.calls), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
