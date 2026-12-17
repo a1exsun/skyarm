@@ -121,8 +121,8 @@ class PreviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 preview.incomplete(forbidden, public)
 
-    def test_both_interruptions_survive_rotation(self):
-        retained = [preview.INTERRUPTED, preview.HANDOFF_INTERRUPTED]
+    def test_fixed_archives_survive_rotation(self):
+        retained = [preview.INTERRUPTED, preview.HANDOFF_INTERRUPTED, preview.PANEL_INTERRUPTED, preview.REVIEWED]
         names = ["j02-handoff-interact-" + str(i) * 32 for i in range(6)]
 
         def read(parts, modified=False):
@@ -178,3 +178,12 @@ class PreviewTest(unittest.TestCase):
             label = preview.timeline([dict(event, reply=reply)], 0)[0][1]
             self.assertEqual("point_unconfirmed" in label, shown)
             self.assertNotIn("hidden", label)
+
+    def test_offline_support_needs_both_pins_and_exact_run(self):
+        controller = preview.FIXED[preview.REVIEWED]
+        report = preview.REVIEWED_REPORT
+        self.assertEqual(preview.offline_review(preview.REVIEWED, controller, report), {"offlineSupport": "B"})
+        self.assertEqual(preview.offline_review(preview.PANEL_INTERRUPTED, controller, report), {})
+        for first, second in (("0" * 64, report), (controller, "0" * 64)):
+            with self.assertRaises(ValueError):
+                preview.offline_review(preview.REVIEWED, first, second)

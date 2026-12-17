@@ -162,7 +162,12 @@ def canonical_hash(data):
 
 INTERRUPTED = "j02-compact-interact-925432a43e332a61d092c078a5c04ef4"
 HANDOFF_INTERRUPTED = "j02-handoff-interact-d62d60e1b6689e0d147bc277dd77d533"
+PANEL_INTERRUPTED = "j02-panel-interact-4ced6e8f4ddddb28782d52c52ac4d7f4"
+REVIEWED = "j02-panel-interact-eb07836111c155c522f770f914fba48f"
+REVIEWED_REPORT = "96ea866471af4283139c28de60efa27677e93ffeca0abf4add08c3afea060d78"
 FIXED = {
+    PANEL_INTERRUPTED: "6166072cc63d7af9bec6db64e6403cd9e24f8925fa183d536ab0f262be88ce9b",
+    REVIEWED: "970b9544f0616065ac6b425e5112cf3cf0c11fa7c441c8d3c6b1a103bff37de7",
     BASE: "db1b6f7eecd4770219b3b30741838739396c671bf7e754e797d0c052d8e47a20",
     HANDOFF_INTERRUPTED: "1cde547bd8d03c80cfad865147970b1c7154c189bfb163219afed61fed9db139",
     INTERRUPTED: "b583465bbbe7232b450a7993e9f77ae50a8cc55d07fee483fbf683461eddbc31",
@@ -297,6 +302,14 @@ def incomplete(result, extra, native=None, *, version=60):
     )
 
 
+def offline_review(name, controller_pin, report_pin):
+    # Only the two immutable hashes bind the static samples and support assessment.
+    if name != REVIEWED:
+        return {}
+    require(controller_pin == FIXED[REVIEWED] and report_pin == REVIEWED_REPORT)
+    return {"offlineSupport": "B"}
+
+
 def project(name):
     mode = "observe" if name == BASE else "interact"
     require(name == BASE or re.fullmatch(INTERACTION, name))
@@ -393,6 +406,7 @@ def project(name):
             pair.append(dict(image=picture(blob, pin), codes=codes))
         shots.append(dict(pair=pair, step=int(event["step"]), stage=STAGES[event["kind"]]))
     require(shots or (mode == "interact" and not result["complete"]))
+    extra.update(offline_review(name, pin, timing["report_sha256"]))
     origin = timing.get("epoch_ns") or timing["waiting_ns"]
     return dict(
         observe=mode == "observe",
@@ -424,8 +438,8 @@ def payload():
             sealed.append((read(("out", name, "controller.json"), modified=True), name))
         except (OSError, ValueError):
             continue
-    # Retain both pinned interruptions when the latest four trials rotate.
-    candidates = [n for n in (INTERRUPTED, HANDOFF_INTERRUPTED) if n in names]
+    # Retain the pinned archives when the latest four trials rotate.
+    candidates = [n for n in (INTERRUPTED, HANDOFF_INTERRUPTED, PANEL_INTERRUPTED, REVIEWED) if n in names]
     candidates.extend(n for _, n in sorted(entry for entry in sealed if entry[1] not in FIXED)[-4:])
     for name in candidates:
         try:
