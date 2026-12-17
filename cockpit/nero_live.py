@@ -7,7 +7,7 @@ import time
 
 import numpy as np
 
-from cockpit.nero_panel import Panel
+from cockpit.nero_panel import Panel, checked_pose
 
 ACTIONS = ("select", "clear", "confirm", "refresh", "pick_place", "estop")
 FAILURES = {
@@ -44,6 +44,72 @@ def unchanged(a, b):
     )
 
 
+def arrival_status(receipt):
+    value = receipt["status"]
+    return (
+        value
+        if value
+        in (
+            "stopped",
+            "lost",
+            "unstable",
+            "jump",
+            "timeout",
+            "manual",
+            "ambiguous",
+            "invalid",
+            "miss",
+            "overrun",
+            "untracked",
+            "waiting",
+            "tracking",
+            "braking",
+            "settling",
+            "occluded",
+        )
+        else "unknown"
+    )
+
+
+def return_evidence(view, watch, session, requested, initial, point, first):
+    """Validate the station's public watch report independently of its latched arrival decision."""
+    if (
+        type(watch) is not dict
+        or set(watch) != {"session", "step", "shot", "samples", "status", "reason", "lost_at", "returned_at", "opened"}
+        or requested is None
+        or watch["session"] != session
+        or watch["status"] != "review"
+        or watch["reason"] is not None
+        or watch["opened"] is not True
+        or arrival_status(view.receipt) != "lost"
+        or view.receipt["speed"] != 0
+        or not all(type(watch[k]) is int for k in ("step", "shot", "samples", "lost_at", "returned_at"))
+        or watch["shot"] != view.frame
+        or watch["samples"] < 16
+        or watch["step"] != requested + 5 * watch["samples"]
+        or not initial < watch["lost_at"] < watch["returned_at"] < requested
+        or watch["lost_at"] % 5
+        or watch["returned_at"] % 5
+        or abs(view.meta["geometry_t"] - watch["step"] * 0.002) > 1e-8
+    ):
+        return False
+    # The original arrival gate must stay lost. Run the independent visual check without authorizing a pick.
+    result = view.review(*view.arrays, view.receipt.copy(), click=point.copy())
+    if (
+        type(result) is not dict
+        or result.get("click") != point
+        or result.get("confirmed") is not False
+        or result.get("reasons") != ["arrival_unconfirmed"]
+    ):
+        return False
+    pose = checked_pose(result.get("pose"))
+    return (
+        not pose["reasons"]
+        and math.hypot(pose["x"] - first["x"], pose["y"] - first["y"]) <= 0.010
+        and all(abs(pose[k] - first[k]) <= 0.003 for k in ("length", "width", "height"))
+    )
+
+
 class LivePanel(Panel):
     """One in-flight action plus a preemptive stop. submit must be a nonblocking queue offer."""
 
@@ -58,6 +124,9 @@ class LivePanel(Panel):
         self.phase = "idle"
         self.proof = None
         self.ready = False
+        self.motion = None
+        self.request_step = None
+        self.return_invalid = False
         self.last_check = None
 
     def publish(self, *args, **kwargs):
@@ -80,6 +149,8 @@ class LivePanel(Panel):
             result=result,
             reason=reason,
             observed_frame=self.frame,
+            arrival=arrival_status(self.receipt),
+            motion=self.motion.copy() if self.motion else None,
             sha256=self.meta["sha256"],
             point=cmd["point"].copy()
             if cmd["action"] in ("select", "pick_place") and reason not in ("invalid", "stale", "interlock")
@@ -109,6 +180,8 @@ class LivePanel(Panel):
     def _enabled(self):
         if self.stopped:
             return [] if self.pending else ["estop"]
+        if self.motion is not None:
+            return ["estop"]
         actions = ["estop"]
         if not self.pending:
             actions += ["refresh", "select", "clear"]
@@ -137,6 +210,10 @@ class LivePanel(Panel):
                     stopped=self.stopped,
                     phase=self.phase,
                     check=self.last_check,
+                    motion=self.motion.copy() if self.motion else None,
+                    arrival=arrival_status(self.receipt),
+                    physical="unassessed",
+                    identity="unverified",
                 ),
             )
 
@@ -213,15 +290,40 @@ class LivePanel(Panel):
     def recheck(self, key, *args, continuous=False, **kwargs):
         return self._capture(key, False, continuous, args, kwargs)
 
-    def postcheck(self, key, *args, **kwargs):
-        return self._capture(key, True, False, args, kwargs)
+    def request_return(self, key, step):
+        """Station only, immediately after observing the first rest sample."""
+        with self.lock:
+            self._watch()
+            if self.stopped or not self._matches(key) or self.phase != "moving":
+                return False
+            if (
+                self.return_invalid
+                or self.request_step is not None
+                or type(step) is not int
+                or step % 5
+                or step <= self.initial_step
+            ):
+                self.return_invalid = True
+                self.motion["review"] = "manual"
+                return False
+            self.request_step = step
+            self.request_time = self.clock()
+            self.motion.update(review="sampling", request_step=step)
+            self.ack += 1
+            return True
 
-    def _capture(self, key, after, continuous, args, kwargs):
+    def postcheck(self, key, *args, watch=None, **kwargs):
+        return self._capture(key, True, False, args, kwargs, watch)
+
+    def _capture(self, key, after, continuous, args, kwargs, watch=None):
         with self.lock:
             self._watch()
             if self.stopped or not self._matches(key) or self.phase != ("moving" if after else "queued"):
                 return False
             cmd = self.pending
+            p02 = after and (self.request_step is not None or self.return_invalid or watch is not None)
+            if after:
+                self.motion.update(ended=True, review="manual" if p02 else "not_requested")
             self.phase = "checking"
             start = self.clock()
         # Never hold the stop/heartbeat lock during encoding or external vision calls.
@@ -239,7 +341,26 @@ class LivePanel(Panel):
                 or not callable(view.review)
             ):
                 raise ValueError("unpaired capture")
-            if cmd["action"] == "pick_place":
+            if p02:
+                try:
+                    reviewed = (
+                        not self.return_invalid
+                        and self.request_step is not None
+                        and view.captured >= self.request_time
+                        and self.receipt["target"] == view.receipt["target"]
+                        and return_evidence(
+                            view,
+                            watch,
+                            self.session,
+                            self.request_step,
+                            self.initial_step,
+                            cmd["point"],
+                            self.proof["pose"],
+                        )
+                    )
+                except (KeyError, TypeError, ValueError, RuntimeError):
+                    reviewed = False
+            elif cmd["action"] == "pick_place":
                 # Preserve the actual public single-gripper reply, including its confirmation.
                 review = view.review
                 evidence = None
@@ -279,7 +400,19 @@ class LivePanel(Panel):
             self.meta = dict(view.meta, session=self.session)
             self.invalidate()
             good = self.fresh() and self.meta["gate"] == "stopped"
-            if cmd["action"] == "pick_place":
+            if after:
+                self.motion.update(arrival=arrival_status(self.receipt), frame=self.frame)
+            if p02:
+                good = reviewed and self.fresh()
+                if good:
+                    self.motion.update(
+                        review="review_only",
+                        samples=watch["samples"],
+                        lost_at=watch["lost_at"],
+                        returned_at=watch["returned_at"],
+                        step=watch["step"],
+                    )
+            elif cmd["action"] == "pick_place":
                 good = good and (eligible(view.selection) if after else stable)
             self.last_check = dict(
                 id=key,
@@ -292,6 +425,8 @@ class LivePanel(Panel):
                 single=view.selection["single"] if view.selection else None,
             )
             self.phase = ("verified" if after or cmd["action"] == "refresh" else "ready") if good else "reselect"
+            if p02 and good:
+                self.phase = "review_only"
             if self.phase == "ready":
                 self.proof = json.loads(json.dumps(evidence, allow_nan=False))
             return bool(good)
@@ -310,6 +445,10 @@ class LivePanel(Panel):
                 return False
             if self.phase == "ready" and self.fresh():
                 self.started = self.clock()
+                self.initial_step = round(self.meta["geometry_t"] / 0.002)
+                self.motion = dict(
+                    id=key, ended=False, review="not_requested", arrival=arrival_status(self.receipt), frame=self.frame
+                )
                 self.phase = "moving"
             return self.phase == "moving"
 
@@ -319,7 +458,10 @@ class LivePanel(Panel):
             if not self._matches(key):
                 return False
             action = self.pending["action"]
-            if status == "done" and reason == "completed":
+            if status == "done" and reason == "reviewed":
+                if action != "pick_place" or self.phase != "review_only":
+                    return False
+            elif status == "done" and reason == "completed":
                 if action != "estop" and self.phase != "verified":
                     return False
             elif status not in ("failed", "rejected") or reason not in FAILURES:

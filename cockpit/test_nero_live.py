@@ -25,13 +25,14 @@ class Live(unittest.TestCase):
         self.p.publish(*args, **kwargs)
         self.p.state()
 
-    def inputs(self, n, shift=0.0, reasons=(), status="stopped", gap=0.0, color=0):
+    def inputs(self, n, shift=0.0, reasons=(), status="stopped", gap=0.0, color=0, step=None):
+        t = float(n) if step is None else (step + 1) * 0.002
         depth = np.full((800, 1280), 1.4, np.float32)
         depth[378:422, 618:662] = 1.34
         frame = dict(
             camera="feed_top",
             shot=n,
-            t=float(n),
+            t=t,
             gray=None,
             rgb=np.full((800, 1280, 3), color, np.uint8),
             depth=depth,
@@ -56,17 +57,17 @@ class Live(unittest.TestCase):
         distances = np.full((2, 231), -1.0)
         distances[:, 104:117] = 0.329 + gap
         gate = dict(status=status, speed=0.0, velocity=0.0, target=0.0, center=0.0, distances=distances)
-        header = dict(sha256=sha, shot=n, t=float(n), geometry_t=n - 0.002, receipt=gate)
+        header = dict(sha256=sha, shot=n, t=t, geometry_t=t - 0.002, receipt=gate)
 
         def select(rgb, d, f, point, receipt):
             self.assertEqual(point, self.click)
             return dict(click=point, pose=pose, reasons=[], confirmed=True)
 
         def review(rgb, d, f, receipt, click):
-            return dict(select(rgb, d, f, click, receipt), reasons=list(reasons))
+            return dict(select(rgb, d, f, click, receipt), reasons=list(reasons), confirmed=status == "stopped")
 
         return (raw, dict(sha256=sha, pose=pose)), dict(
-            trigger=n, t_sim=float(n), captured=self.now, header=header, select_ramp=select, review=review
+            trigger=n, t_sim=t, captured=self.now, header=header, select_ramp=select, review=review
         )
 
     def cmd(self, action, **changes):
@@ -96,6 +97,76 @@ class Live(unittest.TestCase):
         self.now += 0.1
         a, k = self.inputs(2, **changes)
         return self.p.recheck(key, *a, continuous=continuous, **k)
+
+    def returned(self, status="lost", request=True, changes=None, **sample):
+        key = self.queue_pick()
+        self.assertTrue(self.capture(key, step=1000))
+        self.assertTrue(self.p.allowed(key))
+        self.assertFalse(self.p.request_return("stale", 1500))
+        if request:
+            self.assertTrue(self.p.request_return(key, 1500))
+        self.now += 0.1
+        a, k = self.inputs(3, step=1580, status=status, **({"reasons": ["arrival_unconfirmed"]} | sample))
+        watch = dict(
+            session=self.p.session,
+            step=1580,
+            shot=3,
+            samples=16,
+            status="review",
+            reason=None,
+            lost_at=1100,
+            returned_at=1400,
+            opened=True,
+        )
+        return key, self.p.postcheck(key, *a, watch=watch | (changes or {}), **k)
+
+    def test_return_review_only(self):
+        key, reviewed = self.returned()
+        self.assertTrue(reviewed)
+        self.assertFalse(self.p.finish(key, "done", "completed"))
+        self.assertTrue(self.p.finish(key, "done", "reviewed"))
+        state = self.p.state()
+        live = state["live"]
+        self.assertEqual(state["gate"], "blocked")
+        self.assertEqual(live["motion"]["review"], "review_only")
+        self.assertTrue(live["motion"]["ended"])
+        self.assertEqual((live["arrival"], live["physical"], live["identity"]), ("lost", "unassessed", "unverified"))
+        self.assertEqual(live["enabled"], ["estop"])
+        for action in ("refresh", "select", "confirm", "pick_place"):
+            self.assertEqual(self.send(action)["reason"], "interlock")
+        self.assertFalse(self.p.allowed(key))
+
+    def test_return_rejected(self):
+        for case in (
+            dict(status="unstable"),
+            dict(status="jump"),
+            dict(status="stopped"),
+            dict(request=False),
+            dict(shift=0.011),
+            dict(reasons=["arrival_unconfirmed", "non_unique"]),
+            *(
+                dict(changes=c)
+                for c in (
+                    dict(session="stale"),
+                    dict(samples=15),
+                    dict(step=1575),
+                    dict(shot=2),
+                    dict(opened=False),
+                    dict(status="manual"),
+                    dict(lost_at=1450),
+                )
+            ),
+        ):
+            with self.subTest(case=case):
+                self.setUp()
+                key, reviewed = self.returned(**case)
+                self.assertFalse(reviewed)
+                self.assertFalse(self.p.finish(key, "done", "reviewed"))
+                self.assertTrue(self.p.finish(key, "failed", "review_rejected"))
+                live = self.p.state()["live"]
+                self.assertEqual(live["arrival"], case.get("status", "lost"))
+                self.assertEqual(live["motion"]["review"], "manual")
+                self.assertEqual(live["enabled"], ["estop"])
 
     def test_long_thought_fresh_execution_and_lost_return(self):
         for i in range(1, 9):
