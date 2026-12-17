@@ -33,6 +33,7 @@ STAGES = dict(
     terminal="结束",
 )
 REPLIES = dict(done="接受", queued="已排队", rejected="拒绝", duplicate="重复")
+STATUSES = dict(failed="未完成", rejected="已拒绝", estop="急停", done="流程完成")
 REASONS = dict(no_selection="未选取", completed="流程完成", stopped="已停止", timeout="超时")
 
 
@@ -45,7 +46,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def read(parts, pin=None):
+def read(parts, pin=None, *, modified=False):
     listing = parts == ("out",) or (len(parts) == 6 and parts[2:] == ("snapshot", "sim", "out", "nero_operator"))
     controller = (
         len(parts) == 3
@@ -66,6 +67,9 @@ def read(parts, pin=None):
             require(stat.S_ISDIR(info.st_mode))
             return os.listdir(fd)
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= 8_000_000)
+        if modified:
+            require(controller)
+            return info.st_mtime_ns
         blob = os.read(fd, info.st_size)
         require(len(blob) == info.st_size and (pin is None or digest(blob) == pin))
         return blob
@@ -174,7 +178,7 @@ def project(name):
             and len(report["exposures"]) == 3
         )
     else:
-        require(terminal["status"] == "failed")
+        require(terminal["status"] in ("failed", "estop", "rejected"))
     require(result["status"] == terminal["reason"])
     if mode == "observe":
         background = json.loads(read((*root, "background.json"), control["sha256"]["background.json"]))
@@ -215,7 +219,7 @@ def project(name):
         selected=lane((report["command"] or {}).get("lane")),
         actual=lane(terminal["actual_lane"]),
         verified=terminal["verified"] is True,
-        status=REASONS.get(terminal["reason"], "其他终态"),
+        status=REASONS.get(terminal["reason"], STATUSES[terminal["status"]]),
         rows=timeline(events, timing["epoch_ns"]),
         steps=int(report["steps"]),
     )
@@ -224,12 +228,17 @@ def project(name):
 def payload():
     runs = [project(BASE)]
     names = [n for n in read(("out",)) if re.fullmatch("j02-compact-interact-[0-9a-f]{32}", n)]
-    for name in sorted(names)[:4]:
-        if re.fullmatch("j02-compact-interact-[0-9a-f]{32}", name):
-            try:
-                runs.append(project(name))
-            except Exception:
-                continue  # Incomplete or invalid archives never become public.
+    sealed = []
+    for name in names:
+        try:
+            sealed.append((read(("out", name, "controller.json"), modified=True), name))
+        except (OSError, ValueError):
+            continue
+    for _, name in sorted(sealed)[-4:]:
+        try:
+            runs.append(project(name))
+        except Exception:
+            continue  # Incomplete or invalid archives never become public.
     return json.dumps(runs, ensure_ascii=False).encode()
 
 
