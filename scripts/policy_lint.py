@@ -68,7 +68,9 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 NERO = "research/nero_probe.py"
 BENCH = "research/bench173.py"
 FACES = "research/faces173.py"
-STOCK = {FACES, BENCH, NERO, "research/openarm_probe.py", "research/omy_probe.py"}
+B7 = "research/b7_static.py"
+STATIC_FK = {FACES, B7}
+STOCK = {*STATIC_FK, BENCH, NERO, "research/openarm_probe.py", "research/omy_probe.py"}
 REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
@@ -256,6 +258,7 @@ SIM_LIMITS = {
     VIS: {"numpy", "PIL"},
     SENSOR: {"numpy", "PIL"},
     **{path: {"mujoco", "numpy"} for path in STOCK},
+    B7: {"mujoco", "numpy", "scipy"},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
     DELTA: {"numpy", "mujoco"},
@@ -309,6 +312,15 @@ def env_of(path):
     if top in SIM_ENV or path in SIM_LIMITS:
         deps = tomllib.loads((ROOT / "sim/pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
         declared = _declared(re.split(r"[=<>!~\[; ]", d)[0] for d in deps)
+        if path == B7:
+            # Direct probe-only declaration must match the existing simulation lock.
+            req = ROOT / "research/b7-requirements.txt"
+            lock = ROOT / "sim/uv.lock"
+            if req.resolve() == req and req.is_file() and lock.resolve() == lock and lock.is_file():
+                packages = tomllib.loads(lock.read_text())["package"]
+                versions = [pkg["version"] for pkg in packages if pkg["name"] == "scipy"]
+                if versions == ["1.18.1"] and req.read_text().strip() == "scipy==1.18.1":
+                    declared.add("scipy")
         return "sim", declared & SIM_LIMITS[path] if path in SIM_LIMITS else declared
     if top in ("scripts", "research"):
         return "tools", set()  # python3 -I, stdlib only
@@ -724,6 +736,9 @@ class Visitor(ast.NodeVisitor):
             return
         if self.path in MESH_IMPORTS and top in {"subprocess", "ctypes", "os", "shutil", "pickle", "runpy", "socket"}:
             self.hit(node, "D2", "offline mesh reader may not launch programs or alter inputs")
+            return
+        if self.path == B7 and top == "scipy" and ast.unparse(node) != "from scipy.optimize import linprog":
+            self.hit(node, "D2", "only the offline static equilibrium LP is registered")
             return
         if self.path in STOCK and top not in (sys.stdlib_module_names | self.deps):
             self.hit(node, "D2", "stock model probe may not import project code")
@@ -1434,14 +1449,14 @@ def check_source(path, src):
             ):
                 v.hit(node, "B2", "unexpected mesh output path")
     fk = nero_private_lines(v, tree) if path == NERO else set()
-    if path == FACES:
+    if path in STATIC_FK:
         fk = face_private_lines(v, tree)
     pragmas, used, out = _pragmas(src), set(), set()
     for line, rule, msg, func in v.hits:
         p = pragmas.get(line)
-        if path in {NERO, FACES} and not (
+        if path in {NERO, *STATIC_FK} and not (
             line in fk
-            and func == ("fk" if path == FACES else "static_fk")
+            and func == ("fk" if path in STATIC_FK else "static_fk")
             and msg == "write to qpos"
             and p
             and p.group(2) == "private"
@@ -1454,7 +1469,7 @@ def check_source(path, src):
         )
         if (
             path not in MESH_IMPORTS
-            and (path not in SIM_LIMITS or path in {NERO, FACES} or fixture)
+            and (path not in SIM_LIMITS or path in {NERO, *STATIC_FK} or fixture)
             and p
             and p.group(1) == rule
         ):

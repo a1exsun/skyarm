@@ -238,6 +238,10 @@ class StockProbe(unittest.TestCase):
     return data
 """
         self.assertFalse(rules(pl.FACES, source))
+        self.assertFalse(rules(pl.B7, "from scipy.optimize import linprog\n" + source))
+        self.assertTrue(rules(pl.B7, "from scipy.integrate import solve_ivp"))
+        self.assertTrue(rules(pl.B7, "import sim.runtime"))
+        self.assertTrue(rules("sim/skills.py", "import research.b7_static"))
         for variant in (
             source.replace("m.MjData(model)", "live"),
             source.replace("= q  #", "= truth  #"),
@@ -246,6 +250,7 @@ class StockProbe(unittest.TestCase):
             source + "from mujoco import mj_step as step",
         ):
             self.assertTrue(rules(pl.FACES, variant), variant)
+            self.assertTrue(rules(pl.B7, variant), variant)
         self.assertTrue(rules("sim/skills.py", "import research.faces173"))
 
     def test_fixed_table(self):
