@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Full local gate, runnable on its own: no git hook, no global config, nothing under research/clones executed.
+# Local gate, runnable on its own: no git hook, no global config, nothing under research/clones executed.
 # Pinned tools, their caches, the MVP venv and every temp file stay inside the project root (.venv, .cache/).
+# Runs in bash: macOS, Linux or Git Bash on Windows.
 #
-# Usage: scripts/check.sh [--rev REV] [SECTION...]
-#   SECTION   py web sh policy html mvp research commits negatives   (default: all, in this order)
-#   --rev REV check the committed snapshot REV, exported to .cache/snapshot/<sha>, instead of the working tree.
-#             The working tree also holds other people's uncommitted work; this separates the two results.
+# Usage: scripts/check.sh [--rev REV] [static | full | SECTION...]
+#   static (default) py web sh text policy html research commits negatives. Linters and pure unit tests only: never
+#                    starts a simulation, replay, Blender, demo.py or a server. This is the entry for the Mac.
+#   full             static, then mvp (demo.py regression) and tests (every module's own suite). PC only.
+#                    A suite whose runtime is missing is reported UNTESTED and the gate ends "incomplete", exit 3.
+#   --rev REV        check the committed snapshot REV, exported to .cache/snapshot/<sha>, not the working tree,
+#                    which also holds other people's uncommitted work; this separates the two results.
 #   COMMITLINT_FROM  first commit to lint (default 55b6d55, the MVP tip; its own pre-convention commits are skipped)
+#   SKYARM_TRACE_SHA demo trace.json pin for this platform (default: the macOS arm64 pin; elsewhere UNTESTED)
+#   BLENDER          Blender executable for render/test_render.py (unset: UNTESTED)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 cache=${SKYARM_CACHE:-$PWD/.cache}
@@ -33,8 +39,15 @@ HTMLVALIDATE=(npx --yes html-validate@11.29.0)
 SHELLCHECK=(uvx --from shellcheck-py==0.12.0.1 shellcheck)
 SHFMT=(uvx --from shfmt-py==4.3.0 shfmt -i 2 -ci)
 COMMITLINT=(npx --yes -p @commitlint/cli@21.3.0 -p @commitlint/config-conventional@21.3.0 commitlint)
-TRACE_SHA=2fe6063b522e412b73d482e4cb143da9032144385c5f23f28c70faeb7fec26ea # demo trace.json, README; macOS arm64
+MAC_TRACE_SHA=2fe6063b522e412b73d482e4cb143da9032144385c5f23f28c70faeb7fec26ea # demo trace.json, README
 venv=${SKYARM_VENV:-$PWD/.venv}
+if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi # Windows has only python
+UNTESTED=$TMPDIR/untested.$$
+: >"$UNTESTED"
+trap 'rm -f "$UNTESTED"' EXIT
+untested() { echo "UNTESTED: $*" | tee -a "$UNTESTED" >&2; }
+# A venv's interpreter: bin/python on macOS and Linux, Scripts/python.exe on Windows.
+vpy() { if [ -x "$1/bin/python" ]; then echo "$1/bin/python"; else echo "$1/Scripts/python.exe"; fi; }
 
 # Tracked plus untracked-but-not-ignored files that exist, so parallel uncommitted work is checked too.
 files() { git ls-files --cached --others --exclude-standard -- "$@" | while IFS= read -r f; do [ -e "$f" ] && echo "$f"; done; }
@@ -52,7 +65,8 @@ py() {
   "${RUFF[@]}" format --check --force-exclude .
   # Coverage: every first-party Python file must be one ruff actually checks (no exclusion may hide one).
   local missed
-  missed=$(comm -23 <(files '*.py' | sort) <("${RUFF[@]}" check --show-files --force-exclude . | sed "s|^$PWD/||" | sort))
+  missed=$(comm -23 <(files '*.py' | sort) <("${RUFF[@]}" check --show-files --force-exclude . |
+    "$PY" -I -c 'import os, sys; [print(os.path.relpath(p.strip()).replace(os.sep, "/")) for p in sys.stdin]' | sort))
   if [ -n "$missed" ]; then echo "ruff skips first-party files: $missed" >&2 && return 1; fi
 }
 
@@ -67,54 +81,97 @@ web() {
   if [ -n "$ungated" ]; then echo "no gate for: $ungated" >&2 && return 1; fi
 }
 
+text() {
+  # .gitattributes turns off end-of-line conversion so hashed evidence checks out byte-identical under any
+  # core.autocrlf; LF in every text file is enforced here instead.
+  [ "$(git check-attr text -- results/index.html)" = "results/index.html: text: unset" ] ||
+    { echo ".gitattributes must keep '* -text'" >&2 && return 1; }
+  local bad
+  bad=$(git ls-files --eol --cached --others --exclude-standard | awk '$1 ~ /crlf|mixed/ || $2 ~ /crlf|mixed/' | cut -f2)
+  if [ -n "$bad" ]; then echo "CR line endings in: $bad" >&2 && return 1; fi
+}
+
 sh() {
   on_files "${SHELLCHECK[@]}" -- '*.sh'
   on_files "${SHFMT[@]}" -d -- '*.sh'
 }
 
 policy() {
-  python3 -I scripts/test_policy_lint.py
-  on_files python3 -I scripts/policy_lint.py -- '*.py' '*.xml'
+  "$PY" -I scripts/test_policy_lint.py
+  on_files "$PY" -I scripts/policy_lint.py -- '*.py' '*.xml'
   # B8 on any batch directory visible to git; batches under ignored out/ dirs are checked with --batch by hand.
   local f
   files '*events.jsonl' | while IFS= read -r f; do
-    python3 -I scripts/policy_lint.py --batch "$(dirname "$f")"
+    "$PY" -I scripts/policy_lint.py --batch "$(dirname "$f")"
   done
 }
 
 html() {
   shasum -a 256 -c --quiet scripts/evidence.sha256
-  python3 -I scripts/check_html.py results/index.html --metrics results/metrics.json
-  python3 -I scripts/test_check_html.py
+  "$PY" -I scripts/check_html.py results/index.html --metrics results/metrics.json
+  "$PY" -I scripts/test_check_html.py
 }
 
 mvp() {
-  if [ ! -x "$venv/bin/python" ]; then
+  local vp i run=$TMPDIR/mvp.$$
+  vp=$(vpy "$venv")
+  if [ ! -x "$vp" ]; then
     uv venv -q "$venv" --python 3.12
-    uv pip install -q --python "$venv/bin/python" -r requirements.txt
+    vp=$(vpy "$venv")
+    uv pip install -q --python "$vp" -r requirements.txt
   fi
-  "$venv/bin/python" -I -m unittest -q
-  local run=$TMPDIR/mvp.$$ i
+  "$vp" -I -m unittest -q
   rm -rf "$run"
   for i in 1 2; do
     mkdir -p "$run/$i"
-    (cd "$run/$i" && "$venv/bin/python" -s -E "$OLDPWD/demo.py" >/dev/null)
+    (cd "$run/$i" && "$vp" -s -E "$OLDPWD/demo.py" >/dev/null)
   done
   cmp "$run/1/out/baseline/index.html" "$run/2/out/baseline/index.html"
   cmp "$run/1/out/baseline/trace.json" "$run/2/out/baseline/trace.json"
-  echo "$TRACE_SHA  $run/1/out/baseline/trace.json" | shasum -a 256 -c --quiet
-  python3 -I scripts/check_html.py "$run/1/out/baseline/index.html" --trace "$run/1/out/baseline/trace.json"
-  "$venv/bin/python" -s -E -c 'import benchmark, sys, vision
+  local pin=${SKYARM_TRACE_SHA:-}
+  if [ -z "$pin" ] && [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then pin=$MAC_TRACE_SHA; fi
+  if [ -n "$pin" ]; then
+    echo "$pin  $run/1/out/baseline/trace.json" | shasum -a 256 -c --quiet
+  else
+    untested "demo trace.json hash: PNG bytes differ by platform; set SKYARM_TRACE_SHA to this platform's baseline"
+  fi
+  "$PY" -I scripts/check_html.py "$run/1/out/baseline/index.html" --trace "$run/1/out/baseline/trace.json"
+  "$vp" -s -E -c 'import benchmark, sys, vision
 d, r = benchmark.evaluate(vision.baseline)
 open(sys.argv[1], "w").write(benchmark.replay(d, {"baseline": r, "qwen": r}))' "$run/replay.html" >/dev/null
-  python3 -I scripts/check_html.py "$run/replay.html"
+  "$PY" -I scripts/check_html.py "$run/replay.html"
   "${HTMLVALIDATE[@]}" "$run/1/out/baseline/index.html" "$run/replay.html"
   rm -rf "$run"
 }
 
+# Every module's own suite, in the sim environment, from the repo root so both flat and package imports resolve.
+tests() {
+  local sp d fail=0
+  sp=$(vpy sim/.venv)
+  if [ ! -x "$sp" ]; then
+    untested "sim perception telemetry cockpit evaluation suites: no sim/.venv (cd sim && uv sync)"
+  else
+    for d in sim perception telemetry cockpit evaluation; do
+      if [ -z "$(files "$d/test*.py")" ]; then untested "$d: no test*.py" && continue; fi
+      echo "-- $d"
+      # SKYARM_RUN_SIM=1 opts into suites that start physics; any test still skipped is reported, never passed.
+      SKYARM_RUN_SIM=1 "$sp" -E -m unittest discover -s "$d" -t "$d" 2>&1 | tee "$TMPDIR/tests.$$" || fail=1
+      if grep -q 'skipped=' "$TMPDIR/tests.$$"; then untested "$d: $(grep -o 'skipped=[0-9]*' "$TMPDIR/tests.$$")"; fi
+    done
+  fi
+  if [ -z "$(files 'render/test*.py')" ]; then
+    untested "render: no test*.py"
+  elif [ -z "${BLENDER:-}" ]; then
+    untested "render: set BLENDER to the Blender 5.3 executable"
+  else
+    "$BLENDER" --background --factory-startup --python-exit-code 1 --python render/test_render.py || fail=1
+  fi
+  return "$fail"
+}
+
 research() {
-  python3 -I research/test_check_clones.py
-  if [ -d research/clones ]; then python3 -I research/check_clones.py; fi
+  "$PY" -I research/test_check_clones.py
+  if [ -d research/clones ]; then "$PY" -I research/check_clones.py; fi
 }
 
 commits() {
@@ -159,14 +216,23 @@ negatives() {
   expect_fail "${SHELLCHECK[@]}" "$tmp/bad_lint.sh"
   printf '#!/usr/bin/env bash\nif true;then\necho x\nfi\n' >"$tmp/bad_style.sh"
   expect_fail "${SHFMT[@]}" -d "$tmp/bad_style.sh"
+  mkdir -p "$tmp/eol" && git -C "$tmp/eol" init -q && cp .gitattributes "$tmp/eol/"
+  printf 'x = 1\r\n' >"$tmp/eol/crlf.py"
+  # shellcheck disable=SC2329 # invoked through expect_fail
+  in_eol() { (cd "$tmp/eol" && text); }
+  expect_fail in_eol
   sed 's/^./0/' scripts/evidence.sha256 >"$tmp/evidence.sha256"
   expect_fail shasum -a 256 -c "$tmp/evidence.sha256"
   rm -rf "$tmp"
   return "$fail"
 }
 
-all=(py web sh policy html mvp research commits negatives)
-[ $# -gt 0 ] || set -- "${all[@]}"
+static=(py web sh text policy html research commits negatives)
+all=("${static[@]}" mvp tests)
+case "${1:-static}" in
+  static) set -- "${static[@]}" ;;
+  full) set -- "${all[@]}" ;;
+esac
 for s in "$@"; do
   case " ${all[*]} " in *" $s "*) ;; *) echo "unknown section $s; use: ${all[*]}" >&2 && exit 2 ;; esac
 done
@@ -180,4 +246,9 @@ for s in "$@"; do
   if [ $rc -ne 0 ]; then failed+=("$s") && echo "== $s: FAILED" >&2; fi
 done
 if [ ${#failed[@]} -gt 0 ]; then echo "gate: FAILED (${failed[*]})" >&2 && exit 1; fi
+if [ -s "$UNTESTED" ]; then
+  echo "gate: incomplete, passed sections ran but these were not tested:" >&2
+  cat "$UNTESTED" >&2
+  exit 3
+fi
 echo "gate: ok ($*)"

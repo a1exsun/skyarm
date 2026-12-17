@@ -1,0 +1,4 @@
+# Bytes in, bytes out: no end-of-line conversion for any file, whatever core.autocrlf says, so hash-pinned evidence
+# (results/, *.sha256, telemetry samples and their event hash chains) checks out byte-identical on Windows.
+# Text files must still use LF: scripts/check.sh (section text) rejects CR line endings.
+* -text

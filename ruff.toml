@@ -8,3 +8,6 @@ extend-exclude = [
 
 [lint]
 select = ["E", "F", "W", "I", "B", "UP"]
+
+[format]
+line-ending = "lf"
