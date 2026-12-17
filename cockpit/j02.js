@@ -330,7 +330,6 @@ async function poll(planned = now()) {
     terminal = s.terminal;
     rules = s.rules;
     if (s.intent_frame && !last?.intent_frame) expires = start + 180000;
-    if (!s.intent_open) expires = 0;
     last = s;
     el("result").textContent = outcome(terminal);
     if (terminal || chain?.ack !== s.ack || chain?.frame !== s.frame) chain = null;
