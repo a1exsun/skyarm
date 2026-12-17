@@ -7,7 +7,9 @@
   struct Offscreen {
     static func main() {
       guard #available(macOS 27.0, *) else { exit(10) }
-      guard CommandLine.arguments.count == 2, let panel = Panel(CommandLine.arguments[1])
+      let args = CommandLine.arguments
+      let review = args.count == 3 && args.last == "--observe"
+      guard args.count == 2 || review, let panel = Panel(args[1])
       else { exit(2) }
       let app = NSApplication.shared
       let initial = app.activationPolicy()
@@ -21,28 +23,38 @@
       browser.open(frame: frame) { view in
         guard app.activationPolicy() == .prohibited, view.window == nil else { exit(5) }
         browser.finished = {
-          DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            guard app.activationPolicy() == .prohibited, view.window == nil,
-              view.bounds.size == frame.size
-            else { exit(5) }
-            let options = WKSnapshotConfiguration()
-            options.afterScreenUpdates = false
-            view.takeSnapshot(with: options) { image, error in
-              guard error == nil, let data = image?.tiffRepresentation,
-                let bitmap = NSBitmapImageRep(data: data),
-                let png = bitmap.representation(using: .png, properties: [:])
-              else { exit(6) }
-              do {
-                let file = URL(fileURLWithPath: "out/panel-\(UUID().uuidString).png")
-                try png.write(to: file, options: .withoutOverwriting)
-                print(file.lastPathComponent)
-                exit(0)
-              } catch { exit(7) }
+          let start = DispatchTime.now()
+          let times = review ? [1000, 3300, 3670, 4100, 5500, 15500, 21000] : [3000]
+          @MainActor func capture(_ index: Int) {
+            DispatchQueue.main.asyncAfter(deadline: start + .milliseconds(times[index])) {
+              guard app.activationPolicy() == .prohibited, view.window == nil,
+                view.bounds.size == frame.size
+              else { exit(5) }
+              let options = WKSnapshotConfiguration()
+              options.afterScreenUpdates = false
+              view.takeSnapshot(with: options) { image, error in
+                guard error == nil, let data = image?.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: data),
+                  let png = bitmap.representation(using: .png, properties: [:])
+                else { exit(6) }
+                do {
+                  let file = URL(fileURLWithPath: "out/panel-\(UUID().uuidString).png")
+                  try png.write(to: file, options: .withoutOverwriting)
+                  if review {
+                    print(index, DispatchTime.now().uptimeNanoseconds, file.lastPathComponent)
+                  } else {
+                    print(file.lastPathComponent)
+                  }
+                  if index + 1 == times.count { exit(0) }
+                  capture(index + 1)
+                } catch { exit(7) }
+              }
             }
           }
+          capture(0)
         }
       }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 15) { exit(8) }
+      DispatchQueue.main.asyncAfter(deadline: .now() + (review ? 35 : 15)) { exit(8) }
       withExtendedLifetime(browser) { RunLoop.main.run() }
       exit(9)
     }
