@@ -388,3 +388,33 @@ if hashlib.sha256(raw).hexdigest() != "5fae3298d57c87a72fb8cc9c7163f1a930817a8a8
 print(click_audit.compare_nero(json.loads(raw)))
 PY
 ```
+
+### 前台单件封存后的只读复核
+
+对应 [前台监督协议](../runner/FOREGROUND.md)。仅在退场完成后使用本次获准的专用合成工位目录名。以下命令在仓库根目录执行，将占位的 32 位小写十六进制串换成监督器报告的实际目录后缀。它不枚举其他目录，也不读取截图、标准错误、控制管道、输入文字或个人应用数据。
+
+```sh
+nice -n 19 python3 -IB - 'foreground-<替换为本次目录后缀>' <<'PY'
+import json, re, sys
+from pathlib import Path
+sys.path.insert(0, "evaluation")
+import click_audit as audit
+
+if not re.fullmatch(r"foreground-[0-9a-f]{32}", sys.argv[1]):
+    raise SystemExit("invalid archive name")
+root = Path.cwd() / "runner/out" / sys.argv[1]
+raw = {}
+for name in audit.FOREGROUND_FILES:
+    path = root / name
+    if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+        raise SystemExit("missing or redirected evidence")
+    raw[name] = path.read_bytes()
+print(json.dumps(audit.compare_foreground(raw), sort_keys=True))
+PY
+```
+
+`compare_foreground` 仅接收七份原始字节。输入为 registration.json、binding.json、snapshot/page.sha256、native.json、snapshot/runner/out/session/report.json、result.json 和 release.json。result 的 evidence 只覆盖 binding、native 和工位报告，按原字节核对，保留换行和空格。登记对象另按规范 JSON 摘要核对。工位会话用原文 ASCII 哈希一次，snapshot/page.sha256 恰为 64 个摘要字符，无换行。仅给 `compare_nero` 传摘要无法检查绑定时间。
+
+监督器先封存绑定再启动专窗。核对要求端口就绪后、首次左键按下及 online 确认前已登记 bound_ns，使用同域 CLOCK_UPTIME_RAW。online 是轮询确认时刻，不能当作按下时刻。缺阶段、拒绝无回执、丢失异步终态、接管、未确认退场或草率标为 reviewed 均保留缺口。带完整回执的拒绝与无动作分别计数，paired 包含这些请求，不表示机械动作成功。无操作不产生配对。命令退出码仅反映读取与运行情况，须看输出 issue。所有结果均为 unverified、incomplete、score=false。
+
+档案不含启用与退场令牌，不能离线证实令牌唯一、操作者身份或确已停止外部应用。注册和结果同机可重写，bound_ns 只能核对文件内时序。该命令不重算整套源码资产，也不替代门禁。任何缺件保留原状，禁止补登或以其他批次替代。
