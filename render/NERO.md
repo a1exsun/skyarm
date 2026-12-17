@@ -230,3 +230,88 @@ t01 两幅与旧帧的源摘要、源步、时刻、带程、力值、叠字相�
 skyarm_blender render/nero_scene.py -- h03_repeat h03
 skyarm_blender render/nero_scene.py -- t01_repeat reframe
 ```
+
+## t01 与 H03 双段开发片
+
+[成片](out/duet.mp4) · [解码拼图](out/duet_review.jpg) · [逐帧索引](out/duet_index.json)
+· [遮挡采样](out/h03_occlusion.json) · [H03 时间表](out/h03_clock.json)
+
+两段是独立的开发失败记录，第 267 帧切换包并从仿真零时重启。全片零基编号，
+1600×900、24 fps。t01 第 0–266 帧按原 4× 时码，仅重拍开场和退臂共 60 帧，
+其余 207 帧沿用原标注 JPG。滑移峰值 4.40 mm，带面承重后指端仍有残余力。
+H03 第 267–482 帧保留完整持握位移及转角超线。两段均只取实录步，常速段按
+4× 的理想时刻取最近 2 ms 步，末帧分别见各自索引，不外推末步。无新增面单。
+
+### 如何判断翻面
+
+用封存姿态和原厂可视三角面，在以箱体为中心的 160 mm 正交窗口做 128×128
+深度比较。取 11500 至 12875 步每 125 步一次，另加 12263 和 12999。
+以箱体投影内有效格点为分母，按 14 个时刻等权求均值。仅计算机械臂遮挡，
+包含腕指在内的总遮挡率，旧近景为 40.52%，反侧正视为 20.00%，
+反侧斜视为 9.72%。右腕和两指单独占比分别为 38.97%、5.35%、7.59%。
+选反侧斜视以看到更多箱面。交接沿用原近景，右臂独持后用 18 帧过渡至
+(1, 0.53, 0.4) 视向偏移，再收紧观察翻转。遮挡率为定点估计，不能保证每帧无遮挡。
+
+原底面法向由箱体局部 −Z 旋至世界坐标。画面给出与世界 +Z 的夹角。
+第 11542 步进入朝上半球，12263 步首次进入 5°，13884 步又退出。
+第 436–459 帧逐步展示 14083–14106，0.048×，每帧恰好前进 2 ms。
+第 443 帧原底偏差 5.077°，带面支撑为零。第 444 帧对应 14091 步、28.182 s，
+回落首次承重 3.169 N，随后支撑间歇。第 447 帧才重新进入 5°，最终靠带放平。
+不能以空中短暂达角判为完成。第 460 帧从 14107 步恢复 4×，最后取 15940 步。
+
+### 复查与复现
+
+沿用 README 的低优先级离屏函数和本节上方的 t01 原帧目录。输出目录须全新。
+如无归档原帧，先用上文命令生成 t01 全八批，再替换第 0 和 6 批。
+逐批核对 index.json 的 report、hashes、images 及原始 PNG 与标注 JPG，
+按批次和帧号排序。清单路径相对 render/out，每行仅为 file 和一条 JPG 路径。
+
+```sh
+nice -n 19 sim/.venv/bin/python -IB render/nero_raw.py occlusion
+nice -n 19 sim/.venv/bin/python -IB render/nero_raw.py hfilm
+for j in 0 6; do
+  skyarm_blender render/nero_scene.py -- "repeat_film$j" film "$j" || break
+done
+for j in 0 1 2 3 4 5 6 7; do
+  skyarm_blender render/nero_scene.py -- "repeat_hfilm$j" hfilm "$j" || break
+done
+```
+
+用现有帧重新编码到新文件，复查解码帧摘要、PTS 与时长。复现新批次时将
+duet_film、duet_hfilm 改为上文的 repeat_film、repeat_hfilm，按新名称另存清单。
+
+```sh
+(
+  set -eC
+  cd render/out
+  for d in duet_film0 t01_f1 t01_f2 t01_f3 t01_f4 t01_f5 duet_film6 t01_f7 duet_hfilm[0-7]; do
+    printf 'file %s\n' "$d"/frame_[0-9][0-9][0-9][0-9].jpg
+  done > repeat.ffconcat
+  test "$(wc -l < repeat.ffconcat)" -eq 483
+  nice -n 19 ffmpeg -v error -n -threads 1 -filter_threads 1 -r 24 -f concat -safe 1 \
+    -i repeat.ffconcat -an -c:v libx264 -threads 2 -crf 15 -pix_fmt yuv420p \
+    -movflags +faststart repeat.mp4
+)
+nice -n 19 sim/.venv/bin/python -IB - <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, "render")
+import verify_film
+print(verify_film.media(Path("render/out/repeat.mp4"), 483, (1600, 900)))
+PY
+```
+
+### 本机核片结果
+
+十批串行离屏新增 276 帧，约 7 分钟，合并、编码和复核约 15 秒。
+[编码清单](out/duet.ffconcat) 对应 483 帧，H.264、24 fps、20.125 秒，约 9.1 MiB。
+MP4 SHA-256 为 `1edb5e1dc7151c0cc2f1ac1927a543a04e5d310048db51001ac85a678032ae94`。
+
+- 逐批对照封存报告摘要和源文件哈希，再逐帧对照重建时间表、时钟、倍率、失败文字，
+  慢放另查步号与竖力文字。世界顶点分量误差最大 0.132 µm 以内。
+- 无字 PNG、带字 JPG、H.264 解码帧三组各 483 个不同摘要。PTS 全部等于帧号除以 24。
+  以 320×180 灰度对照每帧 JPG 与解码图，平均绝对差均值 0.115，最大 0.228（8 位）。
+  去掉上下各 21 行后相邻帧均有差异，最小仅 0.00256，微小变化也可能来自压缩或采样。
+- 拼图含 266→267 换包、443→444 首次承重边界。反侧能看清翻转轮廓，
+  已撤开的左指仍有局部投影重叠。14094 步原底误差约 4.99525°，画面四舍五入为
+  5.00°。判定接触与角度用未舍入数据，详见[独立复核](../validation/nero/H03.md)。
