@@ -391,6 +391,7 @@ REQUIRED = {
         "test_mixed.Audit.test_false_arrival",
     ),
     "render": (
+        "test_nero_raw.TestNeroRaw.test_review",
         "test_nero_raw.TestNeroRaw.test_follow",
         "test_nero_raw.TestNeroRaw.test_contact_detail",
         "test_nero_raw.TestNeroRaw.test_depth",
