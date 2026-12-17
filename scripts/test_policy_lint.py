@@ -296,6 +296,33 @@ class CellIsolation(unittest.TestCase):
                 self.assertIn(("B2", "preserve the original compilation signature"), rules(path, src))
             self.assertFalse(rules(path, "same = model.signature == original"))
 
+    def test_preview_isolation(self):
+        self.assertFalse(rules(pl.PREVIEW, "HTTPServer(('127.0.0.1', 18762), Handler)"))
+        for src in (
+            "HTTPServer(('0.0.0.0', 18762), Handler)",
+            "HTTPServer(('127.0.0.1', 0), Handler)",
+            "from http.client import HTTPConnection",
+            "from http.server import SimpleHTTPRequestHandler",
+            "import os as other",
+            "os.system(cmd)",
+            "os.open(name, os.O_WRONLY)",
+            "os.open(part, os.O_RDONLY | os.O_NONBLOCK, dir_fd=fd)",
+            "os.open(part, 1, dir_fd=fd)",
+            "opener = os.open",
+            "os.listdir(path)",
+            "path.write_bytes(blob)",
+            "path.read_bytes()",
+            "from runner import j02_station",
+            "from cockpit import j02_gateway",
+            "import mujoco",
+            "import subprocess",
+            "import socket",
+            "x = data.qpos",
+        ):
+            self.assertTrue(rules(pl.PREVIEW, src), src)
+        self.assertTrue(rules(pl.PREVIEW_TEST, "j02_preview.main()"))
+        self.assertTrue(rules(pl.J02_STATION, "from runner import j02_preview"))
+
     def test_static_pipe(self):
         for src in (
             "nero_printed_trial.build(1)",

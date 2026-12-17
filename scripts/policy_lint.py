@@ -292,6 +292,8 @@ SCRIPT_INTENT = "cockpit/j02_policy.py"
 SCRIPT_INTENT_CASE = "cockpit/test_j02_policy.py"
 SHUTTLE = "sim/feed_shuttle.py"
 SHUTTLE_TEST = "sim/test_feed_shuttle.py"
+PREVIEW = "runner/j02_preview.py"
+PREVIEW_TEST = "runner/test_j02_preview.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -592,6 +594,8 @@ ROLES = [
     (SCRIPT_INTENT_CASE, "audit"),
     (SHUTTLE, "policy"),
     (SHUTTLE_TEST, "audit"),
+    (PREVIEW, "policy"),
+    (PREVIEW_TEST, "policy"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -886,6 +890,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    PREVIEW_TEST: {"unittest", "runner"},
+    PREVIEW: {"base64", "hashlib", "io", "json", "os", "re", "stat", "struct", "zipfile", "zlib", "http", "pathlib"},
     SHUTTLE_TEST: {"math", "dataclasses", "unittest", "sim"},
     SHUTTLE: {"math", "dataclasses"},
     SCRIPT_INTENT_CASE: {"unittest", "numpy", "cockpit"},
@@ -1134,6 +1140,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    PREVIEW_TEST: {PREVIEW},
+    PREVIEW: set(),
     SHUTTLE_TEST: {SHUTTLE},
     SHUTTLE: set(),
     SCRIPT_INTENT_CASE: {SCRIPT_INTENT},
@@ -1462,6 +1470,8 @@ OFFLINE_IMPORTS = {
 }
 SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
+    PREVIEW: set(),
+    PREVIEW_TEST: set(),
     PICK_AUDIT: {"numpy", "zxingcpp"},
     CLICK: set(),
     CLICK_TEST: set(),
@@ -3789,6 +3799,65 @@ def arm_checks(v, tree):
     return exceptions
 
 
+def preview_checks(v, tree):
+    """The preview reads archived public bytes. Its test must never start a listener."""
+    allowed_os = {
+        "os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)",
+        "os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)",
+        "os.read(fd, info.st_size)",
+        "os.fstat(fd)",
+        "os.close(fd)",
+        "os.listdir(fd)",
+    }
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    for node, parent in parents.items():
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                root = (getattr(node, "module", None) or alias.name).split(".")[0]
+                if root in {"http", "os"} and ast.unparse(node) not in {
+                    "import os",
+                    "from http.server import BaseHTTPRequestHandler, HTTPServer",
+                }:
+                    v.hit(node, "D2", "preview only uses the fixed HTTP handler and read-only descriptors")
+        if isinstance(node, ast.Name) and node.id == "os":
+            if isinstance(parent, ast.Attribute) and parent.attr.startswith("O_") and isinstance(parent.ctx, ast.Load):
+                continue
+            call = parents.get(parent)
+            if not isinstance(call, ast.Call) or call.func is not parent or ast.unparse(call) not in allowed_os:
+                v.hit(node, "D2", "preview requires read-only no-follow descriptors")
+        if isinstance(node, ast.Name) and node.id == "HTTPServer":
+            if (
+                v.path != PREVIEW
+                or not isinstance(parent, ast.Call)
+                or ast.unparse(parent) != "HTTPServer(('127.0.0.1', 18762), Handler)"
+            ):
+                v.hit(node, "D2", "preview requires the dedicated loopback endpoint")
+        if isinstance(node, ast.Call):
+            name = ast.unparse(node.func).split(".")[-1]
+            if name in {
+                "write_bytes",
+                "write_text",
+                "unlink",
+                "rename",
+                "mkdir",
+                "rmdir",
+                "touch",
+                "chmod",
+                "symlink_to",
+                "hardlink_to",
+                "extract",
+                "extractall",
+                "read_bytes",
+                "read_text",
+                "exec",
+                "eval",
+                "__import__",
+            } or (name == "open" and ast.unparse(node.func) != "os.open"):
+                v.hit(node, "D2", "preview reads only through reviewed file descriptors")
+            if v.path == PREVIEW_TEST and name in {"main", "serve_forever", "serve", "HTTPServer"}:
+                v.hit(node, "D2", "preview tests cannot start a server")
+
+
 def check_source(path, src):
     """Return sorted (line, rule, message) violations for one repo-relative file."""
     path = posixpath.normpath(path.replace("\\", "/"))  # Windows callers may pass sim\\runtime.py
@@ -3803,6 +3872,8 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
+    if path in {PREVIEW, PREVIEW_TEST}:
+        preview_checks(v, tree)
     if path in {
         H06,
         H06_STATIC,
