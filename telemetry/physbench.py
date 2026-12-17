@@ -68,7 +68,8 @@ def category(field: str) -> str:
     return next((c for c, rx in CATEGORIES if rx.search(field)), "other")
 
 
-NOT_PHYSICS = {"opt", "vis", "stat", "paths", "npaths"}  # visual settings and the asset file-path strings
+# visual settings, asset file paths, and the compile signature, which MJB does not store (loads as 0)
+NOT_PHYSICS = {"opt", "vis", "stat", "paths", "npaths", "signature"}
 
 
 def model_fields(m) -> dict:
@@ -244,7 +245,28 @@ def _compile_xml(xml: str, assets: dict):
 
 
 # ---- strict check -------------------------------------------------------------------------------------------------
-def strict_verify(package, reference: Reference, allow=()) -> dict:
+def strict_verify(package, reference: Reference, allow=(), frozen_commit=None) -> dict:
+    """physics_benchmark is pass/fail on physics alone; frozen_certified additionally needs clean git provenance."""
+    r = _strict(package, reference, allow)
+    try:
+        git = json.loads((pathlib.Path(package) / "manifest.json").read_text()).get("git") or {}
+    except (OSError, ValueError):
+        git = {}
+    prov = []
+    if not re.fullmatch(r"[0-9a-f]{40}", str(git.get("commit"))):
+        prov.append("no git commit recorded")
+    if git.get("dirty") is not False:
+        prov.append(f"work tree dirty when recorded: {(git.get('dirty_paths') or ['unknown'])[:5]}")
+    if frozen_commit is None:
+        prov.append("no expected frozen commit given by the grader")
+    elif git.get("commit") != frozen_commit:
+        prov.append(f"recorded commit {git.get('commit')} != frozen commit {frozen_commit}")
+    r["provenance_problems"] = prov
+    r["frozen_certified"] = r["ok"] and not prov
+    return r
+
+
+def _strict(package, reference: Reference, allow) -> dict:
     path = pathlib.Path(package)
     p, cats = [], set()
 
@@ -370,6 +392,7 @@ def main(argv=None) -> int:
     ap.add_argument("--reference")
     ap.add_argument("--reference-digest")
     ap.add_argument("--allow", help="JSON file with the randomization list")
+    ap.add_argument("--frozen-commit", help="commit the frozen run must come from; needed for frozen_certified")
     a = ap.parse_args(argv)
     if a.package == "digest":
         print(Reference.load(a.refdir).digest)
@@ -378,7 +401,7 @@ def main(argv=None) -> int:
         ap.error("--reference and --reference-digest are required: the trusted model never comes from the package")
     ref = Reference.load(a.reference, a.reference_digest)
     allow = json.loads(pathlib.Path(a.allow).read_text()) if a.allow else []
-    r = strict_verify(a.package, ref, allow)
+    r = strict_verify(a.package, ref, allow, a.frozen_commit)
     print(json.dumps(r, indent=1, ensure_ascii=False))
     return 0 if r["ok"] else 1
 

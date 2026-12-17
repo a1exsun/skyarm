@@ -310,7 +310,7 @@ class Strict(unittest.TestCase):
         shutil.copytree(self.honest, d)
         forge(d, lambda a: a.__setitem__("ctrl_pre", -a["ctrl_pre"]))
         self.assertTrue(reader.verify(d)["ok"])  # every self-reported hash is consistent again
-        self.assertFails(self.strict(d), "replay", "diverges")
+        self.assertFails(self.strict(d), "replay")  # caught by poses or, earlier, by the full checkpoint state
 
     def test_mid_run_gravity_change(self):
         self.assertFails(self.strict(self.record("mid_gravity", during=gravity_off_at(600))), "replay")
@@ -337,6 +337,28 @@ class Strict(unittest.TestCase):
         forge(f, manifest=lambda m: m["model"].__setitem__("static_sha256", _sha(f / "static.npz")))
         self.assertFails(self.strict(f), "belts")
 
+    def test_frozen_certification_needs_clean_git_identity(self):
+        r = self.strict(self.honest)
+        self.assertEqual(r["physics_benchmark"], "pass")
+        self.assertFalse(r["frozen_certified"])  # no expected commit given
+        commit = json.loads((self.honest / "manifest.json").read_text())["git"]["commit"]
+        r = physbench.strict_verify(self.honest, self.ref, frozen_commit=commit)
+        dirty = json.loads((self.honest / "manifest.json").read_text())["git"]["dirty"]
+        self.assertEqual(r["frozen_certified"], not dirty, r["provenance_problems"])
+        for name, git in (
+            ("no_git", {"commit": None, "dirty": False}),
+            ("dirty", {"commit": commit, "dirty": True, "dirty_paths": ["sim/scene.py"]}),
+            ("clean", {"commit": commit, "dirty": False, "dirty_paths": []}),
+        ):
+            d = self.tmp / f"git_{name}"
+            shutil.copytree(self.honest, d)
+            forge(d, manifest=lambda m, g=git: m.__setitem__("git", g))
+            r = physbench.strict_verify(d, self.ref, frozen_commit=commit)
+            self.assertEqual(r["physics_benchmark"], "pass", r["problems"])  # provenance never changes the physics
+            self.assertEqual(r["frozen_certified"], name == "clean", (name, r["provenance_problems"]))
+        r = physbench.strict_verify(self.tmp / "git_clean", self.ref, frozen_commit="0" * 40)
+        self.assertFalse(r["frozen_certified"])
+
     def test_recording_must_start_at_step_zero(self):
         self.assertFails(self.strict(self.record("late", pre_steps=1)), "timing")
 
@@ -351,12 +373,12 @@ class Strict(unittest.TestCase):
         sha = self.ref.save(rd)
         self.assertEqual(sha, self.ref.digest)
         self.assertEqual(physbench.Reference.load(rd, sha).digest, sha)
-        with open(rd / "model.mjb", "r+b") as f:  # flip one byte of the registered model
-            f.seek(-9, 2)
-            b = f.read(1)
-            f.seek(-9, 2)
-            f.write(bytes([b[0] ^ 1]))
-        with self.assertRaises(ValueError):  # corrupt MJB or digest mismatch
+        good = physbench.Reference.load(rd, sha)
+        self.assertEqual(physbench.strict_verify(self.honest, good)["physics_benchmark"], "pass")
+        s0 = np.load(rd / "state0.npy")
+        s0[1] += 1e-12  # a registered initial state nudged after registration
+        np.save(rd / "state0.npy", s0)
+        with self.assertRaises(ValueError):
             physbench.Reference.load(rd, sha)
 
 

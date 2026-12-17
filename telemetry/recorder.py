@@ -80,6 +80,13 @@ def _git(*args) -> str | None:
         return None
 
 
+def _git_identity() -> dict:
+    """Commit and dirty paths of the whole work tree; a missing commit or any dirty path rules out a frozen run."""
+    st = _git("status", "--porcelain")
+    paths = [x[3:] for x in st.splitlines()] if st else []
+    return {"commit": _git("rev-parse", "HEAD"), "dirty": st is None or bool(paths), "dirty_paths": paths[:200]}
+
+
 def _loadavg():
     return list(os.getloadavg()) if hasattr(os, "getloadavg") else None  # Windows has no load average
 
@@ -237,7 +244,7 @@ class Recorder:
             "format": FORMAT,
             "version": VERSION,
             "complete": False,
-            "git": {"commit": _git("rev-parse", "HEAD"), "dirty": bool(_git("status", "--porcelain"))},
+            "git": _git_identity(),
             # bitwise replay holds only on this triple; physbench refuses to claim it anywhere else
             "platform": {
                 "mujoco": mujoco.__version__,
