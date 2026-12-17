@@ -1,0 +1,77 @@
+# 混合进料离线关键图与失败记录
+
+本机 Blender 5.3.1，12 采样，1440×810，Metal、两线程、nice 18 串行静帧。
+独立数值试验，材料未经实物标定。没有机械臂、执行器补动作、姿态修正、补地面或成片。
+以下目录相对 render/out。本地每组有 index.json、无字幕 PNG 和带中文说明的 JPG。
+已核对全部 13 张 JPG 及对应 XML、NPZ 和节点摘要。保留旧片和首版失败帧。
+
+| 来源与帧号（零基） | 图片 |
+|---|---|
+| v2/dev/47_soft_1000us，20，负 Y 射线被小箱挡住 | [队列](out/feed47/00_queue.jpg) · [侧视](out/feed47/01_side.jpg) |
+| v2/dev/102_soft_1000us，20，负 Y 射线未被小箱挡住 | [队列](out/feed102/00_queue.jpg) · [侧视](out/feed102/01_side.jpg) |
+| 47，631，筒端外伸 14.278 mm | [裸筒](out/feed47/02_drum.jpg) |
+| 47，20 与 631，节点去刚体运动后 RMS 从 0.173 到 11.791 mm | [入带](out/feed47/03_bag.jpg) · [内盒穿出](out/feed47/04_bag.jpg) |
+| v2/flat/press_soft_250us，1596、4200、7400 | [加载前](out/feed_soft/00_press.jpg) · [持压](out/feed_soft/01_press.jpg) · [卸载后](out/feed_soft/02_press.jpg) |
+| v2/flat/press_rigid_250us，同上 | [加载前](out/feed_rigid/00_press.jpg) · [持压](out/feed_rigid/01_press.jpg) · [卸载后](out/feed_rigid/02_press.jpg) |
+
+## 47 号穿出反例
+
+0.631 s，皮面是 XML 的 104 个定向三角形和 NPZ 的 54 个世界坐标节点。
+内盒局部 y=+36 mm、z=+20 mm 的棱，从 x=−51 到 +51 mm，
+沿正方向与下列两面相交。棱端编号按三个坐标依次取负、正号的笛卡尔积排列。
+
+|方向|面|节点|棱参数|世界坐标 m|
+|---|---:|---|---:|---|
+|出|88|16、26、28|0.248709216|−0.494672、−0.087623、0.045925|
+|入|95|26、38、28|0.581958631|−0.497820、−0.121469、0.045935|
+
+棱段长度 33.991 mm，不能当作法向穿透深度。八角对闭合皮面的立体角绕数均约为 1。
+该帧两面对应的接触表负距离绝对值均小于 0.015 mm，整包峰值 0.727 mm。
+仅核对求解器接触或仅核对角点均会漏报。这里检查的是节点中面，未将 3 mm 接触半径
+烘成额外几何。算法只报棱穿过面内部的交点，不能排除面内共面、端点接触、整盒在外、
+反向穿刺等情况。其余抽查时刻未发现此类交点，不能推及未抽查帧。
+
+原始证据 SHA-256
+
+```text
+b75779445374d5bc37a202b2660570678fd34aee618af628329b694404caff7e  47_soft_1000us.xml
+c0be868c1b11595fe5eaab00f142ed26825210aa12a27959a8afcbfec6231625  47_soft_1000us.npz
+e6dd4045988b6c564a2e0ed164e2e9b098c8913e42129c85f7512ee26d61c473  feed47/04_bag.jpg
+50231fca0e0e76eb5b397262574da72b18f1d586db5dd2060b7532fd5532252e  feed47/04_bag.png
+bac8409d57ca4c9ad991ba5064012652cc997ef0abe00f4688e3cc2b7a791144  feed47/index.json
+```
+
+## 复核和重建
+
+从仓库根运行。只读 sim/out/mixed_feed 下成对的 XML、NPZ。v1 以 v2/frozen.sha256
+核对，v2 检查 ledger.jsonl 中的计划、启动和完成记录与两项摘要。pilot 无登记，只供探索。
+渲染帧按 t 就近取原步。索引含时刻、姿态、接触行区间和原值、节点摘要、相机与标注。
+
+```sh
+nice -n 18 sim/.venv/bin/python -IB render/feed.py v2/dev/47_soft_1000us --crossings 0.631
+nice -n 18 sim/.venv/bin/python -IB -m unittest discover -s render -t render -p test_feed.py -v
+```
+
+仅在取得串行窗口时按 README 设置 skyarm_blender。下列新目录各自独占，已存在则拒绝。
+
+```sh
+skyarm_blender render/feed_scene.py -- repeat47 v2/dev/47_soft_1000us \
+  queue:0.02 side:0.02 drum:0.631 bag:0.02 bag:0.631
+skyarm_blender render/feed_scene.py -- repeat102 v2/dev/102_soft_1000us queue:0.02 side:0.02
+skyarm_blender render/feed_scene.py -- repeat_soft v2/flat/press_soft_250us press:0.399 press:1.05 press:1.85
+skyarm_blender render/feed_scene.py -- repeat_rigid v2/flat/press_rigid_250us press:0.399 press:1.05 press:1.85
+```
+
+## 解释范围
+
+- 遮挡只查从薄封中心沿 −Y 到 y=−1 m 是否穿过小箱。全景用斜俯机位，侧视用正交负 Y 机位。
+  101 号已知跌落失败，未用作正常进料。滚转用相邻局部轴投影累加，47 全程 8.25407 rad，
+  对照 spin 积分 8.25436 rad。圆筒外伸按轴线端点与半径投影之和计算。
+- 软皮逐帧直接用节点世界坐标和原始三角连通性，UV 固定在初始主轴坐标系；
+  刚体用 xpos 和 wxyz 姿态，皮带按 speed 对相邻记录时差积分。纸箱胶带、印刷线、
+  颜色及灯光是展示材质。首版外皮偏方，圆筒印记在外伸帧不可辨，带面条纹密，
+  字幕信息多。后续应使用更新的物理包，再评估筒身多方位轴向印记、低频带纹与简化标注。
+- 0.399、1.050、1.850 s 分别是加载前、持压和卸载。以 [1,1.1) s 每步压板法向力之和
+  取均值，含无接触零帧。flat 两组初态、行程与外形核对后为 5.97819、6.00000 N，
+  两者及 6 N 目标相互差均不超过 0.1 N。图内分别列即时力与均值。dev 的 250 µs 软组
+  为 6.39296 N，不能混作同载。v1 同指令也不等载。数值接近不表示材料已经标定。
