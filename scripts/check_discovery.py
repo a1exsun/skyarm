@@ -153,6 +153,8 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_soft.Soft.test_pad",
+        "test_soft.Soft.test_separate_layers",
         "test_pick.Pick.test_joint_turn",
         "test_pick.Pick.test_disjoint_grips",
         "test_pick.Pick.test_disjoint",
@@ -233,6 +235,9 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_handover_replay.Audit.test_state",
+        "test_handover_replay.Audit.test_force",
+        "test_handover_replay.Audit.test_exposure",
         "test_transfer_replay.Audit.test_frame",
         "test_transfer_replay.Audit.test_speed",
         "test_transfer_replay.Audit.test_target",
