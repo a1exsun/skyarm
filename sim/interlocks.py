@@ -108,7 +108,9 @@ class VacuumWatch:
             t0, old = self.history[0]
             if t - t0 >= 0.035:
                 self.slope = min((p - o) / (t - t0) for p, o in zip(ps, old, strict=True))
-            if (min(ps) < 44 and (self.stable_since is not None or self.reason)) or self.slope < -10:
+            # Open lips can pulse during initial seating. Arm loss detection only
+            # after the four-channel pressure switch first closes.
+            if (self.stable_since is not None or self.reason) and (min(ps) < 44 or self.slope < -10):
                 self.reason = "loss"
             elif self.slope < -1 and self.reason is None and self.stable_since is not None:
                 self.reason = "decay"

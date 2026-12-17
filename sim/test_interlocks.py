@@ -98,6 +98,15 @@ class PressureTest(unittest.TestCase):
             self.assertFalse(w.update(i * 0.002, [54.3, 54.3, 2.8, 2.8]))
         self.assertIsNone(w.reason)
 
+    def test_seating_pulse_cannot_unlock(self):
+        w = VacuumWatch()
+        for i in range(100):
+            self.assertFalse(w.update(i * 0.002, [22.8, 20.7, 22.8 if i < 50 else 17.7, 18.6]))
+        self.assertIsNone(w.reason)
+        for i in range(150):
+            self.assertFalse(w.update(0.2 + i * 0.002, [54.59] * 4))
+        self.assertTrue(w.update(0.502, [54.59] * 4))
+
     def test_rapid_loss_latches(self):
         for pressure in (42.36, 10.92):
             w = self.primed()
