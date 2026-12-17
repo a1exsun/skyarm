@@ -3893,6 +3893,16 @@ def check_source(path, src):
                 }
             ):
                 v.hit(item, "B1", "only public drum observations reach the planner")
+    if path in {BINDING, BOUND_STATION, MJB_READ, MJB_PIPE, MJB_CHILD}:
+        for op in ast.walk(tree):
+            direct = isinstance(op, ast.Attribute) and op.attr == "signature" and not isinstance(op.ctx, ast.Load)
+            indirect = (
+                isinstance(op, ast.Call)
+                and ast.unparse(op.func).split(".")[-1] in {"setattr", "delattr", "__setattr__", "__delattr__"}
+                and any(isinstance(arg, ast.Constant) and arg.value == "signature" for arg in op.args)
+            )
+            if direct or indirect:
+                v.hit(op, "B2", "preserve the original compilation signature")
     if path in {MJB_READ, MJB_CASE, MJB_PIPE, MJB_CHILD, MJB_PIPE_CASE}:
         allowed_wire = {
             MJB_READ: {"m.MjModel.from_binary_path('single.mjb', assets={'single.mjb': blob})"},

@@ -462,6 +462,8 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "telemetry/THREE_PIPE.md": (4075, "df9f0388010a3385fbd16b64db150d614312e08c2dd44a2edd116966ae850355"),
+    "render/FOLLOW.md": (11161, "4b6081e342f6abf18e054f27db7ee9867b9c52c0d6fc38844ec557865638fe77"),
     "cockpit/J02_POLICY.md": (3664, "1bac8b070c27f27dbd77ddb834870e86b71a3ef15fad19658c03361d67c85ce9"),
     "sim/NERO_HANDOVER_H09.md": (13268, "0dfde0a1348c6b9e8f7c2a930c7fd7f70b18f7de9df08cc04b64f899638075ff"),
     "sim/FEED_SHUTTLE.md": (8206, "502e3e2f5cd7e1bb5227b13ea809eb76a8d432bda56061c0ac2ca8e00dc21fde"),

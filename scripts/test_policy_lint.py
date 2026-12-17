@@ -285,6 +285,17 @@ class CellIsolation(unittest.TestCase):
         for old, new in (("qvel[:9]", "qvel[:10]"), ("model.nv != 15", "False"), ("range(100)", "range(200)")):
             self.assertIn(("B2", "write to qvel"), rules(pl.CAPSULE_PROBE, src.replace(old, new)))
 
+    def test_compilation_signature(self):
+        for path in (pl.BINDING, pl.BOUND_STATION, pl.MJB_READ, pl.MJB_PIPE, pl.MJB_CHILD):
+            for src in (
+                "model.signature = saved",
+                "del model.signature",
+                "setattr(model, 'signature', 0)",
+                "model.__setattr__('signature', saved)",
+            ):
+                self.assertIn(("B2", "preserve the original compilation signature"), rules(path, src))
+            self.assertFalse(rules(path, "same = model.signature == original"))
+
     def test_static_pipe(self):
         for src in (
             "nero_printed_trial.build(1)",
