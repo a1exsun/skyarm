@@ -181,7 +181,7 @@ tests() {
     sim/test_line sim/test_interlocks sim/test_support telemetry/test_physbench
     perception/test_projection validation/test_validation.Reach validation/test_validation.Bench
     cockpit/test_station.Interlocks runner/test_batch.CodeHistory runner/test_batch.SupportConfig
-    runner/test_batch.ContinuousConfig evaluation/test_support_audit evaluation/test_line_audit
+    runner/test_batch.ContinuousConfig runner/test_batch.SealedConfig evaluation/test_support_audit evaluation/test_line_audit
   )
   sp=$(vpy sim/.venv)
   if [ ! -x "$sp" ]; then

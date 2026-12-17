@@ -146,9 +146,38 @@ class FixedVariant(unittest.TestCase):
             }
             self.assertFalse(required - found, (path, required - found))
 
+    def test_sealed_ticket_stays_off_disk(self):
+        fn = function("runner/batch.py", "sealed_run")
+
+        def ticket_uses(tree):
+            uses = []
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Call) and any(
+                    isinstance(n, ast.Name) and n.id == "ticket" for n in ast.walk(node)
+                ):
+                    uses.append(ast.unparse(node.func))
+            return sorted(uses)
+
+        expected = ["continuous", "validate_ticket"]
+        self.assertEqual(ticket_uses(fn), expected)
+        for leak in ("write(path, ticket)", "print(ticket['faults'])", "json.dumps(ticket)"):
+            fn.body.append(ast.parse(leak).body[0])
+            self.assertNotEqual(ticket_uses(fn), expected)
+            fn.body.pop()
+
     def test_reference_binding(self):
         for path, name, required in (
             ("runner/batch.py", "prepare", {"check_support(plan, args.support, record)", "record['reference_digest']"}),
+            (
+                "runner/batch.py",
+                "sealed_run",
+                {
+                    "check_support(plan, args.support, record)",
+                    "validate_ticket(plan, ticket, args.freeze)",
+                    "continuous(run, plan, args, locked, ticket['faults'], assessor=proc)",
+                    "seal_receipt(run, plan)",
+                },
+            ),
             ("evaluation/prepare.py", "prepare", {"reference_digest=digest"}),
             (
                 "evaluation/grade.py",
@@ -168,7 +197,7 @@ class FixedVariant(unittest.TestCase):
                             for n in nodes
                             if isinstance(n, ast.Call) and ast.unparse(n.func) == "check_reference"
                         ],
-                        ["record['reference_digest']"] * 2,
+                        ["record['reference_digest']"] * (1 if name == "sealed_run" else 2),
                     )
 
 
