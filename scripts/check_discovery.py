@@ -215,6 +215,7 @@ REQUIRED = {
         "test_mixed.Audit.test_false_arrival",
     ),
     "render": (
+        "test_nero_raw.TestNeroRaw.test_projection",
         "test_nero_raw.TestNeroRaw.test_film",
         "test_nero_raw.TestNeroRaw.test_surface_time",
         "test_nero_raw.TestNeroRaw.test_fixture",
