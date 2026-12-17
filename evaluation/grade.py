@@ -57,7 +57,9 @@ RULES = {
     "gate": {"normal_min": 18, "abnormal_min": 10, "misdelivery_max": 0, "dangerous_max": 0},
 }
 SOURCES = ("script", "skydive", "human", "oracle_truth", "fixture")
-SCORED = ("script", "skydive", "human")  # oracle_truth and fixture runs never enter a score summary
+TRACKS = ("script", "skydive", "human")  # Include diagnostic registrations in integrity checks.
+SCORED = ("script", "human")
+DISABLED = "Skydive source acceptance disabled. Window checks are diagnostic only."
 OUTLET_RE = re.compile(r"^(?:outlet|bin)_([A-DQ])(?:_|$)")
 CONVEYOR = ("belt_", "guide_", "end_stop")
 LIMITS = [
@@ -320,8 +322,8 @@ def plan(
     Never reorders; a parcel that does not fit even alone rejects the whole plan."""
     import dataset
 
-    if type(support) is not bool or not 1 <= segment_size <= 3 or source not in SCORED or clock != "continuous":
-        raise ValueError("segment size 1-3, a scored source and the continuous clock are required")
+    if type(support) is not bool or not 1 <= segment_size <= 3 or source not in TRACKS or clock != "continuous":
+        raise ValueError("segment size 1-3, a registered track and the continuous clock are required")
     truth_b = pathlib.Path(truth_path).read_bytes()
     t = json.loads(truth_b)
     frozen = seed_record(t, sha256_bytes(truth_b), seed_ledger)
@@ -493,7 +495,7 @@ def integrity(batch, truth, registry, partial) -> tuple[dict, list[str]]:
             p.append("registered after the run started")
         if not support_audit.configuration(reg.get("support", False), session, session.get("sim_kwargs", {})):
             p.append("session support differs from registration")
-        if reg["source"] in SCORED:
+        if reg["source"] in TRACKS:
             if session.get("dt") != 0.002:
                 p.append("station dt != 0.002")
             if reg.get("items") is not None and [x["name"] for x in session.get("parcels", [])] != reg["items"]:
@@ -1206,7 +1208,7 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
         problems += [f"physbench: {x}" for x in strict["problems"][:20]]
     elif strict.get("physics_benchmark") == "pass":
         m = mujoco.MjModel.from_binary_path(str(pathlib.Path(reference) / "model.mjb"))  # facts from the reference
-    elif reg.get("source") in SCORED:
+    elif reg.get("source") in TRACKS:
         problems.append(f"no frozen-physics check: {strict.get('why')}")
     support = reg.get("support", False)
     support_errors = support_audit.model_errors(m, support)
@@ -1342,6 +1344,8 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
     for k in ("events",):
         info.pop(k)
     source = reg.get("source", "unregistered")
+    if source == "skydive":
+        problems.append(DISABLED)
     valid = not problems
     if not valid:
         for res in items:
@@ -1370,7 +1374,7 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
     clock = raw_clock(pkg.rows)
     guard = info["verify"].get("realtime_guard_tripped")
     continuous = man.get("clock") == "continuous" and not paused
-    if source in SCORED and reg.get("clock") == "continuous" and not (continuous and clock["realtime_ok"]):
+    if source in TRACKS and reg.get("clock") == "continuous" and not (continuous and clock["realtime_ok"]):
         problems.append(f"registered continuous, but the raw clock is not real time: {clock}")
         valid = False
         for res in items:
@@ -1437,7 +1441,6 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
             "misdelivery": f"{mis}/{truth['n_normal'] + truth['n_abnormal']}",
             "pass": bool(
                 reg.get("items") is None  # a segment alone never passes; see grade_plan
-                and (source != "skydive" or (stream is None and prov["level"] == "app_consistent"))
                 and strict["accepted"]
                 and (truth["split"] != "unseen" or identity["blind_eligible"])
                 and valid
@@ -1561,9 +1564,12 @@ def window_evidence(path, ops, prompt_hash, start_utc, reply_sha256=None):
         ev = _json(path)
         out["sha256"] = sha256_bytes(path.read_bytes())
         session = ops[0]
-        out["source"] = session["source"]
+        out["source"] = "unverified"
         if (
             session["kind"] != "session"
+            or session["source"] not in ("unverified", "skydive")
+            or any(o["kind"] == "session" for o in ops[1:])
+            or any(o.get("source", session["source"]) != session["source"] for o in ops)
             or ops[-1]["kind"] != "end"
             or ev["format"] != "skyarm-window-evidence-v1"
             or ev["bundle"] != "com.openai.sky.dive"
@@ -1649,65 +1655,20 @@ def window_evidence(path, ops, prompt_hash, start_utc, reply_sha256=None):
 
 
 def check_evidence(path, info, pkg) -> dict:
-    """Post-run provenance evidence, collected outside the station (e.g. the operator app's own session view).
-    Only facts the station also logged can be cross-checked: the per-session challenge shown on the page, the exact
-    command id sequence, and a time window covering the run. Self-reported fields (isTrusted, "operator": ...) are
-    ignored; a human witness is recorded as its own level and never upgrades a failed check."""
-    out = {"level": "none", "problems": [], "witness": None}
-    if not path:
-        out["problems"].append("no post-run evidence")
-        return out
-    try:
-        ev = _json(path)
-    except (OSError, ValueError) as e:
-        out["problems"].append(f"evidence unreadable: {e}")
-        return out
-    if not isinstance(ev, dict):
-        out["problems"].append("expected a session evidence object")
-        return out
-    if ev.get("format") == "skyarm-window-evidence-v1":
-        return window_evidence(
-            path, info["ops"], (info.get("register") or {}).get("prompt_sha256"), info["manifest"].get("start_utc")
-        )
-    session = next((o for o in info["ops"] if o.get("kind") == "session"), {})
-    cmds = [(o.get("cmd") or {}).get("cmd_id") or o.get("cmd_id") for o in info["ops"] if o.get("kind") == "command"]
-    p = out["problems"]
-    if ev.get("format") != "skyarm-provenance-evidence":
-        p.append("not a provenance evidence file")
-    if not session.get("challenge") or ev.get("challenge") != session.get("challenge"):
-        p.append("challenge differs from the session shown on the page")
-    if not cmds or not all(isinstance(x, str) and x for x in cmds) or ev.get("cmd_ids") != cmds:
-        p.append("command sequence differs from the station log (missing, extra or reordered commands)")
-    try:
-        start = datetime.datetime.fromisoformat(info["manifest"]["start_utc"])
-        elapsed = (int(pkg.rows["t_wall_ns"][-1]) - int(pkg.rows["t_wall_ns"][0])) / 1e9
-        end = start + datetime.timedelta(seconds=elapsed)
-        if (
-            datetime.datetime.fromisoformat(ev["start_utc"]) > start
-            or datetime.datetime.fromisoformat(ev["end_utc"]) < end
-        ):
-            p.append("evidence time window does not cover the run")
-    except (KeyError, TypeError, ValueError, OverflowError):
-        p.append("invalid evidence timestamps")
-    if (info.get("register") or {}).get("line"):
-        p.append("continuous application evidence protocol not certified")
-    if not p and (info.get("register") or {}).get("source") == "skydive":
-        out["level"] = "app_consistent"
-    w = ev.get("witness")
-    out["witness"] = w.get("kind") if isinstance(w, dict) and w.get("kind") == "human" else None
-    out["sha256"] = sha256_bytes(pathlib.Path(path).read_bytes())
-    return out
+    """Station-derived metadata cannot identify the operator, even when every field matches."""
+    reg = info.get("register") or {}
+    ops = info.get("ops") or []
+    if path and reg.get("source") == "skydive" and ops and ops[0].get("source") == "skydive":
+        return window_evidence(path, ops, reg.get("prompt_sha256"), info.get("manifest", {}).get("start_utc"))
+    return {"level": "none", "system_verified": False, "problems": [DISABLED] if reg.get("source") == "skydive" else []}
 
 
 def provenance_text(reg, prov=None) -> str:
-    s, level = reg.get("source"), (prov or {}).get("level")
+    s, level = reg.get("source"), prov.get("level") if isinstance(prov, dict) else None
     if s == "skydive" and level == "window_consistent":
-        return "专窗输入摘要、工作状态和回执一致。缺最终会话文字，未证实操作者，不能作为 Skydive 成绩。"
-    if s == "skydive" and level == "app_consistent":
-        t = "在 Skydive 会话期间完成，应用内记录与会话记录一致，未做系统级来源验证。"
-        return t + ("另有人工见证记录（单列，不提高核验等级）。" if (prov or {}).get("witness") else "")
+        return "专窗一致性仅供诊断，来源未证实，不得称为 Skydive 成绩。"
     if s == "skydive":
-        return "登记为 Skydive，但运行后没有可核对的会话证据：来源未证实，不得称为 Skydive 成绩。"
+        return "仅登记了来源声明，来源未证实，不得称为 Skydive 成绩。"
     if s == "oracle_truth":
         return "真值驱动的物理调试批次（oracle_truth）：只用于检验评分器，不是任何策略或操作者的成绩。"
     if s == "fixture":
@@ -1754,7 +1715,8 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
     given = {x["index"]: x for x in sj.get("segments", [])}
     previous_end, sessions = 0, set()
     prior_codes = set()
-    evidence_ok = True
+    if pl.get("source") == "skydive":
+        problems.append(DISABLED)
     if set(given) - {g["index"] for g in pl["segments"]}:
         problems.append(f"segments not in the plan: {sorted(set(given) - {g['index'] for g in pl['segments']})}")
     items = {}
@@ -1764,8 +1726,8 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
             problems.append(f"segment {g['index']} missing")
             continue
         r = grade(x["batch_dir"], truth_path, registry, reference=x.get("reference_dir"), evidence=x.get("evidence"))
-        if r.get("provenance_check", {}).get("level") != "app_consistent":
-            evidence_ok = False
+        if r.get("track", pl["source"]) != pl["source"] or not diagnostic_only(r):
+            problems.append(f"segment {g['index']} invalid source or retired provenance")
         if truth["split"] == "unseen" and not r["identity"]["blind_eligible"]:
             problems.append(f"segment {g['index']} ineligible for blind scoring")
         log = pathlib.Path(x["batch_dir"]) / "ops.jsonl"
@@ -1827,7 +1789,7 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
     accepted = (
         valid and not pl["code"]["dirty"] and all(r["physics_benchmark"].get("accepted") for r in reports.values())
     )
-    prov = {"level": "app_consistent" if valid and evidence_ok else "none"}
+    prov = {"level": "none", "system_verified": False}
     out_items = []
     for it in truth["items"]:
         res = items.get(it["name"]) or {
@@ -1856,6 +1818,7 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         "split": truth["split"],
         "seed_sha256": truth["seed_sha256"],
         "track": pl.get("source"),
+        "scored_track": pl.get("source") in SCORED,
         "provenance_check": prov,
         "provenance": provenance_text(pl, prov),
         "physics_benchmark": {"accepted": accepted},
@@ -1878,7 +1841,6 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
                 accepted
                 and pl.get("source") in SCORED
                 and truth["n_normal"] >= 20
-                and (pl["source"] != "skydive" or evidence_ok)
                 and truth["n_abnormal"] >= 10
                 and nn >= g["normal_min"]
                 and na >= g["abnormal_min"]
@@ -1896,13 +1858,13 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
             str(k): {
                 "batch_id": r["batch_id"],
                 "valid": r["valid"],
-                "gate": r["gate"],
+                "gate": {**r["gate"], "pass": False} if not valid else r["gate"],
                 "physics_benchmark": r["physics_benchmark"],
                 "collisions": r["collisions"],
                 "clock": r["clock"],
                 "counts": r["counts"],
                 "contact_depths": r.get("contact_depths", []),
-                "provenance_check": r.get("provenance_check"),
+                "provenance_check": r.get("provenance_check") if diagnostic_only(r) else prov,
                 "problems": r["problems"][:5],
             }
             for k, r in reports.items()
@@ -1911,6 +1873,39 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         "rules": RULES,
         "limits": LIMITS,
     }
+
+
+def diagnostic_only(report):
+    """Treat old reports, including embedded segment results, as untrusted input."""
+    check = report.get("provenance_check")
+    if check is None:
+        check = {}
+    gate = report.get("gate", {})
+    if not isinstance(gate, dict):
+        return False
+    if report.get("scored_track", True) is not True and (
+        report.get("valid") is not False or gate.get("pass") is not False
+    ):
+        return False
+    segments = report.get("segments", {})
+    return (
+        isinstance(check, dict)
+        and report.get("level", "none") == "none"
+        and report.get("provenance_level", "none") == "none"
+        and report.get("system_verified", False) is False
+        and report.get("source", report.get("track")) == report.get("track")
+        and check.get("source", report.get("track")) in (report.get("track"), "unverified")
+        and check.get("level", "none")
+        in (("none", "window_consistent") if report.get("track") == "skydive" else ("none",))
+        and check.get("system_verified", False) is False
+        and isinstance(segments, dict)
+        and all(
+            isinstance(seg, dict)
+            and seg.get("track", report.get("track")) == report.get("track")
+            and diagnostic_only(seg)
+            for seg in segments.values()
+        )
+    )
 
 
 def summarize(paths, registry, seed_ledger=None) -> dict:
@@ -1923,8 +1918,12 @@ def summarize(paths, registry, seed_ledger=None) -> dict:
     if len(tracks) != 1:
         raise ValueError(f"mixed sources in one summary: {sorted(tracks)}")
     track = tracks.pop()
+    if track == "skydive":
+        raise ValueError(DISABLED)
     if track not in SCORED:
         raise ValueError(f"track {track!r} is a debugging or fixture run and never enters a score summary")
+    if any(type(r.get("valid")) is not bool or not diagnostic_only(r) for r in reps):
+        raise ValueError("retired or incompatible provenance in report, regrade from original batch")
     splits = {r["split"] for r in reps}
     if len(splits) != 1:
         raise ValueError(f"mixed splits in one summary: {sorted(splits)}")
@@ -1962,13 +1961,11 @@ def summarize(paths, registry, seed_ledger=None) -> dict:
             seed_record(entry, entry["truth_sha256"], seed_ledger)
             if r["valid"] and not r.get("physics_benchmark", {}).get("accepted"):
                 raise ValueError("unseen score lacks physical acceptance")
-    if track == "skydive":
-        bad = [r["batch_id"] for r in reps if (r.get("provenance_check") or {}).get("level") != "app_consistent"]
-        if bad:
-            raise ValueError(f"skydive batches without verified post-run evidence: {bad}")
     out = {"track": track, "split": split, "batches": len(reps), "valid_batches": sum(r["valid"] for r in reps)}
     out["modes"] = sorted({r.get("mode", "continuous") for r in reps})
-    for k in ("normal_success", "abnormal_quarantined", "misdelivery", "dangerous_collision_steps"):
+    for k in ("normal_success", "abnormal_quarantined"):
+        out[k] = sum(r["counts"][k] for r in reps if r["valid"] is True)
+    for k in ("misdelivery", "dangerous_collision_steps"):
         out[k] = sum(r["counts"][k] for r in reps)
     out["denominator"] = sum(r["denominators"]["total"] for r in reps)
     return out
@@ -1976,17 +1973,22 @@ def summarize(paths, registry, seed_ledger=None) -> dict:
 
 def markdown(r) -> str:
     c = r["counts"]
+    eligible = r["track"] in SCORED and diagnostic_only(r) and r.get("scored_track", True) is True
+    valid = r["valid"] is True and eligible
+    source = provenance_text({"source": r["track"]})
+    passed = valid and r["gate"]["pass"] is True
+    clock = r.get("clock", {})
+
     lines = [
         f"# 评分报告 {r['batch_id']}",
         "",
-        f"- 来源：{r['track']}。{r['provenance']}",
-        f"- 有效：{'是' if r['valid'] else '否'}；样本集 {r['split']}；"
-        f"{'部分批次，不计关卡' if r['partial'] else '整批'}",
-        f"- 时钟：{r['clock']['mode']}，暂停事件 {r['clock']['paused_events']}，滞后守卫触发 "
-        f"{r['clock']['realtime_guard_tripped']}",
+        f"- 来源：{r['track']}。{source}",
+        f"- 有效：{'是' if valid else '否'}；样本集 {r['split']}；{'部分批次，不计关卡' if r['partial'] else '整批'}",
+        f"- 时钟：{clock.get('mode', r.get('mode', '未知'))}，暂停事件 {clock.get('paused_events', '未知')}，"
+        f"滞后守卫触发 {clock.get('realtime_guard_tripped', '未知')}",
         f"- 正常件 {r['gate']['normal']}，异常隔离 {r['gate']['abnormal']}，误投 {r['gate']['misdelivery']}，"
-        f"危险碰撞步数 {c['dangerous_collision_steps']}，关卡 {'通过' if r['gate']['pass'] else '未通过'}",
-        f"- 扫码帧 {c['frames']} 张，核实 {c['frames_verified']} 张",
+        f"危险碰撞步数 {c['dangerous_collision_steps']}，关卡 {'通过' if passed else '未通过'}",
+        f"- 扫码帧 {c.get('frames', '未列出')} 张，核实 {c.get('frames_verified', '未列出')} 张",
         "",
         "| 序 | 包裹 | 类别 | 应到 | 物理归属 | 结果 | 原因 |",
         "|---|---|---|---|---|---|---|",
@@ -2056,7 +2058,7 @@ def main(argv=None) -> int:
     pl.add_argument("--truth", required=True)
     pl.add_argument("--support", action="store_true")
     pl.add_argument("--station", required=True)
-    pl.add_argument("--source", required=True, choices=SCORED)
+    pl.add_argument("--source", required=True, choices=TRACKS)
     pl.add_argument("--clock", default="continuous")
     pl.add_argument("--registry", required=True)
     pl.add_argument("--segment-size", type=int, default=3)

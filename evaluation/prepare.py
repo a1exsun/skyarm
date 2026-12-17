@@ -47,7 +47,7 @@ def prepare(
         if (
             grade.sha256_bytes((station / "station_input.json").read_bytes()) != truth["station_input_sha256"]
             or [p["name"] for p in raw] != order
-            or source not in grade.SCORED
+            or source not in grade.TRACKS
         ):
             raise ValueError("line station order, input digest or source mismatch")
         grade.seed_record(truth, grade.sha256_bytes(truth_path.read_bytes()), seed_ledger)
@@ -138,7 +138,7 @@ if __name__ == "__main__":
     parser.add_argument("--freeze-tag")
     parser.add_argument("--registry", required=True)
     parser.add_argument("--out", required=True)
-    parser.add_argument("--source", required=True, choices=grade.SCORED)
+    parser.add_argument("--source", required=True, choices=grade.TRACKS)
     parser.add_argument("--prompt-sha256", required=True)
     parser.add_argument("--seed-ledger")
     parser.add_argument("--line", choices=[grade.LINE])

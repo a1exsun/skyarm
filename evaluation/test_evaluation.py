@@ -269,7 +269,7 @@ class Integrity(unittest.TestCase):
             grade.summarize([a, oracle], reg)
         with self.assertRaisesRegex(ValueError, "never enters a score summary"):
             grade.summarize([oracle], reg)
-        with self.assertRaisesRegex(ValueError, "without verified"):
+        with self.assertRaisesRegex(ValueError, "acceptance disabled"):
             grade.summarize([rep("skydive", "e")], reg)
         ledger = reg / "ledger.jsonl"
         ledger.write_bytes(b"".join(ledger.read_bytes().splitlines(keepends=True)[:-1]))
@@ -373,7 +373,10 @@ class Integrity(unittest.TestCase):
         p = self.tmp / "evidence"
         start = "2026-01-01T00:00:00Z"
         info = {
-            "ops": [{"kind": "session", "challenge": "x"}, {"kind": "command", "cmd": {"cmd_id": "a"}}],
+            "ops": [
+                {"kind": "session", "challenge": "x", "source": "skydive"},
+                {"kind": "command", "cmd": {"cmd_id": "a"}},
+            ],
             "manifest": {"start_utc": start},
             "register": {"source": "skydive"},
         }
@@ -389,9 +392,141 @@ class Integrity(unittest.TestCase):
             p.write_text(json.dumps(bad))
             self.assertEqual(grade.check_evidence(p, info, pkg)["level"], "none")
         p.write_text(json.dumps(ev))
-        self.assertEqual(grade.check_evidence(p, info, pkg)["level"], "app_consistent")
+        for line in (None, grade.LINE):
+            info["register"].update(line=line, prompt_sha256="a" * 64)
+            for path in (None, p):
+                self.assertEqual(grade.check_evidence(path, info, pkg)["level"], "none")
+        self.assertIn("不得称为 Skydive", grade.provenance_text(info["register"], dict(level="app_consistent")))
         self.assertNotIn("已证明", t)
         self.assertIn("不是任何策略", grade.provenance_text({"source": "oracle_truth"}))
+
+    def test_retired_reports_and_script_control(self):
+        reg = self.tmp / "registry"
+        truth = dict(split="dev", items=[], n_normal=20, n_abnormal=10, seed_sha256="x")
+        record = dict(batch_id="one", source="script", split="dev", n_normal=20, n_abnormal=10, seed_sha256="x")
+        key = grade._ledgered(reg, reg / "one.json", record, "batch")
+        report = grade.unreadable("synthetic", truth, record, [])
+        report.update(register_sha256=key, seed_sha256="x")
+        path = self.tmp / "report.json"
+
+        def summary(data):
+            path.write_text(json.dumps(data))
+            return grade.summarize([path], reg)
+
+        self.assertEqual(summary(report)["valid_batches"], 0)
+        report.update(valid=True, scored_track=True, provenance="obsolete claim")
+        report["gate"]["pass"] = True
+        report["counts"].update(normal_success=20, abnormal_quarantined=10)
+        self.assertEqual(summary(report)["normal_success"], 20)
+        invalid = dict(
+            report, valid=False, scored_track=False, gate={"pass": False}, counts=dict(report["counts"], misdelivery=1)
+        )
+        reduced = summary(invalid)
+        self.assertEqual(
+            (
+                reduced["normal_success"],
+                reduced["abnormal_quarantined"],
+                reduced["misdelivery"],
+                reduced["denominator"],
+            ),
+            (0, 0, 1, 30),
+        )
+        self.assertIn("关卡 通过", grade.markdown(report))
+        self.assertNotIn("obsolete claim", grade.markdown(report))
+        old = dict(level="app_consistent")
+        for bad in (
+            dict(provenance_check=old),
+            dict(segments={"0": dict(provenance_check=old)}),
+            dict(provenance_check=[]),
+            dict(provenance_check=False),
+            dict(scored_track=False),
+            dict(segments={"0": dict(level="app_consistent")}),
+            dict(provenance_check=dict(level="window_consistent")),
+        ):
+            with self.assertRaises(ValueError):
+                summary(report | bad)
+            self.assertIn("关卡 未通过", grade.markdown(report | bad))
+        for mode in ("continuous", "segmented"):
+            for level in ("none", "window_consistent", "app_consistent"):
+                legacy = dict(report, track="skydive", mode=mode, provenance_check=dict(level=level))
+                if mode == "segmented":
+                    legacy.pop("clock")
+                    legacy["counts"] = {"dangerous_collision_steps": 0}
+                with self.assertRaisesRegex(ValueError, "acceptance disabled"):
+                    summary(legacy)
+                text = grade.markdown(legacy)
+                self.assertIn("关卡 未通过", text)
+                self.assertIn("不得称为 Skydive", text)
+                self.assertNotIn("obsolete claim", text)
+        self.assertNotIn("skydive", grade.SCORED)
+
+    def test_plan_source_gate(self):
+        # Use synthetic precomputed outcomes only. No model or trajectory is opened.
+        items = [
+            dict(name=f"p{i}", category="normal" if i < 20 else "abnormal", outcome="success", reasons=[])
+            for i in range(30)
+        ]
+        truth = self.tmp / "truth.json"
+        truth.write_text(json.dumps(dict(split="dev", seed_sha256="x", n_normal=20, n_abnormal=10, items=items)))
+        index = self.tmp / "segments.json"
+        groups, ledger, rows, reports = [], [dict(kind="plan", register_sha256="p")], [], []
+        for i in range(10):
+            batch = self.tmp / str(i)
+            batch.mkdir()
+            raw = json.dumps(dict(kind="session", prev="0" * 64, challenge=str(i))).encode()
+            (batch / "ops.jsonl").write_bytes(raw)
+            subset = items[3 * i : 3 * i + 3]
+            group = dict(index=i, batch_id=str(i), names=[x["name"] for x in subset])
+            groups.append(group)
+            ledger.append(dict(kind="batch", id=str(i), plan_sha256="p"))
+            rows.append(
+                dict(
+                    index=i,
+                    batch_dir=str(batch),
+                    ops_sha256=grade.sha256_bytes(raw),
+                    session_sha256=grade.sha256_bytes(str(i).encode()),
+                    end_reason="complete",
+                )
+            )
+            reports.append(
+                dict(
+                    batch_id=str(i),
+                    segment=i,
+                    plan_sha256="p",
+                    valid=True,
+                    items=subset,
+                    physics_benchmark=dict(physics_benchmark="pass", accepted=True),
+                    counts=dict(dangerous_collision_steps=0),
+                    gate={},
+                    clock={},
+                    collisions={},
+                    problems=[],
+                )
+            )
+        index.write_text(json.dumps(dict(plan_sha256="p", segments=rows)))
+        for source, level, passed in (
+            ("script", "none", True),
+            ("script", "app_consistent", False),
+            ("skydive", "window_consistent", False),
+            ("skydive", "app_consistent", False),
+        ):
+            plan = dict(
+                plan_id="test",
+                source=source,
+                truth_sha256=grade.sha256_bytes(truth.read_bytes()),
+                segments=groups,
+                code=dict(dirty=False),
+            )
+            results = [dict(r, track=source, provenance_check=dict(level=level)) for r in reports]
+            with (
+                patch.object(grade, "find_plan", return_value=plan),
+                patch.object(grade, "read_ledger", return_value=ledger),
+                patch.object(grade, "grade", side_effect=results),
+            ):
+                result = grade.grade_plan(index, truth, self.tmp)
+            self.assertIs(result["gate"]["pass"], passed, result["problems"])
+            self.assertIs(result["valid"], passed)
+            self.assertNotIn("app_consistent", json.dumps(result))
 
     def test_local_reply_requires_matching_publication_and_place(self):
         code = "SA12345678"
@@ -477,6 +612,18 @@ class Integrity(unittest.TestCase):
         self.assertEqual(r["level"], "window_consistent")
         self.assertEqual(r["source"], "unverified")
         self.assertFalse(r["system_verified"])
+        session["source"] = "script"
+        self.assertEqual(check(ev)["level"], "none")
+        session["source"] = "skydive"
+        info = dict(ops=ops, manifest=dict(start_utc=start), register=dict(source="script", prompt_sha256="b" * 64))
+        self.assertEqual(grade.check_evidence(path, info, None)["level"], "none")
+        info["register"]["source"] = "skydive"
+        diagnostic = grade.check_evidence(path, info, None)
+        self.assertEqual(diagnostic["level"], "window_consistent")
+        self.assertEqual(diagnostic["source"], "unverified")
+        cmd["source"] = "script"
+        self.assertEqual(check(ev)["level"], "none")
+        del cmd["source"]
         for key, value in [("input_sha256", None), ("challenge", "2" * 32), ("receipts", []), ("events", events[:1])]:
             self.assertEqual(check({**ev, key: value})["level"], "none")
         (folder / "01-launcher.jpg").write_bytes(b"changed")
