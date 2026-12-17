@@ -14,6 +14,7 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import mujoco
 import numpy as np
@@ -297,6 +298,62 @@ class Integrity(unittest.TestCase):
         next((dev / "station/labels").glob("*.png")).write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "label hash"):
             prepare.prepare(dev, reg, self.tmp / "bad", "script", "a" * 64, layout_only=True)
+
+    def test_complete_segment_aggregation_fixture(self):
+        dev, reg = self.tmp / "dev", self.tmp / "reg"
+        truth = dataset.build(dataset.DEV_SEED, dev, "dev", "x")
+        tp = dev / "truth/truth.json"
+        h, plan_file = grade.plan(tp, dev / "station", "script", "continuous", reg)
+        rows, reports = [], []
+        for group in json.loads(plan_file.read_text())["segments"]:
+            idx = group["index"]
+            grade.register(tp, "script", "continuous", reg, plan=h, segment=idx)
+            folder = self.tmp / str(idx)
+            folder.mkdir()
+            session = str(idx)
+            raw = json.dumps({"kind": "session", "challenge": session}).encode()
+            (folder / "ops.jsonl").write_bytes(raw)
+            t = idx * 2_000_000_000
+            rows.append(
+                {
+                    "index": idx,
+                    "batch_dir": str(folder),
+                    "start_ns": t,
+                    "end_ns": t + 10**9,
+                    "ops_sha256": grade.sha256_bytes(raw),
+                    "session_sha256": grade.sha256_bytes(session.encode()),
+                    "end_reason": "complete",
+                    "operator_exit": 0,
+                }
+            )
+            reports.append(
+                {
+                    "valid": True,
+                    "physics_benchmark": {"physics_benchmark": "pass", "accepted": False},
+                    "items": [
+                        dict(i, outcome="success", reasons=[]) for i in truth["items"] if i["name"] in group["names"]
+                    ],
+                    "counts": {"dangerous_collision_steps": 0},
+                    "problems": [],
+                    "gate": {},
+                    "collisions": {},
+                    "clock": {},
+                    "plan_sha256": h,
+                    "segment": idx,
+                    "batch_id": group["batch_id"],
+                    "start_utc": "2099-01-01T00:00:00Z",
+                    "wall_ns": [t, t + 10**9],
+                }
+            )
+        path = self.tmp / "segments.json"
+        path.write_text(json.dumps({"plan_sha256": h, "segments": rows}))
+        with patch.object(grade, "grade", side_effect=reports):
+            r = grade.grade_plan(path, tp, reg)
+        self.assertTrue(r["valid"], r["problems"])
+        self.assertEqual((r["counts"]["normal_success"], r["counts"]["abnormal_quarantined"]), (20, 10))
+        self.assertFalse(r["gate"]["pass"])
+        self.assertEqual(r["wall"]["gaps_s"], len(rows) - 1)
+        self.assertNotIn("throughput_per_hour", r)
 
     def test_unseen_without_ledger(self):
         dev = self.tmp / "dev"

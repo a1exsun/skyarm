@@ -1060,7 +1060,6 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
     ph = Physics(pkg, m)
     depths = ph.contact_depths()
     strict["contact_depth_ok"] = not any(x["excess_steps"] for x in depths)
-    strict["accepted"] = bool(strict.get("frozen_certified") and strict["contact_depth_ok"])
     facts = {n: ph.parcel(n) for n in present}
     ph.resolve(facts)
     frames = Frames(batch, pkg, m, truth)
@@ -1162,6 +1161,14 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
                 res["outcome"], res["reasons"] = "fail", [*res["reasons"], "batch_invalid"]
     collisions = ph.collisions({f["body"] for f in facts.values()})
     dangerous = sum(v["steps"] for v in collisions.values() if v["dangerous"])
+    strict["accepted"] = bool(
+        strict.get("frozen_certified")
+        and strict["contact_depth_ok"]
+        and not dangerous
+        and not reg["code"]["dirty"]
+        and reg["grader_sha256"] == sha256_bytes(pathlib.Path(__file__).read_bytes())
+        and valid
+    )
     nn = sum(i["category"] == "normal" and i["outcome"] == "success" for i in items)
     na = sum(i["category"] == "abnormal" and i["outcome"] == "success" for i in items)
     mis = sum(i["misdelivery"] for i in items)
@@ -1178,6 +1185,8 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
         for res in items:
             if res["outcome"] == "success":
                 res["outcome"], res["reasons"] = "fail", [*res["reasons"], "batch_invalid"]
+    if not valid:
+        strict["accepted"] = False
     g = RULES["gate"]
     prov = check_evidence(evidence, info, pkg)
     session = next((o for o in info["ops"] if o.get("kind") == "session"), {})
@@ -1321,7 +1330,7 @@ def check_evidence(path, info, pkg) -> dict:
             p.append("evidence time window does not cover the run")
     except (KeyError, TypeError, ValueError, OverflowError):
         p.append("invalid evidence timestamps")
-    if not p and info.get("register", {}).get("source") == "skydive":
+    if not p and (info.get("register") or {}).get("source") == "skydive":
         out["level"] = "app_consistent"
     w = ev.get("witness")
     out["witness"] = w.get("kind") if isinstance(w, dict) and w.get("kind") == "human" else None
@@ -1420,11 +1429,15 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         start = next(iter(reports.values())).get("start_utc") or ""
         for g in pl["segments"]:
             path = pathlib.Path(registry) / (g["batch_id"] + ".json")
+            if path.exists() and _json(path)["code"]["commit"] != pl["code"]["commit"]:
+                problems.append("segment registered under a different commit")
             if path.exists() and _json(path)["registered_utc"] > start:
                 problems.append("not all segments pre-registered before first start")
                 break
     valid = not problems
-    accepted = valid and all(r["physics_benchmark"].get("accepted") for r in reports.values())
+    accepted = (
+        valid and not pl["code"]["dirty"] and all(r["physics_benchmark"].get("accepted") for r in reports.values())
+    )
     prov = {"level": "app_consistent" if valid and evidence_ok else "none"}
     out_items = []
     for it in truth["items"]:
@@ -1496,6 +1509,9 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
                 "valid": r["valid"],
                 "gate": r["gate"],
                 "physics_benchmark": r["physics_benchmark"],
+                "collisions": r["collisions"],
+                "clock": r["clock"],
+                "counts": r["counts"],
                 "contact_depths": r.get("contact_depths", []),
                 "provenance_check": r.get("provenance_check"),
                 "problems": r["problems"][:5],
