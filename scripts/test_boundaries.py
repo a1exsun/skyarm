@@ -49,6 +49,22 @@ class RecordedBreach(unittest.TestCase):
         self.assertAlmostEqual(outside["length_mm"], 33.991, places=3)
 
 
+class Replay(unittest.TestCase):
+    def test_no_recorded_state_as_input(self):
+        src = (checks.ROOT / "telemetry/mixed_replay.py").read_text()
+        self.assertFalse(checks.replay_errors(src))
+        for old, new in (
+            ("mj.mj_step(m, d)", "d.qvel[:] = measured; mj.mj_step(m, d)"),
+            ("mj.mj_step(m, d)", "d = mj.MjData(m); mj.mj_step(m, d)"),
+            ('z["speed"][k]', 'z["spin"][k]'),
+            ('z["stroke"][k]', 'z["force"][k]'),
+            ('m.geom("belt")', 'm.geom("cargo")'),
+            ("mj.mj_forward(m, d)", "mj.mj_resetData(m, d)"),
+        ):
+            with self.subTest(new=new):
+                self.assertTrue(checks.replay_errors(src.replace(old, new)))
+
+
 class OfflineMesh(unittest.TestCase):
     def test_input_and_output_are_separate(self):
         tree = ast.parse((checks.ROOT / "render/feed.py").read_text())

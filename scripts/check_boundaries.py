@@ -93,6 +93,51 @@ def runner_errors(source):
     return errors
 
 
+def replay_errors(source):
+    """Keep the only integration loop command-driven even when the source pin is renewed."""
+    tree = ast.parse(source)
+    functions = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "integrate"]
+    if len(functions) != 1:
+        return ["expected one mixed-feed integrator"]
+    fn = functions[0]
+    loops = [n for n in fn.body if isinstance(n, ast.For) and ast.unparse(n.iter) == "range(n)"]
+    if len(loops) != 1:
+        return ["expected one uninterrupted step loop"]
+    loop = loops[0]
+    errors = []
+    calls = [
+        ast.unparse(n)
+        for n in sorted((n for n in ast.walk(tree) if isinstance(n, ast.Call)), key=lambda n: n.lineno)
+        if ast.unparse(n.func).startswith("mj.")
+    ]
+    if calls != ["mj.MjModel.from_xml_string(xml.decode())", "mj.MjData(m)", "mj.mj_forward(m, d)", "mj.mj_step(m, d)"]:
+        errors.append("only XML initialization, one forward and one step site permitted")
+    setup = [ast.unparse(n) for n in fn.body[: fn.body.index(loop)]]
+    if not {"d = mj.MjData(m)", "mj.mj_forward(m, d)", "belt = m.geom('belt').id", "m.flg_surfacevel = 1"} <= set(
+        setup
+    ):
+        errors.append("missing XML-only initialization or belt selection")
+    writes = [
+        ast.unparse(n)
+        for n in ast.walk(fn)
+        if isinstance(n, (ast.Attribute, ast.Subscript)) and isinstance(n.ctx, (ast.Store, ast.Del))
+    ]
+    if sorted(writes) != ["d.ctrl[0]", "m.flg_surfacevel", "m.geom_surfacevel[belt, 0]"]:
+        errors.append("unexpected replay write")
+    body = [ast.unparse(n) for n in loop.body]
+    required = [
+        "equal(k, 'qpos', d.qpos, z['qpos'][k])",
+        "equal(k, 'qvel', d.qvel, z['qvel'][k])",
+        "m.geom_surfacevel[belt, 0] = z['speed'][k]",
+        "if m.nu:\n    d.ctrl[0] = z['stroke'][k]",
+        "mj.mj_step(m, d)",
+        "offset = compare_contacts(k, d, z['contacts'], offset)",
+    ]
+    if [stmt for stmt in body if stmt in required] != required:
+        errors.append("compare state before the two commands, then step and compare contacts")
+    return errors
+
+
 # Re-review the complete verifier, including the paths before and after integrate().
 MIXED_REPLAY_SHA = "ee8d2876cdadf1ec280545eccf1a0b1f84add19dfeb12a1f5c6d14f4a86b98c8"
 
@@ -103,6 +148,8 @@ def main():
     verifier = ROOT / "telemetry/mixed_replay.py"
     if verifier.resolve() != verifier or hashlib.sha256(verifier.read_bytes()).hexdigest() != MIXED_REPLAY_SHA:
         errors.append("review mixed replay initialization, command-only stepping and exact state comparisons")
+    else:
+        errors.extend(replay_errors(verifier.read_text()))
     for name in WITNESS:
         path = ROOT / "evaluation" / name
         if path.is_symlink() or path.resolve() != path or not path.is_file():
