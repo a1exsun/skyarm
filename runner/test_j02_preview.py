@@ -166,3 +166,15 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual(summary["activation"], [1, 1])
         self.assertEqual(summary["failure"], "宿主失活或前台条件不符")
         self.assertNotIn("commands", summary)
+
+    def test_point_rejection_only(self):
+        event = dict(kind="command", ns=1, command=dict(action="select", point=[351, 398]))
+        for result, reason, shown in (
+            ("rejected", "point_unconfirmed", True),
+            ("done", "point_unconfirmed", False),
+            ("rejected", "hidden", False),
+        ):
+            reply = dict(result=result, reason=reason, ack=1)
+            label = preview.timeline([dict(event, reply=reply)], 0)[0][1]
+            self.assertEqual("point_unconfirmed" in label, shown)
+            self.assertNotIn("hidden", label)

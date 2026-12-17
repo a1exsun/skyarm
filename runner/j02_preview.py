@@ -141,6 +141,8 @@ def timeline(events, epoch):
                 label += " · " + lane(cmd["lane"])
             require(type(reply["ack"]) is int)
             label += f" → {REPLIES.get(reply['result'], '未知')} · ACK {reply['ack']}"
+            if reply["result"] == "rejected" and reply.get("reason") == "point_unconfirmed":
+                label += " · 工位未确认点位（point_unconfirmed）"
         elif kind == "preview":
             require(type(event["shot"]) is int)
             label = f"原图请求 · 第 {event['shot']} 张"
