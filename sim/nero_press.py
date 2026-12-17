@@ -291,6 +291,26 @@ def measure(name):
             1e3 * (slip[-1] - slip[len(slip) // 2]) / (len(slip) * DT / 2),
         )
         push[s] = np.zeros(total)
+    # Split the fall of the box into sinking of the hands and sliding along them, over the last half of the hold.
+    late = slice((held.start + held.stop) // 2, held.stop)
+    clock = a["t"][late] - a["t"][late].mean()
+
+    def speed(z):
+        return 1e3 * float(clock @ (z[late] - z[late].mean()) / (clock @ clock))
+
+    out["box_down_mm_s"] = -speed(piece[:, 2])
+    fingers = {b: i for i, b in enumerate(report["bodies"]) if "gripper_link" in b}
+    out["fingers"] = {}
+    count = {b: np.zeros(total, int) for b in fingers}
+    for b, i in fingers.items():
+        centre = a["xpos"][:, i] + spin[i] @ FACE.mean(axis=1)
+        offset = np.einsum("nji,nj->ni", spin[0], centre - piece)
+        slip = np.linalg.norm(offset[held] - offset[held.start], axis=1)
+        out["fingers"][b] = {
+            "slip_mm": 1e3 * slip.max(),
+            "hand_down_mm_s": -speed(centre[:, 2]),
+            "slide_down_mm_s": speed(centre[:, 2] - piece[:, 2]),
+        }
     kinds, depth, touch, rates = {}, {}, {}, set()
     for i, pair in enumerate(names):
         if "feed_000" not in pair:
@@ -307,6 +327,8 @@ def measure(name):
             outward = sign * frame[i, 0]  # from the robot into the box
             surface = a["contact_pos"][i] - outward * a["contact_dist"][i] / 2
             tip = f and on_face(surface, outward, a["xpos"][n, f], spin[f][n])
+            if f:
+                count[other][n] += bool(tip)
             push[s][n] += a["contact_force"][i, 0] if tip else 0
             rates.add(float(a["contact_friction"][i, 0]))
             other += (":tip" if tip else ":side") if f else ""
@@ -319,7 +341,21 @@ def measure(name):
     out["press_N"] = {s: (p[held].min(), p[held].mean(), p[held].max()) for s, p in push.items()}
     tail = slice(held.stop - 250, held.stop)
     out["weight_error"] = float(abs(lift[tail, 2] / (mass * G) - 1).max())
+    for b, n in count.items():
+        out["fingers"][b]["hold_tip_contacts"] = int(n[held].min()), int(n[held].max())
     load = abs(a["actuator_force"]).reshape(-1, 2, 8)
+    out["steps_at_force_limit"] = {
+        "hold": {
+            "joints": int((load[held][:, :, :7] >= 99.99).sum()),
+            "grips": int((load[held][:, :, 7] >= 9.999).sum()),
+        },
+        "run": {"joints": int((load[:, :, :7] >= 99.99).sum()), "grips": int((load[:, :, 7] >= 9.999).sum())},
+    }
+    with np.load(folder / "model.npz", allow_pickle=False) as f:
+        joints, start = f["dual_name_joint"].tolist(), f["dual_jnt_qposadr"]
+    slides = [start[joints.index(f"{s}_gripper_joint{i}")] for s in nero.SIDES for i in (1, 2)]
+    out["slide_overrun_mm"] = 1e3 * float(abs(a["qpos"][held][:, slides]).max() - OPEN)
+    out["hold_grip_N"] = float(load[held][:, :, 7].max())
     out["joint_torque_Nm"], out["grip_N"] = load[:, :, :7].max(axis=(0, 1)), float(load[:, :, 7].max())
     robot = [n for k, v in touch.items() if k != "world" for n in v]
     out["last_robot_contact_s"] = max(robot) * DT if robot else None
