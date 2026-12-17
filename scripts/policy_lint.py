@@ -153,6 +153,12 @@ DOCK = "sim/feed_dock.py"
 DOCK_RUN = "sim/feed_dock_trial.py"
 DOCK_SCORE = "sim/feed_dock_score.py"
 DOCK_TEST = "sim/test_feed_dock.py"
+FACE_AUDIT = "sim/nero_soft_grip_faces.py"
+FACE_CASE = "sim/test_nero_soft_grip_faces.py"
+STATIC_QUERY = "sim/nero_soft_grip_static.py"
+STATIC_CASE = "sim/test_nero_soft_grip_static.py"
+H_ANALYSIS = "sim/nero_handover_analysis.py"
+H_ANALYSIS_TEST = "sim/test_nero_handover_analysis.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -313,6 +319,12 @@ ROLES = [
     (DOCK_RUN, "plant"),
     (DOCK_SCORE, "audit"),
     (DOCK_TEST, "audit"),
+    (FACE_AUDIT, "audit"),
+    (FACE_CASE, "audit"),
+    (STATIC_QUERY, "audit"),
+    (STATIC_CASE, "audit"),
+    (H_ANALYSIS, "audit"),
+    (H_ANALYSIS_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -503,6 +515,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    STATIC_QUERY: {"numpy", "mujoco", "sim"},
     DOCK_RUN: {"json", "math", "sys", "pathlib", "mujoco", "numpy", "sim"},
     PRINT_CASE: {"unittest", "numpy", "sim"},
     PRINT_RUN: {"json", "pathlib", "time", "xml", "mujoco", "numpy", "sim", "perception"},
@@ -560,6 +573,11 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    H_ANALYSIS_TEST: {"numpy", "unittest", "sim"},
+    H_ANALYSIS: {"numpy", "json", "pathlib", "sim"},
+    STATIC_CASE: {"numpy", "unittest", "sim"},
+    FACE_CASE: {"numpy", "unittest", "sim"},
+    FACE_AUDIT: {"numpy", "pathlib", "hashlib"},
     DOCK_TEST: {"unittest", "numpy", "sim"},
     DOCK_SCORE: {"json", "pathlib", "hashlib", "numpy"},
     DOCK: {"math", "numpy", "sim"},
@@ -703,6 +721,12 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H_ANALYSIS_TEST: {H_ANALYSIS},
+    H_ANALYSIS: {HANDOVER_RUN, OUTFEED, PRESS, TRIAL},
+    STATIC_CASE: {STATIC_QUERY},
+    STATIC_QUERY: {FACE_AUDIT},
+    FACE_CASE: {FACE_AUDIT},
+    FACE_AUDIT: set(),
     DOCK_TEST: {DOCK},
     DOCK_SCORE: set(),
     DOCK_RUN: {DOCK, TAIL, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
@@ -2203,6 +2227,14 @@ def arm_checks(v, tree):
                     v.hit(op, "B1", "dock distances must include all geometry")
                 if fn.name == "sample" and isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(op, "B1", "dock observer only receives distances")
+        if v.path == STATIC_QUERY:
+            for item in ast.walk(fn):
+                if (
+                    isinstance(item, ast.Attribute)
+                    and item.attr.startswith("mj_")
+                    and (item.attr != "mj_fwdPosition" or fn.name != "query")
+                ):
+                    v.hit(item, "B2", "only static position queries")
         if v.path in {JOIN_RUN, JOIN_TEST, PRINT_RUN, PRINT_CASE, DOCK_RUN}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
@@ -2493,6 +2525,23 @@ def check_source(path, src):
     v = Visitor(path, tree)
     v.visit(tree)
     if path in CELL_LIBS:
+        if path in {FACE_AUDIT, FACE_CASE, STATIC_CASE, H_ANALYSIS, H_ANALYSIS_TEST, DOCK_SCORE}:
+            for item in ast.walk(tree):
+                if isinstance(item, ast.Attribute) and item.attr in {
+                    "save",
+                    "savez",
+                    "savez_compressed",
+                    "write_bytes",
+                    "write_text",
+                    "unlink",
+                    "rename",
+                    "step",
+                    "trigger",
+                    "run",
+                    "command",
+                    "integrate",
+                }:
+                    v.hit(item, "D2", "offline analysis cannot write or drive")
         if path in {JOIN_SCORE, PRINT_SCORE}:
             helpers = {"tr.digest", "tr.nero_trial", "tr.nero_trial.rotations", "tr.back", "tr.pad"}
             for node in ast.walk(tree):

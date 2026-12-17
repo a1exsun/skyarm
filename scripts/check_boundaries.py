@@ -144,6 +144,12 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_handover_analysis.py": "bed6c516918eae784d842dd1dbddee91bf33af4ca3b3f4188637ff66164d1aaa",
+    "sim/nero_handover_analysis.py": "17c298368e1cab8f79b91708238618fd70eb4c4220a7113291c8929c1d465020",
+    "sim/test_nero_soft_grip_static.py": "60ba0cf5c14cab7c58aa1a2e5badf86a017dc622655df9f6afddde670f454938",
+    "sim/nero_soft_grip_static.py": "bea36b29fdc88ad814a70ebb832df1ff8a75bca738b0abd9d939e9be8df056a9",
+    "sim/test_nero_soft_grip_faces.py": "dff007f87959bf90072695069916b927fa7ef54619f851ab18b79f168adb16bd",
+    "sim/nero_soft_grip_faces.py": "46295f4552cc35160e915a9fba5e90c1265d8ad6e043e5c4eff1899c64151f7f",
     "sim/test_feed_dock.py": "1b0718253a83e76d5d534aaa27b7e155de8b1c5747fd109866ae8e9e71a16a83",
     "sim/feed_dock_score.py": "2fd531fddf93cb5b0d78614befd7221daed4c7ccd807edc1fb19d3b5b98b2502",
     "sim/feed_dock_trial.py": "a648de188c250d038235685c2afadb50439bc720ea06dfe703ad4b309775c17e",
@@ -307,6 +313,8 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_HANDOVER_ANALYSIS.md": (502, "c2d8476b60e73c147e9cae2f2de6e764bc0b92fc43601db52b71486e9b7a4d22"),
+    "sim/NERO_SOFT_GRIP_STATIC.md": (1523, "314ce8b71346fdd63255256e77f2bae6de24960f9a8e6b085438e4021da7a1f7"),
     "sim/FEED_DOCK.md": (4100, "11d3bade15c1f21e979d786cfff10b3cec4915f179885b32c671c2388c85653e"),
     "sim/NERO_PRINTED_REFERENCE.md": (916, "fcb7e4b1fafe6105ab3a79e45f747b2132bd4919ad183dae7c81fd37f9a5e20c"),
     "sim/NERO_PRINTED.md": (1900, "a0e6c8fce82c248c870e0712ab6e8ad00dc195d838810c95c8b63abda32837c1"),
