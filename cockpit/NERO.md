@@ -23,9 +23,16 @@ nice -n 15 sim/.venv/bin/python -B cockpit/nero_panel.py --arrival --sha256 7622
 ```python
 packet = exposure(frame)
 # 将 packet 交给独立预测端，返回 {"sha256": 包摘要, "pose": 公开估计}
-panel.publish(packet, prediction, trigger=frame["shot"], t_sim=frame["t"],
-              captured=capture_monotonic, header=header,
-              select_ramp=select_ramp, review=review)
+panel.publish(
+    packet,
+    prediction,
+    trigger=frame["shot"],
+    t_sim=frame["t"],
+    captured=capture_monotonic,
+    header=header,
+    select_ramp=select_ramp,
+    review=review,
+)
 ```
 
 - 每会话一个 `Panel()`。首次发布后，用 `with gateway(panel) as server` 管理本机服务生命周期。`frame` 仅含 shot、t、camera、rgb、gray、depth、focal。公开 NPZ 只含 RGB、轴深与焦距。触发号和时钟均须递增。重新取像使之前的选择和确认失效。
