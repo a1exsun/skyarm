@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from perception.belt_pose import FOCAL
-from perception.belt_select import clicks, select, synchronized
+from perception.belt_select import clicks, select, select_ramp, synchronized
 
 
 class SelectTest(unittest.TestCase):
@@ -58,3 +58,36 @@ class SelectTest(unittest.TestCase):
         for value in (float("nan"), float("inf"), -1.0, 1.003):
             self.assertFalse(synchronized(value, 1.0))
             self.assertFalse(synchronized(1.002, value))
+
+    def test_ramp(self):
+        for target, index, u in ((0.0, 110, 640), (0.30, 170, 856)):
+            d = np.full((2, 231), -1.0)
+            d[:, index - 6 : index + 7] = 0.329
+            depth = np.full_like(self.depth, 1.4)
+            depth[378:422, u - 22 : u + 22] = 1.34
+            args = (self.rgb, depth, FOCAL, [u, 400])
+            receipt = dict(status="stopped", speed=0.0, target=target, center=target, velocity=0.0, distances=d)
+            self.assertTrue(select_ramp(*args, receipt)["confirmed"])
+            self.assertFalse(select(*args, receipt)["confirmed"])
+            self.assertFalse(select_ramp(*args, self.receipt)["confirmed"])
+            for change in (
+                dict(status="settling"),
+                dict(speed=0.01),
+                dict(velocity=0.02),
+                dict(target=0.2),
+                dict(center=target + 0.005),
+                dict(center=float("nan")),
+                dict(distances=self.d),
+            ):
+                self.assertFalse(select_ramp(*args, receipt | change)["confirmed"])
+
+    def test_flush_pair_is_not_proof_of_identity(self):
+        # Two adjacent equal-height 60 mm articles, no visible gap or curtain discontinuity.
+        self.depth[378:422, 618:662] = 1.4
+        for start in (597, 640):
+            self.depth[378:422, start : start + 43] = 1.34
+        self.d[:, 98:123] = 0.329
+        pick = self.pick(620)
+        self.assertTrue(pick["confirmed"])
+        self.assertFalse(pick["reasons"])
+        self.assertEqual(pick["pose"]["identity"], "unverified")
