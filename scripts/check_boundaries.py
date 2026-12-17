@@ -144,8 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
-    "validation/test_soft.py": "66d956ebe6e3b80d8ad5743eb5845c4de6fd0ac648df4236d6863827aa6315ff",
-    "validation/soft.py": "6492d4a3c8dd88165c6d0b6500f6d3bc350d39217f07652bb1fda75c60822aad",
+    "validation/test_soft.py": "0bf2f3220a5b2dae0f50a8a6855efae5492d52b09bddb17be2b795ce470c0a38",
+    "validation/soft.py": "c756fe540f1f639f23fc4c3e42af7cae252c52feda17797e8714ac6b6caef8bf",
     "telemetry/test_handover_replay.py": "5aa5d6b1404ecf564e7dc714f870be1ca1a5b6f5ed2ecf5af4737955a9122a2e",
     "telemetry/handover_replay.py": "21a40f6a40b9b2a83143877ee6b09b2caa0152f6b0cbf53c224be59511d90717",
     "runner/test_nero_supervisor.py": "308a38f3db6dd5d5f3829d3831c753afa642e92721141da9b83bd2ab8cd9eb4f",
@@ -278,6 +278,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "cockpit/native/SCHEDULING.md": (2295, "1236903b031573ea8cb889694bea46e30964fd5b99759feec11234cc6ebc12b8"),
     "validation/nero/S01.md": (1906, "e4675dca3bf8c18790148b2e249be499507815b4873b45bcea285226a73af2a4"),
     "sim/NERO_INDEX.md": (4508, "bf8ec248f4b0727e14ce49f619d40f0c09b2d361ec1a5566303396ff52dbde7d"),
     "perception/H03_READ.md": (2196, "2080507a6f02baa85959478b2bef796bda0f76d13f5baf15ddabf77187796d89"),

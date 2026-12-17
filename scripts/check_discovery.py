@@ -153,6 +153,8 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_soft.Soft.test_drum_extent",
+        "test_soft.Soft.test_mixed_returns",
         "test_soft.Soft.test_pad",
         "test_soft.Soft.test_separate_layers",
         "test_pick.Pick.test_joint_turn",
