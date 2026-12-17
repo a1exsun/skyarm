@@ -36,7 +36,18 @@ ROOT = Path(__file__).resolve().parent.parent
 WRITES = {"qpos", "qvel", "xfrc_applied", "qfrc_applied", "eq_active", "mocap_pos", "mocap_quat"}
 TRUTH = WRITES | {"xpos", "xquat", "xmat", "xipos", "ximat", "xanchor", "xaxis", "geom_xpos", "geom_xmat"}
 TRUTH |= {"site_xpos", "site_xmat", "subtree_com", "cvel", "cacc", "cfrc_int", "cfrc_ext", "sensordata", "contact"}
-PRIVATE_FIELDS = {"leak_extra", "supply", "air_cut", "leak", "faults", "fault_kind", "truth", "parcels", "seal"}
+PRIVATE_FIELDS = {
+    "leak_extra",
+    "supply",
+    "air_cut",
+    "leak",
+    "faults",
+    "fault_kind",
+    "support_fault",
+    "truth",
+    "parcels",
+    "seal",
+}
 PLANT_HANDLES = {"sim", "parcels", "seal", "truth"}  # first-party objects that carry truth; policy never touches them
 # Runtime physics model parameters: changing them mid-run makes grasps or drops easier (gravity off, friction x10).
 MODEL_WRITES = {"gravity", "geom_friction", "pair_friction", "body_gravcomp", "geom_contype", "geom_conaffinity"}
@@ -384,7 +395,7 @@ class Visitor(ast.NodeVisitor):
             self.hit(node, "B2", f"{B2_WORD.pattern} ({node.id})")
 
     def visit_Constant(self, node):
-        if self._decision() and node.value in ("leak", "air_cut"):
+        if self._decision() and node.value in ("leak", "air_cut", "support_fault"):
             self.hit(node, "B1", "injected fault label in decision code")
         if isinstance(node.value, str) and id(node) not in self.docs and B2_WORD.search(node.value):
             self.hit(node, "B2", f"{B2_WORD.pattern} in a string")
