@@ -65,8 +65,8 @@ class Cell:
         height come from the infeed gauge (zone-2 encoder and overhead rangefinder while eye_z2 is blocked)."""
         s = self.sim.sensors()
         x_lead = scene.STOP_X - (s["eye_stop"] - scene.EYE_STOP_IN)
-        yl = scene.GUIDE_Y + 0.025 - s["gap_l"]
-        yr = -scene.GUIDE_Y - 0.025 + s["gap_r"]
+        yl = scene.BEAM_Y - s["gap_l"]
+        yr = -scene.BEAM_Y + s["gap_r"]
         c = np.array([x_lead - length / 2, (yl + yr) / 2, scene.BELT_Z + height / 2])
         return Estimate(c, np.array([length, yl - yr, height]))
 

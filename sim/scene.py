@@ -26,6 +26,8 @@ GUIDE_Y = 0.215  # inner face of side guides
 STOP_X = 0.10  # inner face of the end stop
 HEIGHT_GAUGE_Z = 0.75  # overhead rangefinder height above the belt
 GAUGE_UPSTREAM = 0.06  # height gauge distance upstream of eye_z2
+BEAM_Z = BELT_Z + 0.005
+BEAM_Y = GUIDE_Y - 0.001  # just inside the inner guide face
 EYE_STOP_IN = 0.005  # end-stop rangefinder sits inside the stop plate (world geoms are invisible to world sensors)
 ZONES = (("z1", -1.90, -1.20), ("z2", -1.20, -0.50), ("z3", -0.50, STOP_X))
 EYES = {"eye_z1": -1.22, "eye_z2": -0.52}  # photo-eyes across the belt at each zone's downstream end
@@ -446,10 +448,10 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
     )
     # sensors: photo-eyes across the belt (y), end-stop distance (-x), side gaps (+-y), overhead height (-z)
     for name, x in EYES.items():
-        _rangefinder(spec, name, (x, GUIDE_Y + 0.025, BELT_Z + 0.03), (0, -1, 0))
-    _rangefinder(spec, "eye_stop", (STOP_X + EYE_STOP_IN, 0, BELT_Z + 0.03), (-1, 0, 0))
-    _rangefinder(spec, "gap_l", (STOP_X - 0.05, GUIDE_Y + 0.025, BELT_Z + 0.015), (0, -1, 0))
-    _rangefinder(spec, "gap_r", (STOP_X - 0.05, -GUIDE_Y - 0.025, BELT_Z + 0.015), (0, 1, 0))
+        _rangefinder(spec, name, (x, BEAM_Y, BEAM_Z), (0, -1, 0))
+    _rangefinder(spec, "eye_stop", (STOP_X + EYE_STOP_IN, 0, BEAM_Z), (-1, 0, 0))
+    _rangefinder(spec, "gap_l", (STOP_X - 0.05, BEAM_Y, BEAM_Z), (0, -1, 0))
+    _rangefinder(spec, "gap_r", (STOP_X - 0.05, -BEAM_Y, BEAM_Z), (0, 1, 0))
     hx_ = EYES["eye_z2"] - GAUGE_UPSTREAM  # overhead height gauge upstream of eye_z2, aligned by belt travel
     _rangefinder(spec, "height", (hx_, 0, BELT_Z + HEIGHT_GAUGE_Z), (0, 0, -1))
     _box(wb, "height_post", (0.02, 0.02, 0.4), (hx_, -0.32, BELT_Z + 0.4), gray)

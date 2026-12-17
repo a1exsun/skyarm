@@ -8,6 +8,7 @@ import dataclasses
 import pathlib
 import time
 
+import interlocks
 import mujoco
 import numpy as np
 import scene
@@ -76,8 +77,9 @@ class Sim:
         self.belt_travel = np.zeros(len(self.belt_ids))
         self.belt_state = ["stopped"] * len(self.belt_ids)  # run, stopping, stopped
         self.plc_auto = True
-        self._eye2_prev, self._eye2_rise = False, 0.0
-        self._hbuf: list[tuple[float, float]] = []  # (zone-2 travel, height) samples from the overhead gauge
+        eye = scene.EYES["eye_z2"]
+        self.meter = interlocks.Meter(scene.GAUGE_UPSTREAM, scene.ZONES[2][1] - eye, scene.STOP_X - eye)
+        self.pick_lock = False
         self.lengths: list[tuple[float, float]] = []  # FIFO of (length, height) measured at eye_z2
         self.cup_act = [m.actuator(f"left_cup{c}_vacuum").id for c in range(len(scene.CUP_XY))]
         self.cup_body = [m.body(f"left_cup{c}").id for c in range(len(scene.CUP_XY))]
@@ -150,6 +152,7 @@ class Sim:
 
     def sensors(self) -> dict:
         s = {k: float(self.sensor(k)[0]) for k in (*scene.EYES, "eye_stop", "gap_l", "gap_r")}
+        s["gauge_fault"] = self.meter.fault
         s["vacuum_kpa"] = self.p.tolist()
         s["finger_opening"] = float(self.sensor("right_finger_a_pos")[0] + self.sensor("right_finger_b_pos")[0])
         s["grip_force"] = float(self.sensor("right_grip_force")[0])
@@ -188,29 +191,32 @@ class Sim:
         """Zero-pressure accumulation: a zone runs unless its exit is blocked and the next zone is occupied."""
         if not self.plc_auto:
             return
-        s = {k: self.sensor(k)[0] for k in (*scene.EYES, "eye_stop")}
-        blocked = [0 <= s["eye_z1"] < 2 * scene.GUIDE_Y, 0 <= s["eye_z2"] < 2 * scene.GUIDE_Y]
-        # Infeed gauge. Length = zone-2 encoder travel while eye_z2 is blocked. The height gauge sits GAUGE_UPSTREAM
-        # before the eye, so a parcel's height samples are those taken GAUGE_UPSTREAM of travel earlier than its eye
-        # window; aligning by travel keeps a closely following parcel out of the previous one's height.
+
+        def across(key):
+            return 0 <= self.sensor(key)[0] < 2 * scene.BEAM_Y
+
+        stop = self.sensor("eye_stop")[0]
         hr = float(self.sensor("height")[0])
-        if 0 <= hr < scene.HEIGHT_GAUGE_Z:
-            self._hbuf.append((float(self.belt_travel[1]), scene.HEIGHT_GAUGE_Z - hr))
-        if blocked[1] and not self._eye2_prev:
-            self._eye2_rise = self.belt_travel[1]
-        if self._eye2_prev and not blocked[1]:
-            s1 = float(self.belt_travel[1])
-            lo, hi = self._eye2_rise - scene.GAUGE_UPSTREAM + 0.01, s1 - scene.GAUGE_UPSTREAM - 0.01
-            h = max((z for tr, z in self._hbuf if lo <= tr <= hi), default=0.0)
-            self._hbuf = [(tr, z) for tr, z in self._hbuf if tr > hi]
-            self.lengths.append((s1 - float(self._eye2_rise), h))
-            self.event("belt", data={"measured_length": self.lengths[-1][0], "measured_height": h})
-        self._eye2_prev = blocked[1]
-        at_stop = 0 <= s["eye_stop"] < scene.EYE_STOP_IN + 0.004
-        self.belt_cmd[2] = 0.0 if at_stop else BELT_SPEED
-        # a zone holds its parcel at the exit eye while the downstream zone is stopped with a parcel at its exit
-        self.belt_cmd[1] = 0.0 if (blocked[1] and at_stop) else BELT_SPEED
-        self.belt_cmd[0] = 0.0 if (blocked[0] and blocked[1] and self.belt_cmd[1] == 0.0) else BELT_SPEED
+        height = scene.HEIGHT_GAUGE_Z - hr if 0 <= hr < scene.HEIGHT_GAUGE_Z else 0.0
+        previous = self.meter.fault
+        feed, run, measurement = self.meter.update(
+            float(self.belt_travel[1]),
+            float(self.belt_travel[2]),
+            height,
+            across("eye_z2"),
+            0 <= stop < scene.EYE_STOP_IN + 0.004,
+            not (across("gap_l") or across("gap_r")),
+            self.pick_lock,
+            self.model.opt.timestep,
+        )
+        if self.meter.fault and not previous:
+            self.lengths.clear()
+            self.event("belt", data={"gauge_fault": self.meter.fault})
+        if measurement:
+            self.lengths[:] = [measurement]
+            self.event("belt", data={"measured_length": measurement[0], "measured_height": measurement[1]})
+        self.belt_cmd[:2] = BELT_SPEED if feed else 0.0
+        self.belt_cmd[2] = BELT_SPEED if run else 0.0
 
     def _belts(self) -> None:
         dt = self.model.opt.timestep
