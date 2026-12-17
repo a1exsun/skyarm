@@ -354,6 +354,9 @@ class Panel:
             return row
 
     def choose(self, point):
+        return self._inspect(point, lambda: self.fresh() and self.connected())
+
+    def _inspect(self, point, active):
         if (
             type(point) is not list
             or len(point) != 2
@@ -405,7 +408,7 @@ class Panel:
             )
         else:
             valid = False
-        if not self.fresh() or not self.connected():
+        if not active():
             return "rejected", "stale"
         single = None
         if valid and self.review is not None:
@@ -428,7 +431,7 @@ class Panel:
                 )
             except (KeyError, TypeError, RuntimeError, ValueError):
                 return "rejected", "interlock"
-            if not self.fresh() or not self.connected():
+            if not active():
                 return "rejected", "stale"
         self.selection = dict(
             point=point, reasons=reasons, xyz=[x, y, 1.4 - z], pose=pose, reviewable=valid, single=single
