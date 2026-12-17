@@ -1,0 +1,85 @@
+import Foundation
+
+@main
+struct Checks {
+  static func main() throws {
+    for bad in ["0", "80", "65536", "08080", "8000/", "8000@host", "8000?x"] {
+      precondition(Panel(bad) == nil)
+    }
+    let panel = Panel("53001")!
+    let rules =
+      try JSONSerialization.jsonObject(with: Data(panel.rules.utf8)) as! [[String: [String: Any]]]
+    precondition(rules.first?["action"]?["type"] as? String == "block")
+    func allowed(_ url: String) -> Bool {
+      var ok = false
+      for rule in rules {
+        let pattern = rule["trigger"]!["url-filter"] as! String
+        if url.range(of: pattern, options: .regularExpression) != nil {
+          ok = rule["action"]!["type"] as? String == "ignore-previous-rules"
+        }
+      }
+      return ok
+    }
+    for path in ["", "nero.js", "nero.css", "review", "state", "3/rgb", "123/depth"] {
+      precondition(allowed(panel.root + path))
+    }
+    for url in [
+      "http://127.0.0.1:53002/", "http://127x0x0x1:53001/", "file:///tmp/",
+      "https://example.invalid/", panel.root + "neroXjs", panel.root + "state?",
+      panel.root + "3/private",
+    ] {
+      precondition(!allowed(url))
+    }
+    func response(_ policy: String, _ status: Int = 200, _ extra: [String: String] = [:])
+      -> HTTPURLResponse
+    {
+      let fields = ["Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": policy]
+      return HTTPURLResponse(
+        url: URL(string: panel.root)!, statusCode: status, httpVersion: nil,
+        headerFields: fields.merging(extra) { _, new in new })!
+    }
+    precondition(panel.accepts(response(Panel.policy)))
+    precondition(!panel.accepts(response("")) && !panel.accepts(response(Panel.policy, 302)))
+    precondition(!panel.accepts(response(Panel.policy, 200, ["Content-Disposition": "attachment"])))
+
+    // Same two-item fixture as evaluation/test_click_audit.py.
+    let line = [
+      "aaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb 1 500",
+      "0d750ff7db4665208eb3ca2e35db4bcba32e0d55d261ab3a9bbf2f627b903a1f",
+      "de55cdd9bcf038c0931f31dcdc03d51afed6974bf77a1e17eae62175f8fa4ba6",
+      "5478d84ce576ae5287ba28c876364e8c0c34154bdfec33e94ca6b1cf372cebc0",
+    ].joined(separator: " ")
+    let reg = Registration.pinned(line, now: 2)!
+    precondition(Registration.pinned(line, now: 500) == nil)
+    precondition(Registration.pinned(line, now: 1) == nil)
+    precondition(Registration.pinned(String(line.dropLast()) + "1", now: 2) == nil)
+    precondition(Audit.point(-1, 0, 5, 5) == nil && Audit.point(5, 0, 5, 5) == nil)
+    let point = Audit.point(0, 799.99, 1200, 800)
+    precondition(point == [0, 1023])
+    var audit = Audit(reg)
+    audit.receive(down: true, ns: 110, point: point)
+    var split = audit
+    split.advance("next 2")
+    precondition(split.stopped)
+    audit.receive(down: false, ns: 112, point: point)
+    audit.advance("next 2")
+    audit.receive(down: true, ns: 210, point: point)
+    audit.receive(down: false, ns: 212, point: point)
+    precondition(!audit.stopped && audit.edges.map(\.order) == [1, 2, 3, 4])
+    precondition(
+      audit.clicks.map(\.seq) == [1, 2] && audit.clicks.map(\.commitment) == reg.commitments)
+    let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(audit)) as! [String: Any]
+    let rows = json["clicks"] as! [[String: Any]]
+    precondition(Set(rows[1].keys) == ["seq", "ns", "window", "item", "commitment", "target"])
+    precondition(json["operator"] as? String == "unverified")
+    for time: Int64 in [212, 500] {
+      var invalid = audit
+      invalid.receive(down: true, ns: time, point: point)
+      precondition(invalid.stopped && invalid.edges.count == 4)
+    }
+    audit.advance("takeover")
+    audit.receive(down: true, ns: 300, point: point)
+    precondition(audit.stopped && audit.edges.count == 4)
+    print("Synthetic checks passed")
+  }
+}

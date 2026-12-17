@@ -31,9 +31,10 @@ private final class Station: NSWindow {
     guard event.type == .leftMouseDown || event.type == .leftMouseUp, event.window === self,
       let view = contentView as? WKWebView
     else { return }
+    guard ready, isKeyWindow, audit?.stopped == false else { return }
+    let received = now()
     let p = view.convert(event.locationInWindow, from: nil)
     let b = view.bounds
-    guard ready, isKeyWindow, audit?.stopped == false else { return }
     guard view.visibleRect.contains(p),
       let point = Audit.point(
         p.x - b.minX, view.isFlipped ? p.y - b.minY : b.maxY - p.y, b.width, b.height)
@@ -41,7 +42,7 @@ private final class Station: NSWindow {
       if audit?.edges.last?.down == true { endCapture() }
       return
     }
-    audit?.receive(down: event.type == .leftMouseDown, ns: now(), point: point)
+    audit?.receive(down: event.type == .leftMouseDown, ns: received, point: point)
   }
 }
 

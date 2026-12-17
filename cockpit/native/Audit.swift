@@ -33,8 +33,13 @@ struct Panel {
 }
 
 struct Registration: Encodable {
+  enum CodingKeys: String, CodingKey {
+    case window, session, commitments
+    case registeredNS = "registered_ns"
+    case expiresNS = "expires_ns"
+  }
   let window, session: String
-  let registered_ns, expires_ns: Int64
+  let registeredNS, expiresNS: Int64
   let commitments: [String]
 
   static func pinned(_ line: String, now: Int64) -> Self? {
@@ -50,7 +55,7 @@ struct Registration: Encodable {
     let values = Array(p.dropFirst(5))
     guard values.allSatisfy({ hex($0, 64) }), Set(values).count == values.count else { return nil }
     let reg = Self(
-      window: p[0], session: p[1], registered_ns: start, expires_ns: end, commitments: values)
+      window: p[0], session: p[1], registeredNS: start, expiresNS: end, commitments: values)
     let encoder = JSONEncoder()
     encoder.outputFormatting = .sortedKeys
     guard let data = try? encoder.encode(reg),
@@ -79,7 +84,7 @@ struct Edge: Encodable {
 
 struct Audit: Encodable {
   let registration: Registration
-  let attribution = "unverified"
+  let `operator` = "unverified"
   private(set) var edges = [Edge]()
   private(set) var clicks = [Click]()
   private(set) var item = 1
@@ -102,7 +107,7 @@ struct Audit: Encodable {
 
   mutating func receive(down: Bool, ns: Int64, point: [Int]?) {
     guard !stopped, edges.count < 8192, let point,
-      ns > (edges.last?.ns ?? registration.registered_ns), ns < registration.expires_ns
+      ns > (edges.last?.ns ?? registration.registeredNS), ns < registration.expiresNS
     else { return stop() }
     let expected = !(edges.last?.down ?? false)
     edges.append(Edge(order: edges.count + 1, down: down, ns: ns, target: point, item: item))
