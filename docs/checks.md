@@ -53,7 +53,7 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 | 编号 | 规则 |
 |---|---|
-| B1 | policy 角色和 `sim/skills.py`（skill 角色）不得读真值。真值包括 `xpos`、`xquat`、`xmat`、`xipos`、`ximat`、`xanchor`、`xaxis`、`geom_xpos`、`geom_xmat`、`site_xpos`、`site_xmat`、`subtree_com`、`cvel`、`cacc`、`cfrc_int`、`cfrc_ext`、`sensordata`、`contact` 及 B2 字段，含 `getattr` 常量名。policy 角色另不得触碰 `.sim`、`.parcels`、`.seal`、`.truth` |
+| B1 | policy、skill 和工位决策函数不得读真值。真值包括 `xpos`、`xquat`、`xmat`、`xipos`、`ximat`、`xanchor`、`xaxis`、`geom_xpos`、`geom_xmat`、`site_xpos`、`site_xmat`、`subtree_com`、`cvel`、`cacc`、`cfrc_int`、`cfrc_ext`、`sensordata`、`contact` 及 B2 字段，含 `getattr` 常量名。policy 角色另不得触碰 `.sim`、`.parcels`、`.seal`、`.truth` |
 | B2 | 任何模块不得写 `qpos`、`qvel`、`xfrc_applied`、`qfrc_applied`、`eq_active`、`mocap_pos`、`mocap_quat` 或 MjData 的 `time`。覆盖的写法：赋值、增量赋值、同一函数内的局部别名、`np.copyto`、`mju_*` 和 `mj_integratePos`/`mj_applyFT`/`mj_normalizeQuat` 写进这些字段、`out=` 参数、`.fill()` 等原地方法、`setattr`。不得调用 `mj_setState`、`mj_resetData*`，也不得用 `mj_copyData` 写进实时数据（目标名为 `d`、`data` 或 `*.data`）。代码和 MJCF 中不得出现 weld 或 connect 约束（文档字符串除外） |
 | B4 | 运行期不得改物理模型参数：重力、摩擦、gravcomp、碰撞掩码、质量、solref/solimp、margin/gap、等式约束参数、`disableflags`/`enableflags` |
 | B8 | 正式批次的清单必须显式记录 `dt=0.002`（500 Hz），缺失或 4 ms 即使不报吞吐也拒绝。只有能核验为连续、未暂停、不落后且有效的批次才能报节拍或吞吐。以下都算不可核验或不合格：缺 `manifest.json` 或 `events.jsonl`、事件为空、事件时钟与清单不符、`t_sim ≠ step × dt`、墙钟比仿真快 0.5 s 以上却标未暂停。节拍按别名识别（`items_per_hour`、`cycle_time_s`、`UPH`、`takt` 等），在 JSON、清单、HTML、Markdown 中都查，只查批次目录和显式传入的报告文件，不扫普通网页和历史文档。任何计数都要有固定分母（`denominators.total` 或 `denominator`），列出了 `items` 时分母必须等于件数 |
@@ -82,7 +82,7 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 - `evaluation/dataset.py`、`prepare.py`、`grade.py`、`trial.py`、`test_evaluation.py`、`test_integration.py` 为 audit。`evaluation/faults.py` 是进程内故障钩子，为 plant。
 - `render/bundle.py`、`scene.py`、`calib.py`、`mjref.py` 只读录制好的包，为 audit。`render/test_render.py` 只构造、篡改和核验合成包，为 audit。
 - `sim/` 已取消整目录 plant 授权。进料与真空联锁 `sim/interlocks.py`、`sim/test_interlocks.py` 和深度量规互证 `cockpit/picking.py` 均为 policy，模拟器其余既有角色逐文件登记。新增文件默认 policy。
-- 操作台决策、policy 和 skill 不能读取供气开关、额外泄漏、密封真值、故障标签或包裹真值。常量下标、`get`、`pop` 和 `getattr` 也检查。联锁自身的量规故障锁存和公开压力读数可用。工位装载输入与初始化记录的气路配置单独处理。
+- 操作台决策、policy 和 skill 不能读取供气开关、额外泄漏、密封真值、故障标签或包裹真值。常量下标、`get`、`pop` 和 `getattr` 也检查。联锁自身的量规故障锁存和公开压力读数可用。工位装载输入、初始化记录的气路配置和物理步边界复位供气单独处理。
 - `sim/skills.py` 是 skill 角色：可以导入仿真模块、驱动执行器，但和 policy 一样不得读真值。
 - 根目录只有 9 个 MVP 文件是 plant，新增的根目录文件按 policy 处理。
 - 路径先规范化，所以 `sim/../cockpit/x.py`、`cockpit/sim/x.py` 这类嵌套同名或回溯路径借不到别的目录的角色。
@@ -95,6 +95,22 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 - `audit`：可豁免 B1、B2、B4，只在 audit 角色文件里有效，用于评分和回放。
 - skill 和 policy 文件没有任何豁免。
 - 规则号不对、缺原因、写在别的行、没有对应违规，都算错误。
+
+## 进料、真空与双叉承托
+
+`boundaries` 运行 `scripts/test_interlock_gate.py`，只解析代码，逐项改坏内存副本来检查以下规则。它检查当前实现中的特定表达式，重构时需要复核。即使静态通过，也仍要以逐步物理记录核实真实受力。
+
+- 吸取前用深度和量规互证。新件清空放置和离开标记。当前件放置成功且检测到离开止挡后才允许正常关闭。超时或停机另行判定。回执和扫描必须属于当前件。跨件只传递已经公开的历史码，不能把迟到、未公开或其他段的回执当作当前件结果。
+- `sim/support.py` 和 `sim/test_support.py` 为 skill，允许读载荷和驱动有限力的滑台，不允许读包裹或气路真值。控制器要求两个载荷通道、2 ms 步长、每叉至少承担重量的 8%、合计至少 65%，连续 60 ms 才能进入承托。承托期间丢载要锁止。
+- `evaluation/support_audit.py` 和纯数组反例 `evaluation/test_support_audit.py` 为 audit，不能导入控制器和工位代码。独立评分按几何接触方向及法向力核对双叉，检查升高超过 100 mm 前连续 50 ms 的预载与再抓前的持续承托。故障参数保留全漏 400/s、断气和脱离后 0.5 s 恢复。单凭故障事件、单叉载荷或碰到侧壁均不足以证明支撑。
+- `full` 在各目录串行运行 unittest，逐项核对 `test_interlocks`、`test_support`、`test_station.Interlocks`、`test_batch.CodeHistory`、`test_support_audit` 的发现记录。缺项或跳过时记录 UNTESTED。静态入口不会启动物理、回放或渲染。
+
+### 正式冻结前核对
+
+1. 在同一干净提交核对工具、依赖和本机资产，先查提交快照的 static，再在独占时段完成 full。处理所有失败和 UNTESTED，独立复审另列。Git 导出的无身份快照不能用于冻结认证。
+2. 明确是否启用双叉。启用时必须核对登记、参考模型、工位实际构型和评分选项一致，实际进料、故障注入、接触重放、再抓与隔离均需有记录。未启用时不能宣称双叉通过。
+3. 重新验证开发集中的多件交接、同码重复件、失压、全漏、触发时序、物理回放分歧和碰撞深度。核对全部 30 件及未处理件的固定分母，不用短测或单段结果代替整批。参见 [开发集运行记录](../runner/README.md)。
+4. 锁定阈值、代码和提示摘要，按[评价登记流程](../evaluation/README.md)保管一次性种子台账、每段参考摘要与独立来源证据。登记和运行应保持相同的干净提交。来源证据缺失时不得从工位日志回填。
 
 ## 静态检查的边界
 

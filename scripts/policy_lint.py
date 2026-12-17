@@ -1,6 +1,6 @@
 """Executable policy from docs/architecture/0001-parcel-cell.md section 10, plus first-party dependency isolation.
 
-B1  policy-role modules (gateway, decoding) and sim/skills.py (skill role) do not read simulator truth; policy-role
+B1  policy and skill modules and station decisions do not read simulator truth or injected fault flags. Policy
     modules also do not touch plant handles (.sim, .parcels, .seal, .truth).
 B2  no module writes object state or the sim clock, resets, copies or integrates into the state, or welds/connects.
 B4  no module changes physics model parameters at run time (gravity, friction, gravcomp, collision masks, ...).

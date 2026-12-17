@@ -94,7 +94,100 @@ def fault_errors(dataset, hook):
     return errors
 
 
+def bearing_errors(source):
+    tree = ast.parse(source)
+    sample = next(
+        fn
+        for cls in tree.body
+        if isinstance(cls, ast.ClassDef) and cls.name == "Bearing"
+        for fn in cls.body
+        if isinstance(fn, ast.FunctionDef) and fn.name == "sample"
+    )
+    checks = {
+        "len(loads) != 2",
+        "dt != 0.002",
+        "loaded = min(loads) >= 0.08 * self.weight and sum(loads) >= 0.65 * self.weight",
+        "self.seconds = self.seconds + dt if loaded else 0.0",
+        "self.failed |= required and (not loaded)",
+        "return not self.failed and self.seconds >= 0.06",
+    }
+    return checks - {ast.unparse(n) for n in ast.walk(sample)}
+
+
+def support_errors(source):
+    tree = ast.parse(source)
+    # Keep the reviewer thresholds independent from plant code and generated manifests.
+    frozen = {
+        "each_mg": 0.08,
+        "both_mg": 0.65,
+        "preload_s": 0.05,
+        "detached_s": 0.5,
+        "rise_m": 0.10,
+        "lift_m": 0.02,
+        "stable_s": 0.5,
+        "cut_samples": 5,
+        "approach_m_s": 0.05,
+    }
+    rules = [n.value for n in tree.body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "RULES"]
+    if len(rules) != 1 or not isinstance(rules[0], ast.Dict):
+        return ["missing independent support thresholds"]
+    constants = {
+        k.value: v.value
+        for k, v in zip(rules[0].keys, rules[0].values, strict=True)
+        if isinstance(k, ast.Constant) and isinstance(v, ast.Constant)
+    }
+    errors = [f"support threshold changed: {k}" for k, v in frozen.items() if constants.get(k) != v]
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    for name, critical in {
+        "loads": ("nz >= 0.95",),
+        "evaluate": (
+            "load.shape != (count, 2)",
+            "pull.shape != (count, 4)",
+            "load[~contact].any()",
+            "dt != 0.002",
+            "not bearing[rise - pre:rise + 1].all()",
+            "not bearing[rise:grip].all()",
+            "fault.get('leak_extra') != 400.0",
+            "outcome.get('final_outlet') != 'Q'",
+        ),
+    }.items():
+        expressions = {
+            ast.unparse(n) for n in ast.walk(funcs[name]) if isinstance(n, (ast.Compare, ast.Call, ast.UnaryOp))
+        }
+        errors.extend(f"support check removed: {expr}" for expr in critical if expr not in expressions)
+    return errors
+
+
 class Contracts(unittest.TestCase):
+    def test_dual_bearing_latch(self):
+        source = ast.unparse(ast.parse(read("sim/support.py")))
+        self.assertFalse(bearing_errors(source), bearing_errors(source))
+        for before, after in (
+            ("min(loads)", "max(loads)"),
+            ("self.seconds >= 0.06", "self.seconds >= 0.002"),
+            ("dt != 0.002", "dt != 0.004"),
+            ("if loaded else 0.0", "if loaded else self.seconds"),
+        ):
+            with self.subTest(before=before):
+                self.assertIn(before, source)
+                self.assertTrue(bearing_errors(source.replace(before, after)))
+
+    def test_support_requires_physical_load(self):
+        source = ast.unparse(ast.parse(read("evaluation/support_audit.py")))
+        self.assertEqual(support_errors(source), [])
+        for before, after in (
+            ("'each_mg': 0.08", "'each_mg': 0.0"),
+            ("'both_mg': 0.65", "'both_mg': 0.1"),
+            ("'detached_s': 0.5", "'detached_s': 0.0"),
+            ("nz >= 0.95", "nz >= -1"),
+            ("load[~contact].any()", "False"),
+            ("not bearing[rise:grip].all()", "False"),
+            ("outcome.get('final_outlet') != 'Q'", "False"),
+        ):
+            with self.subTest(before=before):
+                self.assertIn(before, source)
+                self.assertTrue(support_errors(source.replace(before, after)))
+
     def test_item_boundaries(self):
         source = read("cockpit/station.py")
         self.assertEqual(station_errors(source), [])
