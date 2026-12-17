@@ -224,6 +224,8 @@ class Station:
         self.item_seq, self.item_open, self.item_t0, self.item_token = 0, False, 0.0, None
         self._ready = 0
         self._stop_armed = True
+        self._placed = False
+        self._terminal = None
         self._gauge = None  # (length, height) from the infeed gauge for the open item
         self.held: dict = {"left": None, "right": None}  # sensor-side estimates of what each arm carries
         self.alarms: list[str] = []  # per item, from sensor-only drop events and vacuum
@@ -265,6 +267,7 @@ class Station:
     def _sink(self, step, t_sim, kind, fields):
         if kind == "drop" and fields.get("arm"):
             self.alarms.append(f"drop_{fields['arm']}")
+            self._abort = True
         if self.rec is None:
             return
         if threading.current_thread().name == "physics":
@@ -332,8 +335,8 @@ class Station:
             "source": self.source,
             "clock": "continuous" if self.paused_s == 0 else "paused",
             "realtime": self.realtime,
-            "valid": not self.lag["invalid"] and self.realtime == 1.0 and self.paused_s == 0,
-            "invalid_reason": self.lag["reason"],
+            "valid": not self._terminal and not self.lag["invalid"] and self.realtime == 1.0 and self.paused_s == 0,
+            "invalid_reason": self._terminal or self.lag["reason"],
             "end_reason": reason,
             "lag_max_s": self.lag["max_s"],
             "paused_s": self.paused_s,
@@ -460,16 +463,27 @@ class Station:
             L["invalid"], L["reason"] = True, f"lag {lag:.3f} s at step {self.sim.step_count}"
             self.ops.write("lag", step=self.sim.step_count, lag_s=lag, invalid=True)
 
+    def _fault_stop(self, reason):
+        if not self._terminal:
+            self._terminal = reason
+            self.alarms.append(reason)
+            self.ops.write("estop", reason=reason, step=self.sim.step_count)
+            self._abort = True
+
     def _items(self):
         sim = self.sim
         s = sim.sensors()
+        if self._terminal:
+            return
+        if s.get("gauge_fault"):
+            self._fault_stop("gauge_fault")
+            return
         at_stop = 0 <= s["eye_stop"] < scene.EYE_STOP_IN + 0.004
         if not at_stop:
             self._stop_armed = True
         if self.item_open:
             if self.item_timeout and sim.t - self.item_t0 > self.item_timeout:
-                if self.busy:
-                    self._abort = True
+                self._fault_stop("item_timeout")
                 self._close_item("timeout")
             return
         if (
@@ -486,8 +500,12 @@ class Station:
             self._ready = 0
         if self._ready * 50 * self.dt >= ITEM_READY_S:
             self._ready = 0
+            if not sim.lengths:
+                self._fault_stop("no_gauge_length")
+                return
             with self._lock:
                 self._stop_armed = False
+                self._placed = False
                 self.item_seq += 1
                 self.item_open, self.item_t0, self.item_token = True, sim.t, os.urandom(16).hex()
                 self._gauge = sim.lengths.pop(0) if sim.lengths else None
@@ -570,7 +588,7 @@ class Station:
                 skill = cmd["skill"]
                 if skill == "estop":
                     self._abort = True
-                elif (sim.estop or self._abort) and skill != "reset":
+                elif self._terminal or ((sim.estop or self._abort) and skill != "reset"):
                     cmd, why = None, "estop_active"
                 elif skill == "start":
                     if not self.standby:
@@ -643,6 +661,8 @@ class Station:
         self._receipt(cmd, "running", "")
         try:
             ok, why = getattr(self, "_sk_" + cmd["skill"])(cmd, **cmd["args"])
+            if ok and cmd["skill"] == "place" and cmd["item_seq"] == self.item_seq:
+                self._placed = True
         except Abort:
             ok, why = False, "estop"
             sim = self.sim
@@ -836,6 +856,16 @@ class Station:
         return ok, "home" if ok else "rejected_or_interrupted"
 
     def _sk_item_done(self, cmd):
+        # The next box may already be at the eye. Require this item's clearance edge,
+        # not a currently empty belt. A place receipt alone is not evidence of clearance.
+        if self.alarms or self._abort or self.sim.estop or self._terminal:
+            return False, "item_interlocked"
+        if any(self.sim.holding.values()) or any(self.held[a] is not None for a in self.held):
+            return False, "still_holding"
+        if not self._placed:
+            return False, "placement_required"
+        if not self._stop_armed:
+            return False, "stop_not_cleared"
         self._close_item("operator")
         return True, "closed"
 
@@ -1090,6 +1120,12 @@ def run_batch(
             on_ready(url)
         while True:
             time.sleep(0.1)
+            if st.sim.estop and source == "script" and not st._terminal:
+                st._terminal = "script_estop"
+            if st._terminal and st.sim.estop:
+                reason = st._terminal
+                time.sleep(0.5)  # allow polling clients to collect the terminal failure
+                break
             if st.item_open:
                 last_close = time.monotonic()
             elif st.item_seq >= len(parcels):

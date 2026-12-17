@@ -20,6 +20,8 @@ import sys
 import tempfile
 import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import numpy as np
 from PIL import Image
@@ -126,6 +128,64 @@ def outlet_of(st, name):
     return None
 
 
+class Interlocks(unittest.TestCase):
+    """No simulator construction, only command responses and public sensor transitions."""
+
+    def test_completion_requires_clearance_and_placement_independently(self):
+        for cleared, placed, held, expected in (
+            (False, False, False, "placement_required"),
+            (True, False, False, "placement_required"),
+            (False, True, False, "stop_not_cleared"),
+            (True, True, True, "still_holding"),
+            (True, True, False, "closed"),
+        ):
+            with self.subTest(cleared=cleared, placed=placed, held=held):
+                st = SimpleNamespace(
+                    _stop_armed=cleared,
+                    _placed=placed,
+                    _terminal=None,
+                    alarms=[],
+                    _abort=False,
+                    sim=SimpleNamespace(estop=False, holding={"left": held}),
+                    held={"left": None},
+                    _close_item=Mock(),
+                    status={"proximity": {"eye_stop": True}},
+                )
+                self.assertEqual(station.Station._sk_item_done(st, {}), (expected == "closed", expected))
+                self.assertEqual(st._close_item.called, expected == "closed")
+
+    def test_gauge_fault_stops_before_opening(self):
+        st = SimpleNamespace(_terminal=None, _fault_stop=Mock(), sim=Mock())
+        st.sim.sensors.return_value = {"gauge_fault": "blocked"}
+        station.Station._items(st)
+        st._fault_stop.assert_called_once_with("gauge_fault")
+
+    def test_failed_pick_never_closes_or_advances(self):
+        for reason in (
+            "no_seal kPa=[0.0, 0.0, 0.0, 0.0]",
+            "descend_failed",
+            "vacuum_lost_on_lift kPa=0",
+            "pick_interlock leak",
+        ):
+            with self.subTest(reason=reason), patch.object(baseline, "find_parcel", return_value=(0.5, 0.4)):
+                client = Mock()
+                client.state.return_value = {"item_seq": 11, "frame_id": 19}
+                client.send.side_effect = [{"status": "failed", "reason": reason}, {"skill": "estop"}]
+                self.assertEqual(baseline.handle_item(client, "route", Mock())["skill"], "estop")
+                self.assertEqual([c.args[0] for c in client.send.call_args_list], ["pick_aligned", "estop"])
+
+    def test_verified_recovery_goes_directly_to_quarantine(self):
+        for mode in ("route", "fixed:A"):
+            with self.subTest(mode=mode), patch.object(baseline, "find_parcel", return_value=(0.5, 0.4)):
+                client = Mock()
+                client.state.return_value = {"item_seq": 7, "frame_id": 91}
+                client.send.return_value = {"status": "done", "reason": "quarantine_required offset_x=-25 mm"}
+                baseline.handle_item(client, mode, Mock())
+                calls = client.send.call_args_list
+                self.assertEqual([c.args[0] for c in calls], ["pick_aligned", "place", "home", "item_done"])
+                self.assertEqual(calls[1].args[1], {"arm": "left", "outlet": "Q"})
+
+
 class Scenario(unittest.TestCase):
     def test_one_batch(self):
         tmp = tempfile.mkdtemp(prefix="cockpit-test-", dir=HERE / "out" if (HERE / "out").exists() else None)
@@ -141,16 +201,19 @@ class Scenario(unittest.TestCase):
             c, r = op.run("jog", {"arm": "left", "dx_mm": 0, "dy_mm": 0, "dz_mm": 10})
             self.assertEqual(r["status"], "done")
             self.assertEqual(st.submit(c)["reason"], "duplicate")
-            scan = st.submit(op.cmd("scan", {"yaw_deg": 0}))
+            self.assertEqual(op.run("item_done")[1]["reason"], "still_holding")
+            old = op.cmd("scan", {"yaw_deg": 0})
+            scan = st.submit(old)
+            place = st.submit(op.cmd("place", {"arm": "left", "outlet": "B"}))
             done = st.submit(op.cmd("item_done"))
             behind = st.submit(op.cmd("place", {"arm": "left", "outlet": "A"}))
-            for x in (scan, done, behind):
+            for x in (scan, place, done, behind):
                 self.assertEqual(x["status"], "queued")
             op.wait(lambda: (op.receipt(behind["cmd_id"]) or {}).get("status") == "dropped")
             self.assertEqual(op.receipt(behind["cmd_id"])["reason"], "item_closed")
-            old = st.observe()
+            self.assertEqual(op.receipt(place["cmd_id"])["status"], "done")
 
-            # item 2: refused identity from item 1; parcel 1 is still held and goes to B (operator's free choice)
+            # item 2: refused identity from item 1, whose free choice of outlet B was executed before closure
             o2 = op.item(2)
             self.assertEqual(st.submit(op.cmd("scan", {"yaw_deg": 0}, item_seq=1))["reason"], "wrong_item")
             self.assertEqual(
@@ -158,7 +221,6 @@ class Scenario(unittest.TestCase):
             )
             self.assertTrue(all(s["item_seq"] == 2 for s in o2["scans"]))
             self.assertTrue(all(r["item_seq"] == 2 for r in o2["receipts"]))
-            self.assertEqual(op.run("place", {"arm": "left", "outlet": "B"})[1]["status"], "done")
             self.assertEqual(op.run("home", {"arm": "left"})[1]["status"], "done")
             op.wait(lambda: any(r["kind"] == "decode" and r["item_seq"] == 1 for r in _ops(st)))
             self.assertFalse([s for s in st.observe()["scans"] if s["item_seq"] != 2], "late decode leaked")

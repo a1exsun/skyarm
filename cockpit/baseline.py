@@ -106,11 +106,12 @@ def handle_item(c, mode, log):
     uv = find_parcel(c.frame(obs["frame_id"]))
     if uv is None:
         log({"item_seq": seq, "step": "find", "ok": False})
-        return c.send("item_done")
+        return c.send("estop")
     r = c.send("pick_aligned", {"cam": "top", "u": uv[0], "v": uv[1]}, obs=obs)
     log({"item_seq": seq, "step": "pick", "receipt": r})
     if r["status"] != "done":
-        return c.send("item_done")
+        return c.send("estop")
+    quarantine = r["reason"].startswith("quarantine_required")
     outlet = "Q"
 
     def scan(yaw):
@@ -132,7 +133,7 @@ def handle_item(c, mode, log):
             time.sleep(0.15)
         return False
 
-    if mode == "route":
+    if mode == "route" and not quarantine:
         # A second label can contradict the first on another side. Never route on a partial scan.
         complete = all(scan(yaw) for yaw in (0, 90, 180, -90))
         obs = c.state()
@@ -154,14 +155,16 @@ def handle_item(c, mode, log):
             outlet = route(obs["scans"], obs["routes"]["table"])
         if obs["estop"] or obs["alarms"]:
             return c.send("estop")
-    if mode.startswith("fixed:"):
+    if mode.startswith("fixed:") and not quarantine:
         outlet = mode.split(":")[1]
     r = c.send("place", {"arm": "left", "outlet": outlet})
     log({"item_seq": seq, "step": "place", "outlet": outlet, "receipt": r})
     if r["status"] != "done":
         return c.send("estop")
-    c.send("home", {"arm": "left"})
-    return c.send("item_done")
+    if c.send("home", {"arm": "left"})["status"] != "done":
+        return c.send("estop")
+    done = c.send("item_done")
+    return done if done["status"] == "done" else c.send("estop")
 
 
 def main(argv=None):
@@ -180,6 +183,8 @@ def main(argv=None):
         t0 = time.monotonic()
         while time.monotonic() - t0 < a.wait:
             obs = c.state()
+            if obs["estop"] or obs["alarms"]:
+                return 1
             if obs["item_open"] and obs["frame_id"] and obs["item_seq"] > last:
                 break
             time.sleep(0.2)
