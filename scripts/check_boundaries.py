@@ -144,9 +144,19 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "validation/enclosure/matrix_pb01_base.json": "94e82da9fbfb9dd06e6ba4599e6f0726c1e1142fd4e1a9db5799941cdf67438a",
+    "validation/enclosure/matrix_pb01_cg.json": "89ee1132bd03515e4d439257f55fa0cd91ae7c596fb7afc2877bd72d6714087c",
+    "validation/enclosure/matrix_pb01_dense.json": "c9dd51b94bfe14352822cacea4da38697132cbab4dd8f6388de1f8803c24b646",
     "perception/drum_calibration.py": "afea8a23804c2001bb3448778e124d4429b7088195efffa8292b2a12d470de98",
     "telemetry/contact_delta.py": "a49b8f4e105aa80d1ad6051d423cae6d63ff38eee91c0396af13b5e10597b9b6",
     "telemetry/mixed_codec.py": "502df6f4696f7a002fc4ded3e35191ada105f202c2892b864fd64f50d45f3a40",
+}
+
+
+# Reports may append findings below the original protocol. Never rewrite the registered portion.
+PROTOCOLS = {
+    "validation/enclosure/LOAD.md": (1426, "ec77caca9b37a3d7158c5a14922c07a0e85f0dc15f98f172a89246fed4a9f0e3"),
+    "perception/DRUM_UNWRAP.md": (1855, "5ae46997fc6437155a3c4cb13a82a37e4848077f79633eb9de6a8280b572c35f"),
 }
 
 
@@ -158,6 +168,14 @@ def main():
         errors.append("review mixed replay initialization, command-only stepping and exact state comparisons")
     else:
         errors.extend(replay_errors(verifier.read_text()))
+    for name, (size, digest) in PROTOCOLS.items():
+        path = ROOT / name
+        if (
+            not path.is_file()
+            or path.resolve() != path
+            or hashlib.sha256(path.read_bytes()[:size]).hexdigest() != digest
+        ):
+            errors.append(f"changed preregistration: {name}")
     for name, expected in EXPERIMENTS.items():
         path = ROOT / name
         if not path.is_file() or path.resolve() != path or hashlib.sha256(path.read_bytes()).hexdigest() != expected:

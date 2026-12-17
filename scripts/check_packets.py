@@ -2,6 +2,7 @@
 
 import csv
 import hashlib
+import json
 import sys
 from pathlib import Path
 
@@ -18,12 +19,45 @@ PREDICTION = {
 }
 
 
-def check_file(path, digest):
+def file_digest(path):
     if path.resolve() != path or not path.is_file():
         raise ValueError(f"missing or redirected frozen file: {path}")
     with path.open("rb") as stream:
-        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-            raise ValueError(f"changed v3 evidence: {path}")
+        return hashlib.file_digest(stream, "sha256").digest()
+
+
+def check_file(path, digest):
+    if file_digest(path).hex() != digest:
+        raise ValueError(f"changed frozen evidence: {path}")
+
+
+CALIBRATION = "db07c1fe32bb3ee8bf52a2080ecb55d542ce525211e78e00fe80aa1104d074c3"
+READINGS = "c3e55cd78156e4a6138d821faaf58adae10e32493041d94da13799ffc1a0e1c5"
+
+
+def check_drum(inputs):
+    table = BASE / "drum_calibration.csv"
+    check_file(table, CALIBRATION)
+    with table.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    expected = [[f, a, "marked"] for f in (1600, 4096) for a in (0, 10, -10, 20, -20, 30, -30, 40, -40, 60, -60)]
+    expected.extend([f, a, k] for f in (1600, 4096) for a, k in ((0, "blank"), (180, "back")))
+    if [[int(r["focal"]), int(r["angle"]), r["kind"]] for r in rows] != expected or [
+        int(r["frame"]) for r in rows
+    ] != list(range(26)):
+        raise ValueError("changed calibration jobs")
+    if inputs:
+        root = BASE / "out/drum_calibration"
+        check_file(root / "results.csv", CALIBRATION)
+        plan = root / "plan.json"
+        if plan.resolve() != plan or json.loads(plan.read_text()) != expected:
+            raise ValueError("changed calibration plan")
+        readings = hashlib.sha256()
+        for i, row in enumerate(rows):
+            check_file(root / f"{i:02d}.png", row["png_sha256"])
+            readings.update(file_digest(root / f"{i:02d}.json"))
+        if readings.hexdigest() != READINGS:
+            raise ValueError("changed calibration readings or corners")
 
 
 def check_predictions(inputs):
@@ -51,6 +85,7 @@ def verify(digests):
 
 def check(inputs):
     check_predictions(inputs)
+    check_drum(inputs)
     if inputs:
         digests = []
         for i in range(28):

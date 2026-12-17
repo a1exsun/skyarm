@@ -222,7 +222,7 @@ class PublicPacket(unittest.TestCase):
         import check_packets
 
         with patch.dict(check_packets.PREDICTION, {"v3_frozen.sha256": "0" * 64}):
-            with self.assertRaisesRegex(ValueError, "changed v3 evidence"):
+            with self.assertRaisesRegex(ValueError, "changed frozen evidence"):
                 check_packets.check_predictions(False)
 
     def test_changed_or_reordered_packets(self):
