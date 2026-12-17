@@ -186,6 +186,8 @@ OBS_CELL = "runner/nero_v4_cell.py"
 OBS_TEST = "runner/test_nero_v4_observe.py"
 STRIP_RUN = "sim/feed_strip_run.py"
 STRIP_SCORE = "sim/feed_strip_score.py"
+WAIT_MORE = "sim/nero_wait_more.py"
+WAIT_MORE_TEST = "sim/test_nero_wait_more.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -379,6 +381,8 @@ ROLES = [
     (OBS_TEST, "audit"),
     (STRIP_RUN, "plant"),
     (STRIP_SCORE, "audit"),
+    (WAIT_MORE, "plant"),
+    (WAIT_MORE_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -569,6 +573,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    WAIT_MORE: {"json", "time", "pathlib", "numpy", "sim"},
     STRIP_RUN: {"json", "io", "pathlib", "hashlib", "numpy", "mujoco", "sim"},
     STRIP_BUILD: {"numpy", "mujoco", "sim"},
     H05_RUN: {"numpy", "mujoco", "json", "io", "hashlib", "pathlib", "sim"},
@@ -635,6 +640,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    WAIT_MORE_TEST: {"unittest", "sim"},
     STRIP_SCORE: {"json", "hashlib", "numpy", "pathlib", "sim"},
     OBS_TEST: {"unittest", "runner"},
     OBS_CELL: {"argparse", "io", "json", "os", "sys", "pathlib", "numpy", "runner"},
@@ -802,6 +808,20 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    WAIT_MORE_TEST: {WAIT_MORE},
+    WAIT_MORE: {
+        OPERATOR,
+        PRINT_RUN,
+        PRINT_PLAN,
+        RACK,
+        JOIN_PLAN,
+        JOIN_RUN,
+        TRANSFER,
+        ARRIVAL,
+        INLET,
+        INLET_RUN,
+        WAIT_RUN,
+    },
     STRIP_SCORE: {STRIP},
     STRIP_RUN: {STRIP_BUILD, STRIP, ARRIVAL, JOIN_RUN, JOIN_PLAN},
     OBS_TEST: {OBSERVE, OBS_CELL, FOREGROUND_TEST},
@@ -2367,7 +2387,7 @@ def arm_checks(v, tree):
                     for a in ast.walk(op.target)
                 ):
                     v.hit(op, "B4", "no indirect handover control")
-        if v.path == WAIT_RUN:
+        if v.path in {WAIT_RUN, WAIT_MORE}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Attribute) and (
                     op.attr
@@ -2395,13 +2415,13 @@ def arm_checks(v, tree):
                         fn.name != "run"
                         or ast.unparse(op)
                         not in {
-                            "trial.build(1)",
+                            "trial.build(1)" if v.path == WAIT_RUN else "trial.build(fixture)",
                             "feed_transfer_trial.advance(station, gate)",
                             "printed.expose(station.trigger, receipt, k)",
                         }
                     )
                 ):
-                    v.hit(op, "B2", "only the turn fixture and original exposure path")
+                    v.hit(op, "B2", "only the registered fixture and original exposure path")
                 targets = (
                     op.targets
                     if isinstance(op, ast.Assign)
