@@ -3,8 +3,8 @@
 两片独立，均为开发仿真离线重渲染。以下是选镜与实测记录，未出正片。
 首审图为 out/key_f.jpg 和 out/key_w2.jpg，单帧在同名目录的 stills。
 首审后已把包名移出画面，末两镜改为时间右上、动作右下，拉远机位、
-缩小主光源并降低补光以呈现真实投影。未改位姿、材质、几何。修订尚待复看。
-当前批次仿真独占期间不启动 Blender。
+缩小主光源并降低补光以呈现真实投影。未改位姿、材质、几何。修订四帧已复审通过，画面锁定。
+两片只在协调者开放渲染时段后运行。
 
 ## 两份来源
 
@@ -30,22 +30,34 @@
 固定 24 fps，单镜头内第 k 帧取 t0 + k × speed / 24。切镜省略部分仿真时间。
 片内角标保留仿真秒和倍率，沿片生成的 render.json 记录源包、模型清单摘要和每帧时刻。
 
-## 恢复调度后
+## 出口复审
 
-先按 README 设置环境及 skyarm_blender 函数。以下逐条串行执行，使用新输出目录。
-审图先运行带 --proof 的命令，等批准后再做对应成片。不得与实时测评争用。
+[两片四帧](out/outlets_v2.jpg) 上排双臂，下排单件，均为 1280×720、12 采样静帧。
+原图在 out/outlet_flip_v2/stills 和 out/outlet_window_v2/stills。
+四帧均可见完整 A 牌，右下动作栏避开支架，时间栏无临时目录名。
+双臂顶标朝上，单件没有翻面，面单仍在底面。
+按末两镜全部采样时刻对比箱体最低角和接收台顶面高度，差值介于 −0.054 与 0 mm，
+仅为高度方向对照，支撑证据另见上文。未移动物体或添加假阴影。
+
+## 编码与核验
+
+在仓库根目录用本机 zsh 依次运行。脚本在 Blender 工厂设置下用 Metal 和两线程，
+禁读 sim、cockpit，输出 1920×1080、24 fps、12 采样 H.264。每条结束会自动核验，
+前条失败即停止。已完成的同配置 PNG 可续用。不同配置请保留旧目录并另选输出位置。
 
 ```sh
-function skyarm_edit() {
-  skyarm_blender render/scene.py -- --bundle "render/out/bundle/$1" --edit "render/$2.json" \
-    --out "render/out/$3" --fps 24 --device METAL --threads 2 --res "$4" --samples "$5" "${@:6}"
-}
-skyarm_edit flip_300_rest_931761b flip proof_flip_v2 960x540 6 --proof
-skyarm_edit window170216 window proof_window_v2 960x540 6 --proof
-# 审核通过后
-skyarm_edit flip_300_rest_931761b flip dual_1080 1920x1080 12
-skyarm_edit window170216 window window_1080 1920x1080 12
+zsh render/film.zsh flip && zsh render/film.zsh window
 ```
 
-最终检查 film.mp4 的 H.264、分辨率、帧率、总帧数、连续 PTS、帧摘要和无字幕
-PNG 重复情况，对照 render.json 与镜头表逐帧核算时刻，抽看各镜头首中末帧和扫码切换。
+双臂输出 render/out/dual_1080/film.mp4，窗口输出 render/out/window_1080/film.mp4。
+各目录保留 blender.log、无字幕 frames、随片清单 render.json 和通过后写出的 verified.json。
+仅复查已生成文件时执行以下命令。
+
+```sh
+nice -n 18 sim/.venv/bin/python -I render/verify_film.py render/flip.json render/out/dual_1080
+nice -n 18 sim/.venv/bin/python -I render/verify_film.py render/window.json render/out/window_1080
+```
+
+核验覆盖来源摘要、时刻、步索引、帧数、PTS、编码规格、原 PNG 文件重复和解码帧重复。
+摘要不能发现近似重复、字幕遮挡或光照闪烁，另需抽看每镜首中末帧与扫码切换。
+开发自检复用了 960×540 的 48 帧旧样片，错报 47 帧和模拟时刻偏移 1 ms 均被拒绝。
