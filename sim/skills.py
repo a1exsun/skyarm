@@ -102,6 +102,12 @@ class Cell:
     def plan_j(self, side: str, pos, R, q_from=None, seed=None) -> tuple[np.ndarray, float] | None:
         q0 = self.sim.data.ctrl[self.sim.arm_act[side]].copy() if q_from is None else q_from
         seeds = (ik.seed_for(self.ik[side], pos, q0), q0) if seed is None else (seed,)
+        if seed is None and abs(q0[5]) > np.pi:
+            # Near the wrist limit, solve again from the equivalent turn inside [-pi, pi].
+            # Only the seed changes. The actual move starts at q0 and sweeps the full unwind.
+            alternate = q0.copy()
+            alternate[5] -= np.copysign(2 * np.pi, q0[5])
+            seeds += (alternate, ik.seed_for(self.ik[side], pos, alternate))
         for seed in seeds:  # canonical elbow-up/wrist-down branch first
             q, ok, ep, er = self.ik[side].solve(pos, R, seed)
             if ok:
@@ -126,7 +132,8 @@ class Cell:
             if abs(alt[0]) <= 2 * np.pi:
                 cands.append(alt)
         for qc in sorted(cands, key=lambda c: np.max(np.abs(c - q0))):
-            if self._sweep_ok(side, q0 + np.outer(np.linspace(0.05, 1, 20), qc - q0), "move_j", q0):
+            count = max(20, int(np.ceil(abs(qc[5] - q0[5]) / 0.1)))
+            if self._sweep_ok(side, q0 + np.outer(np.linspace(1 / count, 1, count), qc - q0), "move_j", q0):
                 q = qc
                 break
         else:

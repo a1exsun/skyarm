@@ -431,6 +431,28 @@ def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, **kw) -> 
     return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
 
 
+def sc_offset_scan_a(name="offset_scan_a") -> dict:
+    """Reproduce fixed_a item 2's wound wrist at scan zero, then rotate and place without resetting."""
+    parcel = _parcel("p", (0.325, 0.194, 0.133), 1.006, friction=0.577)
+    sim, cell, mon, _ = _start(name, [parcel])
+    t0 = time.perf_counter()
+    est = infeed(sim, cell)
+    off = 0.04223310258288633
+    phase(sim, "pick", CUPS)
+    ok, why = cell.suction_pick(est, off)
+    phase(sim, "carry_left", CUPS)
+    # Commanded joints from fixed_a telemetry row 26100. Reach them under load via the normal swept planner.
+    q = np.array([1.51572916, -2.02715015, 1.4963108, -1.03997275, -1.57079241, -4.76745789])
+    ok = ok and cell.move_j("left", *cell.ik["left"].fk(q), seed=q)
+    sim.wait(0.3)
+    start = sim.data.ctrl[sim.arm_act["left"]].copy()
+    ok = ok and np.allclose(start, q, atol=1e-5)
+    rotated = ok and scan_bottom(sim, cell, None, est, off, yaw=np.pi / 2)
+    placed = rotated and place_left(sim, cell, est, off, "A")
+    rep = dict(ok=placed, pick=why, scan_start=start, rotated=rotated)
+    return _finish(name, sim, mon, rep, "p", "A", t0)
+
+
 def sc_big_350(name="big_350", **kw) -> dict:
     """350x250x200 mm, 2.5 kg: top suction, bottom scan, place. No handover (all edges > 140 mm)."""
     pid = "SA77310429"
@@ -765,6 +787,7 @@ def sc_perf(name="perf", seconds=60.0) -> dict:
 
 
 SCENARIOS = {
+    "offset_scan_a": sc_offset_scan_a,
     "handover_220": sc_handover_220,
     "big_350": sc_big_350,
     "flip_300": sc_flip_300,
