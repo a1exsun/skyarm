@@ -150,6 +150,21 @@ class MixedFeed(unittest.TestCase):
         self.assertTrue(rules("validation/bench.py", "from validation import mixed"))
         self.assertTrue(rules("validation/other.py", "import validation.test_mixed"))
 
+    def test_read_only_poses_and_numeric_archives(self):
+        for path in (pl.FEED, pl.MIXED, pl.NERO):
+            for src in (
+                "d.xpos[0] = pos",
+                "p = d.flexvert_xpos; p[:] = nodes",
+                "np.copyto(d.geom_xmat, rot)",
+                "d.body('cargo').xquat.fill(0)",
+            ):
+                with self.subTest(path=path, src=src):
+                    self.assertIn("B2", [r for r, _ in rules(path, src)])
+        for path in (pl.FEED, pl.MIXED):
+            self.assertFalse(rules(path, "np.load(path, allow_pickle=False)"))
+            for src in ("np.load(path)", "np.load(path, allow_pickle=True)", "load(path, **options)"):
+                self.assertIn("D2", [r for r, _ in rules(path, src)])
+
     def test_motion_cannot_select_drive(self):
         record = """def record(m, d, steps, speed):
     for i in range(steps):

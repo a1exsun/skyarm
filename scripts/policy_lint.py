@@ -34,9 +34,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WRITES = {"qpos", "qvel", "xfrc_applied", "qfrc_applied", "eq_active", "mocap_pos", "mocap_quat"}
-TRUTH = WRITES | {"xpos", "xquat", "xmat", "xipos", "ximat", "xanchor", "xaxis", "geom_xpos", "geom_xmat"}
-TRUTH |= {"site_xpos", "site_xmat", "subtree_com", "cvel", "cacc", "cfrc_int", "cfrc_ext", "sensordata", "contact"}
-TRUTH |= {"flexvert_xpos"}
+WRITES |= {"xpos", "xquat", "xmat", "geom_xpos", "geom_xmat", "site_xpos", "site_xmat", "flexvert_xpos"}
+TRUTH = WRITES | {"xipos", "ximat", "xanchor", "xaxis"}
+TRUTH |= {"subtree_com", "cvel", "cacc", "cfrc_int", "cfrc_ext", "sensordata", "contact"}
 PRIVATE_LABELS = {"label", "labels", "private_label", "private_labels", "hidden_label", "label_truth", "true_label"}
 PRIVATE_FIELDS = {
     *PRIVATE_LABELS,
@@ -367,6 +367,9 @@ class Visitor(ast.NodeVisitor):
             self._private_key(node, node.args[0])
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
+        if self.path in {MIXED, MIXED_TEST, FEED} and name == "load" and ast.unparse(f) != "json.load":
+            if not any(kw.arg == "allow_pickle" and ast.unparse(kw.value) == "False" for kw in node.keywords):
+                self.hit(node, "D2", "experiment archives must explicitly disable pickle")
         aliases = self._aliases()
         live = node.args and (isinstance(node.args[0], ast.Name) and node.args[0].id in ("d", "data"))
         live = live or node.args and _attr(node.args[0]) == "data"

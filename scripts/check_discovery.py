@@ -17,7 +17,16 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": ("test_projection",),
-    "validation": ("test_validation.Reach", "test_validation.Bench"),
+    "validation": (
+        "test_validation.Reach",
+        "test_validation.Bench",
+        "test_mixed.Audit.test_fake_soft",
+        "test_mixed.Audit.test_moving_cargo",
+        "test_mixed.Audit.test_crossing",
+        "test_mixed.Audit.test_cylinder",
+        "test_mixed.Audit.test_tamper",
+        "test_mixed.Audit.test_neighbour",
+    ),
     "telemetry": (
         "test_physbench.Pure.test_stream_rejects_missing_and_rehashed_boundary_errors",
         "test_physbench.Strict.test_stream_rejects_rehashed_contact_and_sensor_across_noncheckpoint_boundary",
