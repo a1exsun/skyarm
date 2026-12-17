@@ -85,7 +85,18 @@ def load_site(spec, name, axis, pos=(0, 0, 0)):
     motor.gainprm[0] = 1
 
 
-def grip(case):
+def fingers(d):
+    mid = (d.site("right_pad_a").xpos + d.site("right_pad_b").xpos) / 2
+    box = d.body("box").xpos
+    return dict(
+        t=float(d.time),
+        xyz_mm=(box * 1000).tolist(),
+        relative_mm=((box - mid) * 1000).tolist(),
+        normal_N=[float(d.sensor(f"right_pad_{side}_touch").data[0]) for side in "ab"],
+    )
+
+
+def grip(case, diagnose=False):
     spec = fixture(scene._gripper)
     for side, sign in zip("ab", (1, -1), strict=True):
         name = f"right_finger_{side}"
@@ -103,8 +114,11 @@ def grip(case):
     support = m.actuator("support").id
     grip_id = m.actuator("right_grip").id
     d.ctrl[support] = g
-    for _ in range(round(0.25 / scene.DT)):
+    trace = []
+    for i in range(round(0.25 / scene.DT)):
         step(m, d)
+        if diagnose and (i in (0, 1, 4, 9, 24, 49, 99, 124)):
+            trace.append(fingers(d))
     preload = abs(float(d.actuator_force[grip_id]))
     origin = d.body("box").xpos.copy()
     pad_ids = {m.geom(f"right_pad_{side}").id for side in "ab"}
@@ -123,11 +137,23 @@ def grip(case):
         for _ in range(round((10 if case == "B2" else 0.4) / scene.DT)):
             step(m, d)
             peak = max(peak, 1000 * math.dist(origin, d.body("box").xpos))
-            if case != "B2" and peak > 5:
+            if diagnose:
+                fall = float(origin[2] - d.body("box").xpos[2]) * 1000
+                if (_ + 1) % 50 == 0 or fall > 5:
+                    trace.append(dict(load=load, fall_mm=fall, **fingers(d)))
+                if case == "B3" and fall > 5:
+                    break
+            elif case != "B2" and peak > 5:
                 break
+        if diagnose:
+            if case == "B3" and fall > 5:
+                break
+            continue
         samples.append((load, peak > 5, peak))
         if peak > 5:
             break
+    if diagnose:
+        return dict(trace=trace)
     result = dict(samples=samples, peak_mm=peak, preload_N=preload)
     if case == "B3":
         result.update(bracket([(a, b) for a, b, _ in samples], MU * scene.GRIP_FORCE, 0.1))
@@ -157,7 +183,29 @@ def vacuum(m, d):
     )
 
 
-def cup(case):
+def rim_reading(m, d, v, force):
+    lip = d.site("left_cup0")
+    axis = d.body("box").xmat.reshape(3, 3)[:, 0]
+    points = []
+    for i, c in enumerate(d.contact):
+        if not any(g in v.rim_geoms and v.rim_geoms[g][0] == 0 for g in (c.geom1, c.geom2)):
+            continue
+        wrench = np.zeros(6)
+        mj.mj_contactForce(m, d, i, wrench)
+        points.append([float((c.pos - lip.xpos) @ axis * 1000), float(wrench[0])])
+    total = sum(n for _, n in points)
+    return dict(
+        load=force,
+        kPa=float(v.p[0]),
+        seal=float(v.seal[0]),
+        adhesion_N=float(d.actuator_force[v.cup_act[0]]),
+        lever_mm=float((d.site("pull").xpos - lip.xpos) @ axis * 1000),
+        cop_mm=sum(x * n for x, n in points) / total if total else None,
+        contacts=points,
+    )
+
+
+def cup(case, diagnose=False):
     spec = fixture(scene._suction_tool)
     x, y = scene.CUP_XY[0]
     z = -scene.CUP_LIP_Z
@@ -217,6 +265,7 @@ def cup(case):
     samples = []
     origin = d.body("box").xpos.copy()
     d.ctrl[support] = weight
+    trace = []
     for force in range(101):
         d.ctrl[m.actuator("pull").id] = force
         for _ in range(round(0.1 / scene.DT)):
@@ -224,11 +273,17 @@ def cup(case):
             step(m, d)
             slip = abs(float(d.body("box").xpos[0] - origin[0]))
             failed = bool(d.actuator_force[v.cup_act[0]] <= 0 or (case == "shear" and slip > 0.002))
+            if diagnose:
+                if failed or _ == round(0.1 / scene.DT) - 1:
+                    trace.append(dict(slip_mm=slip * 1000, **rim_reading(m, d, v, force)))
+                failed = bool(d.actuator_force[v.cup_act[0]] <= 0)
             if failed:
                 break
         samples.append((force, failed, slip * 1000, float(v.seal[0])))
         if failed:
             break
+    if diagnose:
+        return dict(trace=trace)
     return dict(kPa=pressure, samples=samples, **bracket([(a, b) for a, b, *_ in samples], theory, 0.1))
 
 
@@ -267,13 +322,21 @@ def belt():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("case", choices=["B1", "B2", "B3", "pull", "shear", "peel", "B6", "B10", "B11", "B12"])
-    case = parser.parse_args().case
+    parser.add_argument("--diagnose", action="store_true")
+    args = parser.parse_args()
+    case = args.case
     global mj, np, runtime, scene
     import mujoco as mj
     import numpy as np
     import runtime
     import scene
 
+    if args.diagnose:
+        if case not in ("B2", "B3", "pull", "shear", "peel"):
+            parser.error("diagnostics require B2/B3 or a cup load")
+        result = grip(case, True) if case.startswith("B") else cup(case, True)
+        print(json.dumps(dict(case=case, **result), allow_nan=False))
+        return 0
     if case == "B1":
         result = incline()
     elif case == "B6":
