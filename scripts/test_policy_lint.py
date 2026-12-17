@@ -251,6 +251,11 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.TRANSFER_VERIFY, "from sim import nero_transfer"))
         self.assertTrue(rules(pl.TRANSFER_VERIFY_TEST, "import mujoco"))
 
+    def test_bag_trial_inputs(self):
+        self.assertTrue(rules(pl.SOFT_SCORE, "from sim.pb_live import probe"))
+        self.assertTrue(rules(pl.SOFT_RUN, "def capture():\n    station.command(side, data.qpos, width)"))
+        self.assertTrue(rules(pl.SOFT_RUN, "from sim import nero_soft_grip_score"))
+
     def test_receiver_drive(self):
         for call in ("measure(name)", "analyze(batch, name)", "np.load(trace)"):
             self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + call))

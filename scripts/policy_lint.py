@@ -68,6 +68,9 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+SOFT_RUN_TEST = "sim/test_nero_soft_grip_trial.py"
+SOFT_SCORE = "sim/nero_soft_grip_score.py"
+SOFT_RUN = "sim/nero_soft_grip_trial.py"
 TRANSFER_VERIFY_TEST = "telemetry/test_transfer_replay.py"
 TRANSFER_VERIFY = "telemetry/transfer_replay.py"
 HANDOVER_RUN_TEST = "sim/test_nero_handover_trial.py"
@@ -181,6 +184,9 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (SOFT_RUN_TEST, "audit"),
+    (SOFT_SCORE, "audit"),
+    (SOFT_RUN, "plant"),
     (TRANSFER_VERIFY_TEST, "audit"),
     (TRANSFER_VERIFY, "audit"),
     (HANDOVER_RUN_TEST, "plant"),
@@ -409,6 +415,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    SOFT_RUN: {"hashlib", "json", "pathlib", "shutil", "time", "zipfile", "xml", "numpy", "mujoco", "sim"},
     TRANSFER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay"},
     HANDOVER_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
     SOFT: {"numpy", "xml", "sim"},
@@ -452,6 +459,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    SOFT_RUN_TEST: {"unittest", "numpy", "sim"},
+    SOFT_SCORE: {"numpy", "json", "hashlib", "pathlib", "sim"},
     TRANSFER_VERIFY_TEST: {"unittest", "numpy", "transfer_replay"},
     HANDOVER_RUN_TEST: {"unittest", "numpy", "sim"},
     SOFT_TEST: {"numpy", "unittest", "sim"},
@@ -538,6 +547,9 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    SOFT_RUN_TEST: {SOFT_RUN, SOFT_SCORE},
+    SOFT_SCORE: {PB_LIVE},
+    SOFT_RUN: {ARM, SOFT, PRESS, TRIAL, CELL_FEED},
     TRANSFER_VERIFY_TEST: {TRANSFER_VERIFY},
     TRANSFER_VERIFY: {REINTEGRATE},
     HANDOVER_RUN_TEST: {HANDOVER_RUN},
@@ -1134,6 +1146,17 @@ class Visitor(ast.NodeVisitor):
             return
         if self.path in CELL_LIBS and top not in CELL_LIBS[self.path]:
             self.hit(node, "D2", "unexpected isolated experiment dependency")
+            return
+        if (
+            self.path == SOFT_SCORE
+            and top == "sim"
+            and (
+                not isinstance(node, ast.ImportFrom)
+                or node.module != "sim.pb_live"
+                or any(a.name not in {"crossed", "face_distance"} for a in node.names)
+            )
+        ):
+            self.hit(node, "D2", "only pure bag geometry is shared with the audit")
             return
         if self.path == CELL_FEED and top == "sim" and ast.unparse(node) != "from sim.mixed_feed import layer_xml":
             self.hit(node, "D2", "feed generator may only import the passive layer builder")
@@ -1834,6 +1857,20 @@ def arm_checks(v, tree):
             and not any(isinstance(op, ast.Call) and ast.unparse(op.func) == "m.MjData" for op in ast.walk(fn))
         ):
             v.hit(fn, "B2", "static poses must allocate private data in this function")
+        if v.path == SOFT_RUN:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Call) and _attr(op.func) in {"step", "command", "belt", "mj_step"}:
+                    if fn.name != "capture" or ast.unparse(op) not in {
+                        "station.step()",
+                        "station.command(side, row[:7], row[7])",
+                    }:
+                        v.hit(op, "B1", "only preplanned stock arm rows may drive the bag trial")
+                if (
+                    fn.name in {"knots", "program"}
+                    and isinstance(op, ast.Attribute)
+                    and op.attr in TRUTH | PRIVATE_FIELDS
+                ):
+                    v.hit(op, "B1", "no parcel state in bag programs")
         if v.path == TRANSFER and fn.name in {"plan", "program", "run"}:
             for call in ast.walk(fn):
                 if isinstance(call, ast.Call) and ast.unparse(call.func) in {"analyze", "measure", "np.load"}:

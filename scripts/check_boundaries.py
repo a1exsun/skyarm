@@ -144,6 +144,7 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/nero_soft_grip_trial.py": "637c2305291d2ed485093223b5991a659b12356602ad8dc47a6ba39ebb794988",
     "telemetry/test_transfer_replay.py": "8f9f507586eeadcba45b7fe41b922ec5acf899c8d7144a8b41c19b3760e3e9a4",
     "telemetry/transfer_replay.py": "6ae0c9e2d0a3018b6fb6db15698965213c1adae16eed7c2a4ef6550bb072706d",
     "sim/test_nero_handover_trial.py": "1fecd1346b65c5fe325f2491b5276be012d5310eb0bab4d7fc9051aee9f6e997",
@@ -257,6 +258,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_SOFT_GRIP_TRIAL.md": (3004, "b938bf0b206dc8e0beee2f476bef0f554bf84b838646257bd614bfd5dcc2f079"),
     "cockpit/native/OBSERVE.md": (1640, "373c07bd58e2e1f8ed20dcad021bea190a0348ab01a465c6399ea4d74e7b3781"),
     "validation/nero/H03.md": (1764, "a72671464fc9453ff34b87af6fd9ecf912a7d61a384d989bcfc85425494380ac"),
     "sim/NERO_TRANSFER.md": (9908, "4fb08f3d9afb79708509d1964df4cbfd0700b4520900eadf9b76de3b76ac34e9"),
