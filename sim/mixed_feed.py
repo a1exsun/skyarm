@@ -227,7 +227,7 @@ def record(m, d, steps, speed, *, timing=None, bare=False, witness=False):
                 trace[key] = np.zeros((steps, 3))
         blocks = []
         if witness:
-            trace["flex_names"] = np.array([m.flex(j).name for j in range(m.nflex)])
+            trace["flex_names"] = np.array([mj.mj_id2name(m, mj.mjtObj.mjOBJ_FLEX, j) for j in range(m.nflex)])
             trace["flex_elem"] = m.flex_elem.copy().reshape(-1, 3)
             trace["flex_elemadr"] = m.flex_elemadr.copy()
             trace["flex_vertadr"] = m.flex_vertadr.copy()
