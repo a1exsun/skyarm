@@ -6,6 +6,8 @@ from validation.enclosure import (
     bend,
     checked_indices,
     clearance,
+    contact_moment,
+    contact_weights,
     crossed,
     distance,
     edge_evidence,
@@ -14,6 +16,7 @@ from validation.enclosure import (
     match_trace,
     nearest_pair,
     point_face,
+    retained_forces,
     single_option,
     winding,
 )
@@ -134,3 +137,21 @@ class Enclosure(unittest.TestCase):
                 single_option(xml.format(""), xml.format(opt + ' timestep=".001"'), name)
         with self.assertRaises(ValueError):
             single_option(xml.format(""), xml.format('solver="CG" jacobian="dense"'), "cg")
+
+    def test_contact_weights(self):
+        tri = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0]])
+        for p, w in [([0.2, 0.3, 4], [0.5, 0.2, 0.3]), ([1, 1, 1], [0, 0.5, 0.5]), ([2, -1, 0], [0, 1, 0])]:
+            np.testing.assert_allclose(contact_weights(tri, np.array(p)), w)
+
+    def test_contact_moment(self):
+        result = contact_moment(np.array([[0.0, 0, 0], [0.001, 0, 0]]), 1, (np.eye(3), np.array([1, 0.3, 0, 0, 0, 0])))
+        np.testing.assert_allclose(result["total_Nmm"], [0, 0, 0.3])
+        np.testing.assert_allclose(result["normal_Nmm"], 0)
+
+    def test_missing_force(self):
+        result = contact_moment(np.array([[0.0, 0, 0], [0.001, 0, 0]]), 1, None)
+        self.assertEqual(set(result), {"bound_Nmm"})
+
+    def test_misaligned_force(self):
+        with self.assertRaisesRegex(ValueError, "misaligned"):
+            retained_forces(np.zeros((2, 10)), np.array([1, 0]), np.zeros((2, 3, 3)), np.zeros((2, 6)), 0, "")

@@ -879,9 +879,169 @@ def matrix_check(path, ref):
         )
 
 
+def contact_weights(tri, p):
+    """Closest point in the closed triangle, including its edges."""
+    v = tri[1:] - tri[0]
+    gram = v @ v.T
+    if np.linalg.det(gram) <= 0:
+        raise ValueError("degenerate triangle")
+    uv = np.linalg.solve(gram, v @ (p - tri[0]))
+    w = np.array([1 - uv.sum(), *uv])
+    if w.min() >= 0:
+        return w
+    edges = np.roll(tri, -1, axis=0) - tri
+    t = np.clip(dot(p - tri, edges) / dot(edges, edges), 0, 1)
+    i = np.linalg.norm(tri + t[:, None] * edges - p, axis=1).argmin()
+    w[:] = 0
+    w[i] = 1 - t[i]
+    w[(i + 1) % 3] = t[i]
+    return w
+
+
+def contact_moment(points, fn, retained):
+    arm = points[1] - points[0]
+    result = dict(bound_Nmm=1000 * np.linalg.norm(arm) * fn * np.hypot(1, 0.38))
+    if retained is None:
+        return result
+    basis, load = retained
+    world = load[:3] @ basis
+    result.update(
+        local=load.tolist(),
+        normal_N=(fn * basis[0]).tolist(),
+        world_N=world.tolist(),
+        normal_Nmm=(1000 * np.cross(arm, fn * basis[0])).tolist(),
+        total_Nmm=(1000 * np.cross(arm, world)).tolist(),
+    )
+    return result
+
+
+def retained_forces(c, ids, bases, forces, k, digest):
+    expected = []
+    offsets = np.searchsorted(c[:, 0], np.arange(int(c[-1, 0]) + 2))
+    for a, b in zip(offsets[:-1], offsets[1:], strict=True):
+        if b > a:
+            expected.extend([a + c[a:b, 5].argmin(), a + c[a:b, 6].argmax()])
+    full = np.flatnonzero(c[:, 0] == k)
+    if (
+        not len(full)
+        or ids.dtype.kind not in "iu"
+        or not np.array_equal(np.union1d(expected, full), ids)
+        or not np.array_equal(forces[:, 0], c[ids, 6])
+    ):
+        raise ValueError("misaligned forces")
+    select = np.isin(ids, full)
+    if hashlib.sha256(bases[select].tobytes() + forces[select].tobytes()).hexdigest() != digest:
+        raise ValueError("frame digest")
+    return dict(zip(ids, zip(bases, forces, strict=True), strict=True))
+
+
+def load_check(path):
+    xml = path.with_suffix(".xml")
+    frozen = json.loads((Path(__file__).parent / "enclosure" / f"matrix_pb01_{path.stem}.json").read_text())
+    hashes = fingerprints(path, xml)
+    if any(frozen["sha256"][key] != value for key, value in hashes.items()):
+        raise ValueError("not frozen pb01")
+    tree = ET.parse(xml)
+    dt = float(tree.find("option").get("timestep"))
+    weight = 9.81 * sum(float(x.get("mass")) for x in tree.findall(".//inertial"))
+    meshes = tree.findall(".//flex")
+    faces = [np.fromstring(m.get("element"), sep=" ", dtype=int).reshape(-1, 3) for m in meshes]
+    faces[1] += 70
+    radii = [float(m.get("radius")) for m in meshes]
+    k = 2411
+    with np.load(path, allow_pickle=False) as z:
+        nodes, c = z["nodes"], z["contacts"]
+        kept = retained_forces(c, z["kept_rows"], z["kept_frame"], z["kept_force"], k, frozen["frame_sha256"])
+        pair = np.flatnonzero((c[:, 1:3] == -1).all(axis=1))
+        if not (z["contact_flex"][pair] == [0, 1]).all() or not (z["contact_vert"][pair] == -1).all():
+            raise ValueError("layer order")
+    _, suspects = point_audit(nodes, faces, c[pair], radii)
+    bad = []
+    for sample in suspects:
+        row = sample["row"]
+        a, b = np.searchsorted(c[:, 0], [row[0], row[0] + 1])
+        (idx,) = np.flatnonzero((c[a:b] == row).all(axis=1))
+        bad.append(int(a + idx))
+    if len(bad) != frozen["suspect_count"]:
+        raise ValueError("changed selection")
+
+    def series(indices):
+        return np.bincount(c[indices, 0].astype(int), weights=c[indices, 6], minlength=len(nodes))
+
+    all_n, layer, flag = series(slice(None)), series(pair), series(bad)
+    records = []
+    full = []
+    for r in sorted(set(bad) | set(pair[c[pair, 0] == k].tolist())):
+        row = c[r]
+        t, i, j = checked_indices(row[[0, 3, 4]], (len(nodes), len(faces[0]), len(faces[1])))
+        fn = row[6]
+        tris = [nodes[t, faces[0][i]], nodes[t, faces[1][j]]]
+        weights = np.array([contact_weights(tri, row[7:]) for tri in tris])
+        projections = np.einsum("ij,ijk->ik", weights, tris)
+        err = abs(np.linalg.norm(projections - row[7:], axis=1) - abs(np.array(radii) + row[5] / 2)) * 1000
+        if (err.max() > 1) != (r in bad):
+            raise ValueError("projection disagreement")
+        info = contact_moment(projections, fn, kept.get(r))
+        if t == k:
+            info["side_Nmm"] = (
+                1000 * np.cross(projections - row[7:], np.array([[-1], [1]]) * info["world_N"])
+            ).tolist()
+            if not np.allclose(np.sum(info["side_Nmm"], axis=0), info["total_Nmm"], rtol=0, atol=1e-12):
+                raise ValueError("moment mismatch")
+            full.append(info)
+        if r in bad or (t == k and (i, j) == (58, 19)):
+            detail = dict(
+                row=r,
+                frame=t,
+                faces=[i, j],
+                error_mm=err.tolist(),
+                weights=weights.tolist(),
+                recorded_mm=(1000 * row[7:]).tolist(),
+                points_mm=(1000 * projections).tolist(),
+                fn_N=fn,
+                weight_ratio=fn / weight,
+                frame_ratio=fn / all_n[t],
+                layer_ratio=fn / layer[t],
+                impulse_ratio=fn / all_n.sum(),
+                layer_impulse_ratio=fn / layer.sum(),
+                **info,
+            )
+            if r in bad:
+                records.append(detail)
+            if t == k and (i, j) == (58, 19):
+                target = detail
+    totals = {
+        key: np.sum([item[key] for item in full], axis=0).tolist()
+        for key in ("normal_N", "world_N", "normal_Nmm", "total_Nmm", "side_Nmm")
+    }
+
+    def peak(values):
+        idx = int(values.argmax())
+        return [idx, values[idx]]
+
+    return dict(
+        sha256=hashes,
+        weight_N=weight,
+        records=records,
+        peak_N=peak(flag),
+        peak_ratio=peak(np.divide(flag, all_n, out=np.zeros_like(flag), where=all_n > 0)),
+        peak_layer_ratio=peak(np.divide(flag, layer, out=np.zeros_like(flag), where=layer > 0)),
+        impulses_Ns=[dt * x.sum() for x in (flag, all_n, layer)],
+        impulse_ratio=flag.sum() / all_n.sum(),
+        layer_impulse_ratio=flag.sum() / layer.sum(),
+        frame2411=dict(
+            count=len(full),
+            target=target,
+            vector_ratio=np.linalg.norm(target["world_N"]) / np.linalg.norm(totals["world_N"]),
+            **totals,
+        ),
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--loads", action="store_true")
     mode.add_argument("--layers", action="store_true")
     mode.add_argument("--contact", action="store_true")
     mode.add_argument("--matrix-ref", type=Path)
@@ -895,7 +1055,10 @@ def main():
     args.output.mkdir(exist_ok=True, parents=True)
     for path in args.paths:
         prefix = ""
-        if args.matrix_ref:
+        if args.loads:
+            prefix = "load_"
+            r = load_check(path)
+        elif args.matrix_ref:
             prefix = "matrix_"
             r = matrix_check(path, args.matrix_ref)
         elif args.ccd_source:
