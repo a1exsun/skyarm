@@ -223,6 +223,7 @@ REQUIRED = {
         "test_mixed.Audit.test_false_arrival",
     ),
     "render": (
+        "test_nero_raw.TestNeroRaw.test_contact_detail",
         "test_nero_raw.TestNeroRaw.test_depth",
         "test_nero_raw.TestNeroRaw.test_projection",
         "test_nero_raw.TestNeroRaw.test_film",
