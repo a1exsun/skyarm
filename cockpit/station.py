@@ -337,7 +337,9 @@ class Station:
         if kind == "recheck" and self._bearing is not None:
             data = fields.get("data") or {}
             if data.get("support") in ("loaded", "transfer"):
-                self._bearing.bearing(data["support"], data.get("loads"), data.get("weight_n"))
+                self._bearing.bearing(
+                    data["support"], data.get("loads"), data.get("weight_n"), self.sim.forks.position()
+                )
                 if self._bearing.stage == "failed":
                     self._fault_stop("support_unconfirmed")
         if kind == "vacuum" and fields.get("arm") == "left":
@@ -874,7 +876,7 @@ class Station:
             if not self._forks_clear():
                 self._fault_stop("support_not_parked")
                 return False, "support_not_parked"
-            self._bearing = picking.SupportCheck()
+            self._bearing = picking.SupportCheck(fork_model.SPREAD if thin else 0.0)
         ok, why = self.cell.suction_pick(est, offset_x=off, yaw=yaw)
         if self.support and ok:
             forks = self.sim.forks

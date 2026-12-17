@@ -332,8 +332,9 @@ class Interlocks(unittest.TestCase):
 
     def test_support_requires_bearing_reseal_and_clearance(self):
         def check(skip=None):
-            proof = picking.SupportCheck()
-            st = SimpleNamespace(_bearing=proof, rec=None, _fault_stop=Mock())
+            proof = picking.SupportCheck(0.0)
+            st = SimpleNamespace(_bearing=proof, rec=None, _fault_stop=Mock(), sim=Mock())
+            st.sim.forks.position.return_value = [0, 0.46, 0.07, 0, 0]
             events = [
                 ("recheck", {"support": "loaded", "loads": [4, 4], "weight_n": 10}),
                 ("recheck", {"support": "transfer", "loads": [5, 5]}),
@@ -356,8 +357,16 @@ class Interlocks(unittest.TestCase):
             args[index] = value
             self.assertFalse(check().finish(*args))
         for loads in ([0, 10], [2, 2], [float("nan"), 4], None):
-            proof = picking.SupportCheck()
-            proof.bearing("loaded", loads, 10)
+            proof = picking.SupportCheck(0.0)
+            proof.bearing("loaded", loads, 10, [0] * 5)
+            self.assertEqual(proof.stage, "failed")
+
+    def test_both_spread_encoders_must_match_at_transfer(self):
+        for pair in ([0.051, 0.0], [0.0, 0.051], [0.0505, 0.051], [0.051, float("nan")]):
+            proof = picking.SupportCheck(0.051)
+            proof.bearing("loaded", [4, 4], 10, [0, 0.46, 0.07, 0.051, 0.051])
+            self.assertEqual(proof.stage, "loaded")
+            proof.bearing("transfer", [4, 4], None, [0, 0.46, 0.07, *pair])
             self.assertEqual(proof.stage, "failed")
 
     def test_support_baseline_requires_matching_receipt(self):
@@ -419,7 +428,7 @@ class Interlocks(unittest.TestCase):
         st.cell.suction_pick.assert_not_called()
 
         def normal(*args, **kwargs):
-            st._bearing.bearing("loaded", [3, 4], 10)
+            st._bearing.bearing("loaded", [3, 4], 10, [0, 0.46, 0.07, 0.051, 0.051])
             return True, "held"
 
         st.cell.suction_pick.side_effect = normal

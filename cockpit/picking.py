@@ -102,18 +102,21 @@ def sealed(pressures):
 class SupportCheck:
     """One attempt only. The physical controller verifies continuous bearing."""
 
-    def __init__(self):
+    def __init__(self, spread):
+        self.spread = spread
         self.stage = "waiting"
         self.weight = 0.0
 
-    def bearing(self, event, loads, weight):
+    def bearing(self, event, loads, weight, position):
         if event == "loaded" and self.stage == "waiting":
             self.weight = weight
         elif event != "transfer" or self.stage != "loaded":
             self.stage = "failed"
             return
         valid = (
-            type(self.weight) in (int, float)
+            len(position) == 5
+            and all(abs(x - self.spread) < 0.0004 for x in position[3:])
+            and type(self.weight) in (int, float)
             and 0.15 <= self.weight <= 30
             and isinstance(loads, (list, tuple))
             and len(loads) == 2
