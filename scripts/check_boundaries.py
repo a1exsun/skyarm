@@ -144,6 +144,9 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/test_belt_select.py": "7f4d619d04adfcc48031e0be3d13f478a6970647a442a04e02ad080918b81f16",
+    "perception/belt_select.py": "aafbd32e0978d6d459f9d7c02e938776ff7556e997ef02fd5ab176aee7a47b9c",
+    "sim/nero_press.py": "82ab8aca2d0dee77c9fa4f4e7f8f3a4556b9fc4d0479686600fea97d43d84a2c",
     "validation/test_nero.py": "82eff8085a515a1c9aa9d8357c289e3f7aa86578112678cb18fe9f7390340284",
     "validation/nero.py": "7398e6f2de7c2610684478ec3bde028519c24e76ea98bb37be3353017c1b2cdf",
     "sim/test_nero_press.py": "b7354455036f0d79d6dac527a99302b046ef32247a0489681cc3f26b3d84a1ce",
@@ -181,7 +184,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
-    "sim/NERO_PRESS.md": (7345, "56ec1f0a81cd227af0934f442e58ac1c9c2a017950181a573a3a3bee8b346a32"),
+    "sim/NERO_PRESS.md": (9361, "468a6d5c18dff837e089d0ff8389f97e6a3448377903ff2c342113c6110fdc90"),
     "sim/FEED_CELL.md": (12942, "45e94c1fdab7b4ba86b8f3fa5f491465d6f89aa4f679500161b1417975e7c3d7"),
     "render/NERO.md": (1264, "70153f91422beb15509e64c571b58c333d93ffc8db70bb20877130bf693700f8"),
     "perception/BELT_POSE.md": (2551, "fdea1616749661638743ef82dc558463ba692243e8ac1faf931b1f6fff8b6213"),

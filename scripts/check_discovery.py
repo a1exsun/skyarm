@@ -47,6 +47,10 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_belt_select.SelectTest.test_long_curtain",
+        "test_belt_select.SelectTest.test_touching",
+        "test_belt_select.SelectTest.test_receipt",
+        "test_belt_select.SelectTest.test_two",
         "test_belt_pose.PoseTest.test_invalid",
         "test_belt_pose.PoseTest.test_reject",
         "test_belt_pose.PoseTest.test_ambiguous",

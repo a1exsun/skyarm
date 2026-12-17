@@ -68,6 +68,8 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+SHOT = "perception/arrival_capture.py"
+PICKS = "perception/arrival_predict.py"
 SELECT = "perception/belt_select.py"
 SELECT_TEST = "perception/test_belt_select.py"
 PANEL = "cockpit/nero_panel.py"
@@ -122,6 +124,8 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (SHOT, "plant"),
+    (PICKS, "policy"),
     (SELECT, "policy"),
     (SELECT_TEST, "policy"),
     (PANEL, "policy"),
@@ -291,6 +295,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    SHOT: {"hashlib", "json", "pathlib", "numpy", "sim"},
     PRESS: {"hashlib", "json", "math", "sys", "pathlib", "mujoco", "numpy", "sim"},
     PRESS_TEST: {"mujoco", "numpy", "unittest", "sim"},
     REINTEGRATE: {"argparse", "hashlib", "math", "json", "pathlib", "numpy", "mujoco"},
@@ -301,6 +306,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    PICKS: {"hashlib", "json", "pathlib", "perception"},
     SELECT: {"numpy", "perception"},
     SELECT_TEST: {"unittest", "numpy", "perception"},
     PANEL: {
@@ -332,6 +338,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    SHOT: {ARM, ARRIVAL, SENSE},
+    PICKS: {PREDICT, SELECT},
     SELECT: {POSE},
     SELECT_TEST: {SELECT, POSE},
     PANEL: set(),
@@ -1552,6 +1560,18 @@ def arm_checks(v, tree):
         if not isinstance(fn, ast.FunctionDef):
             continue
         writes = private.get((v.path, fn.name), set())
+        if v.path == SHOT:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS and fn.name != "reference":
+                    v.hit(op, "B1", "only sealed scoring may read final poses")
+                if (
+                    isinstance(op, ast.Call)
+                    and _attr(op.func) in {"command", "update", "belt"}
+                    and (
+                        fn.name != "integrate" or ast.unparse(op) not in {"gate.update(distances)", "station.belt(0.0)"}
+                    )
+                ):
+                    v.hit(op, "B1", "frozen arrival trial can only stop from opposed distances")
         if v.path == PRESS:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
