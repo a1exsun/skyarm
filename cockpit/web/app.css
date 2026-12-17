@@ -227,3 +227,41 @@ select {
 #challenge {
   font-family: monospace;
 }
+
+#pending {
+  margin: 0;
+  color: var(--accent);
+}
+#receipts,
+.history ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.receipts li,
+.history li {
+  display: flex;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.receipts code,
+.history code {
+  white-space: nowrap;
+}
+#receipts {
+  max-height: 155px;
+}
+.history {
+  display: grid;
+  grid-template-columns: 1.1fr 1.2fr 0.9fr;
+  gap: 12px;
+  padding: 18px;
+}
+.history li {
+  font:
+    15px / 1.5 ui-monospace,
+    Menlo,
+    monospace;
+  padding: 10px 0;
+}

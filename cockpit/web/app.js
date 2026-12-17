@@ -35,6 +35,62 @@ async function loadFrame(fid, cam, id) {
   return r.ok;
 }
 
+const terminal = (r) => ["done", "failed", "rejected", "dropped"].includes(r.status);
+
+function receiptRow(r) {
+  const li = document.createElement("li");
+  li.className = r.status;
+  li.dataset.cmd = r.cmd_id;
+  const id = document.createElement("code");
+  id.textContent = `#${r.seq} ${r.cmd_id.slice(-8)} ${r.skill} ${r.status}`;
+  const detail = document.createElement("span");
+  detail.textContent = `${STATUS_NAME[r.status]} ${r.reason}`;
+  li.append(id, detail);
+  return li;
+}
+
+function readOnly({ source, history }) {
+  const bar = document.querySelector(".bar");
+  const title = document.createElement("strong");
+  title.textContent = `SkyArm 合成分拣台 · 本件已结束 · 只读 · 来源 ${source}`;
+  bar.replaceChildren(title, $("challenge"));
+  const main = document.querySelector("main");
+  main.className = "history";
+  main.replaceChildren();
+  function section(name) {
+    const box = document.createElement("section");
+    box.className = "box";
+    const h = document.createElement("h2");
+    h.textContent = name;
+    const list = document.createElement("ul");
+    box.append(h, list);
+    main.append(box);
+    return list;
+  }
+  const commands = section("已发指令");
+  const receipts = section("终态回执");
+  const reads = section("扫码原文与结束记录");
+  for (const r of history) {
+    if (r.kind === "receipt") {
+      if (terminal(r)) receipts.append(receiptRow(r));
+      continue;
+    }
+    const li = document.createElement("li");
+    if (r.kind === "command") {
+      li.textContent = `#${r.seq} ${String(r.cmd_id).slice(-8)} ${r.skill} ${JSON.stringify(r.args)}`;
+      commands.append(li);
+    } else {
+      li.textContent =
+        r.kind === "decode"
+          ? `#${r.frame_id} ${r.camera} ${r.status}：${r.texts.join(" | ") || "（未读出）"}`
+          : `${r.kind === "estop" ? "急停" : "本件结束"} · ${r.reason}`;
+      reads.append(li);
+    }
+  }
+  for (const url of Object.values(state.urls)) URL.revokeObjectURL(url);
+  state.obs = null;
+}
+
 function render(o) {
   text($("clock"), o.t_sim.toFixed(1));
   text($("item"), o.item_open ? `第 ${o.item_seq} 件` : "等待来件");
@@ -42,7 +98,7 @@ function render(o) {
   text($("belt"), { run: "运行", stopping: "减速", stopped: "停止" }[o.belt.state] || o.belt.state);
   text($("lag"), o.lag_ms.toFixed(0));
   text($("source"), o.source);
-  text($("challenge"), SESSION);
+
   text($("queue"), `${o.busy ? "忙" : "空闲"} · 排队 ${o.queue.length}`);
   $("start").hidden = !o.standby;
   if (o.standby) text($("item"), "待命");
@@ -88,20 +144,23 @@ function render(o) {
       }),
     );
   }
-  $("receipts").replaceChildren(
-    ...o.receipts.map((r) => {
-      const li = document.createElement("li");
-      li.className = r.status;
-      li.dataset.cmd = r.cmd_id;
-      li.textContent = `${r.skill} · ${STATUS_NAME[r.status] || r.status}${r.reason ? ` · ${r.reason}` : ""}`;
-      return li;
-    }),
-  );
+  const latest = o.receipts[0];
+  text($("pending"), latest && !terminal(latest) ? `${latest.skill} · ${STATUS_NAME[latest.status]}` : "");
+  const rows = o.receipts.filter(terminal).slice(0, 6);
+  const key = rows.map((r) => r.seq).join(",");
+  if ($("receipts").dataset.rows !== key) {
+    $("receipts").dataset.rows = key;
+    $("receipts").replaceChildren(...rows.map(receiptRow));
+  }
 }
 
 async function poll() {
   try {
     const r = await api(`/api/state?view=${$("view").value}`);
+    if (r.status === 410) {
+      readOnly(await r.json());
+      return;
+    }
     if (r.status === 403 && (await r.json()).error === "bad_session") {
       if (location.hash === "#single") {
         document.body.textContent = "本次合成工位会话已结束";
@@ -155,8 +214,9 @@ function placePoint(ev) {
 function argsFor(btn) {
   const s = btn.dataset.skill;
   const radio = (name) => document.querySelector(`input[name="${name}"]:checked`).value;
-  if (s === "pick") {
+  if (s === "pick" || s === "pick_aligned") {
     if (!state.pick) return null;
+    if (s === "pick_aligned") return { cam: "top", u: state.pick.u, v: state.pick.v };
     return { cam: "top", u: state.pick.u, v: state.pick.v, yaw_deg: Number($("yaw").value) };
   }
   if (s === "place") return { arm: radio("place-arm"), outlet: btn.dataset.outlet };
@@ -198,6 +258,7 @@ async function send(btn) {
   });
 }
 
+text($("challenge"), `挑战码 ${SESSION}`);
 $("top").addEventListener("click", placePoint);
 for (const b of document.querySelectorAll("button[data-skill]")) b.addEventListener("click", () => send(b));
 poll();

@@ -71,6 +71,11 @@ class Commands(unittest.TestCase):
         self.assertEqual(parse(cmd(skill="scan", args={"yaw_deg": 45}))[1], "out_of_range:args.yaw_deg")
         self.assertIsNone(parse(cmd(skill="start", args={}, frame_id=0))[1])
 
+    def test_gauge_pick_is_explicit(self):
+        args = {"cam": "top", "u": 0.5, "v": 0.45}
+        self.assertIsNone(parse(cmd(skill="pick_aligned", args=args))[1])
+        self.assertEqual(parse(cmd(skill="pick_aligned", args={**args, "offset": 0}))[1], "unknown_field:args.offset")
+
     def test_bool_is_not_a_number(self):
         _, why = parse(cmd(skill="rotate", args={"deg": True}))
         self.assertEqual(why, "out_of_range:args.deg")

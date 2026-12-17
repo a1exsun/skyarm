@@ -125,5 +125,13 @@ for (let k = 0; k < items; k++) {
   note({ done: await press("完成本件") });
   await snap(`item${k + 1}_done`);
 }
+if (process.env.EXPECT_HISTORY === "1") {
+  await page.waitForSelector("main.history", { timeout: 15000 });
+  if (await page.locator("button").count()) throw new Error("controls exposed after closure");
+  if (!/^挑战码 [a-f0-9]{32}$/.test(await page.textContent("#challenge"))) throw new Error("missing challenge");
+  const receipts = await page.locator(".history code").allTextContents();
+  if (!receipts.some((s) => /^#\d+ [a-f0-9]{8} item_done done$/.test(s))) throw new Error("missing last receipt");
+  await snap("history");
+}
 writeFileSync(`${out}/e2e_log.json`, JSON.stringify(log, null, 1));
 await browser.close();

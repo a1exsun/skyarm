@@ -139,6 +139,21 @@ class Gateway(unittest.TestCase):
         self.assertEqual((st, json.loads(body)["status"]), (200, "queued"))
         self.assertEqual(self.fake.cmds[-1], test_protocol.cmd())
 
+    def test_read_only_history_rejects_commands(self):
+        handler = self.httpd.RequestHandlerClass
+        n = len(self.fake.cmds)
+        try:
+            handler.read_only = True
+            handler.completed = {"source": "script", "history": []}
+            self.assertEqual(self.post(test_protocol.cmd())[0], 410)
+            status, _, body = self.req("GET", "/api/state")
+            self.assertEqual((status, json.loads(body)), (410, handler.completed))
+            self.assertEqual(self.req("GET", "/api/state", **{"X-Cockpit-Session": "a" * 32})[0], 403)
+            self.assertEqual(n, len(self.fake.cmds))
+        finally:
+            handler.read_only = False
+            handler.completed = None
+
     def test_frames(self):
         st, h, body = self.req("GET", "/api/frame?id=3&cam=top")
         self.assertEqual((st, h["Content-Type"], body[:2]), (200, "image/jpeg", b"\xff\xd8"))

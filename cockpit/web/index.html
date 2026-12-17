@@ -18,7 +18,7 @@
       <span>皮带 <b id="belt">-</b></span>
       <span>滞后峰值 <b id="lag">0</b> ms</span>
       <span>来源 <b id="source">-</b></span>
-      <span>挑战码 <b id="challenge">-</b></span>
+      <b id="challenge">挑战码 -</b>
       <span id="link" class="pill">连接中</span>
       <span id="estop-state" class="pill">运行</span>
       <span id="alarms" class="pill">无报警</span>
@@ -85,7 +85,8 @@
         </div>
         <div class="box">
           <h2>指令状态 · <span id="queue">待命</span></h2>
-          <ol id="receipts" class="list"></ol>
+          <p id="pending"></p>
+          <ol id="receipts" class="list receipts"></ol>
         </div>
       </section>
       <section class="controls">
@@ -104,6 +105,7 @@
           </div>
           <div class="btns">
             <button type="button" data-skill="pick">在选点吸取</button>
+            <button type="button" data-skill="pick_aligned">量规纠偏吸取</button>
             <button type="button" data-skill="release">释放真空</button>
             <button type="button" data-skill="rotate" data-deg="90">转 +90°</button>
             <button type="button" data-skill="rotate" data-deg="-90">转 -90°</button>
