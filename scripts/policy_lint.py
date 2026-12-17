@@ -165,6 +165,12 @@ PAIR_POLICY = "sim/feed_pair.py"
 PAIR_RUN = "sim/feed_pair_trial.py"
 PAIR_SCORE = "sim/feed_pair_score.py"
 PAIR_CASE = "sim/test_feed_pair.py"
+J02 = "cockpit/j02_gateway.py"
+J02_TEST = "cockpit/test_j02_gateway.py"
+OPERATOR = "sim/nero_operator.py"
+OPERATOR_TEST = "sim/test_nero_operator.py"
+J02_STATION = "runner/j02_station.py"
+J02_STATION_TEST = "runner/test_j02_station.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -337,6 +343,12 @@ ROLES = [
     (PAIR_RUN, "plant"),
     (PAIR_SCORE, "audit"),
     (PAIR_CASE, "audit"),
+    (J02, "policy"),
+    (J02_TEST, "policy"),
+    (OPERATOR, "plant"),
+    (OPERATOR_TEST, "audit"),
+    (J02_STATION, "plant"),
+    (J02_STATION_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -527,6 +539,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     H04_CASE: {"unittest", "numpy", "sim"},
     H04: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
@@ -588,6 +601,11 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    J02_STATION_TEST: {"unittest", "runner"},
+    J02_STATION: {"threading", "time", "json", "cockpit", "sim"},
+    OPERATOR_TEST: {"unittest", "numpy", "sim", "cockpit"},
+    J02_TEST: {"unittest", "cockpit"},
+    J02: {"json", "http", "cockpit"},
     PAIR_CASE: {"numpy", "unittest", "sim"},
     PAIR_SCORE: {"numpy", "json", "hashlib", "pathlib"},
     PAIR_POLICY: {"numpy", "sim"},
@@ -739,6 +757,12 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    J02_STATION_TEST: {J02_STATION},
+    J02_STATION: {J02, OPERATOR},
+    OPERATOR_TEST: {OPERATOR, J02},
+    OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, PRINT_RUN, TRANSFER},
+    J02_TEST: {J02, J_GATE_TEST},
+    J02: {J_GATE},
     PAIR_CASE: {PAIR_POLICY},
     PAIR_SCORE: set(),
     PAIR_RUN: {PAIR_POLICY, DOCK_RUN, DOCK, TAIL, ARRIVAL, INLET_RUN, INLET, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
@@ -2264,6 +2288,33 @@ def arm_checks(v, tree):
                     for a in ast.walk(op.target)
                 ):
                     v.hit(op, "B4", "no indirect handover control")
+        if v.path == OPERATOR:
+            for op in ast.walk(fn):
+                if (
+                    isinstance(op, ast.Call)
+                    and _attr(op.func)
+                    in {"mj_step", "mj_step1", "mj_step2", "command", "belt", "step", "gateway", "serve_forever"}
+                    and (fn.name, ast.unparse(op)) != ("advance", "station.step()")
+                ):
+                    v.hit(op, "B2", "only the reviewed station may advance")
+                if isinstance(op, ast.Assign):
+                    targets = op.targets
+                elif isinstance(op, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+                    targets = [op.target]
+                else:
+                    continue
+                if any(
+                    isinstance(a, ast.Attribute)
+                    and a.attr
+                    in {"ctrl", "geom_surfacevel", "flg_surfacevel", "pos", "quat", "qpos0", "actuator_trnid"}
+                    for t in targets
+                    for a in ast.walk(t)
+                ):
+                    if fn.name != "advance" or ast.unparse(op) not in {
+                        "data.ctrl[:] = command",
+                        "model.geom_surfacevel[receivers, 0] = speeds",
+                    }:
+                        v.hit(op, "B4", "operator controls only in advance")
         if v.path == PAIR_RUN:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Call) and _attr(op.func) in {
@@ -2659,6 +2710,28 @@ def check_source(path, src):
                         "trigger",
                     }:
                         v.hit(node, "D2", "transfer diagnostics may only read the sealed trial")
+        if path in {J02, J02_TEST, J02_STATION, J02_STATION_TEST, OPERATOR_TEST}:
+            for item in ast.walk(tree):
+                if isinstance(item, ast.Attribute) and item.attr in {
+                    "serve_forever",
+                    "handle_request",
+                    "bind",
+                    "listen",
+                    "mj_step",
+                    "ctrl",
+                    "qpos",
+                    "qvel",
+                    "geom_surfacevel",
+                    "Renderer",
+                    "trigger",
+                }:
+                    v.hit(item, "D2", "no server or direct physical access in three-shot adapters")
+                if (
+                    path in {J02_TEST, J02_STATION_TEST, OPERATOR_TEST}
+                    and isinstance(item, ast.Call)
+                    and _attr(item.func) in {"gateway", "HTTPServer", "step", "tick_physics", "photo"}
+                ):
+                    v.hit(item, "D2", "only in-memory doubles")
         if path in {J_GATE, J_GATE_TEST, PRINT_PLAN}:
             for item in ast.walk(tree):
                 if isinstance(item, ast.Attribute):
@@ -2805,7 +2878,19 @@ def check_source(path, src):
                 v.hit(n, "B1", "offline cell modules cannot access runtime handles")
             if not isinstance(n, ast.Call):
                 continue
-            if path in {INTERACTIVE, SESSION, SUPERVISOR, FOREGROUND, CLICK, J_GATE, J_GATE_TEST}:
+            if path in {
+                INTERACTIVE,
+                SESSION,
+                SUPERVISOR,
+                FOREGROUND,
+                CLICK,
+                J_GATE,
+                J_GATE_TEST,
+                J02,
+                J02_TEST,
+                J02_STATION,
+                J02_STATION_TEST,
+            }:
                 for kw in n.keywords:
                     if kw.arg in {"source", "operator", "identity"} and ast.unparse(kw.value) != "'unverified'":
                         v.hit(kw, "B1", "diagnostic provenance must remain unverified")
@@ -2825,7 +2910,7 @@ def check_source(path, src):
             if name in {"exec", "eval", "__import__", "import_module", "ctypeslib"}:
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")
             if (
-                path in {PANEL, J_GATE}
+                path in {PANEL, J_GATE, J02}
                 and name == "HTTPServer"
                 and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)"
             ):
@@ -2843,6 +2928,10 @@ def check_source(path, src):
                 PRINT_PLAN,
                 J_GATE,
                 J_GATE_TEST,
+                J02,
+                J02_TEST,
+                J02_STATION_TEST,
+                OPERATOR_TEST,
                 TAIL,
                 TAIL_TEST,
                 DOCK,

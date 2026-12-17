@@ -305,6 +305,19 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.H04, "def run():\n    " + code))
         self.assertTrue(rules(pl.H04_CASE, "def test_static():\n    h04.run()"))
 
+    def test_intent_is_not_permission(self):
+        for path, code in (
+            (pl.J02, "HTTPServer(('0.0.0.0', 0), Handler)"),
+            (pl.J02, "from sim import nero_operator"),
+            (pl.J02_TEST, "j02_gateway.gateway(station, assets)"),
+            (pl.J02_STATION, "dict(operator='human')"),
+            (pl.J02_STATION_TEST, "import threading"),
+            (pl.OPERATOR, "def select():\n    station.step()"),
+            (pl.OPERATOR, "def advance():\n    data.ctrl[:] = requested"),
+            (pl.OPERATOR_TEST, "import mujoco"),
+        ):
+            self.assertTrue(rules(path, code), code)
+
     def test_pair_transport(self):
         for code in (
             "self.cell.step()",
