@@ -1,0 +1,76 @@
+"""Check unittest discovery without importing any test, simulation or grading code."""
+
+import ast
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+# Required modules, classes and critical methods. A green sibling cannot replace a removed stream case.
+REQUIRED = {
+    "sim": ("test_line", "test_interlocks", "test_support"),
+    "perception": ("test_projection",),
+    "validation": ("test_validation.Reach", "test_validation.Bench"),
+    "telemetry": (
+        "test_physbench.Pure.test_stream_rejects_missing_and_rehashed_boundary_errors",
+        "test_physbench.Strict.test_stream_rejects_rehashed_contact_and_sensor_across_noncheckpoint_boundary",
+        "test_physbench.Strict.test_full_final_segment_keeps_off_period_checkpoint",
+    ),
+    "cockpit": (
+        "test_station.Interlocks.test_continuous_line_requires_fresh_single_clock",
+        "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
+    ),
+    "runner": (
+        "test_batch.CodeHistory",
+        "test_batch.SupportConfig",
+        "test_batch.ContinuousConfig.test_changed_series_prompt_stops_next_attempt",
+        "test_batch.SealedConfig.test_synthetic_handshake_and_input_tamper",
+    ),
+    "evaluation": (
+        "test_support_audit",
+        "test_line_audit.Line.test_late_failure_discards_reduction",
+        "test_line_audit.Line.test_session_boundaries",
+        "test_sealed.Seal.test_slot_and_registry_chains",
+    ),
+}
+
+
+def inventory(directory):
+    methods = set()
+    for path in (ROOT / directory).glob("test*.py"):
+        for cls in ast.parse(path.read_text(), filename=str(path)).body:
+            if not isinstance(cls, ast.ClassDef):
+                continue
+            for fn in cls.body:
+                if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)) and fn.name.startswith("test"):
+                    ident = f"{path.stem}.{cls.name}.{fn.name}"
+                    if ident in methods:
+                        raise ValueError(f"duplicate test: {ident}")
+                    methods.add(ident)
+    return methods
+
+
+def missing(directory, log=None):
+    methods = inventory(directory)
+    gaps = {
+        prefix
+        for prefix in REQUIRED[directory]
+        if not any(case == prefix or case.startswith(prefix + ".") for case in methods)
+    }
+    if log is not None:
+        # A method docstring can put the result on the following line. Skips are separately rejected by check.sh.
+        seen = {
+            ident
+            for method, ident, status in re.findall(r"^(test\w*) \((\w+\.\w+\.test\w+)\)(.*)$", log, re.M)
+            if ident.endswith("." + method) and "skipped" not in status
+        }
+        gaps.update(methods - seen)
+    return sorted(gaps)
+
+
+if __name__ == "__main__":
+    folders = [sys.argv[1]] if len(sys.argv) > 1 else REQUIRED
+    log = Path(sys.argv[2]).read_text() if len(sys.argv) > 2 else None
+    errors = [f"{d}/{case}" for d in folders for case in missing(d, log)]
+    if errors:
+        sys.exit("missing from test inventory or discovery: " + ", ".join(errors))

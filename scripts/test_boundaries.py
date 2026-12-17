@@ -8,6 +8,19 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_boundaries as checks  # noqa: E402
 
 
+class Discovery(unittest.TestCase):
+    def test_stream_case_cannot_hide_behind_green_siblings(self):
+        import check_discovery as discovery
+
+        methods = discovery.inventory("telemetry")
+        stream = "test_physbench.Strict.test_stream_rejects_rehashed_contact_and_sensor_across_noncheckpoint_boundary"
+        log = "".join(f"{case.split('.')[-1]} ({case}) ... ok\n" for case in methods - {stream})
+        self.assertEqual(discovery.missing("telemetry", log), [stream])
+        skipped = log + f"{stream.split('.')[-1]} ({stream}) ... skipped 'disabled'\n"
+        self.assertEqual(discovery.missing("telemetry", skipped), [stream])
+        self.assertEqual(discovery.missing("telemetry", log + f"{stream.split('.')[-1]} ({stream}) ... ok\n"), [])
+
+
 class Witness(unittest.TestCase):
     def test_no_extra_capabilities(self):
         name = "capture.py"
