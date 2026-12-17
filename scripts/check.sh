@@ -109,6 +109,7 @@ boundaries() {
   "$PY" -I scripts/check_boundaries.py
   "$PY" -I scripts/test_boundaries.py
   "$PY" -I scripts/test_interlock_gate.py
+  "$PY" -I scripts/test_batch_gate.py
   "$PY" -I -B scripts/test_witness.py
   node cockpit/test_reply.mjs
 }
@@ -177,7 +178,7 @@ tests() {
       SKYARM_RUN_SIM=1 SKYARM_SIM_TESTS=1 "$sp" -E -m unittest discover -v -s "$d" -t "$d" 2>&1 |
         tee "$TMPDIR/tests.$$" || fail=1
       # A green suite total can conceal a missing module or a class excluded from discovery.
-      for required in sim/test_interlocks sim/test_support cockpit/test_station.Interlocks runner/test_batch.CodeHistory evaluation/test_support_audit; do
+      for required in sim/test_interlocks sim/test_support cockpit/test_station.Interlocks runner/test_batch.CodeHistory runner/test_batch.SupportConfig evaluation/test_support_audit; do
         if [ "${required%%/*}" = "$d" ] && ! grep -Fq "(${required#*/}." "$TMPDIR/tests.$$"; then
           untested "$required: missing from unittest discovery"
         fi

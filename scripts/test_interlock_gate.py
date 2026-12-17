@@ -161,7 +161,7 @@ def support_errors(source):
             "load[~contact].any()",
             "dt != 0.002",
             "not bearing[rise - pre:rise + 1].all()",
-            "not bearing[rise:grip].all()",
+            "not bearing[rise:grip + 1].all()",
             "fault.get('leak_extra') != 400.0",
             "outcome.get('final_outlet') != 'Q'",
         ),
@@ -209,7 +209,7 @@ class Contracts(unittest.TestCase):
             ("'detached_s': 0.5", "'detached_s': 0.0"),
             ("nz >= 0.95", "nz >= -1"),
             ("load[~contact].any()", "False"),
-            ("not bearing[rise:grip].all()", "False"),
+            ("not bearing[rise:grip + 1].all()", "False"),
             ("outcome.get('final_outlet') != 'Q'", "False"),
         ):
             with self.subTest(before=before):
