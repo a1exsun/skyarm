@@ -55,6 +55,8 @@ ITEM_READY_S = 0.2  # parcel must rest at the stop this long before a new item o
 LAG_SUSTAINED = (0.25, 0.25)  # 0001 section 8: behind by > 0.25 s for 0.25 s, or
 LAG_INSTANT = 0.5  # behind by > 0.5 s at once -> batch invalid
 KEEP_FRAMES = 60
+# unverified is the default and is never a registered batch for grading; the rest match evaluation's register
+SOURCES = ("unverified", "script", "skydive", "human", "oracle_truth", "fixture")
 
 
 class Abort(Exception):
@@ -120,6 +122,8 @@ class Station:
         register_sha256=None,
         plant_hook=None,
     ):
+        if source not in SOURCES:
+            raise ValueError(f"source must be one of {SOURCES}, got {source!r}")
         self.out = pathlib.Path(out)
         self.out.mkdir(parents=True, exist_ok=False)
         (self.out / "frames").mkdir()
@@ -927,7 +931,7 @@ def main(argv=None):
     ap.add_argument("--routes", help="public routes.json")
     ap.add_argument("--out", default=None)
     ap.add_argument("--port", type=int, default=8790)
-    ap.add_argument("--source", default="unverified", choices=("unverified", "script", "baseline", "skydive"))
+    ap.add_argument("--source", default="unverified", choices=SOURCES)
     ap.add_argument("--no-record", action="store_true")
     ap.add_argument("--heartbeat", type=float, default=None, help="safe stop after this many s without a poll")
     ap.add_argument("--item-timeout", type=float, default=180.0)

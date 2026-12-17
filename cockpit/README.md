@@ -28,7 +28,7 @@
 sim/.venv/bin/python cockpit/station.py                         # 3 件开发集，浏览器打开 http://127.0.0.1:8790/
 sim/.venv/bin/python cockpit/station.py --station-input evaluation/<批>/station_input.json --routes evaluation/<批>/routes.json \
   --source unverified --heartbeat 1.0 --register-sha256 <台账哈希> --seed-sha256 <种子哈希>
-sim/.venv/bin/python cockpit/baseline.py http://127.0.0.1:8790/ --items 3      # 另开终端；站点用 --source baseline 启动
+sim/.venv/bin/python cockpit/baseline.py http://127.0.0.1:8790/ --items 3      # 另开终端；站点用 --source script 启动
 
 # Windows（原生 x64，Python 3.12）
 sim\.venv\Scripts\python.exe cockpit\station.py
@@ -43,7 +43,7 @@ sim\.venv\Scripts\python.exe cockpit\baseline.py http://127.0.0.1:8790/ --items 
 
 | 参数 | 含义 |
 |---|---|
-| `--source` | 来源标记，默认 `unverified`。浏览器发来的点击一律按未验证处理，页面不能自称来源 |
+| `--source` | 来源标记，取值 unverified、script、skydive、human、oracle_truth、fixture，默认 `unverified`。浏览器发来的点击一律按未验证处理，页面不能自称来源。评分只承认登记过的来源，`unverified` 批次判为无效。程序化基线和脚本联测用 `script` |
 | `--heartbeat S` | 网页超过 S 秒没有轮询就安全停。人和 Skydive 操作时建议设 1.0 |
 | `--item-timeout` | 单件超时，默认 180 s |
 | `--no-record` | 不录 telemetry，只用于调试 |
@@ -210,7 +210,7 @@ REM 3 一件真实工位加无头浏览器截图
 sim\.venv\Scripts\python.exe cockpit\station.py --source script --out cockpit\out\batches\e2e1
 cd cockpit && npm ci --ignore-scripts && set PLAYWRIGHT_BROWSERS_PATH=%CD%\out\browsers && npx playwright-core install chromium-headless-shell && node e2e.mjs http://127.0.0.1:8790/ out\e2e 3
 REM 4 HTTP 基线三件，满负载实时检查（A4 的一部分）
-sim\.venv\Scripts\python.exe cockpit\station.py --source baseline --out cockpit\out\batches\base1
+sim\.venv\Scripts\python.exe cockpit\station.py --source script --out cockpit\out\batches\base1
 sim\.venv\Scripts\python.exe cockpit\baseline.py http://127.0.0.1:8790/ --items 3
 sim\.venv\Scripts\python.exe telemetry\reader.py cockpit\out\batches\base1\telemetry
 ```
