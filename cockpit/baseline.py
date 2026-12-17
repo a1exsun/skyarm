@@ -2,7 +2,7 @@
 
 It reads the session challenge from the page, polls /api/state, fetches top-view JPEGs and posts commands to
 /api/cmd. It sees nothing the browser does not: no Station object, no truth, no evaluation files.
-Per item: find the parcel in the top image by colour, pick at its pixel centroid, scan, route from the raw decoded
+Per item: find the parcel in the top image by colour, pick upstream of its centroid, scan, route from the raw decoded
 texts and the public table (anything other than one known parcel number goes to Q), place, home, close the item.
 
 Usage: sim/.venv/bin/python cockpit/baseline.py URL [--items N] [--mode route|fixed:A|no_scan]
@@ -22,10 +22,12 @@ from PIL import Image
 
 ID = re.compile(r"SA\d{8}")
 FINAL = {"rejected", "done", "failed", "dropped"}
+LANE = (0.31, 0.25, 0.69, 1.0)  # u0, v0, u1, v1 of the belt lane in the top view (stop side at the top)
 
 
 class Client:
     def __init__(self, url):
+        self.active_seq = None
         self.url = url.rstrip("/")
         html = urllib.request.urlopen(self.url + "/").read().decode()
         self.session = re.search(r'name="cockpit-session" content="([0-9a-f]{32})"', html).group(1)
@@ -38,7 +40,10 @@ class Client:
             return r.read()
 
     def state(self):
-        return json.loads(self._req("/api/state"))
+        obs = json.loads(self._req("/api/state"))
+        if self.active_seq is not None and obs["item_seq"] != self.active_seq:
+            raise RuntimeError("item changed during operation")
+        return obs
 
     def frame(self, fid, cam="top"):
         return np.asarray(Image.open(io.BytesIO(self._req(f"/api/frame?id={fid}&cam={cam}"))).convert("RGB"))
@@ -65,12 +70,15 @@ class Client:
 
 
 def find_parcel(rgb):
-    """Pixel centroid (u, v in 0..1) of the cardboard region nearest the end stop (image top), or None.
-    Pixels only. Cardboard renders pale yellow under the top light: bright red/green, blue between the white floor
-    and the saturated yellow guides."""
+    """Pick 15 px upstream of the cardboard centroid (~25 mm to clear the fingers on a 210 mm box).
+    Fixed top camera, using the warm cardboard colour under the revised station lights."""
     f = rgb.astype(np.int16)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
-    mask = (r > 200) & (g > 190) & (b > 120) & (b < 240)
+    mask = (r > 105) & (r - g > 18) & (g - b > 20) & (b > 45)
+    h, w = mask.shape
+    roi = np.zeros_like(mask)  # belt lane between the guides, from the fixed top camera's mounting (not truth)
+    roi[int(LANE[1] * h) : int(LANE[3] * h), int(LANE[0] * w) : int(LANE[2] * w)] = True
+    mask &= roi
     rows = np.nonzero(mask.sum(1) > 20)[0]
     if rows.size == 0:
         return None
@@ -79,11 +87,12 @@ def find_parcel(rgb):
     ys, xs = np.nonzero(mask[band[0] : band[-1] + 1])
     if ys.size < 300:
         return None
-    h, w = mask.shape
-    return float(np.median(xs)) / (w - 1), float(np.median(ys) + band[0]) / (h - 1)
+    return float(np.median(xs)) / (w - 1), float(np.median(ys) + band[0] + 0.031 * h) / (h - 1)
 
 
 def route(scans, table):
+    if any(s["status"] not in ("ok", "none") for s in scans):
+        return "Q"
     texts = {t for s in scans for t in s["texts"]}
     if len(texts) != 1 or not ID.fullmatch(next(iter(texts))):
         return "Q"
@@ -93,29 +102,64 @@ def route(scans, table):
 def handle_item(c, mode, log):
     obs = c.state()
     seq = obs["item_seq"]
+    c.active_seq = seq
     uv = find_parcel(c.frame(obs["frame_id"]))
     if uv is None:
         log({"item_seq": seq, "step": "find", "ok": False})
         return c.send("item_done")
-    r = c.send("pick", {"cam": "top", "u": uv[0], "v": uv[1], "yaw_deg": 0.0})
+    r = c.send("pick_aligned", {"cam": "top", "u": uv[0], "v": uv[1]}, obs=obs)
     log({"item_seq": seq, "step": "pick", "receipt": r})
     if r["status"] != "done":
         return c.send("item_done")
     outlet = "Q"
-    if mode != "no_scan":
-        r = c.send("scan")
-        log({"item_seq": seq, "step": "scan", "receipt": r})
-        t0 = time.monotonic()
-        while r["status"] == "done" and time.monotonic() - t0 < 15:
+
+    def scan(yaw):
+        before = len(c.state()["scans"])
+        receipt = c.send("scan", {"yaw_deg": yaw})
+        log({"item_seq": seq, "step": "scan", "yaw": yaw, "receipt": receipt})
+        if receipt["reason"] == "scan_pose_unreachable_returned_zero" and yaw != 0:
+            receipt = c.send("scan", {"yaw_deg": yaw})
+            log({"item_seq": seq, "step": "scan_retry", "yaw": yaw, "receipt": receipt})
+        if receipt["status"] != "done":
+            return False
+        until = time.monotonic() + 15
+        while time.monotonic() < until:
+            state = c.state()
+            if state["alarms"] or state["estop"]:
+                return False
+            if len(state["scans"]) >= before + 2:
+                return True
+            time.sleep(0.15)
+        return False
+
+    if mode == "route":
+        # A second label can contradict the first on another side. Never route on a partial scan.
+        complete = all(scan(yaw) for yaw in (0, 90, 180, -90))
+        obs = c.state()
+        if not complete and (obs["estop"] or obs["alarms"] or min(obs["vacuum_kpa"]) < 30):
+            return c.send("estop")
+        if complete and all(s["status"] == "none" for s in obs["scans"]):
+            for skill in ("handover", "flip"):
+                r = c.send(skill)
+                log({"item_seq": seq, "step": skill, "receipt": r})
+                if r["status"] != "done":
+                    if skill == "handover" and r["reason"].endswith("left_held"):
+                        complete = False
+                        break
+                    return c.send("estop")
+            if complete:
+                complete = scan(0)
             obs = c.state()
-            if len(obs["scans"]) >= 2:
-                break
-            time.sleep(0.2)
-        outlet = route(obs["scans"], obs["routes"]["table"])
+        if complete:
+            outlet = route(obs["scans"], obs["routes"]["table"])
+        if obs["estop"] or obs["alarms"]:
+            return c.send("estop")
     if mode.startswith("fixed:"):
         outlet = mode.split(":")[1]
     r = c.send("place", {"arm": "left", "outlet": outlet})
     log({"item_seq": seq, "step": "place", "outlet": outlet, "receipt": r})
+    if r["status"] != "done":
+        return c.send("estop")
     c.send("home", {"arm": "left"})
     return c.send("item_done")
 
@@ -128,20 +172,25 @@ def main(argv=None):
     ap.add_argument("--wait", type=float, default=120.0, help="seconds to wait for each item to open")
     a = ap.parse_args(argv)
     c = Client(a.url)
+    if c.state()["standby"] and c.send("start")["status"] != "done":
+        return 1
     done = 0
     last = 0
     while done < a.items:
         t0 = time.monotonic()
         while time.monotonic() - t0 < a.wait:
             obs = c.state()
-            if obs["item_open"] and obs["item_seq"] > last:
+            if obs["item_open"] and obs["frame_id"] and obs["item_seq"] > last:
                 break
             time.sleep(0.2)
         else:
             print(json.dumps({"timeout_waiting_item": done}), flush=True)
             return 1
         last = obs["item_seq"]
-        handle_item(c, a.mode, lambda x: print(json.dumps(x, ensure_ascii=False), flush=True))
+        result = handle_item(c, a.mode, lambda x: print(json.dumps(x, ensure_ascii=False), flush=True))
+        c.active_seq = None
+        if result["skill"] != "item_done" or result["status"] != "done":
+            return 1
         done += 1
     return 0
 

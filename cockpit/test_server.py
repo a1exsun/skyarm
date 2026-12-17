@@ -92,6 +92,22 @@ class Gateway(unittest.TestCase):
         self.assertEqual(c.session, TOKEN)
         self.assertEqual(c.state(), json.loads(self.req("GET", "/api/state")[2]))
 
+    def test_baseline_does_not_follow_commands_into_a_new_item(self):
+        c = baseline.Client(f"http://127.0.0.1:{self.port}")
+        c.active_seq = self.fake.obs["item_seq"] + 1
+        with self.assertRaisesRegex(RuntimeError, "item changed"):
+            c.send("scan", {"yaw_deg": 0})
+
+    def test_route_preserves_conflicts_and_errors(self):
+        code = "SA12345678"
+        table = {code: "B"}
+        good = {"status": "ok", "texts": [code]}
+        self.assertEqual(baseline.route([good, good], table), "B")
+        for other in ({"status": "ok", "texts": ["SA87654321"]}, {"status": "damaged", "texts": []}):
+            self.assertEqual(baseline.route([good, other], table), "Q")
+        self.assertEqual(baseline.route([good], {}), "Q")
+        self.assertEqual(baseline.route([], table), "Q")
+
     def test_guards(self):
         cases = [
             (("GET", "/api/state"), {"Host": "evil.example:80"}, 421),
