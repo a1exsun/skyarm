@@ -3,23 +3,21 @@ cameras at their own CAMERA_RES and its lights. No physics stepping, no arms mov
 initial state at the end stop (top view) or at the scan pose sim/experiments.py uses (standoff 0.40 m).
 Reported apart from the mini scene.
 
-Each case runs twice: with the station lights as built, and with `proposed_lighting` (the calibration suggestion in
-README section 6), so the suggestion is measured, not argued. Also checks all six label faces for mirroring.
+Check print orientation independently of decoding, then swap A/B at each fixed pose under station lighting.
 
 Usage (repo root): nice sim/.venv/bin/python -m perception.station_check  -> perception/out/station.json
 """
 
 import json
 import pathlib
-import sys
 
 import mujoco
 import numpy as np
+from PIL import Image
 
 from perception import decoder, labels
 from perception.bench import NOREAD_PX, READ_PX, module_m
 
-SIM = pathlib.Path(__file__).resolve().parents[1] / "sim"
 OUT = pathlib.Path(__file__).resolve().parent / "out"
 STANDOFF = 0.40  # sim/experiments.py scan_bottom default
 CASES = [  # (size, label face, camera, fmt, side m)
@@ -36,37 +34,38 @@ CASES = [  # (size, label face, camera, fmt, side m)
 ]
 
 
-def proposed_lighting(scene, spec):
-    """Up-facing albedo-1 surfaces land near 240 instead of > 255: weak headlight (it follows every camera), sun
-    with headroom, no specular hot spots, and a ring light per scanner since the bottom face gets no sun."""
-    hl = spec.visual.headlight
-    hl.ambient, hl.diffuse, hl.specular = [0.15] * 3, [0.15] * 3, [0.0] * 3
-    spec.light("sun").diffuse, spec.light("sun").specular = [0.45] * 3, [0.05] * 3
-    spec.light("fill").diffuse, spec.light("fill").specular = [0.25] * 3, [0.0] * 3
-    sx, sy = scene.SCAN
-    for name, pos, d in (("ring_bottom", (sx, sy, scene.BELT_Z + 0.02), (0, 0, 1)),
-                         ("ring_side", (sx, sy + 0.5, scene.BELT_Z + 0.4), (0, -1, 0))):  # fmt: skip
-        spec.worldbody.add_light(name=name, pos=pos, dir=d, diffuse=[0.6] * 3, specular=[0] * 3, cutoff=60)
-
-
 def marks(rgb):
-    """Image centroids of the red, green and blue corner marks (print top-left, top-right, bottom-left)."""
-    px = rgb.astype(int)
+    """Require channel dominance and a compact patch. PIL green is 128, red and blue are 255."""
+    px = rgb.astype(np.int16)
     out = []
-    for ch in range(3):
-        mask = (px[..., ch] > 50) & (px[..., ch] > 2 * np.delete(px, ch, axis=2).max(axis=2))
-        ys, xs = np.nonzero(mask)
-        if len(xs) < 20:
-            return None
-        out.append(np.array([xs.mean(), ys.mean()]))
+    for ch, floor in enumerate((50, 25, 50)):
+        primary = px[..., ch]
+        other = np.maximum(px[..., (ch + 1) % 3], px[..., (ch + 2) % 3])
+        ys, xs = np.nonzero((primary > floor) & (10 * other < 3 * primary))
+        if len(xs) < 20 or len(xs) < 0.5 * (np.ptp(xs) + 1) * (np.ptp(ys) + 1):
+            out.append(None)
+        else:
+            out.append([float(xs.mean()), float(ys.mean())])
     return out
+
+
+def orientation(c):
+    """Expected corner centres from 160 mm print, 450 mm depth, 30 degree FOV and 64/512 marks."""
+    if None in c:
+        return "missing"
+    corners = np.array([[1, 1], [-1, 1], [1, -1]]) * 0.08 * (1 - 64 / 512) * 240 / (0.45 * np.tan(np.radians(15)))
+    for name, signs in (("upright", (-1, -1)), ("mirror", (1, -1)), ("rot180", (1, 1))):
+        if np.allclose(c, 240 + corners * signs, atol=8):
+            return name
+    return "unexpected"
 
 
 def handed(rgb):
     """+1 if the marks read as printed (any rotation), -1 if mirrored, 0 if not visible."""
     c = marks(rgb)
-    if c is None:
+    if None in c:
         return 0
+    c = np.array(c)
     a, b = c[1] - c[0], c[2] - c[0]  # red->green (print right), red->blue (print down), image y down
     return int(np.sign(a[0] * b[1] - a[1] * b[0]))
 
@@ -77,14 +76,12 @@ def render(m, d, cam, res):
         return r.render()
 
 
-def shoot(scene, size, face, cam, png, side, light=False):
+def shoot(scene, size, face, cam, png, side):
     if cam == "top":  # parcel against the end stop, as the infeed leaves it
         pos = (scene.STOP_X - size[0] / 2 - 0.01, 0.0, scene.BELT_Z + size[2] / 2 + 1e-4)
     else:
         pos = (scene.SCAN[0], scene.SCAN[1], scene.BELT_Z + STANDOFF + size[2] / 2)
     spec = scene.build([scene.Parcel("p", size, 1.0, pos, labels=[scene.Label(face, str(png), (side, side))])])
-    if light:
-        proposed_lighting(scene, spec)
     m = spec.compile()
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)
@@ -107,48 +104,94 @@ def six_faces(scene, png):
     """sim's add_parcel on all six faces of a cube, each seen from outside with image up = +v: marks must be
     upright (red left of green, above blue), not only unmirrored."""
     centre = np.array([1.6, 1.6, 1.0])  # free space away from the cell
-    labs = [scene.Label(f, str(png), (0.16, 0.16)) for f in scene.FACE_FRAMES]
+    labs = [scene.Label(f, str(png), (0.16, 0.16)) for f in labels.FACES]
     spec = scene.build([scene.Parcel("cube", (0.3, 0.3, 0.3), 1.0, tuple(centre), labels=labs)])
-    for f in scene.FACE_FRAMES:
-        u, v, n = scene.face_frame(f).T
+    for f in labels.FACES:
+        u, v, n = labels.face_frame(f)
         spec.worldbody.add_camera(name=f"face{f}", pos=(centre + n * 0.6).tolist(), xyaxes=[*u, *v], fovy=30)
     m = spec.compile()
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)
     out = {}
-    for f in scene.FACE_FRAMES:
-        c = marks(render(m, d, f"face{f}", (480, 480)))
-        out[f] = bool(c and c[0][0] < c[1][0] - 20 and c[0][1] < c[2][1] - 20)
+    for f in labels.FACES:
+        rgb = render(m, d, f"face{f}", (480, 480))
+        c = marks(rgb)
+        out[f] = {
+            "marks": c,
+            "orientation": orientation(c),
+            "rgb": [rgb[y, x].tolist() for y, x in ((118, 118), (118, 360), (360, 118), (240, 240))],
+        }
     return out
 
 
 def main():
-    sys.path.insert(0, str(SIM))
-    import scene  # sim/scene.py, read-only
+    from sim import scene
 
     tmp = OUT / "station"
     tmp.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng(5)
     corner = labels.make_label(tmp / "marks.png", None, corner_marks=True)
-    faces = six_faces(scene, corner)
+    blank = labels.make_label(tmp / "blank.png")
+    controls = {"upright": six_faces(scene, corner), "blank": six_faces(scene, blank)}
+    with Image.open(corner) as img:
+        for name, op in (("mirror", Image.Transpose.FLIP_LEFT_RIGHT), ("rot180", Image.Transpose.ROTATE_180)):
+            path = tmp / f"{name}.png"
+            img.transpose(op).save(path)
+            controls[name] = six_faces(scene, path)
+    faces = {f: result["orientation"] == "upright" for f, result in controls["upright"].items()}
     print("six faces upright:", faces)
     rows = []
-    for light in (False, True):
-        for size, face, cam, fmt, side in CASES:
-            orient = handed(shoot(scene, size, face, cam, corner, side, light)[4])
-            text = labels.new_id(rng)
+    blanks = {}
+    for size, face, cam, fmt, side in CASES:
+        orient = handed(shoot(scene, size, face, cam, corner, side)[4])
+        if cam not in blanks:
+            rgb, _, _, _, crop = shoot(scene, size, face, cam, blank, side)
+            blanks[cam] = {"marks": marks(crop), "status": decoder.decode(rgb, "blank", cam)["status"]}
+        pair = (labels.new_id(rng), labels.new_id(rng))
+        assert pair[0] != pair[1]
+        for variant, text in zip("AB", pair, strict=True):
             png = labels.make_label(tmp / f"{text}.png", text, fmt)
-            rgb, px_per_m, tilt, res, _ = shoot(scene, size, face, cam, png, side, light)
+            rgb, px_per_m, tilt, res, crop = shoot(scene, size, face, cam, png, side)
             px = module_m(fmt, side) * px_per_m
-            r = decoder.decode(rgb, f"station-{cam}-{fmt}", cam)
+            r = decoder.decode(rgb, f"station-{len(rows)}", cam)
             cls = "readable" if px >= READ_PX else "unreadable" if px < NOREAD_PX else "marginal"
-            rows.append({"lighting": "proposed" if light else "station", "size": size, "face": face, "camera": cam,
-                         "res": res, "fmt": fmt, "side_m": side, "module_px": round(float(px), 2),
-                         "tilt": round(tilt, 1), "class": cls, "status": r["status"], "read": r["texts"] == [text],
-                         "misread": sorted(set(r["texts"]) - {text}), "handedness": orient,
-                         "saturated": round(float((rgb.max(2) >= 255).mean()), 3), "ms": r["ms"]})  # fmt: skip
-            print({k: rows[-1][k] for k in ("lighting", "camera", "fmt", "side_m", "module_px", "status", "saturated")})
-    (OUT / "station.json").write_text(json.dumps({"six_faces_upright": faces, "rows": rows}, indent=1))
+            rows.append(
+                {
+                    "lighting": "station",
+                    "variant": variant,
+                    "expected": text,
+                    "texts": r["texts"],
+                    "role": "location" if cam == "top" else "scanner",
+                    "white_p95": int(np.percentile(crop, 95)),
+                    "size": size,
+                    "face": face,
+                    "camera": cam,
+                    "res": res,
+                    "fmt": fmt,
+                    "side_m": side,
+                    "module_px": round(float(px), 2),
+                    "tilt": round(tilt, 1),
+                    "class": cls,
+                    "status": r["status"],
+                    "read": r["texts"] == [text],
+                    "misread": sorted(set(r["texts"]) - {text}),
+                    "handedness": orient,
+                    "saturated": round(float((rgb.max(2) >= 255).mean()), 3),
+                    "ms": r["ms"],
+                }
+            )
+            print({k: rows[-1][k] for k in ("variant", "camera", "fmt", "side_m", "module_px", "status", "saturated")})
+    (OUT / "station.json").write_text(
+        json.dumps({"six_faces_upright": faces, "controls": controls, "blanks": blanks, "rows": rows}, indent=1)
+    )
+    for name, results in controls.items():
+        for face, result in results.items():
+            if name == "blank":
+                assert result["marks"] == [None] * 3, (name, face, result)
+            else:
+                assert result["orientation"] == name, (name, face, result)
+    assert all(b == {"marks": [None] * 3, "status": "none"} for b in blanks.values()), blanks
+    assert all(r["read"] for r in rows if r["role"] == "scanner"), "scanner missed A/B"
     assert all(faces.values()), "a label face is mirrored or rotated"
     assert all(r["handedness"] == 1 for r in rows), "label mirrored or marks not visible on a station camera"
     assert not any(r["misread"] for r in rows), "misread"

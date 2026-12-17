@@ -10,7 +10,7 @@ import numpy as np
 import zxingcpp
 from PIL import Image
 
-from perception import decoder, labels, router, scene
+from perception import decoder, labels, router, scene, station_check
 
 HERE = pathlib.Path(__file__).resolve().parent
 SIZE = (0.3, 0.22, 0.11)
@@ -20,6 +20,21 @@ ON_BELT = (0, 0, scene.BELT_Z + SIZE[2] / 2)
 def top(tmp, labs, **kw):
     m, d = scene.build(SIZE, labs, ON_BELT, **kw)
     return scene.render(m, d, ["top"])["top"]
+
+
+class StationMarks(unittest.TestCase):
+    def test_dark_print_and_orientation_controls(self):
+        rgb = np.full((480, 480, 3), 77, np.uint8)
+        self.assertEqual(station_check.marks(rgb), [None] * 3)
+        rgb[90:111, 90:111] = (77, 0, 0)
+        rgb[90:111, 369:390] = (0, 38, 0)
+        rgb[369:390, 90:111] = (0, 0, 77)
+        for frame, expected in ((rgb, "upright"), (rgb[:, ::-1], "mirror"), (rgb[::-1, ::-1], "rot180")):
+            self.assertEqual(station_check.orientation(station_check.marks(frame)), expected)
+        for weak in ((0, 24, 0), (15, 38, 15), (77, 77, 77)):
+            rgb[90:111, 369:390] = weak
+            rgb[90:94, 369:373] = (0, 38, 0)
+            self.assertIsNone(station_check.marks(rgb)[1])
 
 
 class Perception(unittest.TestCase):
