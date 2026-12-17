@@ -13,3 +13,28 @@
 ±640 新工位应在 sim.feed_transfer_trial.advance 返回后，取 step = gate.step − 1。只有 step 为 10 的倍数并且该步回执 stopped 时，立即用 station.trigger("feed_top", 1280, 800) 采集一次，调用 `perception.top_read.review(frame, click, receipt, step)`。调用者须绑定同一事务的回执与图像，不能复用历史点选。时间核对为 frame.t = (step+1)×0.002 s。仅接 status、speed、target、center、velocity、bounds 六键，目标 0 或 −0.30 m，带速零、速度估计绝对值 ≤0.01 m/s、中心距目标 ≤20 mm，光幕与图像四端偏差各 ≤10 mm。回执没有自身时间戳，单靠几何无法排除同位置旧回执。
 
 matched 只说明停带轮廓吻合。未确认时清空 associated，保留原读数与拒绝原因。任何结果均非夹持许可。H03 只有中心点模拟点击，不传假造的停带回执。45° 视场在约 1.32 m 距离下每毫米约 0.73 px，55 mm QR 的模块约 0.79 px。窄视场约 3.23 px/模块，无法覆盖 −300 mm 的大箱工位。
+
+## 复核顺序
+
+在仓库根目录使用 sim/.venv，设置 VECLIB_MAXIMUM_THREADS、OPENBLAS_NUM_THREADS 和 OMP_NUM_THREADS 为 1。纯测入口为 `python -m unittest perception.test_top_read`。取得独占时段并核实源摘要后，依次单进程执行下列命令。原始输出保留在 perception/out/h03_read，已有采集目录时拒绝覆盖。
+
+```sh
+nice -n 19 sim/.venv/bin/python -m perception.h03_capture
+nice -n 19 sim/.venv/bin/python -m perception.h03_predict
+nice -n 19 sim/.venv/bin/python -m perception.h03_score
+```
+
+采集将相机三字段与离线参考分开。预测按逆序读取公开包，输出以包摘要绑定。评分再核对顺序、时钟、接触数与摘要，用各解码角点处的深度反投影到原底面，要求局部长宽坐标均在 ±27.5 mm 内、距纸面不超过 1 mm。该项只复核来源，不参与定位或解码。
+
+## 离屏结果
+
+两次从初态重积分，各 16001 行状态、16000 步驱动力和 117350 条接触记录与原包逐值相等，无物理警告。离屏渲染器提示缺少 ARB_clip_control，深度精度受限。输出约 824 KiB。[逐帧结果与摘要](h03_scores.json)保留所有角点和拒绝原因。贴码和空白为同一轨迹的成对对照，每镜头仅一个可见正例。
+
+| 原生镜头 | 贴码初态 | 贴码放回 | 空白初态及放回 | 正例正确归件 | 负例误报 |
+| --- | --- | --- | --- | --- | --- |
+| feed_top 45° | 无读数 | 漏读 | 均无读数 | 0/1 | 0/3 |
+| read_top 11.5° | 无读数 | SA18572643 | 均无读数 | 1/1 | 0/3 |
+
+唯一读数的码框由点选面完整支持，四角反投影均落在原底面纸区。两镜头均无错码或误归。四张放回帧定位均在预登记容差内，贴码与空白几何误差相同。45° 的中心、长轴、高度、长、宽误差依次为 0.312 mm、0.299°、0.100 mm、0.223 mm、0.139 mm，11.5° 依次约为 0.001 mm、0.001°、0.100 mm、0.323 mm、0.326 mm。数值仅为本次理想仿真拟合差，不表示物理相机精度。
+
+建议保留广角定位，中心放回时用独立窄场同帧复定位并扫码。没有验证偏置大箱覆盖、动态停带联测或多件身份跟踪。原交接握持超限和广角漏读仍是失败项。
