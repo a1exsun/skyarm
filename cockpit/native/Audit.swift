@@ -80,11 +80,17 @@ struct Click: Encodable {
 }
 
 struct Edge: Encodable {
+  enum CodingKeys: String, CodingKey {
+    case order, down, ns, target, item, viewport
+    case clickSeq = "click_seq"
+  }
   let order: Int
+  let clickSeq: Int
   let down: Bool
   let ns: Int64
   let target: [Int]
   let item: Int
+  let viewport: [Int]
 }
 
 struct Audit: Encodable {
@@ -110,13 +116,20 @@ struct Audit: Encodable {
     return [min(1023, Int(x / width * 1024)), min(1023, Int(y / height * 1024))]
   }
 
-  mutating func receive(down: Bool, ns: Int64, point: [Int]?) {
+  mutating func receive(down: Bool, ns: Int64, point: [Int]?, width: Double, height: Double) {
     guard !stopped, edges.count < 8192, let point,
+      point.count == 2, point.allSatisfy({ (0...1023).contains($0) }),
+      let w = Int(exactly: width), let h = Int(exactly: height), w > 0, h > 0,
       ns > (edges.last?.ns ?? registration.registeredNS), ns < registration.expiresNS
     else { return stop() }
     let expected = !(edges.last?.down ?? false)
-    edges.append(Edge(order: edges.count + 1, down: down, ns: ns, target: point, item: item))
-    guard down == expected else { return stop() }
+    let viewport = [w, h]
+    let sameSize = down || edges.last?.viewport == viewport
+    edges.append(
+      Edge(
+        order: edges.count + 1, clickSeq: clicks.count + 1,
+        down: down, ns: ns, target: point, item: item, viewport: viewport))
+    guard down == expected, sameSize else { return stop() }
     if !down {
       clicks.append(
         Click(

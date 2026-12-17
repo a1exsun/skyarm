@@ -43,7 +43,9 @@ import WebKit
         if audit?.edges.last?.down == true { endCapture() }
         return
       }
-      audit?.receive(down: event.type == .leftMouseDown, ns: received, point: point)
+      audit?.receive(
+        down: event.type == .leftMouseDown, ns: received, point: point,
+        width: b.width, height: b.height)
     }
   }
 

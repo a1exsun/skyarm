@@ -66,28 +66,50 @@ struct Checks {
     let point = Audit.point(0, 799.99, 1200, 800)
     precondition(point == [0, 1023])
     var audit = Audit(reg)
-    audit.receive(down: true, ns: 110, point: point)
+    audit.receive(down: true, ns: 110, point: point, width: 1200, height: 800)
     var split = audit
     split.advance("next 2")
     precondition(split.stopped)
-    audit.receive(down: false, ns: 112, point: point)
+    for width: Double in [0, 1200.5, .nan, .infinity, 1300] {
+      var invalid = audit
+      invalid.receive(down: false, ns: 112, point: point, width: width, height: 800)
+      precondition(invalid.stopped && invalid.clicks.isEmpty)
+    }
+    var orphan = Audit(reg)
+    orphan.receive(down: false, ns: 111, point: point, width: 1200, height: 800)
+    precondition(orphan.stopped && orphan.clicks.isEmpty)
+    precondition(Audit.point(600, 400, 1200, 800) == [512, 512])
+    precondition(Audit.point(1199.99, 0, 1200, 800) == [1023, 0])
+    audit.receive(down: false, ns: 112, point: point, width: 1200, height: 800)
     audit.advance("next 2")
-    audit.receive(down: true, ns: 210, point: point)
-    audit.receive(down: false, ns: 212, point: point)
+    audit.receive(down: true, ns: 210, point: point, width: 1200, height: 800)
+    audit.receive(down: false, ns: 212, point: point, width: 1200, height: 800)
     precondition(!audit.stopped && audit.edges.map(\.order) == [1, 2, 3, 4])
     precondition(
       audit.clicks.map(\.seq) == [1, 2] && audit.clicks.map(\.commitment) == reg.commitments)
     let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(audit)) as! [String: Any]
     let rows = json["clicks"] as! [[String: Any]]
+    let edges = json["edges"] as! [[String: Any]]
+    for (i, edge) in edges.enumerated() {
+      precondition(
+        Set(edge.keys) == ["order", "click_seq", "ns", "target", "item", "down", "viewport"])
+      precondition(edge["viewport"] as? [Int] == [1200, 800])
+      precondition(edge["click_seq"] as? Int == i / 2 + 1)
+      precondition(edge["down"] as? Bool == i.isMultiple(of: 2))
+      if !i.isMultiple(of: 2) {
+        precondition(edge["ns"] as? Int64 == audit.clicks[i / 2].ns)
+        precondition(edge["target"] as? [Int] == audit.clicks[i / 2].target)
+      }
+    }
     precondition(Set(rows[1].keys) == ["seq", "ns", "window", "item", "commitment", "target"])
     precondition(json["operator"] as? String == "unverified")
     for time: Int64 in [212, 500] {
       var invalid = audit
-      invalid.receive(down: true, ns: time, point: point)
+      invalid.receive(down: true, ns: time, point: point, width: 1200, height: 800)
       precondition(invalid.stopped && invalid.edges.count == 4)
     }
     audit.advance("takeover")
-    audit.receive(down: true, ns: 300, point: point)
+    audit.receive(down: true, ns: 300, point: point, width: 1200, height: 800)
     precondition(audit.stopped && audit.edges.count == 4)
     print("Synthetic checks passed")
   }
