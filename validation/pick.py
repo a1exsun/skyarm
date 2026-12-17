@@ -2167,10 +2167,6 @@ def paired_outlet():
     )
 
 
-if __name__ == "__main__":
-    print(json.dumps(dict(p01=pick(), live02=live()), indent=2, allow_nan=False))
-
-
 def owned_touch(pos, axis, center, half, body, owner):
     return touches(pos, axis, center, half) & (body[:, None, None] == owner)
 
@@ -2260,3 +2256,220 @@ def strip_matrix():
                 actual_error_N=abs(support[250:] - 1.7658).max(initial=0),
             )
     return dict(report=sha, cases=out)
+
+
+def silhouette(line):
+    columns = np.flatnonzero(line.any(1))
+    return bool(len(columns) and line[columns].all() and (np.diff(columns) == 1).all())
+
+
+def isolated_pair():
+    sha = "b9d19015bc46265a5a52c721af599c742da5c16fb36518297930829a2c148165"
+    report, packet = sealed(OUT / "feed_pair/k04", sha)
+    _, old = sealed(OUT / "feed_pair/k02", "9057dd5e3806162f873742efc53422fc6b9edd497a5504e626d8f1e8baffd2db")
+    n = 64001
+    require(report["steps"] == n and report["error"] == [n, "ValueError", "lost silhouette"])
+    m = packet("model.npz")
+    names = m["name_geom"]
+    site = m["sensor_objid"][30:].reshape(5, 5)
+    owner = m["site_bodyid"][site]
+    require(len(set(owner[:, 4])) == 5 and (owner[:, 2:] == owner[:, 4:]).all())
+    force = np.zeros((n, 2, 4))
+    pads = np.zeros((n, 2, 2))
+    nearest = np.full((n, 2), np.inf)
+    enc = np.empty((n, 55))
+    light = np.empty((6401, 5, 444, 2), bool)
+    q = np.empty((n + 1, 33))
+    v = np.empty((n + 1, 31))
+    speed = np.empty((n, 5))
+    feed = np.empty(n)
+    wrist = np.empty((n, 2, 3))
+    delta = dict.fromkeys(("qpos", "qvel", "ctrl", "feed", "speed"), 0.0)
+    max_depth = 0
+    touch_error = 0
+    counts = np.zeros(n, int)
+    meter = []
+    for a in range(0, n, 1000):
+        b = min(a + 1000, n)
+        d = packet(f"steps_{b:06d}.npz")
+        if a < 36881:
+            prior = old(f"steps_{min(b, 36881):06d}.npz")
+            for key in delta:
+                delta[key] = max(delta[key], abs(prior[key] - d[key][: len(prior[key])]).max())
+        k = np.arange(a, b)
+        require(abs(d["t"] - k * DT).max() < 1e-8 and not d["warnings"].any() and d["niter"].max() < m["iterations"])
+        same(d["sample_step"], k[::10], "clock")
+        require(((0 <= d["ranges"]) & (d["ranges"] <= 0.556)).all())
+        light[k[::10] // 10] = d["ranges"] < 0.554
+        for step, raw in zip(k[::10], d["raw"], strict=True):
+            if step <= 4890 or 39020 <= step <= 49250:
+                seen = raw >= 0
+                require((seen[:2] == seen[0, 0]).all() and not seen[2:].any())
+                spans = runs(seen[0, 0])
+                require(len(spans) == 1 + int(step <= 4890))
+                if step <= 4890:
+                    require(spans[0, 1] <= 220 and spans[1, 0] - spans[0, 1] >= 280)
+                elif step < 43870:
+                    meter.append((step, (spans[0].mean() - 0.5 - 500) * 5))
+        q[k], v[k], feed[k], enc[k] = d["qpos"], d["qvel"], d["feed"], d["sensordata"]
+        for col, lane in enumerate("ABCDQ"):
+            s = d["speed"][:, m["channels"] == lane]
+            require((s == s[:, :1]).all())
+            speed[k, col] = s[:, 0]
+        g = d["contact_geom"]
+        t = d["contact_step"]
+        require(((t >= a) & (t < b)).all() and (np.isin(g, [160, 209]).sum(1) == 1).all())
+        sign = np.where(np.isin(g[:, 1], [160, 209]), 1, -1)
+        other = np.where(sign == 1, g[:, 0], g[:, 1])
+        f = d["contact_force"]
+        frame = d["contact_frame"].reshape(-1, 3, 3) * sign[:, None, None]
+        z = (frame[:, :, 2] * f[:, :3]).sum(1)
+        pred = np.zeros((b - a, 5, 5))
+        for j, lane in enumerate("CB"):
+            body = [2, 23][j]
+            pos = d["xpos"][:, body]
+            same(pos, q[k, 1 if not j else 26 : 4 if not j else 29], "parcel")
+            wrist[k, j] = np.einsum("tji,tj->ti", rotations(d["xquat"][:, 20]), pos - d["xpos"][:, 20])
+            rows = (g == [160, 209][j]).any(1)
+            if j:
+                np.add.at(counts, t[rows], 1)
+            deck = rows & np.isin(
+                other,
+                [
+                    i
+                    for i, name in enumerate(names)
+                    if name == "receive_" + lane or name.startswith("grade_" + lane + "_")
+                ],
+            )
+            fixed = rows & (names[other] == "fixed_" + lane)
+            pad = rows & np.isin(names[other], ["right_gripper_link1", "right_gripper_link2"])
+            require(((other == 0) | deck | fixed | pad | ~rows).all())
+            for idx, mask in enumerate((rows & (other == 0), deck, fixed, pad)):
+                np.add.at(force[:, j, idx], t[mask], z[mask])
+            for finger in range(2):
+                sel = pad & (names[other] == f"right_gripper_link{finger + 1}")
+                np.add.at(pads[:, j, finger], t[sel], f[sel, 0])
+            for idx, mask in enumerate((deck, fixed)):
+                if not mask.any():
+                    continue
+                point = d["contact_pos"][mask].copy()
+                if not j:
+                    positive = mask & (z > 0)
+                    np.minimum.at(nearest[:, idx], t[positive], abs(d["contact_pos"][positive, 0] - [6.91, 6.916][idx]))
+                if not idx:
+                    point[:, 1] -= q[t[mask], 0]
+                ray = owned_touch(
+                    point,
+                    frame[mask, 0],
+                    m["site_pos"][site],
+                    m["site_size"][site],
+                    m["geom_bodyid"][other[mask]],
+                    owner,
+                )
+                np.add.at(pred, t[mask] - a, ray * f[mask, 0, None, None])
+        touch_error = max(touch_error, abs(pred.reshape(b - a, 25) - enc[k, 30:]).max())
+        max_depth = max(max_depth, -d["contact_dist"].min())
+    final = packet("final.npz")
+    q[n], v[n] = final["qpos"], final["qvel"]
+    require(abs(final["t"] - n * DT) < 1e-8)
+    same(np.diff(q[:, np.r_[1:4, 26:29]], axis=0), DT * v[1:, np.r_[1:4, 25:28]], "position")
+    residual = 0.18 * (np.diff(v[:, [3, 27]], axis=0) + 9.81 * DT) - force.sum(2) * DT
+    readings = enc[:, 30:].reshape(n, 5, 5)
+    require(not speed[:, [0, 3, 4]].any() and not speed[:58810, 1].any() and not speed[39010:, 2].any())
+    moving = np.flatnonzero(abs(enc[:, 1]) > 0.002)
+    require(not (readings[46250:49251, :, :2] > 0.01).any() and not light[4625:4926, :, :273].any())
+    require(not feed[46250:].any() and not speed[46250:49251].any())
+    require((abs(enc[46250:49251, 2:30:2]) < 0.015).all() and (abs(enc[46250:49251, 3:30:2]) < 0.025).all())
+    require((abs(enc[49126:, 0] - 0.6) <= 0.001).all() and (abs(enc[49126:, 1]) <= 0.002).all())
+    require((readings[39010:, 2, 3:] >= 1).all() and (readings[39010:, 2, 2] <= 0.01).all())
+    stock = []
+    for h in light[3876:, 2, 273:]:
+        cols = np.flatnonzero(h.any(1))
+        require(silhouette(h) and 9 <= len(cols) <= 18)
+        stock.append((cols.mean() + 1) * 5)
+    require(np.max(abs(np.array(stock) - 500)) <= 20 and np.ptp(stock[:26]) <= 2)
+    for i in range(3901, len(light)):
+        require(not blocked_fixed(readings[i * 10], light[i], "B" if i * 10 >= 49251 else None, ("C",)))
+    overlap = np.flatnonzero((force[:, 0, 1:3] > 0).all(1))
+    out = dict(
+        report=sha,
+        prefix=delta,
+        dp_z_Ns=abs(residual).max(0).tolist(),
+        touch_error_N=touch_error,
+        depth_mm=max_depth * 1000,
+        old_step_full_N=readings[36880, :, 4].tolist(),
+        overlap=[int(overlap[0]), int(overlap[-1]), len(overlap)],
+        span_mm=6 + 1000 * nearest[overlap].sum(1).max(),
+        rack_motion=moving[[0, -1]].tolist(),
+        stock_center_mm=[min(stock), max(stock)],
+        stock_min_N=force[39010:, 0, 2].min(),
+        stable_speed_mm_s=1000 * np.linalg.norm(v[38760:39011, 1:4], axis=1).max(),
+        meter_x_mm=1000 * q[43870, 26],
+        final_mm=(1000 * q[-1, np.r_[1:4, 26:29]]).tolist(),
+        final_v_mm_s=(1000 * v[-1, np.r_[0:4, 25:28]]).tolist(),
+        last_speed=speed[-1].tolist(),
+        last_load=force[-1].tolist(),
+        last_touch=readings[-1].tolist(),
+    )
+    for j, (lane, start, send) in enumerate((("C", 4891, 14450), ("B", 49251, 58810))):
+        w = wrist[start + 3250 : start + 5550, j]
+        air = slice(int(np.flatnonzero(force[:, j, 0] > 0)[-1] + 1), int(np.flatnonzero(force[:, j, 1] > 0)[0]))
+        out[lane] = dict(
+            air=[air.start, air.stop],
+            drift_mm=1000 * np.linalg.norm(w - w[0], axis=1).max(),
+            pad_min=pads[air, j].min(0).tolist(),
+            min_up=force[air, j, 3].min(),
+            gaps=int((force[start + 6300 :, j, 1:3].sum(1) <= 0).sum()),
+            invalid_line=[i * 10 for i in range(send // 10, [3902, 6401][j]) if not silhouette(light[i, 2 - j])],
+        )
+    line = m["grid"][1, :273].copy()
+    line[:, :, 1] += enc[-1, 0]
+    rot = rotations(q[-2:-1, 29:33])[0]
+    origin = (line - q[-2, 26:29]) @ rot
+    direction = rot[1]
+    bounds = np.stack([(-0.03 - origin) / direction, (0.03 - origin) / direction])
+    lo = bounds.min(0).max(-1)
+    hi = bounds.max(0).min(-1)
+    distance = np.where((lo <= hi) & (hi >= 0), lo, 0.555)
+    out["ray_error_mm"] = 1000 * abs(distance - d["ranges"][0, 1, :273]).max()
+    out["edge_mm"] = (1000 * distance[63:66]).tolist()
+    out["edge_x_mm"] = 1000 * line[65, 0, 0]
+    out["edge_local_excess_mm"] = (1000 * (abs(origin[65] + 0.275 * direction).max(1) - 0.03)).tolist()
+    gaps = np.flatnonzero(force[55551:, 1, 1:3].sum(1) <= 0) + 55551
+    out["meter_brake"] = int(next(k for k, x in meter if x >= -720))
+    out["meter_last_mm"] = meter[-1][1]
+    out["B_end"] = [
+        dict(step=i, contacts=int(counts[i]), vz_mm_s=1000 * v[i, 27], touch_N=readings[i, 1, 0])
+        for i in range(63990, n)
+    ]
+    out["B_gap"] = [
+        dict(
+            step=int(i),
+            x_mm=1000 * q[i, 26],
+            vz_mm_s=1000 * v[i, 27],
+            load_N=force[i, 1].tolist(),
+            deck_N=readings[i, 1, 0],
+        )
+        for i in gaps
+    ]
+    out["seam"] = [
+        dict(
+            step=i,
+            load_N=force[i, 0].tolist(),
+            touch=readings[i, 2].tolist(),
+            light=[bool(light[i // 10, 2, :273].any()), bool(light[i // 10, 2, 273:].any())],
+        )
+        for i in (36880, 37050, 37060, 39010)
+    ]
+    out["locked_start"] = int(np.flatnonzero((abs(enc[:, 0] - 0.6) > 0.001) | (abs(enc[:, 1]) > 0.002))[-1] + 1)
+    out["meter_span"] = (runs(feed[39020:43870] > 0) + 39020).tolist()
+    out["rack_position_motion"] = runs(abs(np.diff(q[:, 0])) > DT * 0.002).tolist()
+    out["B_min_sampled_N"] = readings[58810::10, 1, 0].min()
+    out["C_light_first_fixed"] = int(np.flatnonzero(light[:, 2, 273:].any((1, 2)))[0] * 10)
+    out["C_light_last_deck"] = int(np.flatnonzero(light[:, 2, :273].any((1, 2)))[-1] * 10)
+    out["C_stopped"] = int(np.flatnonzero(speed[:, 2])[-1] + 1)
+    return out
+
+
+if __name__ == "__main__":
+    print(json.dumps(dict(p01=pick(), live02=live()), indent=2, allow_nan=False))

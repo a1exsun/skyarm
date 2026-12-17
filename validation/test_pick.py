@@ -16,6 +16,7 @@ from validation.pick import (
     relative_motion,
     runs,
     section,
+    silhouette,
     sole_lane,
     surface,
     touches,
@@ -24,6 +25,16 @@ from validation.pick import (
 
 
 class Pick(unittest.TestCase):
+    def test_half_column(self):
+        line = np.zeros((444, 2), bool)
+        line[63:65] = True
+        self.assertTrue(silhouette(line))
+        line[65, 1] = True
+        self.assertFalse(silhouette(line))
+        line[65] = False
+        line[66] = True
+        self.assertFalse(silhouette(line))
+
     def test_isolated_stands(self):
         center = np.array([[[0, 0, 0], [0, 0, 0.38]]])
         args = (np.zeros((1, 3)), np.array([[0, 0, 1]]), center, np.full_like(center, 0.02), np.array([1]))
