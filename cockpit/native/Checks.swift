@@ -59,6 +59,38 @@ struct Checks {
       "5478d84ce576ae5287ba28c876364e8c0c34154bdfec33e94ca6b1cf372cebc0",
     ].joined(separator: " ")
     let reg = Registration.pinned(line, now: 2)!
+    let single = [
+      "aaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbb 1 500",
+      "d238e916928a0fd78e951fc38335fc359cd85eed65c78e9749432b140b874217",
+      String(repeating: "c", count: 64),
+    ].joined(separator: " ")
+    var supervised: Audit?
+    for bad in [nil, "finish", "takeover", "", line, single + " "] {
+      precondition(Supervision.accept(bad, audit: &supervised, ready: false, now: 2) == .abort)
+      precondition(supervised == nil)
+    }
+    precondition(Supervision.accept(single, audit: &supervised, ready: false, now: 2) == .open)
+    for bad in [nil, "takeover", "next 2", "finish ", single] {
+      var copy = supervised
+      precondition(Supervision.accept(bad, audit: &copy, ready: true, now: 3) == .abort)
+      precondition(copy?.stopped == true)
+      precondition(Supervision.accept("finish", audit: &copy, ready: true, now: 4) == .abort)
+    }
+    for (ready, time) in [(false, Int64(3)), (true, 500)] {
+      var copy = supervised
+      precondition(Supervision.accept("finish", audit: &copy, ready: ready, now: time) == .abort)
+      precondition(copy?.stopped == true)
+    }
+    var partial = supervised
+    partial?.receive(down: true, ns: 3, point: [1, 2], width: 1200, height: 800)
+    var complete = partial
+    precondition(Supervision.accept("finish", audit: &partial, ready: true, now: 5) == .abort)
+    precondition(partial?.stopped == true)
+    complete?.receive(down: false, ns: 4, point: [1, 2], width: 1200, height: 800)
+    for var sample in [supervised, complete] {
+      precondition(Supervision.accept("finish", audit: &sample, ready: true, now: 5) == .finish)
+      precondition(sample?.stopped == false && sample?.operator == "unverified")
+    }
     precondition(Registration.pinned(line, now: 500) == nil)
     precondition(Registration.pinned(line, now: 1) == nil)
     precondition(Registration.pinned(String(line.dropLast()) + "1", now: 2) == nil)

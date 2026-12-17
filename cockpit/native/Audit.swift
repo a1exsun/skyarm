@@ -79,6 +79,28 @@ struct Click: Encodable {
   let target: [Int]
 }
 
+// A supervised pipe carries one pinned line, then exactly one terminal instruction.
+enum Supervision {
+  case open, finish, abort
+
+  static func accept(_ line: String?, audit: inout Audit?, ready: Bool, now: Int64) -> Self {
+    if let current = audit {
+      guard line == "finish", ready, !current.stopped, current.edges.last?.down != true,
+        now < current.registration.expiresNS
+      else {
+        audit?.stop()
+        return .abort
+      }
+      return .finish
+    }
+    guard !ready, let line, let registration = Registration.pinned(line, now: now),
+      registration.commitments.count == 1
+    else { return .abort }
+    audit = Audit(registration)
+    return .open
+  }
+}
+
 struct Edge: Encodable {
   enum CodingKeys: String, CodingKey {
     case order, down, ns, target, item, viewport
