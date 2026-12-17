@@ -152,16 +152,25 @@ async function refresh() {
   if (busy || pending || stopping) return;
   const version = revision;
   busy = true;
+  let stage = "state";
   try {
     const o = await (await request("/state")).json();
     if (o.session !== session) throw new Error("session");
     if (current?.frame !== o.frame) {
       const frame = {};
-      for (const name of ["rgb", "depth"])
-        frame[name] = await createImageBitmap(await (await request(`/${o.frame}/${name}`)).blob());
+      for (const name of ["rgb", "depth"]) {
+        stage = `${name}-fetch`;
+        const response = await request(`/${o.frame}/${name}`);
+        stage = `${name}-blob`;
+        const blob = await response.blob();
+        stage = `${name}-bitmap`;
+        frame[name] = await createImageBitmap(blob);
+      }
+      stage = "release";
       if (images) for (const img of Object.values(images)) img.close();
       images = frame;
     }
+    stage = "draw";
     if (!pending && version === revision) {
       if (
         current?.frame !== o.frame ||
@@ -175,6 +184,7 @@ async function refresh() {
     }
   } catch {
     offline();
+    el("link").textContent += ` · ${stage}`;
   } finally {
     busy = false;
   }

@@ -150,3 +150,30 @@ o.live.arrival = "jump";
 o.ack++;
 await poll();
 assert.match(get("review").textContent, /jump · 需人工复核/);
+
+// Fixed diagnostics never echo exception text, tokens or server responses.
+o.frame++;
+for (const stage of ["rgb-fetch", "rgb-blob", "rgb-bitmap", "depth-fetch", "depth-blob", "depth-bitmap"]) {
+  const fail = (where) => {
+    if (stage === where) throw new Error(session);
+  };
+  globalThis.fetch = async (path) => {
+    if (path === "/state") return { ok: true, json: () => structuredClone(o) };
+    const name = path.split("/").at(-1);
+    fail(`${name}-fetch`);
+    return {
+      ok: true,
+      blob: async () => {
+        fail(`${name}-blob`);
+        return name;
+      },
+    };
+  };
+  globalThis.createImageBitmap = async (name) => {
+    fail(`${name}-bitmap`);
+    return { close() {} };
+  };
+  await poll();
+  assert.equal(get("link").textContent, `失联 · 禁止确认 · ${stage}`);
+  assert.equal(get("pick").disabled, true);
+}
