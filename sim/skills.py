@@ -9,9 +9,10 @@ import ik
 import numpy as np
 import scene
 from runtime import P_SUPPLY, Sim
+from sweep import Sweep, tilt_ok
 
 H_CENTRE = np.array([0.30, 0.08, 1.12])  # handover parcel centre
-PARK_RIGHT = [0.75, 0.0, 1.2]  # right TCP park, clear of the left arm's work
+PARK_RIGHT = [0.55, -0.55, 1.15]  # right TCP park beside its base, clear of outlet Q and the left arm
 V_JOINT = 1.2  # rad/s peak joint speed for free moves
 V_LIN = 0.20  # m/s for Cartesian approach / retreat
 W_LIN = 0.8  # rad/s peak-average tool rotation rate in Cartesian moves
@@ -35,7 +36,27 @@ class Cell:
     def __init__(self, sim: Sim):
         self.sim = sim
         self.ik = {s: ik.ArmIK(sim.model, s) for s in ("left", "right")}
-        self.collisions: list[tuple[float, str, str]] = []
+        self.sweep = Sweep()
+        self.allow: list[tuple[str, str]] = []  # name-prefix pairs the sweep check ignores for the current step
+        self.held = {"left": False, "right": False}
+
+    def hold(self, side: str, size_tool=None, centre_tool=None) -> None:
+        """Declare (or clear) the estimated parcel envelope carried by `side`, in its TCP frame."""
+        self.sweep.hold(side, size_tool, centre_tool)
+        self.held[side] = size_tool is not None
+
+    def _sweep_ok(self, side: str, qs: np.ndarray, kind: str, q0: np.ndarray) -> bool:
+        other = "right" if side == "left" else "left"
+        bad = self.sweep.check(side, qs, self.sim.arm_q(other), self.allow)
+        if bad is None and kind == "move_j" and self.held[side]:
+            axes = np.array([self.ik[side].fk(q)[1][:, 2] for q in qs])
+            z0, z1 = self.ik[side].fk(q0)[1][:, 2], axes[-1]
+            if not tilt_ok(axes, z0, z1):
+                bad = {"wrist_flip": True, "max_tilt_deg": 20}
+        if bad is not None:
+            self.sim.event("command", arm=side, data={kind: "rejected_by_sweep", **bad})
+            return False
+        return True
 
     # --- perception from sensors -------------------------------------------------------------------------
     def estimate_at_stop(self, length: float, height: float) -> Estimate:
@@ -57,14 +78,16 @@ class Cell:
         return self.ik[side].fk(self.sim.data.ctrl[self.sim.arm_act[side]].copy())
 
     def move_via(self, side: str, pos, R, z_transit: float) -> bool:
-        """Rise to z_transit, cross over at that height, then descend straight to pos."""
+        """Rise to z_transit, cross over at that height, then descend straight to pos. When the joint move across is
+        rejected (sweep or wrist flip), cross with a Cartesian move instead, which keeps the tool axis on the slerp."""
         p0, R0 = self.tcp_cmd(side)
         pos = np.asarray(pos, float)
-        return (
-            self.move_l(side, [p0[0], p0[1], max(z_transit, p0[2])], R0)
-            and self.move_j(side, [pos[0], pos[1], z_transit], R)
-            and self.move_l(side, pos, R)
-        )
+        top = [pos[0], pos[1], z_transit]
+        if not self.move_l(side, [p0[0], p0[1], max(z_transit, p0[2])], R0):
+            return False
+        if not (self.move_j(side, top, R) or self.move_l(side, top, R)):
+            return False
+        return self.move_l(side, pos, R)
 
     def plan_j(self, side: str, pos, R, q_from=None) -> tuple[np.ndarray, float] | None:
         q0 = self.sim.data.ctrl[self.sim.arm_act[side]].copy() if q_from is None else q_from
@@ -83,6 +106,21 @@ class Cell:
             self.sim.event("command", arm=side, data={"move_j": "ik_fail", "pos": list(map(float, pos))})
             return False
         q, T = plan
+        q0 = self.sim.data.ctrl[self.sim.arm_act[side]].copy()
+        # try the IK branch first, then the same pose reached by turning the base (and wrist 3) the other way round
+        cands = [q]
+        for k in (2 * np.pi, -2 * np.pi):
+            alt = q.copy()
+            alt[0] += k
+            if abs(alt[0]) <= 2 * np.pi:
+                cands.append(alt)
+        for qc in sorted(cands, key=lambda c: np.max(np.abs(c - q0))):
+            if self._sweep_ok(side, q0 + np.outer(np.linspace(0.05, 1, 20), qc - q0), "move_j", q0):
+                q = qc
+                break
+        else:
+            return False
+        T = max(0.4, 1.875 * np.max(np.abs(q - q0)) / V_JOINT)
         self.sim.set_traj(side, [T], [q])
         return self.wait_arms() if wait else True
 
@@ -101,15 +139,30 @@ class Cell:
                 self.sim.event("command", arm=side, data={"move_l": "ik_fail", "at": a})
                 return False
             qs.append(q)
+        if not self._sweep_ok(side, np.array(qs), "move_l", qs[0]):
+            return False
         angle = _log(R0.T @ np.asarray(R, float))[0]
         T = max(0.3, 1.875 * dist / speed, 1.875 * angle / W_LIN)
         self.sim.set_traj(side, _minjerk_times(n, T), np.array(qs))
         return self.wait_arms() if wait else True
 
     def wait_arms(self, timeout: float = 20.0) -> bool:
-        ok = self.sim.run_until(lambda: not (self.sim.moving("left") or self.sim.moving("right")), timeout)
-        self.sim.wait(0.1)  # settle servo
-        return ok and not self.sim.estop
+        """Run until both arms finish. A drop event during the move stops both arms where they are and fails."""
+        sim = self.sim
+        n0 = sum(e["kind"] == "drop" for e in sim.events)
+
+        def dropped():
+            return sum(e["kind"] == "drop" for e in sim.events) > n0
+
+        ok = sim.run_until(lambda: dropped() or not (sim.moving("left") or sim.moving("right")), timeout)
+        if dropped():
+            for s in ("left", "right"):
+                q = sim.arm_q(s)
+                sim.set_traj(s, [1e-3], [q])
+            sim.wait(0.1)
+            return False
+        sim.wait(0.1)  # settle servo
+        return ok and not sim.estop and not dropped()
 
     # --- suction -------------------------------------------------------------------------------------------
     def suction_pick(self, est: Estimate, offset_x: float = 0.0, yaw: float = 0.0) -> tuple[bool, str]:
@@ -119,25 +172,31 @@ class Cell:
         xy = est.centre[:2] + np.array([np.cos(yaw), np.sin(yaw)]) * offset_x
         if not self.move_j("left", [*xy, top + 0.08], R):
             return False, "approach_unreachable"
+        sim.wait(0.2)
+        empty = sim.tool_load("left")
         if not self.move_l("left", [*xy, top - 0.005], R, speed=0.10):  # 5 mm bellows compression
             return False, "descend_failed"
         sim.valve[:] = True
         sim.event("vacuum", arm="left", data={"valve": "on"})
         ok = sim.run_until(lambda: min(sim.p) > 0.8 * P_SUPPLY, 0.8)
         sim.event("vacuum", arm="left", data={"kpa": sim.p.round(1).tolist(), "seal": sim.seal.tolist()})
-        sim.holding["left"] = ok
         if not ok:
             sim.valve[:] = False
             self.move_l("left", [*xy, top + 0.08], R)
             return False, f"no_seal kPa={np.round(sim.p, 1).tolist()}"
+        size = est.size if est.size[0] > 0 else np.array([0.12, 0.10, est.size[2]])  # selected-point picks
+        self.hold("left", size, [-offset_x, 0.0, est.size[2] / 2])
         if not self.move_l("left", [*xy, top + 0.15], R, speed=0.15):
             return False, "lift_failed"
+        sim.wait(0.2)
         if min(sim.p) < 0.6 * P_SUPPLY:
             return False, f"vacuum_lost_on_lift kPa={np.round(sim.p, 1).tolist()}"
+        sim.set_holding("left", True, empty)
         return True, "held"
 
     def suction_release(self) -> None:
-        self.sim.holding["left"] = False
+        self.sim.set_holding("left", False)
+        self.hold("left", None)
         self.sim.valve[:] = False
         self.sim.event("vacuum", arm="left", data={"valve": "off"})
         self.sim.run_until(lambda: max(self.sim.p) < 1.0, 0.5)
@@ -225,13 +284,16 @@ def place_left(sim: Sim, cell: Cell, est, offset_x: float, outlet: str) -> bool:
     try:  # an e-stop exception from a step callback must not leave the outlet paused
         phase(sim, "place_left", CUPS)
         ztr = scene.BELT_Z + 0.27 + est.size[2] + 0.005  # parcel bottom >= 0.27 m above the belt while crossing
-        ok = cell.move_via("left", above, R, ztr) and cell.move_l("left", down_, R, speed=0.12)
+        ok = cell.move_via("left", above, R, ztr)
+        cell.allow = [("phantom_left", f"outlet_{outlet}")]  # the target plate is meant to be touched
+        ok = ok and cell.move_l("left", down_, R, speed=0.12) and sim.holding["left"]
         if ok:
             cell.suction_release()
             sim.event("command", arm="left", data={"skill": "place", "outlet": outlet})
+            phase(sim, "retreat")
             ok = cell.move_l("left", above, R)
-        phase(sim, "retreat")
     finally:
+        cell.allow = []
         sim.outlet_hold.discard(outlet)
     return ok
 
@@ -258,18 +320,25 @@ def handover(sim: Sim, cell: Cell, est, offset_x: float, centre=H_CENTRE) -> tup
     sim.grip(min(0.14, h + 0.05))
     stand = np.array([gx + 0.14, centre[1], centre[2]])
     ok = cell.move_j("right", stand + [0.10, 0, 0.12], Rg)  # orient away from the parcel, then come in straight
-    ok = ok and cell.move_l("right", stand, Rg) and cell.move_l("right", [gx, centre[1], centre[2]], Rg, speed=0.10)
+    ok = ok and cell.move_l("right", stand, Rg)
+    cell.allow = [("right_", "phantom_left"), ("right_", "left_cup")]  # gripper meets the presented parcel
+    ok = ok and cell.move_l("right", [gx, centre[1], centre[2]], Rg, speed=0.10)
     if not ok:
+        cell.allow = []
         return False, np.zeros(3)
     ok, opening = cell.grip_close()
     if not ok:
+        cell.allow = []
         return False, np.zeros(3)
+    off = Rg.T @ (np.asarray(centre, float) - np.array([gx, centre[1], centre[2]]))
+    cell.hold("right", (est.size[1], h, L), off)  # tool x ~ world -y, tool y = world z, tool z = approach
     cell.suction_release()
+    cell.allow = [("left_", "phantom_right"), ("left_", "right_")]
     p, Rl = cell.tcp("left")
     cell.move_l("left", p + [0, 0, 0.06], Rl)
+    cell.allow = []
     phase(sim, "carry_right", *GRIP)
     cell.move_j("left", [0.0, 0.25, 1.25], ik.down(0))
-    off = Rg.T @ (np.asarray(centre, float) - np.array([gx, centre[1], centre[2]]))
     sim.event("command", arm="right", data={"skill": "handover", "opening": opening, "offset_tool": off})
     return True, off
 
@@ -279,7 +348,9 @@ def place_right(sim: Sim, cell: Cell, est, off_tool: np.ndarray, outlet: str, ov
     end overhanging the far end of the outlet plate so the lower finger never goes under the parcel on the plate;
     the outlet take-away is paused until the gripper has backed out."""
     x, y, yaw = scene.OUTLETS[outlet]
-    assert abs(yaw) < 1e-9, "right places only on +x take-away outlets (C, D, Q)"
+    if outlet not in scene.RIGHT_OUTLETS:
+        sim.event("command", arm="right", data={"skill": "place", "rejected": f"outlet {outlet} not reachable"})
+        return False
     h = est.size[2]
     Rg = grip_frame((-1, 0, 0), (0, 0, 1))
     end_x = x + scene.OUTLET_HALF[0] + overhang
@@ -288,18 +359,26 @@ def place_right(sim: Sim, cell: Cell, est, off_tool: np.ndarray, outlet: str, ov
     sim.outlet_hold.add(outlet)
     try:
         phase(sim, "place_right", *GRIP)
-        ok = cell.move_j("right", tcp + [0, 0, 0.12], Rg) and cell.move_l("right", tcp, Rg, speed=0.10)
+        ok = cell.move_j("right", tcp + [0, 0, 0.12], Rg)
+        cell.allow = [
+            ("phantom_right", f"outlet_{outlet}"),
+            ("right_", f"outlet_{outlet}"),
+            ("right_", f"bin_{outlet}"),
+        ]
+        ok = ok and cell.move_l("right", tcp, Rg, speed=0.10) and sim.holding["right"]
         if ok:
-            sim.grip(h + 0.012)
             sim.holding["right"] = False
-            sim.wait(0.4)
+            sim.grip(h + 0.012)
+            cell.hold("right", None)
             sim.event("command", arm="right", data={"skill": "place", "outlet": outlet})
+            sim.wait(0.4)
+            phase(sim, "retreat")
             ok = cell.move_l("right", tcp + [0.12, 0, 0.0], Rg, speed=0.12) and cell.move_l(
                 "right", tcp + [0.12, 0, 0.12], Rg
             )
-        phase(sim, "retreat")
-        sim.grip(0.14)
+            sim.grip(0.14)
     finally:
+        cell.allow = []
         sim.outlet_hold.discard(outlet)
     return ok
 
@@ -321,11 +400,12 @@ def pitch_down(sim: Sim, cell: Cell, rise: float = 0.05) -> bool:
 def side_regrasp_flip(sim: Sim, cell: Cell, est: Estimate, off: np.ndarray, frame=None) -> tuple[bool, dict]:
     """After pitch_down: yaw the hanging parcel 180 deg so its former bottom faces the left arm, left sucks that face
     from the side, right releases and parks, left pitches 90 deg so the former bottom faces up. Afterwards the left
-    holds the parcel like a top pick with offset_x = -0.025."""
+    holds the parcel like a centred top pick (offset_x = 0)."""
     info: dict = {}
     p, R = cell.tcp_cmd("right")
     ok = cell.move_l("right", p, np.diag([-1.0, -1.0, 1.0]) @ R, speed=0.2)
     info["yaw_180"] = ok
+    sim.wait(1.0)  # let the hanging parcel stop swinging before the cups touch it
     if frame:
         frame("after_pitch")
     if not ok:
@@ -334,21 +414,30 @@ def side_regrasp_flip(sim: Sim, cell: Cell, est: Estimate, off: np.ndarray, fram
     centre = p + Rg @ off
     face_x = centre[0] - est.size[2] / 2
     Rh = np.column_stack([[0, 0, 1.0], [0, -1.0, 0], [1.0, 0, 0]])  # tool z = +x, tool x = world up
-    lip = np.array([face_x + 0.002, centre[1], centre[2] - 0.025])  # light press: the hanging parcel can pivot
+    lip = np.array([face_x + 0.002, centre[1], centre[2]])  # face centre: fingers cover only the top 55 mm
     sim.valve[:] = False
     phase(sim, "regrasp", CUPS, *GRIP)
-    ok = cell.move_j("left", lip - [0.08, 0, 0], Rh) and cell.move_l("left", lip, Rh, speed=0.1)
+    ok = cell.move_j("left", lip - [0.08, 0, 0], Rh)
+    sim.wait(0.2)
+    empty = sim.tool_load("left")
+    cell.allow = [("left_", "phantom_right"), ("left_", "right_")]
+    ok = ok and cell.move_l("left", lip, Rh, speed=0.1)
     sim.valve[:] = True
     ok = ok and sim.run_until(lambda: min(sim.p) > 0.8 * scene.VACUUM_KPA, 0.8)
     info["re_suck_side"] = {"ok": ok, "kpa": sim.p.round(1).tolist(), "seal": sim.seal.tolist()}
     if not ok:
+        cell.allow = []
         return False, info
-    sim.holding["left"] = True
-    sim.grip(est.size[2] + 0.04)
+    L, W, h = est.size
+    cell.hold("left", (L, W, h), [0.0, 0.0, h / 2])  # tool x = world up (parcel length), tool z = +x (height)
     sim.holding["right"] = False
+    sim.grip(est.size[2] + 0.04)
+    cell.hold("right", None)
     sim.wait(0.4)
     pr, Rr = cell.tcp_cmd("right")
     cell.move_l("right", pr - Rr[:, 2] * 0.15, Rr)  # back out along the approach axis (upwards)
+    cell.allow = []
+    sim.set_holding("left", True, empty)
     phase(sim, "carry_left", CUPS)
     cell.move_j("right", PARK_RIGHT, ik.down(0))
     pl, Rl = cell.tcp_cmd("left")

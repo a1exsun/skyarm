@@ -25,12 +25,14 @@ BELT_HALF_W = 0.21
 GUIDE_Y = 0.215  # inner face of side guides
 STOP_X = 0.10  # inner face of the end stop
 HEIGHT_GAUGE_Z = 0.75  # overhead rangefinder height above the belt
+GAUGE_UPSTREAM = 0.06  # height gauge distance upstream of eye_z2
 EYE_STOP_IN = 0.005  # end-stop rangefinder sits inside the stop plate (world geoms are invisible to world sensors)
 ZONES = (("z1", -1.90, -1.20), ("z2", -1.20, -0.50), ("z3", -0.50, STOP_X))
 EYES = {"eye_z1": -1.22, "eye_z2": -0.52}  # photo-eyes across the belt at each zone's downstream end
 BASES = {"left": (0.0, 0.45, BELT_Z), "right": (0.75, -0.32, BELT_Z)}
 # Outlets are powered take-away plates (surfacevel along local +x) with 15 mm side lips and a collection bin past the
-# far end. centre x, y and take-away yaw. Left reaches all five; right reaches C and Q (see check_reach.py).
+# far end. centre x, y and take-away yaw. The left arm places on all five; the right arm (gripped end overhanging the
+# plate end) only on RIGHT_OUTLETS: D is out of reach and Q folds the arm onto itself (check_reach.py).
 OUTLETS = {
     "A": (-0.62, 0.66, np.pi / 2),
     "B": (-0.05, 0.98, np.pi / 2),
@@ -38,9 +40,12 @@ OUTLETS = {
     "D": (0.42, 0.62, 0.0),
     "Q": (0.42, -0.10, 0.0),
 }
+RIGHT_OUTLETS = ("C",)
 OUTLET_HALF = (0.22, 0.17)  # plate half length (take-away) and half width
 OUTLET_LIP = 0.015
 OUTLET_SPEED = 0.15
+BIN_HALF_Y = 0.16  # collection bin inner half width across the take-away direction
+BIN_WALL = 0.007  # half thickness
 SCAN = (-0.30, 0.33)  # scan station: bottom camera looks up from belt height, side camera looks along -y
 
 # Suction tool, flange frame (z out of flange)
@@ -432,7 +437,7 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
     _rangefinder(spec, "eye_stop", (STOP_X + EYE_STOP_IN, 0, BELT_Z + 0.03), (-1, 0, 0))
     _rangefinder(spec, "gap_l", (STOP_X - 0.05, GUIDE_Y + 0.025, BELT_Z + 0.015), (0, -1, 0))
     _rangefinder(spec, "gap_r", (STOP_X - 0.05, -GUIDE_Y - 0.025, BELT_Z + 0.015), (0, 1, 0))
-    hx_ = EYES["eye_z2"] - 0.06  # overhead height gauge upstream of the pick zone, latched while eye_z2 is blocked
+    hx_ = EYES["eye_z2"] - GAUGE_UPSTREAM  # overhead height gauge upstream of eye_z2, aligned by belt travel
     _rangefinder(spec, "height", (hx_, 0, BELT_Z + HEIGHT_GAUGE_Z), (0, 0, -1))
     _box(wb, "height_post", (0.02, 0.02, 0.4), (hx_, -0.32, BELT_Z + 0.4), gray)
     _box(wb, "height_arm", (0.03, 0.17, 0.01), (hx_, -0.15, BELT_Z + HEIGHT_GAUGE_Z + 0.02), gray)
@@ -461,11 +466,12 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
                 col,
                 friction=[0.1, 0.005, 0.0001],
             )
-        bx, t, bz = hx + 0.26, 0.01, 0.30  # bin floor height
-        _box(ob, f"bin_{k}_floor", (0.24, hy + 0.04, t), (bx, 0, bz - t), col, friction=[0.8, 0.005, 0.0001])
+        # bins stay inside the 0.36 m outlet pitch (audit: C/D/Q bins used to overlap by 60 mm)
+        bx, t, bz, by = hx + 0.26, BIN_WALL, 0.30, BIN_HALF_Y
+        _box(ob, f"bin_{k}_floor", (0.24, by + 2 * t, 0.01), (bx, 0, bz - 0.01), col, friction=[0.8, 0.005, 0.0001])
         for sgn in (1, -1):
-            _box(ob, f"bin_{k}_wy{sgn:+d}", (0.24, t, 0.15), (bx, sgn * (hy + 0.05), bz + 0.15), col)
-        _box(ob, f"bin_{k}_wx", (t, hy + 0.06, 0.15), (bx + 0.25, 0, bz + 0.15), col)
+            _box(ob, f"bin_{k}_wy{sgn:+d}", (0.24, t, 0.15), (bx, sgn * (by + t), bz + 0.15), col)
+        _box(ob, f"bin_{k}_wx", (t, by + 2 * t, 0.15), (bx + 0.24 + t, 0, bz + 0.15), col)
 
     # fixed cameras: top view over the pick zone, triggered bottom and side scanners
     _camera(wb, "top", (STOP_X - 0.2, 0.0, BELT_Z + 1.05), (0, 0, -1), (1, 0, 0), 45)
@@ -505,9 +511,9 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
     return spec
 
 
-HOME = {  # ready poses, tool down: left over the pick zone (0, 0.15, 1.15), right parked at (0.75, 0, 1.2)
+HOME = {  # ready poses, tool down: left over the pick zone (0, 0.15, 1.15), right parked at (0.55, -0.55, 1.15)
     "left": [2.6785, -2.1019, 1.895, -1.3639, -1.5708, 2.6785],
-    "right": [-3.5736, -1.937, 1.4305, -1.0643, -1.5708, -0.4321],
+    "right": [-1.1709, -2.0246, 1.6181, -1.1643, -1.5708, 1.9707],
 }
 
 

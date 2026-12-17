@@ -20,6 +20,8 @@ TAU_BLOW = 0.04  # s, blow-off when the valve closes
 LEAK_SEALED = 0.05  # 1/s, natural decay of a sealed cup when supply is cut
 LEAK_OPEN = 25.0  # 1/s, base leak when the lip is not fully in contact
 SEAL_COS = np.cos(np.deg2rad(10.0))  # rim contact normal must be within 10 deg of the cup axis
+P_LIP_MIN = 0.5 * P_SUPPLY  # kPa below which the lip loses preload and the cup stops pulling [assumed]
+VAC_ALARM = 0.8  # vacuum switch alarm threshold as a fraction of supply
 
 
 @dataclasses.dataclass
@@ -74,7 +76,8 @@ class Sim:
         self.belt_travel = np.zeros(len(self.belt_ids))
         self.belt_state = ["stopped"] * len(self.belt_ids)  # run, stopping, stopped
         self.plc_auto = True
-        self._eye2_prev, self._eye2_rise, self._hmax = False, 0.0, 0.0
+        self._eye2_prev, self._eye2_rise = False, 0.0
+        self._hbuf: list[tuple[float, float]] = []  # (zone-2 travel, height) samples from the overhead gauge
         self.lengths: list[tuple[float, float]] = []  # FIFO of (length, height) measured at eye_z2
         self.cup_act = [m.actuator(f"left_cup{c}_vacuum").id for c in range(len(scene.CUP_XY))]
         self.cup_body = [m.body(f"left_cup{c}").id for c in range(len(scene.CUP_XY))]
@@ -90,6 +93,9 @@ class Sim:
         # set by skills when a grasp is confirmed; the drop watch then compares sensors against it
         self.holding = {"left": False, "right": False}
         self.grasp_opening = 0.0
+        self._load_ref = {"left": (0.0, 0.0), "right": (0.0, 0.0)}  # (empty, held) wrist load
+        self._low_since: dict[str, float | None] = {"left": None, "right": None}
+        self._alarm = False
         self.estop = False
         self.step_count = 0
         self._callbacks: list[tuple[int, object]] = []
@@ -184,13 +190,21 @@ class Sim:
             return
         s = {k: self.sensor(k)[0] for k in (*scene.EYES, "eye_stop")}
         blocked = [0 <= s["eye_z1"] < 2 * scene.GUIDE_Y, 0 <= s["eye_z2"] < 2 * scene.GUIDE_Y]
-        if blocked[1] and not self._eye2_prev:  # infeed gauge: zone-2 encoder travel while eye_z2 is blocked
-            self._eye2_rise, self._hmax = self.belt_travel[1], 0.0
-        if blocked[1] and self.sensor("height")[0] >= 0:
-            self._hmax = max(self._hmax, scene.HEIGHT_GAUGE_Z - float(self.sensor("height")[0]))
+        # Infeed gauge. Length = zone-2 encoder travel while eye_z2 is blocked. The height gauge sits GAUGE_UPSTREAM
+        # before the eye, so a parcel's height samples are those taken GAUGE_UPSTREAM of travel earlier than its eye
+        # window; aligning by travel keeps a closely following parcel out of the previous one's height.
+        hr = float(self.sensor("height")[0])
+        if 0 <= hr < scene.HEIGHT_GAUGE_Z:
+            self._hbuf.append((float(self.belt_travel[1]), scene.HEIGHT_GAUGE_Z - hr))
+        if blocked[1] and not self._eye2_prev:
+            self._eye2_rise = self.belt_travel[1]
         if self._eye2_prev and not blocked[1]:
-            self.lengths.append((float(self.belt_travel[1] - self._eye2_rise), self._hmax))
-            self.event("belt", data={"measured_length": self.lengths[-1][0], "measured_height": self._hmax})
+            s1 = float(self.belt_travel[1])
+            lo, hi = self._eye2_rise - scene.GAUGE_UPSTREAM + 0.01, s1 - scene.GAUGE_UPSTREAM - 0.01
+            h = max((z for tr, z in self._hbuf if lo <= tr <= hi), default=0.0)
+            self._hbuf = [(tr, z) for tr, z in self._hbuf if tr > hi]
+            self.lengths.append((s1 - float(self._eye2_rise), h))
+            self.event("belt", data={"measured_length": self.lengths[-1][0], "measured_height": h})
         self._eye2_prev = blocked[1]
         at_stop = 0 <= s["eye_stop"] < scene.EYE_STOP_IN + 0.004
         self.belt_cmd[2] = 0.0 if at_stop else BELT_SPEED
@@ -240,13 +254,40 @@ class Sim:
             else:
                 dp = -p / TAU_BLOW
             self.p[cup] = max(0.0, p + dp * dt)
-            d.ctrl[self.cup_act[cup]] = self.p[cup] * 1e3 * np.pi * scene.CUP_R**2
+            # a cup pulls only while its lip is sealed and the pressure difference keeps the lip preloaded; a leaking
+            # cup (ADR 0001 5.4) loses its force even though the pressure sensor still shows a residual vacuum
+            holds = sealed and self.p[cup] >= P_LIP_MIN
+            d.ctrl[self.cup_act[cup]] = self.p[cup] * 1e3 * np.pi * scene.CUP_R**2 if holds else 0.0
+
+    def tool_load(self, side: str) -> float:
+        """Magnitude of the wrist force sensor between tool and flange (N)."""
+        return float(np.linalg.norm(self.sensor(f"{side}_force")))
+
+    def set_holding(self, side: str, on: bool, empty_load: float | None = None) -> None:
+        """Skills call this when a grasp is confirmed (with the tool load measured before contact) or released."""
+        self.holding[side] = on
+        if on:
+            self._load_ref[side] = (empty_load if empty_load is not None else 0.0, self.tool_load(side))
+            self._low_since[side] = None
 
     def _drop_watch(self) -> None:
-        """Sensor-only drop detection: vacuum collapse on the left, finger opening jump on the right."""
-        if self.holding["left"] and min(self.p) < 0.5 * P_SUPPLY:
-            self.holding["left"] = False
-            self.event("drop", arm="left", data={"kpa": self.p.round(2).tolist(), "seal": self.seal.tolist()})
+        """Sensor-only checks. Left: low-vacuum alarm from the vacuum switch, and a drop when the wrist load falls
+        below 40 % of the held payload for 40 ms. Right: a drop when the finger opening jumps or closes."""
+        if self.holding["left"]:
+            low = min(self.p) < VAC_ALARM * P_SUPPLY
+            if low and not self._alarm:
+                self.event("vacuum", arm="left", data={"alarm": "low_vacuum", "kpa": self.p.round(2).tolist()})
+            self._alarm = low
+            e, h = self._load_ref["left"]
+            light = self.tool_load("left") < e + 0.4 * (h - e)
+            if not light:
+                self._low_since["left"] = None
+            elif self._low_since["left"] is None:
+                self._low_since["left"] = self.t
+            elif self.t - self._low_since["left"] >= 0.04:
+                self.holding["left"] = False
+                data = {"load_n": self.tool_load("left"), "held_load_n": h, "kpa": self.p.round(2).tolist()}
+                self.event("drop", arm="left", data={**data, "seal": self.seal.tolist()})
         if self.holding["right"]:
             o = float(self.sensor("right_finger_a_pos")[0] + self.sensor("right_finger_b_pos")[0])
             if o < 0.005 or abs(o - self.grasp_opening) > 0.01:

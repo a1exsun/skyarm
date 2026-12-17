@@ -1,0 +1,73 @@
+"""Static tests: pure functions only. They import MuJoCo but never build a scene or step the simulation.
+
+Usage: .venv/bin/python -m unittest test_static -v
+"""
+
+import unittest
+
+import numpy as np
+import runtime
+import skills
+import sweep
+
+
+class Static(unittest.TestCase):
+    def test_minjerk_times_monotone_and_ends_at_T(self):
+        t = skills._minjerk_times(10, 2.0)
+        self.assertTrue(np.all(np.diff(t) > 0))
+        self.assertAlmostEqual(t[-1], 2.0, places=6)
+
+    def test_slerp_halfway_rotation(self):
+        Rz = np.array([[0.0, -1, 0], [1, 0, 0], [0, 0, 1]])  # 90 deg about z
+        half = skills._slerp(np.eye(3), Rz, 0.5)
+        self.assertAlmostEqual(skills._log(half)[0], np.pi / 4, places=6)
+
+    def test_traj_minjerk_single_segment(self):
+        tr = runtime.Traj(0.0, np.array([0.0, 1.0]), np.array([[0.0] * 6, [1.0] * 6]))
+        q, done = tr(0.5)
+        self.assertAlmostEqual(q[0], 0.5, places=9)
+        self.assertFalse(done)
+        self.assertTrue(tr(1.5)[1])
+
+    def test_tilt_ok_rejects_wrist_flip(self):
+        down = np.array([0.0, 0, -1])
+        flip = [np.array([np.sin(a), 0, -np.cos(a)]) for a in np.linspace(0, np.pi / 2, 5)] + [down]
+        self.assertFalse(sweep.tilt_ok(np.array(flip), down, down))
+        self.assertTrue(sweep.tilt_ok(np.array([down] * 6), down, down))
+
+    def test_plain_converts_numpy(self):
+        out = runtime._plain({"a": np.arange(3), "b": [np.float64(1.5)], "c": (np.int64(2),)})
+        self.assertEqual(out, {"a": [0, 1, 2], "b": [1.5], "c": [2]})
+
+    def test_grip_frame_right_handed(self):
+        R = skills.grip_frame((-1, 0, 0), (0, 0, 1))
+        self.assertAlmostEqual(np.linalg.det(R), 1.0, places=9)
+        self.assertTrue(np.allclose(R[:, 2], [-1, 0, 0]))
+
+
+class SweepGeometry(unittest.TestCase):
+    """Static collision queries on the planning model (no stepping)."""
+
+    @classmethod
+    def setUpClass(cls):
+        import scene
+
+        cls.scene, cls.sw = scene, sweep.Sweep()
+
+    def test_home_is_clear(self):
+        H = self.scene.HOME
+        self.assertIsNone(self.sw.check("left", [np.array(H["left"])], np.array(H["right"])))
+
+    def test_oversized_phantom_hits(self):
+        H = self.scene.HOME
+        self.sw.hold("left", (0.35, 0.25, 0.22), (0, 0, 0.30))  # bottom 0.41 m below the ready TCP: into the belt
+        try:
+            bad = self.sw.check("left", [np.array(H["left"])], np.array(H["right"]))
+        finally:
+            self.sw.hold("left", None)
+        self.assertIsNotNone(bad)
+        self.assertIn("phantom_left", bad["pair"])
+
+
+if __name__ == "__main__":
+    unittest.main()
