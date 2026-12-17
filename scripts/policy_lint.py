@@ -230,6 +230,8 @@ H07_RECORD_TEST = "sim/test_nero_handover_h07_run.py"
 P02_READ = "perception/paper_recheck.py"
 P02_MOUNT = "perception/paper_mount.py"
 P02_TEST = "perception/test_paper_mount.py"
+THREE_VERIFY = "telemetry/three_replay.py"
+THREE_VERIFY_TEST = "telemetry/test_three_replay.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -468,6 +470,8 @@ ROLES = [
     (P02_READ, "audit"),
     (P02_MOUNT, "plant"),
     (P02_TEST, "audit"),
+    (THREE_VERIFY, "audit"),
+    (THREE_VERIFY_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -660,6 +664,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    THREE_VERIFY: {"hashlib", "io", "json", "math", "pathlib", "numpy", "mujoco", "zxingcpp"},
     P02_MOUNT: {"math", "numpy", "mujoco", "sim", "perception"},
     H07_RUN: {"numpy", "mujoco", "io", "json", "pathlib", "sys", "sim"},
     ROUND_PLAN: {"pathlib", "numpy", "mujoco", "sim"},
@@ -736,6 +741,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    THREE_VERIFY_TEST: {"unittest", "numpy", "three_replay"},
     P02_TEST: {"unittest", "numpy", "perception"},
     P02_READ: {"hashlib", "json", "pathlib", "numpy", "perception"},
     H07_RECORD_TEST: {"unittest", "numpy", "sim"},
@@ -937,6 +943,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    THREE_VERIFY_TEST: {THREE_VERIFY},
+    THREE_VERIFY: set(),
     P02_TEST: {P02_MOUNT, P02_READ},
     P02_MOUNT: {RACK, TRIAL, COVERAGE},
     P02_READ: {COVERAGE, FEED_READ, "perception/decoder.py"},
@@ -1177,15 +1185,6 @@ OFFLINE_IMPORTS = {
     ENCLOSURE_TEST: {ENCLOSURE},
 }
 SIM_LIMITS = {
-    P02_READ: {"numpy"},
-    P02_MOUNT: {"numpy", "mujoco"},
-    P02_TEST: {"numpy"},
-    COVERAGE: {"numpy"},
-    COVERAGE_TEST: {"numpy"},
-    P01: {"numpy"},
-    P01_CAPTURE: {"numpy"},
-    P01_SCORE: {"numpy"},
-    P01_TEST: {"numpy"},
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
     PICK_AUDIT: {"numpy", "zxingcpp"},
     CLICK: set(),
@@ -1199,6 +1198,8 @@ SIM_LIMITS = {
     VIS: {"numpy", "PIL"},
     SENSOR: {"numpy", "PIL"},
     **{path: {"mujoco", "numpy"} for path in STOCK | ARM_LIBS.keys()},
+    THREE_VERIFY: {"numpy", "mujoco", "zxingcpp"},
+    P01_CAPTURE: {"numpy"},
     B7: {"mujoco", "numpy", "scipy"},
     PRIVATE_FIXTURE: {"numpy", "mujoco", "zxingcpp"},
     PRIVATE_CASE: {"numpy"},
@@ -1464,6 +1465,12 @@ class Visitor(ast.NodeVisitor):
                     or ast.unparse(node) != "bpy.data.images.load(str(nr.paper_file(index)))"
                 ):
                     self.hit(node, "D2", "only the two original pinned prints are available")
+                return self.generic_visit(node)
+            if (
+                self.path == THREE_VERIFY
+                and self.funcs == ["project", "read"]
+                and ast.unparse(node) == "load(folder, pins, name)"
+            ):
                 return self.generic_visit(node)
             if self.path == CUSTODY and (tuple(self.funcs), ast.unparse(node)) in {
                 (("__enter__",), "load(fd)"),
@@ -2746,6 +2753,58 @@ def arm_checks(v, tree):
                         ("build", "model.flg_surfacevel = 1"),
                     }:
                         v.hit(op, "B4", "paired transport only accepts the reviewed belt and rack controls")
+        if v.path == THREE_VERIFY:
+            allowed = set()
+            if fn.name == "integrate":
+                for op in ast.walk(fn):
+                    if isinstance(op, ast.keyword) and ast.unparse(op) == "surfacevel=model.geom_surfacevel":
+                        allowed.update(ast.walk(op))
+            for op in ast.walk(fn):
+                if (
+                    fn.name == "integrate"
+                    and isinstance(op, (ast.Assign, ast.Expr))
+                    and ast.unparse(op)
+                    in {
+                        "a['speed'][j] = model.geom_surfacevel[receivers, 0]",
+                        "data = mj.MjData(model)",
+                        "model.flg_surfacevel = 1",
+                        "data.ctrl[:] = z['ctrl'][k]",
+                        "model.geom_surfacevel[feed, 0] = z['feed'][k]",
+                        "model.geom_surfacevel[receivers, 0] = z['speed'][k]",
+                        "mj.mj_step(model, data)",
+                    }
+                ):
+                    allowed.update(ast.walk(op))
+            for op in ast.walk(fn):
+                if (
+                    op not in allowed
+                    and isinstance(op, ast.Attribute)
+                    and op.attr
+                    in {
+                        "flg_surfacevel",
+                        "geom_surfacevel",
+                        "ctrl",
+                        "mj_step",
+                        "mj_step1",
+                        "mj_step2",
+                        "MjData",
+                        "mj_forward",
+                        "mj_setState",
+                        "step",
+                        "Renderer",
+                        "trigger",
+                        "save",
+                        "savez",
+                        "savez_compressed",
+                        "write_bytes",
+                        "write_text",
+                        "unlink",
+                        "rename",
+                        "open",
+                        "mkdir",
+                    }
+                ):
+                    v.hit(op, "B2", "only recorded commands in the independent three-pair integration")
         if v.path == ROUND_PLAN:
             if fn.name == "gaps" and [ast.unparse(a) for a in fn.body[:3]] != [
                 "data = m.MjData(model)",
@@ -3303,6 +3362,7 @@ def check_source(path, src):
         H07_RECORD_TEST,
         H07,
         H07_CASE,
+        THREE_VERIFY_TEST,
         ROUND_PLAN_TEST,
         P02_MOUNT,
         P02_TEST,

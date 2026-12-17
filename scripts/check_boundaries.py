@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "telemetry/test_three_replay.py": "5ecb47f7c5c114f86bcc48e6afa97bf2cf8ed3096493e594b1caa08a8cfb6c50",
+    "telemetry/three_replay.py": "84756d19d4963a722f7e7360cda99a0454f9c92b11a25eb744f5efcdc24e49ba",
     "perception/test_paper_mount.py": "8d89debeccbb7bcf111f9372803a63d048dec3c45920583f18fcb74c5676173d",
     "perception/paper_recheck.py": "237a375601fbd46576875d63cc346407a24e6a57e3b39a00d3d646ed0c4708d6",
     "perception/paper_mount.py": "bd7868f91e6672ece57d451fb682a94f8ad542870a0b8cd9eb59eec7f502d042",

@@ -365,6 +365,18 @@ class CellIsolation(unittest.TestCase):
             self.assertIn(old, source)
             self.assertTrue(rules(pl.ROUND_PLAN, source.replace(old, new)))
 
+    def test_three_replay_controls(self):
+        for line in (
+            "data.ctrl[:] = chosen",
+            "mj.mj_step(model, data, 2)",
+            "model.geom_surfacevel[feed, 0] = speed",
+            "model.flg_surfacevel = 0",
+            "from sim import nero_operator",
+        ):
+            self.assertTrue(rules(pl.THREE_VERIFY, "def integrate():\n    " + line))
+        self.assertTrue(rules(pl.THREE_VERIFY, "def project():\n    mj.mj_step(model, data)"))
+        self.assertFalse(rules(pl.THREE_VERIFY, "def integrate():\n    data.ctrl[:] = z['ctrl'][k]"))
+
     def test_passive_assembly(self):
         for path in (pl.H06, pl.H06_STATIC, pl.H06_TEST, pl.PRIVATE_FIXTURE, pl.PRIVATE_CASE):
             for code in (
