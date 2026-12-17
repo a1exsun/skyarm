@@ -40,6 +40,10 @@ def intrusion(triangles, half):
 
 
 def distance(triangles, point):
+    return float(point_face(triangles, point).min())
+
+
+def point_face(triangles, point):
     """Minimum point-to-triangle distance, testing face projections and edges."""
     a, b, c = triangles.transpose(1, 0, 2)
     normal = np.cross(b - a, c - a)
@@ -50,9 +54,9 @@ def distance(triangles, point):
         w = point - start
         inside &= dot(np.cross(v, w), normal) >= 0
         t = np.clip(dot(w, v) / dot(v, v), 0, 1)
-        best = min(best, np.linalg.norm(w - t[:, None] * v, axis=1).min())
+        best = np.minimum(best, np.linalg.norm(w - t[:, None] * v, axis=1))
     plane = abs(dot(normal, point - a)) / np.sqrt(dot(normal, normal))
-    return float(min(best, plane[inside].min(initial=np.inf)))
+    return np.minimum(best, np.where(inside, plane, np.inf))
 
 
 def edge_evidence(triangles, half):
@@ -625,11 +629,158 @@ def level_control(path, source):
     return fingerprints(ref, xml)
 
 
+def single_option(original, candidate, choice):
+    options = {"base": {}, "cg": {"solver": "CG"}, "dense": {"jacobian": "dense"}, "tight": {"ccd_tolerance": "1e-10"}}
+    root = ET.fromstring(original)
+    option = root.find("option")
+    for key, value in options[choice].items():
+        if key in option.attrib:
+            raise ValueError("expected implicit baseline")
+        option.set(key, value)
+    if ET.tostring(root) != ET.tostring(ET.fromstring(candidate)):
+        raise ValueError("unexpected XML difference")
+
+
+def point_audit(nodes, faces, pairs, radii):
+    """Point-to-midface residual relative to the midpoint of the two offset surfaces."""
+    raw = pairs[:, [0, 3, 4]]
+    if (
+        not np.isfinite(pairs).all()
+        or (raw < 0).any()
+        or (raw != np.floor(raw)).any()
+        or (raw >= [len(nodes), len(faces[0]), len(faces[1])]).any()
+    ):
+        raise ValueError("invalid pair")
+    result = []
+    suspect = np.zeros(len(pairs), bool)
+    for side, face in enumerate(faces):
+        delta = []
+        for start in range(0, len(pairs), 8192):
+            block = pairs[start : start + 8192]
+            t, i = block[:, [0, 3 + side]].astype(int).T
+            tri = nodes[t[:, None], face[i]]
+            delta.append(1000 * abs(point_face(tri, block[:, 7:]) - abs(radii[side] + block[:, 5] / 2)))
+        err = np.concatenate(delta)
+        suspect |= err > 1
+        worst = int(err.argmax())
+        result.append(dict(max_mm=err[worst], over_mm=int((err > 1).sum()), row=pairs[worst].tolist()))
+    alternatives = []
+    for row in pairs[suspect]:
+        t, i, j = row[[0, 3, 4]].astype(int)
+        tests = []
+        for a, b in product(range(2), repeat=2):
+            if i >= len(faces[a]) or j >= len(faces[b]):
+                continue
+            left, right = nodes[t, faces[a][[i]]], nodes[t, faces[b][[j]]]
+            delta = max(
+                abs(distance(tri, row[7:]) - abs(radii[layer] + row[5] / 2)) for tri, layer in ((left, a), (right, b))
+            )
+            tests.append([a, b, 1000 * delta, 1000 * (radii[a] + radii[b] - clearance(left, right))])
+        alternatives.append(dict(row=row.tolist(), assignments=tests))
+    return result, alternatives
+
+
+def prefix_check(ledger, ref, faces, radii):
+    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    with np.load(ref, allow_pickle=False) as data:
+        q, v, nodes, c = (data[name] for name in ("qpos", "qvel", "nodes", "contacts"))
+    t = 1742
+    sig = hashlib.sha256(q[t].tobytes() + v[t].tobytes()).hexdigest()
+    choices = {"base": (1e-6, 35), "iterations": (1e-6, 140), "tolerance": (1e-10, 35)}
+    out = {}
+    for row in rows:
+        if row["status"] != "prefix":
+            continue
+        name = row["stem"]
+        window = row["window"]
+        if (
+            row["state"] != sig
+            or (row["tolerance"], row["iterations"]) != choices[name]
+            or [x["frame"] for x in window] != list(range(t - 3, t + 5))
+        ):
+            raise ValueError("bad prefix")
+        for item in window:
+            k = item["frame"]
+            if name == "tolerance" and k >= t:
+                continue
+            group = c[c[:, 0] == k]
+            (hit,) = item["pair"]
+            (idx,) = checked_indices([hit["index"]], [len(group)])
+            if (
+                len(group) != item["ncon"]
+                or item["peak_mm"] != -1000 * group[:, 5].min()
+                or not np.array_equal(group[idx, 1:], [-1, -1, 126, 38, hit["dist"], hit["force"][0], *hit["pos"]])
+            ):
+                raise ValueError("baseline contact mismatch")
+        (hit,) = window[3]["pair"]
+        point = np.array(hit["pos"])
+        out[name] = dict(
+            hit=hit,
+            n=window[3]["ncon"],
+            peak_mm=window[3]["peak_mm"],
+            distances_mm=[1000 * distance(nodes[t, f[[i]]], point) for f, i in zip(faces, [126, 38], strict=True)],
+        )
+    if out.keys() != choices.keys():
+        raise ValueError("missing probe")
+    return dict(
+        state=sig,
+        sha256=fingerprints(ledger),
+        runs=out,
+        overlap_mm=1000 * (sum(radii) - clearance(nodes[t, faces[0][[126]]], nodes[t, faces[1][[38]]])),
+    )
+
+
+def ccd_check(path, ref, prefix=None):
+    xml = path.with_suffix(".xml")
+    original = ref.with_suffix(".xml")
+    single_option(original.read_bytes(), xml.read_bytes(), "tight")
+    meshes = ET.parse(xml).findall(".//flex")
+    radii = [float(m.get("radius")) for m in meshes]
+    faces = [np.fromstring(m.get("element"), sep=" ", dtype=int).reshape(-1, 3) for m in meshes]
+    faces[1] += 70
+    result = layer_scan(path)
+    result["baseline"] = fingerprints(ref, original)
+    if prefix:
+        result["prefix"] = prefix_check(prefix, ref, faces, radii)
+    with np.load(path, allow_pickle=False) as data, np.load(ref, allow_pickle=False) as base:
+        match_trace({k: base[k] for k in ("t", "stroke", "speed", "body_names", "geom_names")}, data)
+        for key in ("qpos", "qvel", "nodes", "xpos", "xquat"):
+            if not np.array_equal(data[key][0], base[key][0]):
+                raise ValueError("initial state mismatch")
+        c = data["contacts"]
+        nodes = data["nodes"]
+        old = base["contacts"]
+        result["baseline_count"] = len(old)
+        result["baseline_peak_mm"] = -1000 * old[:, 5].min()
+    pairs = c[(c[:, 1] == -1) & (c[:, 2] == -1)]
+    residual, result["suspects"] = point_audit(nodes, faces, pairs, radii)
+    peak = pairs[pairs[:, 5].argmin()]
+    frames = {int(peak[0]), result["peak_contact_frame"], 1742, *(int(x["row"][0]) for x in residual)}
+    samples = []
+    for k in sorted(frames):
+        gaps = nearest_pair(*(1000 * nodes[k, f] for f in faces))
+        row = pairs[pairs[:, 0] == k]
+        hit = row[row[:, 5].argmin()]
+        samples.append(
+            dict(
+                frame=k,
+                deepest=hit.tolist(),
+                pair_mm=1000 * sum(radii) - gaps[int(hit[3]), int(hit[4])],
+                global_mm=1000 * sum(radii) - gaps.min(),
+                closest=np.argwhere(gaps <= gaps.min() + 1e-8).tolist(),
+            )
+        )
+    result.update(count=len(c), pair_count=len(pairs), point_errors=residual, pair_peak=peak.tolist(), samples=samples)
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--layers", action="store_true")
     mode.add_argument("--contact", action="store_true")
+    mode.add_argument("--ccd-source", type=Path)
+    parser.add_argument("--prefix-ledger", type=Path)
     parser.add_argument("--witness", type=Path)
     parser.add_argument("--ridge-source", type=Path)
     parser.add_argument("output", type=Path)
@@ -638,7 +789,10 @@ def main():
     args.output.mkdir(exist_ok=True, parents=True)
     for path in args.paths:
         prefix = ""
-        if args.contact:
+        if args.ccd_source:
+            prefix = "ccd_"
+            r = ccd_check(path, args.ccd_source / path.name, args.prefix_ledger)
+        elif args.contact:
             prefix = "contact_"
             r = contact_audit(path, args.witness)
             print(path, r["frames"][3])

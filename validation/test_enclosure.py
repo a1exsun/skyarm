@@ -13,6 +13,8 @@ from validation.enclosure import (
     local,
     match_trace,
     nearest_pair,
+    point_face,
+    single_option,
     winding,
 )
 
@@ -114,3 +116,21 @@ class Enclosure(unittest.TestCase):
         for changed in (a[::-1], a.astype(float)):
             with self.assertRaises(ValueError):
                 match_trace({"nodes": a}, {"nodes": changed})
+
+    def test_point_face(self):
+        a = np.array([[[0.0, 0, 0], [1, 0, 0], [0, 1, 0]]] * 3)
+        np.testing.assert_allclose(point_face(a, np.array([[0.2, 0.3, 0.1], [2, 0, 0], [1, 1, 0]])), [0.1, 1, 2**-0.5])
+
+    def test_single_option(self):
+        xml = "<mujoco><option {}/></mujoco>"
+        for name, opt in (
+            ("base", ""),
+            ("cg", 'solver="CG"'),
+            ("dense", 'jacobian="dense"'),
+            ("tight", 'ccd_tolerance="1e-10"'),
+        ):
+            single_option(xml.format(""), xml.format(opt), name)
+            with self.assertRaises(ValueError):
+                single_option(xml.format(""), xml.format(opt + ' timestep=".001"'), name)
+        with self.assertRaises(ValueError):
+            single_option(xml.format(""), xml.format('solver="CG" jacobian="dense"'), "cg")
