@@ -179,6 +179,11 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_paper_coverage.CoverageTest.test_banks",
+        "test_paper_coverage.CoverageTest.test_invalid",
+        "test_paper_coverage.CoverageTest.test_partial",
+        "test_paper_coverage.CoverageTest.test_hidden_elsewhere",
+        "test_paper_coverage.CoverageTest.test_polygon",
         "test_paper_read.PairTest.test_high_grid",
         "test_paper_read.PairTest.test_projection",
         "test_paper_read.PairTest.test_missing_second_fails",

@@ -221,6 +221,8 @@ BEADS = "sim/nero_soft_grip_beads.py"
 BEAD_TEST = "sim/test_nero_soft_grip_beads.py"
 H07 = "sim/nero_handover_h07.py"
 H07_CASE = "sim/test_nero_handover_h07.py"
+COVERAGE = "perception/paper_coverage.py"
+COVERAGE_TEST = "perception/test_paper_coverage.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -450,6 +452,8 @@ ROLES = [
     (BEAD_TEST, "audit"),
     (H07, "policy"),
     (H07_CASE, "audit"),
+    (COVERAGE, "policy"),
+    (COVERAGE_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -715,6 +719,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    COVERAGE_TEST: {"unittest", "numpy", "perception"},
+    COVERAGE: {"math", "numpy"},
     H07_CASE: {"unittest", "numpy", "sim"},
     H07: {"numpy", "sim"},
     BEAD_TEST: {"numpy", "unittest", "sim"},
@@ -910,6 +916,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    COVERAGE_TEST: {COVERAGE},
+    COVERAGE: set(),
     H07_CASE: {H07},
     H07: {H06},
     BEAD_TEST: {BEADS},
@@ -1141,6 +1149,8 @@ OFFLINE_IMPORTS = {
     ENCLOSURE_TEST: {ENCLOSURE},
 }
 SIM_LIMITS = {
+    COVERAGE: {"numpy"},
+    COVERAGE_TEST: {"numpy"},
     P01: {"numpy"},
     P01_CAPTURE: {"numpy"},
     P01_SCORE: {"numpy"},
@@ -3582,6 +3592,7 @@ def check_source(path, src):
                 TOP_READ,
                 FEED_READ,
                 P01,
+                COVERAGE,
                 JOIN_PLAN,
                 PRINT_PLAN,
                 J_GATE,
