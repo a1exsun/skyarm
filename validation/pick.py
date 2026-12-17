@@ -973,10 +973,23 @@ def grasp(d, r, finger_ids, dual):
     return g, t, other, f, tau, push, lift, valid, invalid_points
 
 
-def transfer(name):
+T02_REPORTS = {
+    "left": "5210200826f24f2a950c7a695591c509ca28cf2a35e2291b191655871151fa8e",
+    "right": "5d523f5bebac45481434cc5b73fa58f91d7f35b3ba73895ef2644dd4caed4c56",
+    "b7": "434ba99736fd204e2562b9c1b04f5b80072a5af861aa8421756b31bd07fc6315",
+    "large": "851487f78e45b066d55b139cfe5d9e68df6748ba2d83d84e4c0d22212462af81",
+}
+
+
+def paired_transfer():
+    return {name: {batch: transfer(name, batch, True) for batch in ("t01", "t02")} for name in T02_REPORTS}
+
+
+def transfer(name, batch="t01", details=False):
     finger_ids = [0, 1, 2, 3] if name in ("large", "b7") else [0, 1] if name == "left" else [2, 3]
-    path = T01 / name
-    require(digest(path / "report.json") == T01_REPORTS[name])
+    expected = {"t01": T01_REPORTS, "t02": T02_REPORTS}[batch][name]
+    path = T01.parent / batch / name
+    require(digest(path / "report.json") == expected)
     report = json.loads((path / "report.json").read_text())
     for file in ("scene.xml", "model.npz", "trace.npz"):
         require(digest(path / file) == report["sha256"][file])
@@ -987,7 +1000,7 @@ def transfer(name):
         m = compiled(z, mass, half, 0.64, 10.045, transfer=True)
     with np.load(path / "trace.npz", allow_pickle=False) as z:
         d = dict(z)
-    n = 22250 if dual else 16750
+    n = 22250 if dual else 16750 if batch == "t01" else 15550
     same(d["t"], np.arange(n) * DT, "time")
     same(d["final_t"], n * DT, "end")
     same(d["qpos"][0], np.r_[-0.3 if dual else 0, 0, half[2] + 0.0002, 1, np.zeros(21)], "initial")
@@ -1000,6 +1013,8 @@ def transfer(name):
     same(np.unique(d["contact_friction"][:, :2]), [0.52], "material")
     same(np.unique(d["contact_solref"], axis=0), [[0.004, 1]], "solref")
     start, up, end, settle = (4750, 6250, 15750, 17000) if dual else (3250, 4250, 11750, 12500)
+    if batch == "t02" and not dual:
+        start, up, end, settle = 3250, 3875, 10550, 11300
     hold = slice(up, up + 5000)
     convey = n - 1500
     same(report["phases"]["hold"], [up, up + 5000], "hold")
@@ -1073,7 +1088,7 @@ def transfer(name):
     check("distance", [abs(moved - command) > 0.01], n)
     check("release", [bottom[release] > 0.01 or bottom[np.flatnonzero(robot)[-1]] > 0.01], release)
     rail = d["qpos"][:, [14, 15, 23, 24]] * [1, -1, 1, -1]
-    return dict(
+    result = dict(
         first_loss_after_lift=int(up + np.flatnonzero(~good[up:])[0]),
         first_loss_mm=1000 * bottom[up + np.flatnonzero(~good[up:])[0]],
         continuous_C_from=int(np.flatnonzero(support <= 0)[-1] + 1),
@@ -1084,7 +1099,7 @@ def transfer(name):
         settle_contact_steps=int(robot[settle : settle + 250].sum()),
         last_touch_mm=1000 * bottom[np.flatnonzero(robot)[-1]],
         max_transport_wrist_mm=slip(start, end)[:, wrists].max(),
-        report=T01_REPORTS[name],
+        report=expected,
         trace=report["sha256"]["trace.npz"],
         failures=failures,
         bad_rows=int((~valid).sum()),
@@ -1109,6 +1124,66 @@ def transfer(name):
         dp=np.linalg.norm(dp, axis=1).max(),
         dh=np.linalg.norm(dh, axis=1).max(),
     )
+
+    if not details:
+        return result
+    if batch == "t02":
+        base = T01 / name
+        cut = 16250 if dual else start
+        require(digest(base / "report.json") == T01_REPORTS[name])
+        old = json.loads((base / "report.json").read_text())["sha256"]
+        for file in ("model.npz", "scene.xml"):
+            require(old[file] == report["sha256"][file])
+        require(digest(base / "trace.npz") == old["trace.npz"])
+        with np.load(base / "trace.npz", allow_pickle=False) as z:
+            rows = int((d["contact_step"] < cut).sum())
+            require(rows == int((z["contact_step"] < cut).sum()))
+            for field in d:
+                if not field.startswith("final_"):
+                    stop = (
+                        rows if field.startswith("contact_") else cut + int(field in ("qpos", "qvel", "qacc_warmstart"))
+                    )
+                    if field == "carry":
+                        result["carry_diff_N"] = abs(z[field][:stop] - d[field][:stop]).max()
+                        continue
+                    if not bits(z[field][:stop], d[field][:stop]):
+                        raise ValueError((name, field, cut))
+        result["prefix_steps"] = cut
+    first = result["first_C"]
+    raw = np.bincount(t, weights=f[:, 2] * (other >= 2), minlength=n)
+    result.update(
+        C_gap_no_robot=int(((support[first:] <= 0) & ~robot[first:]).sum()),
+        C_gap_no_pressure=int(((support[first:] <= 0) & ~squeeze[first:]).sum()),
+        landing_vz_mm_s=1000 * v[first, 2],
+        peak_C_N=support.max(),
+        peak_C_step=int(support.argmax()),
+        early_C_N=support[first : first + 25].max(),
+        peak_down_N=-raw[first : settle + 250].min(),
+        rail_after_1s_mm=1000 * rail[500:].max(),
+        rail_first=int(np.flatnonzero((rail > 0.05).any(1))[0]),
+        transport_air_mm=slip(start, first)[:, wrists].max(),
+        ungripped_air_steps=int((~squeeze[start:first] & ~table[start:first]).sum()),
+        stages={},
+    )
+    cursor = 0
+    for key, (a, b) in report["phases"].items():
+        require(a == cursor and b > a)
+        cursor = b
+        section = slice(a, b)
+        result["stages"][key] = dict(
+            steps=b - a,
+            invalid=int(((t >= a) & (t < b) & ~valid).sum()),
+            no_valid_grip=int((~good[section]).sum()),
+            no_pressure=int((~squeeze[section]).sum()),
+            robot_steps=int(robot[section].sum()),
+            C_steps=int((support[section] > 0).sum()),
+            robot_min_N=raw[section].min(),
+            robot_max_N=raw[section].max(),
+            rail_max_mm=1000 * rail[section].max(),
+            wrist_mm=slip(a, b)[:, wrists].max(),
+        )
+    require(cursor == n)
+    return result
 
 
 H03 = OUT / "nero_handover/h03"
