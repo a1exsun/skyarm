@@ -1,0 +1,11 @@
+B1 0
+B2 1
+B3 1
+pull 0
+shear 0
+peel 1
+B6 0
+B10 0
+B11 0
+B12 0
+A2 1

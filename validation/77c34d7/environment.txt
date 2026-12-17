@@ -1,0 +1,6 @@
+macOS-27.2.1-arm64-arm-64bit 3.12.11
+mujoco 4.1.0
+mink 1.4.0
+numpy 2.5.5
+daqp 0.12.1
+qpsolvers 4.13.0
