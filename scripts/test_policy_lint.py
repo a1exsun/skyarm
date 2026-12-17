@@ -95,6 +95,22 @@ class StockProbe(unittest.TestCase):
             with self.subTest(path=path, src=src):
                 self.assertTrue(rules(path, src))
 
+    def test_stock_probe_isolation(self):
+        for path in pl.STOCK:
+            self.assertEqual(pl.role(path), "plant")
+            self.assertFalse(rules(path, "import mujoco, numpy"))
+            self.assertTrue(rules("research/other.py", f"import research.{Path(path).stem}"))
+            for src in (
+                "import sim.scene",
+                "import research.nero_probe",
+                "import mink",
+                "data.qpos[:] = target  # policy: allow B2 private -- fake",
+                "m.mj_resetData(model, data)",
+                "model.geom_friction[:] *= 2",
+            ):
+                with self.subTest(path=path, src=src):
+                    self.assertTrue(rules(path, src))
+
     def test_no_dynamic_pose_override(self):
         fk = """def static_fk(model):
     data = m.MjData(model)

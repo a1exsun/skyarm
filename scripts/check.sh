@@ -107,6 +107,7 @@ swift() {
 boundaries() {
   "$PY" -I scripts/check_boundaries.py
   "$PY" -I scripts/check_discovery.py
+  "$PY" -I scripts/check_stock.py
   "$PY" -I scripts/test_boundaries.py
   "$PY" -I scripts/test_interlock_gate.py
   "$PY" -I scripts/test_batch_gate.py

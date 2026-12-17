@@ -80,6 +80,7 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 - 只有 `telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
 - 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
 - `validation/__init__.py`、`reach.py`、`bench.py`、`test_validation.py` 是独立验收 audit。A2 仅在私有正解数据写入目标姿态。感知 `station_projection.py`、`test_projection.py` 为 audit，投影包络不能被工位当作输入。
+- `research/openarm_probe.py` 与 `research/omy_probe.py` 分别限 sim 环境标准库、MuJoCo 和 NumPy。原版空载和附加自由块分别建模，动态只写控制量，不许用行级豁免。静态入口 `boundaries` 用 `scripts/check_stock.py` 检查三份已审探针与清单的摘要。另在本机运行 `nice -n 19 python3 -I scripts/check_stock.py --assets` 逐项检查清单中的模型和网格，拒绝文件缺失、替换和链接。提交快照不含本机模型，源码检查无法证明本机资产一致或实物抓持能力。
 - `research/nero_probe.py` 单独登记为 sim 环境 plant，限标准库、MuJoCo 和 NumPy。禁止与其他项目模块互相导入。仅 `static_fk` 的独立数据可用逐行 private 注释设置末两关节，禁止在该函数中步进。动态空载循环须新建数据，禁止写关节状态和重置。静态门禁不运行探针，也不证明实物可抓取。
 - `validation/mixed.py` 和 `validation/test_mixed.py` 逐文件登记为 audit，限标准库与 NumPy，测试可另导入前者。只通过本地数据复核，禁止与实验、运行时或其他台架互相导入。
 - `sim/mixed_feed.py` 是独立 plant，只可导入标准库、MuJoCo 和 NumPy。`sim/test_mixed_feed.py` 保持 policy，只允许标准库和该实验模块。其他模块不得导入这两份文件。两者均禁用行级豁免。静态核查用 `nice -n 19 scripts/check.sh policy`，不加载实验模块。

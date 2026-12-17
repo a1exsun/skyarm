@@ -64,8 +64,9 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 # First match wins. Anything unlisted is "policy", the strictest role, until it is classified here. A file is
 # listed by exact path only after its code was read; directory grants exist only for telemetry/ and tools.
 NERO = "research/nero_probe.py"
+STOCK = {NERO, "research/openarm_probe.py", "research/omy_probe.py"}
 ROLES = [
-    (NERO, "plant"),  # isolated stock model only
+    *((path, "plant") for path in STOCK),  # isolated stock models only
     ("cockpit/protocol.py", "policy"),  # pinned: the browser-facing gateway never sees truth
     ("cockpit/server.py", "policy"),
     ("cockpit/picking.py", "policy"),  # calibrated depth, public gauge and pressure only
@@ -150,7 +151,7 @@ FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
 MIXED_TEST = "validation/test_mixed.py"
 SIM_LIMITS = {
-    NERO: {"mujoco", "numpy"},
+    **{path: {"mujoco", "numpy"} for path in STOCK},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
     MIXED: {"numpy"},
@@ -455,11 +456,11 @@ class Visitor(ast.NodeVisitor):
     def _module(self, node, dotted):
         parts = dotted.split(".")
         top = parts[0]
-        if self.path == NERO and top not in (sys.stdlib_module_names | self.deps):
+        if self.path in STOCK and top not in (sys.stdlib_module_names | self.deps):
             self.hit(node, "D2", "stock model probe may not import project code")
             return
         if top == "research" or "clones" in parts:
-            if not self.path.startswith("research/") or parts[1:2] == ["nero_probe"]:
+            if not self.path.startswith("research/") or "/".join(parts[:2]) + ".py" in STOCK:
                 self.hit(node, "D1", f"imports {dotted}")
             return
         sibling = (ROOT / self.dir / (top + ".py")).exists() or (ROOT / self.dir / top / "__init__.py").exists()
@@ -481,7 +482,7 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
-        elif NERO in (self.path, target):
+        elif self.path in STOCK or target in STOCK:
             self.hit(node, "D2", "stock model probe must run in isolation")
         elif self.path == MIXED_TEST and target == MIXED:
             return
@@ -675,7 +676,7 @@ def check_source(path, src):
             line in fk and func == "static_fk" and msg == "write to qpos" and p and p.group(2) == "private"
         ):
             p = None
-        if path not in {FEED, FEED_TEST, MIXED, MIXED_TEST} and p and p.group(1) == rule:
+        if (path not in SIM_LIMITS or path == NERO) and p and p.group(1) == rule:
             kind = p.group(2)
             if kind == "init" and not (rule != "B1" and v.role == "plant" and func and INIT_FUNC.fullmatch(func)):
                 out.add((line, "EX", "init exemption only covers B2/B4 inside an init/reset function of a plant file"))
