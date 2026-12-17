@@ -16,6 +16,19 @@ def structure(node):
 WINDOW_SHA = "01418b0c113c6f65aa771d3cbe1d65639faaf71ec8c46cd1dce2c0790c8fce0c"
 
 
+# Both the collector and its injectable fixture run with access to local files. Re-review before changing pins.
+WITNESS = {
+    "capture.py": "941b2c2d74311ee1a3f9b3cbb61753528a7af76148da760edecc42dc02ada36d",
+    "test_capture.py": "9934486f4ac6ca6dc65035e5206572fd5a0af26fceedae1daf85b33b8862e5c1",
+}
+
+
+def witness_errors(name, data):
+    if hashlib.sha256(data).hexdigest() != WITNESS.get(name):
+        return [f"evaluation/{name}: review command, window scope, read/write paths and synthetic fixtures"]
+    return []
+
+
 def window_errors(data):
     if hashlib.sha256(data).hexdigest() != WINDOW_SHA:
         return ["cockpit/window.swift changed: review origin, isolated profile, arguments and bounded EOF cleanup"]
@@ -83,6 +96,12 @@ def runner_errors(source):
 def main():
     errors = runner_errors((ROOT / "runner/batch.py").read_text(encoding="utf-8"))
     errors.extend(window_errors((ROOT / "cockpit/window.swift").read_bytes()))
+    for name in WITNESS:
+        path = ROOT / "evaluation" / name
+        if path.is_symlink() or path.resolve() != path or not path.is_file():
+            errors.append(f"expected regular file at {path}")
+        else:
+            errors.extend(witness_errors(name, path.read_bytes()))
     for error in errors:
         print(error, file=sys.stderr)
     return int(bool(errors))

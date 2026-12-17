@@ -176,6 +176,20 @@ class RenderEnvironments(unittest.TestCase):
         self.assertEqual(rules("render/bundle.py", "from render import calib\n"), [])
 
 
+class IndependentWitness(unittest.TestCase):
+    def test_standalone(self):
+        witness = "evaluation/capture.py"
+        fixture = "evaluation/test_capture.py"
+        self.assertEqual(pl.role(witness), "audit")
+        self.assertEqual(pl.role(fixture), "audit")
+        self.assertEqual(pl.role("evaluation/sub/capture.py"), "policy")
+        self.assertEqual(rules(fixture, "from evaluation import capture"), [])
+        for src in ("import grade", "from . import grade", "import cockpit.station", "import runner.batch"):
+            self.assertIn("D2", dict(rules(witness, src)))
+        for path in ("evaluation/grade.py", "runner/batch.py", "cockpit/station.py", "evaluation/sub/test_capture.py"):
+            self.assertIn("D2", dict(rules(path, "from evaluation import capture")))
+
+
 class RunnerRoles(unittest.TestCase):
     def test_private_fault_hook_only(self):
         segment = "runner/segment.py"

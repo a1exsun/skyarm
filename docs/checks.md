@@ -42,6 +42,11 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 
 runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidence/NN.json`，不得用工位事件、操作回执或评分结果写入。检查器按 AST 核对调用和路径，脚本拼接、别名和运行时数据流仍需独立复审。
 
+只读取证命令 `evaluation/capture.py` 和合成测试 `evaluation/test_capture.py` 按精确路径登记为 audit。采集命令不得导入项目代码，只有合成测试可以导入它。两份源码也固定 SHA-256，改动须复核再更新。`boundaries` 将经核对的源码复制到临时目录，在禁止子进程和套接字的 Python 审计钩子下运行模拟输入。完整入口在发现测试前再检查一次源码，防止先前分区失败后继续执行未审阅的采集逻辑。
+
+- 已审阅的命令只调用本机 Orca 的 `computer get-app-state`。操作台指定 PID 和窗口 ID。Launcher 首次指定 PID，先以不带图像的应用标识、标题、角色及辅助功能文本核对内容，取得窗口 ID 后要求后续元数据一致。真实窗口在预检和采图之间仍可能变化，模拟测试不能验证系统实际返回的像素范围。
+- 图片仅接收内联 JPEG 或本机 Orca 临时目录内通过所有者、时效、大小、文件类型与链接检查的单窗文件。输出只在 `evaluation/out` 或 `runner/out` 新建，拒绝覆盖、符号链接和越界路径。采集记录不是系统级来源证明，不能用工位日志补齐。
+
 ## 策略检查
 
 规则来自 [0001 第 10 节](architecture/0001-parcel-cell.md)。

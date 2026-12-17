@@ -8,6 +8,27 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_boundaries as checks  # noqa: E402
 
 
+class Witness(unittest.TestCase):
+    def test_no_extra_capabilities(self):
+        name = "capture.py"
+        source = (checks.ROOT / "evaluation" / name).read_bytes()
+        self.assertEqual(checks.witness_errors(name, source), [])
+        for before, after in (
+            (b"get-app-state", b"click"),
+            (b"get-app-state", b"get-screen"),
+            (b"--no-screenshot", b"--restore-window"),
+            (b"--window-id", b"--window-index"),
+            (b"local", b"remote"),
+            (b"os.O_EXCL", b"os.O_TRUNC"),
+            (b"os.O_NOFOLLOW", b"0"),
+            (b"json.loads(r.stdout)", b'json.loads(Path("ops.jsonl").read_bytes())'),
+            (b"subprocess.run(", b"subprocess.Popen("),
+        ):
+            with self.subTest(after=after):
+                self.assertIn(before, source)
+                self.assertTrue(checks.witness_errors(name, source.replace(before, after)))
+
+
 class Window(unittest.TestCase):
     def test_only_the_reviewed_helper(self):
         data = (checks.ROOT / "cockpit/window.swift").read_bytes()

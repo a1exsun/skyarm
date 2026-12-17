@@ -108,6 +108,7 @@ swift() {
 boundaries() {
   "$PY" -I scripts/check_boundaries.py
   "$PY" -I scripts/test_boundaries.py
+  "$PY" -I -B scripts/test_witness.py
 }
 
 policy() {
@@ -160,6 +161,8 @@ open(sys.argv[1], "w").write(benchmark.replay(d, {"baseline": r, "qwen": r}))' "
 
 # Every module's own suite, in the sim environment, from the repo root so both flat and package imports resolve.
 tests() {
+  # Full runs continue after a failed static section. Never discover unreviewed capture code.
+  "$PY" -I scripts/check_boundaries.py || return 1
   local sp d fail=0
   sp=$(vpy sim/.venv)
   if [ ! -x "$sp" ]; then

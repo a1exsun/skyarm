@@ -64,6 +64,8 @@ ROLES = [
     ("runner/test_batch.py", "audit"),  # schedule, private fault fixtures and gateway handoff checks
     ("runner/batch.py", "audit"),  # private registration, hashes and serial child processes
     ("runner/segment.py", "plant"),  # private station and fault injection, no operator
+    ("evaluation/capture.py", "audit"),  # standalone witness, never receives station input
+    ("evaluation/test_capture.py", "audit"),  # simulated window trees and images only
     ("evaluation/prepare.py", "audit"),  # private references, registration and per-segment fault inputs
     ("evaluation/dataset.py", "audit"),  # read: offline sample generator, writes grader-only truth
     ("evaluation/grade.py", "audit"),  # read: separate grading process over a finished batch
@@ -343,6 +345,10 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
+        elif self.path == "evaluation/capture.py":
+            self.hit(node, "D2", "standalone witness cannot import project code")
+        elif target == "evaluation/capture.py" and self.path != "evaluation/test_capture.py":
+            self.hit(node, "D2", "only synthetic tests may import the independent witness")
         elif target == "runner/segment.py":
             self.hit(node, "D2", "plant segment must run in a separate process")
         elif any(target.startswith(d) and not self.path.startswith(d) for d in ISOLATED):
