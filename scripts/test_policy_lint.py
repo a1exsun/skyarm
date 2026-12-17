@@ -238,6 +238,12 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.RECEIPT_LOG, src), src)
         self.assertTrue(rules(pl.RECEIPT_CASE, "tempfile.TemporaryDirectory()"))
 
+    def test_yaw_public_only(self):
+        self.assertTrue(rules(pl.YAW_DRIFT, "def observed(): return trace['xpos']"))
+        self.assertTrue(rules(pl.YAW_DRIFT, "yaw.compare(trace['qpos'])"))
+        self.assertTrue(rules(pl.YAW_PLAN, "drum.photo()"))
+        self.assertTrue(rules(pl.YAW_PLAN, "from sim import nero_round_drift"))
+
     def test_h08_normal_only(self):
         for line in (
             "program = prior.Delivery('late', phases, profile.plan(rows))",

@@ -267,6 +267,9 @@ FAN_SCORE = "sim/feed_parallax_score.py"
 FAN_TEST = "sim/test_feed_parallax_score.py"
 RECEIPT_LOG = "telemetry/three_witness.py"
 RECEIPT_CASE = "telemetry/test_three_witness.py"
+YAW_PLAN = "sim/nero_round_yaw.py"
+YAW_CASE = "sim/test_nero_round_yaw.py"
+YAW_DRIFT = "sim/nero_round_drift.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -542,6 +545,9 @@ ROLES = [
     (FAN_TEST, "audit"),
     (RECEIPT_LOG, "audit"),
     (RECEIPT_CASE, "audit"),
+    (YAW_PLAN, "policy"),
+    (YAW_CASE, "audit"),
+    (YAW_DRIFT, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -819,6 +825,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    YAW_DRIFT: {"json", "numpy", "sim"},
+    YAW_CASE: {"numpy", "unittest", "sim"},
+    YAW_PLAN: {"numpy", "sim"},
     RECEIPT_CASE: {"unittest", "tempfile", "pathlib", "os", "threading", "three_witness"},
     RECEIPT_LOG: {"fcntl", "hashlib", "json", "os", "pathlib", "stat", "threading", "time"},
     FAN_TEST: {"numpy", "unittest", "sim"},
@@ -1048,6 +1057,9 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    YAW_DRIFT: {ROUND_AUDIT, ROUND_MOTION, YAW_PLAN},
+    YAW_CASE: {YAW_PLAN},
+    YAW_PLAN: {ROUND_PLAN, PRESS},
     RECEIPT_CASE: {RECEIPT_LOG},
     RECEIPT_LOG: set(),
     FAN_TEST: {FAN_SCORE},
@@ -3716,6 +3728,38 @@ def check_source(path, src):
         for op in ast.walk(tree):
             if isinstance(op, ast.Attribute) and op not in allowed and op.attr in {"project", "integrate"}:
                 v.hit(op, "D2", "only the sealed batch completion may request projection")
+    if path == YAW_PLAN:
+        for item in ast.walk(tree):
+            if (
+                isinstance(item, ast.Attribute)
+                and ast.unparse(item.value) in {"drum", "drum.path"}
+                and ast.unparse(item)
+                not in {"drum.path", "drum.path.fixture", "drum.WEIGHT", "drum.footprint", "drum.gaps"}
+            ):
+                v.hit(item, "B1", "only static geometry and empty-arm clearance")
+    if path == YAW_DRIFT:
+        for item in ast.walk(tree):
+            if isinstance(item, ast.FunctionDef) and item.name == "observed":
+                for sub in ast.walk(item):
+                    if (
+                        isinstance(sub, ast.Subscript)
+                        and isinstance(sub.value, ast.Name)
+                        and sub.value.id == "trace"
+                        and ast.unparse(sub) != "trace['distances']"
+                    ):
+                        v.hit(sub, "B1", "only the public curtain may enter the yaw estimate")
+            if (
+                isinstance(item, ast.Call)
+                and ast.unparse(item.func).startswith(("yaw.", "motion."))
+                and ast.unparse(item)
+                not in {
+                    "yaw.compare(public)",
+                    "yaw.centering(public)",
+                    "yaw.clearance(public)",
+                    "motion.observe(frame, int(frame['geometry_step']), receipt, trace['distances'][-26:])",
+                }
+            ):
+                v.hit(item, "B1", "only public drum observations reach the planner")
     if path == ROUND_MOTION:
         for op in ast.walk(tree):
             if (
@@ -3812,6 +3856,7 @@ def check_source(path, src):
             FAN_TEST,
             SLOPE_SCORE,
             BRAKE_SCORE,
+            YAW_DRIFT,
             P01_SCORE,
             P03_SCORE,
             STRIP_SCORE,
@@ -4206,6 +4251,8 @@ def check_source(path, src):
                 H08_TEST,
                 P03_READ,
                 P03_TEST,
+                YAW_PLAN,
+                YAW_CASE,
                 COVERAGE,
                 JOIN_PLAN,
                 PRINT_PLAN,
