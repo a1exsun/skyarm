@@ -10,6 +10,38 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_boundaries as checks  # noqa: E402
 
 
+class StockAssets(unittest.TestCase):
+    def test_exact_xml_references(self):
+        import hashlib
+        import tempfile
+
+        import check_stock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / "mjcf").mkdir()
+            (root / "meshes").mkdir()
+            xml = "mjcf/arm.xml"
+            mesh = root / "meshes/pad.stl"
+            mesh.write_bytes(b"test")
+            (root / xml).write_text(
+                '<mujoco><compiler meshdir="../meshes"/><asset><mesh file="pad.stl"/></asset></mujoco>'
+            )
+            lines = [f"{hashlib.sha256((root / p).read_bytes()).hexdigest()}  {p}" for p in (xml, "meshes/pad.stl")]
+            check_stock.verify_meshes(root, xml, lines)
+            for bad in (lines[:1], lines[1:], lines * 2, lines + ["a  ../pad.stl"], lines + ["a  extra.stl"]):
+                with self.assertRaises(ValueError):
+                    check_stock.verify_meshes(root, xml, bad)
+            mesh.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                check_stock.verify_meshes(root, xml, lines)
+            mesh.unlink()
+            (root / "copy").write_bytes(b"test")
+            mesh.symlink_to(root / "copy")
+            with self.assertRaises(ValueError):
+                check_stock.verify_meshes(root, xml, lines)
+
+
 class Discovery(unittest.TestCase):
     def test_stream_case_cannot_hide_behind_green_siblings(self):
         import check_discovery as discovery

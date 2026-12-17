@@ -70,7 +70,9 @@ BENCH = "research/bench173.py"
 FACES = "research/faces173.py"
 B7 = "research/b7_static.py"
 STATIC_FK = {FACES, B7}
-STOCK = {*STATIC_FK, BENCH, NERO, "research/openarm_probe.py", "research/omy_probe.py"}
+RS = "research/rs173.py"
+RS_SCENE = "research/rs173_scene.py"
+STOCK = {*STATIC_FK, RS, RS_SCENE, BENCH, NERO, "research/openarm_probe.py", "research/omy_probe.py"}
 REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
@@ -1339,6 +1341,59 @@ def _pragmas(src):
     return out
 
 
+def rs_checks(visitor, tree):
+    """Only the empty OEM rig may receive the four reviewed control phases."""
+    imports = {"import json", "from pathlib import Path", "import mujoco as m", "import numpy as np"}
+    scene = visitor.path == RS_SCENE
+    xml = "rs_grasp_scene.xml" if scene else "rs_arm.xml"
+    setup = ["history = []"]
+    if scene:
+        setup.append("pairs = set()")
+    setup.append("count = round((0.85 if force else 0.15) / model.opt.timestep)")
+    init = [
+        f"path = Path(__file__).parent / 'work/b7/rs/Rebot_Arm_description/RS/mjcf/{xml}'",
+        "model = m.MjModel.from_xml_path(str(path))",
+        "data = m.MjData(model)",
+        "m.mj_forward(model, data)",
+    ]
+    cycle = [
+        "data.ctrl[:6] = data.qfrc_bias[:6]",
+        "data.ctrl[6] = force",
+        "m.mj_step(model, data)",
+        "m.mj_forward(model, data)",
+    ]
+    permitted = set()
+    for fn in tree.body:
+        if not isinstance(fn, ast.FunctionDef) or fn.name != "main":
+            continue
+        if [ast.unparse(s) for s in fn.body[:4]] != init:
+            visitor.hit(fn, "B2", "require stock RS XML and fresh empty data")
+            continue
+        for loop in fn.body:
+            if not isinstance(loop, ast.For) or ast.unparse(loop.target) != "force":
+                continue
+            if ast.unparse(loop.iter) != "(2.0, 0.0, -2.0, 0.0)" or len(loop.body) != len(setup) + 3:
+                continue
+            step = loop.body[len(setup)]
+            if (
+                isinstance(step, ast.For)
+                and ast.unparse(step.iter) == "range(count)"
+                and [ast.unparse(s) for s in loop.body[: len(setup)]] == setup
+                and [ast.unparse(s) for s in step.body[:4]] == cycle
+            ):
+                for stmt in (*fn.body[:4], *step.body[:4]):
+                    permitted.update(ast.walk(stmt))
+    for n in ast.walk(tree):
+        if n in permitted:
+            continue
+        if isinstance(n, (ast.Import, ast.ImportFrom)) and ast.unparse(n) not in imports:
+            visitor.hit(n, "D2", "RS only permits the reviewed offline imports")
+        if isinstance(n, (ast.Attribute, ast.Subscript)) and isinstance(n.ctx, (ast.Store, ast.Del)):
+            visitor.hit(n, "B2", "RS may only compensate the arm and command the unloaded gripper")
+        if isinstance(n, ast.Attribute) and (ast.unparse(n.value) == "m" and n.attr != "__version__"):
+            visitor.hit(n, "B2", "unreviewed RS model or integration operation")
+
+
 def check_source(path, src):
     """Return sorted (line, rule, message) violations for one repo-relative file."""
     path = posixpath.normpath(path.replace("\\", "/"))  # Windows callers may pass sim\\runtime.py
@@ -1423,6 +1478,8 @@ def check_source(path, src):
         instance_checks(v, tree)
     if path == SENSOR:
         sensor_checks(v, tree)
+    if path in {RS, RS_SCENE}:
+        rs_checks(v, tree)
     if path == BENCH:
         for n in ast.walk(tree):
             if isinstance(n, (ast.Attribute, ast.Subscript)) and isinstance(n.ctx, (ast.Store, ast.Del)):

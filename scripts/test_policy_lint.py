@@ -230,6 +230,38 @@ class StockProbe(unittest.TestCase):
             with self.subTest(path=path, src=src):
                 self.assertTrue(rules(path, src))
 
+    def test_rs_empty_stroke(self):
+        source = (pl.ROOT / pl.RS).read_text()
+        self.assertFalse(rules(pl.RS, source))
+        for old, new in (
+            ("rs_arm.xml", "rs_grasp_scene.xml"),
+            ("m.MjData(model)", "live"),
+            ("2.0, 0.0, -2.0", "5.0, 0.0, -5.0"),
+            ("data.qfrc_bias[:6]", "data.qpos[:6]"),
+            ("data.ctrl[6] = force", "data.ctrl[6] = force * 2"),
+            ("data.ctrl[6]", "data.qpos[6]"),
+            ("m.mj_step(model, data)", "m.mj_applyFT(model, data)"),
+        ):
+            self.assertIn(old, source)
+            self.assertIn("B2", {r for r, _ in rules(pl.RS, source.replace(old, new))})
+        for extra in ("import serial", "import socket", "import webbrowser", "import subprocess", "import sim"):
+            self.assertTrue(rules(pl.RS, extra))
+        self.assertTrue(rules("cockpit/station.py", "import research.rs173"))
+
+    def test_stock_rs_scene_only(self):
+        source = (pl.ROOT / pl.RS_SCENE).read_text()
+        self.assertFalse(rules(pl.RS_SCENE, source))
+        self.assertTrue(rules(pl.RS, source))
+        for old, new in (
+            ("rs_grasp_scene.xml", "rs_arm.xml"),
+            ("0.85 if force", "0.95 if force"),
+            ("data.ctrl[6] = force", "data.mocap_pos[:] = force"),
+            ("data.ctrl[:6]", "data.qfrc_applied[:6]"),
+            ("m.mj_step(model, data)", "model.opt.timestep = 0.001"),
+        ):
+            self.assertIn(old, source)
+            self.assertTrue(rules(pl.RS_SCENE, source.replace(old, new)))
+
     def test_static_faces(self):
         source = """def fk(model, q):
     data = m.MjData(model)
@@ -270,7 +302,7 @@ class StockProbe(unittest.TestCase):
     def test_stock_probe_isolation(self):
         for path in pl.STOCK:
             self.assertEqual(pl.role(path), "plant")
-            self.assertFalse(rules(path, "import mujoco as m\nimport numpy"))
+            self.assertFalse(rules(path, "import mujoco as m\nimport numpy as np"))
             self.assertTrue(rules("research/other.py", f"import research.{Path(path).stem}"))
             for src in (
                 "import sim.scene",
