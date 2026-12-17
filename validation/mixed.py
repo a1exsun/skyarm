@@ -1,4 +1,4 @@
-"""Read raw 1 ms measurements only. SI inputs, mm and degrees in reports."""
+"""Read raw measurements only. SI inputs, mm and degrees in reports."""
 
 import argparse
 import csv
@@ -63,9 +63,9 @@ def crossing(x):
     return int(hits[0] + 1) if len(hits) and x[0] < READ else None
 
 
-def validate(d):
+def validate(d, dt=DT):
     n = len(d["t"])
-    if not n or not np.allclose(d["t"], np.arange(n) * DT, atol=1e-8, rtol=0):
+    if not n or not np.allclose(d["t"], np.arange(n) * dt, atol=1e-8, rtol=0):
         raise ValueError("clock")
     for k in ("xpos", "xquat", "qpos", "qvel", "nodes", "force", "stroke", "speed"):
         if len(d[k]) != n or not np.isfinite(d[k]).all():
@@ -171,21 +171,39 @@ def obstructed(target, center, rot, half):
     return bool(lo <= hi)
 
 
-def contact_slip(d, name, p, r, stop):
+def contact_slip(d, name, p, r, stop, dt=DT):
     c = pair(d, name, "belt")
     c = c[(c[:, 0] <= stop) & (c[:, 6] > 0)]
     if not len(c):
         return None
     i = c[:, 0].astype(int)
     local = np.einsum("ti,tij->tj", c[:, 7:] - p[i], r[i])
-    v = np.gradient(p, DT, axis=0)[i] + np.einsum("tij,tj->ti", np.gradient(r, DT, axis=0)[i], local)
+    v = np.gradient(p, dt, axis=0)[i] + np.einsum("tij,tj->ti", np.gradient(r, dt, axis=0)[i], local)
     v[:, 0] -= d["speed"][i]
     w = np.bincount(i, weights=c[:, 6])
     slip = np.bincount(i, weights=c[:, 6] * np.linalg.norm(v[:, :2], axis=1))
-    return 1000 * DT * (slip[w > 0] / w[w > 0]).sum()
+    return 1000 * dt * (slip[w > 0] / w[w > 0]).sum()
 
 
-def feed(d, xml):
+def arrival(hit, sub, force, weight, edge, bottom, z):
+    if np.any(z < 0):
+        return "dropped"
+    if np.any(edge > 0.35):
+        return "overhang"
+    half = 10 * sub
+    if hit is None or hit < half or hit + half >= len(force):
+        return "untracked"
+    window = slice(hit - half, hit + half + 1)
+    if force[hit] <= 0:
+        return "bounce" if np.any(force[hit + 1 :] > 0) else "lost"
+    if np.max(abs(bottom[window])) > 0.001 or np.min(z[window]) <= 0:
+        return "height"
+    if min(force[hit - half : hit].mean(), force[hit + 1 : hit + half + 1].mean()) < 0.1 * weight:
+        return "weak"
+    return "normal"
+
+
+def feed(d, xml, dt=DT, detailed=False):
     names = list(d["body_names"])
     nodes = d["nodes"]
     p = {"bag": nodes.mean(axis=1)}
@@ -216,18 +234,43 @@ def feed(d, xml):
         entry = int(active.min()) if active.size else None
         row = dict(
             item=name,
-            entry_ms=entry,
+            entry_ms=entry if dt == DT or entry is None else entry * dt * 1000,
             over_frames=int(np.sum(edge[name] > 0.35)),
             over_read_mm=1000 * (edge[name][end] - 0.35) if hit is not None else None,
             min_y_mm=1000 * pos[:, 1].min(),
             max_y_mm=1000 * pos[:, 1].max(),
-            read_ms=hit,
+            read_ms=hit if dt == DT or hit is None else hit * dt * 1000,
             belt=d["speed"][0],
             over_mm=1000 * (edge[name].max() - 0.35),
-            lag_mm=1000 * ((d["speed"][:end] * DT).sum() - pos[end, 0] + pos[0, 0]),
-            slip_mm=contact_slip(d, name, pos, rot[name], end) if name in rot else None,
+            lag_mm=1000 * ((d["speed"][:end] * dt).sum() - pos[end, 0] + pos[0, 0]),
+            slip_mm=contact_slip(d, name, pos, rot[name], end, dt) if name in rot else None,
             spin_rad=None,
         )
+        if detailed:
+            sub = round(DT / dt)
+            force = np.bincount(ground[:, 0].astype(int), weights=ground[:, 6], minlength=len(pos))
+            if name == "bag":
+                bottom = nodes[:, :, 2].min(axis=1) - 0.003
+                mass = 0.48
+                outside = (nodes[:, :, 1].min(axis=1) > 0.353) | (nodes[:, :, 1].max(axis=1) < -0.353)
+            else:
+                support = extent(rot[name], sizes[name])
+                bottom = pos[:, 2] - support[:, 2]
+                mass = float(xml.find(f".//geom[@name='{name}']").get("mass"))
+                outside = abs(pos[:, 1]) - support[:, 1] > 0.35
+            reason = arrival(hit, sub, force, 9.81 * mass, edge[name], bottom, pos[:, 2])
+            if outside.any():
+                reason = "dropped"
+            if hit is not None and hit >= 10 * sub and hit + 10 * sub < len(pos):
+                if not pos[hit - 10 * sub, 0] < READ <= pos[hit + 10 * sub, 0] and reason == "normal":
+                    reason = "untracked"
+            row.update(
+                arrival=reason,
+                last_support_ms=active.max() / sub if active.size else None,
+                z_min_mm=1000 * pos[:, 2].min(),
+                read_z_mm=1000 * pos[hit, 2] if hit is not None else None,
+                read_force_N=force[hit] if hit is not None else None,
+            )
         if name == "drum":
             r = rot[name]
             row["spin_rad"] = np.abs(np.sum(np.diff(r[: end + 1, :, 0], axis=0) * r[:end, :, 1], axis=1)).sum()
@@ -275,7 +318,7 @@ def contacts(d):
     return result
 
 
-def stability(d, xml):
+def stability(d, xml, dt=DT):
     nodes = d["nodes"]
     faces = np.fromstring(xml.find(".//flex").get("element"), sep=" ", dtype=int).reshape(-1, 3)
     a, b, c = (nodes[:, faces[:, i]] for i in range(3))
@@ -289,18 +332,14 @@ def stability(d, xml):
     return dict(
         min_volume_ratio=volume.min() / volume[0],
         min_face_ratio=(area / area[0]).min(),
-        max_node_mps=np.linalg.norm(np.diff(nodes, axis=0), axis=2).max() / DT,
+        max_node_mps=np.linalg.norm(np.diff(nodes, axis=0), axis=2).max() / dt,
         max_step_core_mm=np.max(np.abs(np.diff(core))),
         core_from_release_mm=core.max(),
         rms_from_release_mm=rms.max(),
     )
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("root", type=Path)
-    parser.add_argument("output", type=Path)
-    args = parser.parse_args()
+def legacy(args):
     args.output.mkdir(parents=True, exist_ok=True)
     tables = {"roof": [], "press": [], "loads": [], "feed": [], "contacts": [], "stability": []}
     hashes = {"report.json": digest(args.root / "report.json")}
@@ -365,6 +404,290 @@ def main():
                     {k: round(float(v), 7) if isinstance(v, float | np.floating) else v for k, v in row.items()}
                 )
     (args.output / "inputs.json").write_text(json.dumps(hashes, indent=2) + "\n")
+
+
+def check_motion(d, xml, dt):
+    """Check free joints and Cartesian sliders against post-step velocity."""
+    q, v = d["qpos"], d["qvel"]
+    names = list(d["body_names"])
+    a = b = 0
+    worst = 0.0
+    for body in xml.findall("./worldbody/body"):
+        j = names.index(body.get("name"))
+        if body.find("freejoint") is not None:
+            n = 3
+            R = rotation(q[:, a + 3 : a + 7])
+            spin = v[1:, b + 3 : b + 6] * dt
+            angle = np.linalg.norm(spin, axis=1)
+            dq = np.column_stack((np.cos(angle / 2), spin * np.sinc(angle[:, None] / (2 * np.pi)) / 2))
+            worst = max(
+                worst,
+                abs(R[:-1] @ rotation(dq) - R[1:]).max(),
+                abs(R - rotation(d["xquat"][:, j])).max(),
+                abs(q[:, a : a + 3] - d["xpos"][:, j]).max(),
+            )
+            da, db = 7, 6
+        else:
+            axes = np.array([np.fromstring(k.get("axis"), sep=" ") for k in body.findall("joint")])
+            n = da = db = len(axes)
+            pos = np.fromstring(body.get("pos"), sep=" ")
+            worst = max(worst, abs(pos + q[:, a : a + n] @ axes - d["xpos"][:, j]).max())
+        worst = max(worst, abs(np.diff(q[:, a : a + n], axis=0) - dt * v[1:, b : b + n]).max())
+        a += da
+        b += db
+    if a != q.shape[1] or b != v.shape[1] or worst > 1e-7:
+        raise ValueError(f"motion mismatch {worst}")
+    return float(worst)
+
+
+def matched(x, y):
+    return max(abs(x - 6), abs(y - 6), abs(x - y)) <= 0.1 + 1e-12
+
+
+def load_test(d, sub, limit, tree):
+    nodes = d["nodes"]
+    if len(nodes) != 1900 * sub:
+        raise ValueError("duration")
+    frames = np.arange(len(nodes)) // sub
+    control = np.clip(np.minimum(frames - 400, 1400 - frames) * 0.00024, 0, 0.07)
+    ram = tree.find(".//body[@name='ram']")
+    stroke = float(ram.get("pos").split()[2]) - d["xpos"][:, list(d["body_names"]).index("ram"), 2]
+    if not np.allclose(d["stroke"], control, rtol=0, atol=1e-9) or not np.allclose(
+        d["force"], np.clip(800 * (control - stroke), -limit, limit), rtol=0, atol=1e-6
+    ):
+        raise ValueError("drive mismatch")
+    c = pair(d, "plate", "bag")
+    force = np.bincount(c[:, 0].astype(int), weights=c[:, 6], minlength=len(nodes))
+    mask = (abs(nodes[0, :, :2]) < [0.075, 0.05]).all(axis=1) & (nodes[0, :, 2] > 0.06)
+    if mask.sum() != 6:
+        raise ValueError("patch")
+    height = nodes[:, mask, 2].mean(axis=1) * 1000
+    baseline = height[300 * sub : 400 * sub].mean()
+    cargo = d["xpos"][:, list(d["body_names"]).index("cargo")]
+    rms, rel, delta = deformation(nodes, cargo, 400 * sub - 1)
+    data = {}
+    for name, start in [("hold", 1000), ("released", 1800)]:
+        s = slice(start * sub, (start + 100) * sub)
+        data[name] = dict(
+            normal_N=force[s].mean(),
+            drive_N=d["force"][s].mean(),
+            drop_mm=baseline - height[s].mean(),
+            rms_mm=rms[s].mean(),
+            patch_mm=np.linalg.norm(delta[s][:, mask], axis=2).mean(),
+            core_mm=rel[s].mean(),
+        )
+        if "plate_n" in d:
+            normal = d["plate_n"][s, 2]
+            tangent = d["plate_t"][s, 2]
+            damping = float(ram.find("joint").get("damping"))
+            residual = d["force"][s] - normal - tangent - damping * d["qvel"][s, 0] - 0.18 * d["ram_acc"][s]
+            data[name].update(
+                normal_z=normal.mean(),
+                tangent_z=tangent.mean(),
+                net_z=(normal + tangent).mean(),
+                balance_max_N=abs(residual).max(),
+            )
+    return data
+
+
+def inspect_run(path):
+    tree = ET.parse(path.with_suffix(".xml"))
+    dt = float(tree.find("option").get("timestep"))
+    sub = round(DT / dt)
+    if sub not in (1, 2, 4) or not np.isclose(sub * dt, DT, atol=1e-12, rtol=0):
+        raise ValueError("step")
+    with np.load(path, allow_pickle=False) as z:
+        d = dict(z)
+    validate(d, dt)
+    names = list(d["body_names"])
+    soft = "shell" not in names
+    if soft and not np.allclose(
+        d["nodes"], d["xpos"][:, [names.index(f"v{i}") for i in range(d["nodes"].shape[1])]], rtol=0, atol=1e-9
+    ):
+        raise ValueError("node mismatch")
+    common = [names.index(k) for k in sorted(names) if k not in ("shell", "world") and not k.startswith("v")]
+    layout = np.concatenate(
+        [d["nodes"][0].ravel(), d["xpos"][0, common].ravel(), rotation(d["xquat"][0, common]).ravel()]
+    )
+    key = hashlib.sha256(np.rint(layout * 1e8).astype("<i8").tobytes()).hexdigest()
+    result = dict(substeps=sub, soft=soft, layout=key, motion_error=check_motion(d, tree, dt), **stability(d, tree, dt))
+    if soft != (result["rms_from_release_mm"] > 1e-6):
+        raise ValueError("invalid deformation control")
+    c = d["contacts"]
+    worst = c[c[:, 5].argmin()]
+    result.update(depth_mm=-1000 * worst[5], worst_ms=worst[0] / sub, depth_ok=bool(worst[5] >= -0.001))
+    if "ram" in names:
+        limit = float(tree.find("./actuator/position").get("forcerange").split()[1])
+        result.update(limit=limit, **load_test(d, sub, limit, tree))
+    else:
+        rows = feed(d, tree, dt, True)
+        result.update(
+            items=rows,
+            environment_contacts=[
+                row for row in contacts(d) if set([row["a"], row["b"]]) & {"floor", "rail_l", "rail_r"}
+            ],
+            edge_ok=all(x["over_frames"] == 0 for x in rows),
+            arrival_ok=all(
+                x["entry_ms"] is not None and x["read_ms"] is not None and x["entry_ms"] < x["read_ms"] for x in rows
+            ),
+        )
+    return result
+
+
+def attempts(events):
+    plans = {}
+    terminal = {}
+    started = set()
+    for row in events:
+        stem = row["stem"]
+        if row["status"] == "audit" and stem in terminal:
+            continue
+        if not stem or stem != Path(stem).name or stem in terminal:
+            raise ValueError("duplicate or unsafe attempt")
+        if row["status"] == "planned":
+            if stem in plans or started:
+                raise ValueError("duplicate plan")
+            plans[stem] = row
+        elif row["status"] == "started":
+            if stem not in plans or stem in started:
+                raise ValueError("missing or duplicate start")
+            started.add(stem)
+        elif row["status"] == "done":
+            if stem not in started:
+                raise ValueError("missing plan")
+            terminal[stem] = row
+        elif row.get("error"):
+            terminal[stem] = row
+        else:
+            raise ValueError("unknown status")
+    return plans, terminal
+
+
+def diversity(runs):
+    unique = {}
+    for run in runs:
+        if "items" in run and run["substeps"] == 1 and run["arrival_ok"]:
+            unique.setdefault(run["layout"], {x["item"]: x for x in run["items"]})
+    result = {"layouts": len(unique)}
+    for phase in ("entry", "read"):
+        rows = list(unique.values())
+        key = phase + "_blocked"
+        orders = []
+        for row in rows:
+            names = sorted(
+                set(row) - {"letter"}, key=lambda k: -row[k]["entry_x"] if phase == "entry" else row[k]["read_ms"]
+            )
+            orders.append(names)
+        spans = {}
+        for name in sorted(rows[0] if rows else []):
+            y = [r[name][phase + "_y"] for r in rows]
+            a = np.array([r[name][phase + "_yaw"] for r in rows])
+            spans[name] = [float(np.ptp(y)), float(np.max(abs((a - a[:, None] + 90) % 180 - 90)))]
+        result[phase] = dict(
+            orders=orders,
+            changed=len({tuple(x) for x in orders}) >= 2,
+            both_views={r["letter"][key] for r in rows} == {True, False},
+            span_mm_deg=spans,
+            varied=bool(spans) and all(min(s) > 1 for s in spans.values()),
+        )
+    return result
+
+
+def comparisons(runs):
+    results = {}
+    for step in (1000, 500, 250):
+        soft, rigid = [runs.get(f"press_{kind}_{step}us") for kind in ("soft", "rigid")]
+        if soft and rigid:
+            a, b = [r["hold"]["normal_N"] for r in (soft, rigid)]
+            results[f"load_{step}us"] = dict(
+                same=soft["layout"] == rigid["layout"], gap_N=abs(a - b), aligned=bool(matched(a, b))
+            )
+    for case in ("press_soft", "press_rigid", "42_soft"):
+        a, b = [runs.get(f"{case}_{step}us") for step in (500, 250)]
+        if a and b:
+            gap = abs(a["depth_mm"] - b["depth_mm"])
+            row = dict(same=a["layout"] == b["layout"], gap_mm=gap, depth_ok=bool(gap <= 0.2))
+            if "hold" in a:
+                drop = abs(a["hold"]["drop_mm"] - b["hold"]["drop_mm"])
+                row.update(drop_gap_mm=drop, drop_ok=bool(drop <= 1))
+            results[case] = row
+    return results
+
+
+def audit_folder(root, mode):
+    pilot = mode == "pilot"
+    hashes = {}
+    runs = {}
+    if pilot:
+        expected = {"press_soft", "42_soft", "47_soft"}
+        plans = terminal = {}
+    else:
+        ledger = root / "ledger.jsonl"
+        hashes[ledger.name] = digest(ledger)
+        rules, *events = map(json.loads, ledger.read_text().splitlines())
+        if rules["status"] != "rules" or [
+            rules[k] for k in ("depth_mm", "overhang_mm", "hold_n", "tolerance_n", "depth_delta_mm", "roof_delta_mm")
+        ] != [1, 0, 6, 0.1, 0.2, 1]:
+            raise ValueError("rule drift")
+        schedule = {
+            f"{kind}_{step}us" for kind in ("press_soft", "press_rigid", "42_soft") for step in (1000, 500, 250)
+        }
+        schedule.update(f"{seed}_soft_1000us" for seed in (47, 101, 102))
+        if mode in ("balance", "flat"):
+            schedule = {s for s in schedule if s.startswith("press")}
+        if mode in ("floor", "rails", "rails_inside"):
+            schedule = {"47_soft_1000us", "101_soft_1000us"}
+        plans, terminal = attempts(events)
+        if plans.keys() | terminal.keys() != schedule:
+            raise ValueError("missing or extra attempt")
+        expected = {s for s, r in terminal.items() if r["status"] == "done"}
+    if {p.stem for p in root.glob("*.npz")} != expected:
+        raise ValueError("package inventory mismatch")
+    for stem in sorted(plans.keys() - expected):
+        path = root / f"{stem}.xml"
+        hashes[path.name] = digest(path)
+        if hashes[path.name] != plans[stem]["xml_sha256"]:
+            raise ValueError("failed plan XML mismatch")
+    for stem in sorted(expected):
+        for ext in ("xml", "npz"):
+            path = root / f"{stem}.{ext}"
+            hashes[path.name] = digest(path)
+            if not pilot and hashes[path.name] != (plans if ext == "xml" else terminal)[stem][ext + "_sha256"]:
+                raise ValueError(f"hash mismatch {path.name}")
+        run = runs[stem] = inspect_run(root / f"{stem}.npz")
+        if not pilot:
+            plan = plans[stem]
+            if (
+                run["soft"] != ("_soft_" in stem)
+                or not stem.endswith(f"_{1000 // run['substeps']}us")
+                or run.get("limit", 6) != 6
+            ):
+                raise ValueError("configuration drift")
+            if run["substeps"] != plan["substeps"] or any(x["belt"] != plan["speed"] for x in run.get("items", [])):
+                raise ValueError("plan drift")
+            run["rejected_y"] = sum(max(0, len(r.get("trials", [])) - 1) for r in plan["rows"])
+    return dict(
+        comparisons=comparisons(runs),
+        hashes=hashes,
+        runs=runs,
+        diversity=diversity(runs.values()),
+        incomplete=sorted(plans.keys() - terminal.keys()),
+        failures=[r for r in terminal.values() if r["status"] != "done"],
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--audit", choices=["pilot", "formal", "balance", "flat", "floor", "rails", "rails_inside"])
+    args = parser.parse_args()
+    if not args.audit:
+        legacy(args)
+        return
+    report = audit_folder(args.root, args.audit)
+    args.output.mkdir(parents=True, exist_ok=True)
+    (args.output / f"{args.audit}.json").write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
 
 
 if __name__ == "__main__":
