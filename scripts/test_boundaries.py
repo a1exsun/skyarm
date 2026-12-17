@@ -16,6 +16,9 @@ class CellSources(unittest.TestCase):
             ("cockpit/nero_live.py", 'watch["samples"] < 16', 'watch["samples"] < 1'),
             ("cockpit/nero_live.py", 'self.phase = "review_only"', 'self.phase = "ready"'),
             ("cockpit/nero_live.py", "if self.motion is not None:", "if False:"),
+            ("cockpit/nero.js", "o.frame < latestFrame", "false"),
+            ("cockpit/nero.js", "bytes.length !== size", "false"),
+            ("cockpit/nero.js", '["rgb", "depth"]', '["rgb"]'),
             ("cockpit/native/Offscreen.swift", "view.window == nil", "true"),
             ("cockpit/native/Host.swift", "event.window === self", "true"),
             (
