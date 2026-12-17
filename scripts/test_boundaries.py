@@ -38,6 +38,13 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("cockpit/native/v4/HostV4.swift", "!admitted && prohibited && !active && !hasStation", "true"),
+            ("cockpit/native/v4/HostV4.swift", "event.window === self", "true"),
+            (
+                "cockpit/native/v4/Backdrop.swift",
+                'appendingPathComponent("Host-v4")',
+                'appendingPathComponent("Host-v3")',
+            ),
             ("cockpit/j02_gateway.py", "continuous is not True", "False"),
             ("cockpit/j02_gateway.py", "self.index_step != self.step", "False"),
             ("cockpit/j02_gateway.py", "self.step != self.next_capture + 3000", "False"),

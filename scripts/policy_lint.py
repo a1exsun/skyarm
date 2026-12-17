@@ -171,6 +171,8 @@ OPERATOR = "sim/nero_operator.py"
 OPERATOR_TEST = "sim/test_nero_operator.py"
 J02_STATION = "runner/j02_station.py"
 J02_STATION_TEST = "runner/test_j02_station.py"
+V4 = "runner/nero_v4.py"
+V4_TEST = "runner/test_nero_v4.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -349,6 +351,8 @@ ROLES = [
     (OPERATOR_TEST, "audit"),
     (J02_STATION, "plant"),
     (J02_STATION_TEST, "audit"),
+    (V4, "audit"),
+    (V4_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -601,6 +605,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    V4_TEST: {"unittest", "runner"},
+    V4: {"ast", "sys", "pathlib", "runner"},
     J02_STATION_TEST: {"unittest", "runner"},
     J02_STATION: {"threading", "time", "json", "cockpit", "sim"},
     OPERATOR_TEST: {"unittest", "numpy", "sim", "cockpit"},
@@ -757,6 +763,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    V4_TEST: {V4},
+    V4: {FOREGROUND, SUPERVISOR},
     J02_STATION_TEST: {J02_STATION},
     J02_STATION: {J02, OPERATOR},
     OPERATOR_TEST: {OPERATOR, J02},
@@ -2841,6 +2849,27 @@ def check_source(path, src):
                     v.hit(node, "B1", "no station handles in the pick planner")
                 if isinstance(node, ast.Constant) and node.value in {"name", "seed", "kind", "layout", "case", "mass"}:
                     v.hit(node, "B1", "no private case information in pick decisions")
+        if path in {V4, V4_TEST}:
+            for op in ast.walk(tree):
+                if isinstance(op, ast.Attribute) and op.attr in {
+                    "Popen",
+                    "launch",
+                    "start",
+                    "run",
+                    "drive",
+                    "system",
+                    "Local",
+                    "start_host",
+                    "start_background",
+                    "write_bytes",
+                    "write_text",
+                    "unlink",
+                    "open",
+                    "seal",
+                    "send",
+                    "main",
+                }:
+                    v.hit(op, "D2", "V4 assembly is read-only")
         if path == FOREGROUND:
             calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and _attr(n.func) == "Popen"]
             starts = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "start_background"]
