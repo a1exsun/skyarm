@@ -1,6 +1,6 @@
 # 工程检查
 
-`scripts/check.sh` 是门禁，不需要 git hook，不改全局配置，也不执行 `research/clones` 下的任何代码。工具都钉版本；工具缓存、MVP 虚拟环境和临时文件只放在项目根目录内（`.venv/`、`.cache/`，均被 git 忽略）。它要 bash。
+`scripts/check.sh` 是门禁，不需要 git hook，不改全局配置，也不执行 `research/clones` 下的任何代码。工具都钉版本；工具缓存、MVP 虚拟环境和临时文件只放在项目根目录内（默认 `.cache/`，被 git 忽略）。它要 bash。
 
 两个入口分开：
 
@@ -27,7 +27,7 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 | `text` | 根目录 `.gitattributes` 为 `* -text`：不做换行转换，`core.autocrlf` 改写不了哈希证据。每个文本文件必须是 LF，出现 CR 即失败 |
 | `policy` | `scripts/policy_lint.py`，见下文；先跑它的反例单测 |
 | `html` | `results/` 下历史证据按 `scripts/evidence.sha256` 校验，不得覆盖；`results/index.html` 的完整性和它与 `results/metrics.json` 的一致性 |
-| `mvp` | 旧 MVP 单测；`demo.py` 运行两次，字节一致，`trace.json` 等于 README 记录的哈希；生成页和 `benchmark.replay` 页过完整性检查和 html-validate |
+| `mvp` | 在两个临时 Python 3.12 环境串行执行相同 MVP 单测，只切换 zxing-cpp 2.3.0 和 3.2.2，保留根锁和 sim 环境。每版 `demo.py` 运行两次，字节一致，`trace.json` 等于 README 记录的哈希；生成页和 `benchmark.replay` 页过完整性检查和 html-validate |
 | `research` | 克隆清单检查器的单测；克隆存在时只用 git 读取元数据 |
 | `commits` | commitlint（Conventional Commits），默认从 MVP 末端 `55b6d55` 之后开始 |
 | `negatives` | 每个外部工具都必须拒绝一个已知坏样本，CRLF 检查也一样 |
@@ -160,13 +160,13 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 ## 初版验收逐项对照（2026-12-17）
 
-沿用[验收表](architecture/acceptance.md)和 [ADR 0001](architecture/0001-parcel-cell.md)，此处的 B、D 编号与上文策略规则分开。下列入口用于排期，历史数据按各模块报告摘录，不改原表结果。仅 A1 在本轮直接导入核对。以下简写「实验」指 [sim/experiments.py](../sim/experiments.py) 的场景，数值见 [sim 记录](../sim/README.md)。
+沿用[验收表](architecture/acceptance.md)和 [ADR 0001](architecture/0001-parcel-cell.md)，此处的 B、D 编号与上文策略规则分开。下列入口用于排期，历史数据按各模块报告摘录，不改原表结果。本轮直接核对 A1 与 A3。以下简写「实验」指 [sim/experiments.py](../sim/experiments.py) 的场景，数值见 [sim 记录](../sim/README.md)。
 
 | 项 | 入口 | 证据与缺口 |
 |---|---|---|
 | A1 | sim/.venv 中导入 mujoco、mink、zxingcpp 并查包版本 | Python 3.12.11，分别为 4.1.0、1.4.0、3.2.2 |
 | A2 | sim/check_reach.py、ik.py | 17/17 固定目标。缺 1000 随机可达姿态与独立正解的 1 mm、0.5° 复核 |
-| A3 | scripts/check.sh mvp | 根 requirements 仍锁 2.3.0。缺 3.2.2 同套测试与 trace 哈希对照 |
+| A3 | scripts/check.sh mvp | 2.3.0 和 3.2.2 各 7 项通过，两版 trace 逐字节相同，SHA-256 均为 `2fe6063b522e412b73d482e4cb143da9032144385c5f23f28c70faeb7fec26ea` |
 | A4 | 实验 perf、cockpit/station.py | 60 s 无节拍器探针。缺记录负载后含浏览器、网页、渲染的连续 600 s 守卫与实时比 |
 | A5 | telemetry/replay.py | [整机 30000 步](../telemetry/REPORT.md)一致，但 9211026 段 06 第 15517 步分歧，需定位复验 |
 | A6 | telemetry/reader.py、bench.py | 同报告无缺步，皮带累积误差 ≤1e−9 m，队列深度峰值 1。长线全负载待核 |

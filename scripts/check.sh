@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local gate, runnable on its own: no git hook, no global config, nothing under research/clones executed.
-# Pinned tools, their caches, the MVP venv and every temp file stay inside the project root (.venv, .cache/).
+# Pinned tools, their caches, the MVP venv and every temp file stay inside the project root (.cache/).
 # Runs in bash.
 #
 # Usage: scripts/check.sh [--rev REV] [static | full | SECTION...]
@@ -30,7 +30,7 @@ if [ "${1:-}" = --rev ]; then
   # A private index, so file lists and ignore rules see exactly the snapshot and not the outer working tree.
   git -C "$snap" init -q && git -C "$snap" add -A
   echo "snapshot $rev in $snap"
-  SKYARM_CACHE=$cache SKYARM_VENV=${SKYARM_VENV:-$PWD/.venv} SKYARM_REPO=$PWD SKYARM_REV=$rev \
+  SKYARM_CACHE=$cache SKYARM_REPO=$PWD SKYARM_REV=$rev \
     exec bash "$snap/scripts/check.sh" "$@"
 fi
 
@@ -41,8 +41,7 @@ SHELLCHECK=(uvx --from shellcheck-py==0.12.0.1 shellcheck)
 SHFMT=(uvx --from shfmt-py==4.3.0 shfmt -i 2 -ci)
 COMMITLINT=(npx --yes -p @commitlint/cli@21.3.0 -p @commitlint/config-conventional@21.3.0 commitlint)
 MAC_TRACE_SHA=2fe6063b522e412b73d482e4cb143da9032144385c5f23f28c70faeb7fec26ea # demo trace.json, README
-venv=${SKYARM_VENV:-$PWD/.venv}
-if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi # Windows has only python
+if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
 UNTESTED=$TMPDIR/untested.$$
 : >"$UNTESTED"
 trap 'rm -f "$UNTESTED"' EXIT
@@ -131,21 +130,33 @@ html() {
 }
 
 mvp() {
-  local vp i run=$TMPDIR/mvp.$$
-  vp=$(vpy "$venv")
-  if [ ! -x "$vp" ]; then
-    uv venv -q "$venv" --python 3.12
-    vp=$(vpy "$venv")
-    uv pip install -q --python "$vp" -r requirements.txt
-  fi
-  "$vp" -I -m unittest -q
+  local run version
+  run=$(mktemp -d "$TMPDIR/mvp.XXXXXXXX")
+  grep -Fxq 'zxing-cpp==2.3.0' requirements.txt
+  for version in 2.3.0 3.2.2; do
+    echo "MVP zxing-cpp $version in $run/$version"
+    mvp_version "$run/$version" "$version"
+  done
+  cmp "$run/2.3.0/1/out/baseline/trace.json" "$run/3.2.2/1/out/baseline/trace.json"
   rm -rf "$run"
+}
+
+mvp_version() {
+  local run=$1 version=$2 vp i
+  uv venv -q "$run/env" --python 3.12
+  vp=$(vpy "$run/env")
+  sed "s/^zxing-cpp==2[.]3[.]0$/zxing-cpp==$version/" requirements.txt >"$run/requirements.txt"
+  uv pip install -q --only-binary :all: --python "$vp" -r "$run/requirements.txt"
+  "$vp" -I -c 'import importlib.metadata as m, sys, zxingcpp
+if m.version("zxing-cpp") != sys.argv[1]: raise SystemExit("wrong zxing-cpp version")' "$version"
+  "$vp" -I -m unittest -q
   for i in 1 2; do
     mkdir -p "$run/$i"
     (cd "$run/$i" && "$vp" -s -E "$OLDPWD/demo.py" >/dev/null)
   done
   cmp "$run/1/out/baseline/index.html" "$run/2/out/baseline/index.html"
   cmp "$run/1/out/baseline/trace.json" "$run/2/out/baseline/trace.json"
+  shasum -a 256 "$run/1/out/baseline/trace.json"
   local pin=${SKYARM_TRACE_SHA:-}
   if [ -z "$pin" ] && [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then pin=$MAC_TRACE_SHA; fi
   if [ -n "$pin" ]; then
@@ -159,7 +170,6 @@ d, r = benchmark.evaluate(vision.baseline)
 open(sys.argv[1], "w").write(benchmark.replay(d, {"baseline": r, "qwen": r}))' "$run/replay.html" >/dev/null
   "$PY" -I scripts/check_html.py "$run/replay.html"
   "${HTMLVALIDATE[@]}" "$run/1/out/baseline/index.html" "$run/replay.html"
-  rm -rf "$run"
 }
 
 # Every module's own suite, in the sim environment, from the repo root so both flat and package imports resolve.
