@@ -144,6 +144,11 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_feed_strip.py": "2bc4fc9e6e41ee97e0306d1236073dd4cdcd353078f44953b3a509402734d327",
+    "sim/feed_strip_score.py": "7d15da5a4b29f49b32931cd8975cf40633a9ac65d28554b5422a571669f3d6b7",
+    "sim/feed_strip_run.py": "3a90f60bea49951f8eee2a79dfbaba07346d3e52b01dccf715acb4e3b90b0038",
+    "sim/feed_strip_trial.py": "98a257109c349f11cb1a228fb3f279275a95983d02ad6f77dd6286a3c08df19e",
+    "sim/feed_strip.py": "9e0f20746a50bd6e23aa1888d5ae192d4cb9de074c4c66a755a1a6abc380783a",
     "runner/test_nero_v4_observe.py": "5a6fae5745f997e749bfe6c24a401fa20d92ca6c0c1f74e3b64604b6626aa0f9",
     "runner/nero_v4_cell.py": "bc6c109d2411b2701937a6c9c857e1bf3e52adda06f20bd51aaeb995c7817cee",
     "runner/nero_v4_observe.py": "ba2d2c15e3d84b3c9a13c32117d1c63db4f0a08acb681427280e2464340b2f3f",
@@ -345,6 +350,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/FEED_STRIP.md": (2820, "c467813b8ef8e4e6c9410b82bb4a85ce7b2e9f3750c45e129ad9e82a2080aec3"),
     "sim/NERO_WAIT.md": (2664, "7d72e6bd9a350e40f2a7a8e1e3e120db73fd5cbc3c382d3e15e3230cf40fbf82"),
     "sim/NERO_HANDOVER_H05.md": (2125, "fc36c4074cf4c9223ed2c43778fa30f112091c41baf1f0816c5928c81fa80a96"),
     "sim/FEED_PAIR.md": (5791, "d25e5656a710d82d90591c5216368351e753612d5a9af924f56364dd89a016ce"),

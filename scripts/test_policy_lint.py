@@ -295,6 +295,14 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_strip_trace_only(self):
+        for name in ("qpos", "qvel", "sensordata"):
+            self.assertTrue(rules(pl.STRIP, f"return_value = data.{name}"))
+            self.assertTrue(rules(pl.STRIP_RUN, f"def record():\n    decide(data.{name})"))
+        for code in ("decide(final_qpos=data.qpos)", "home = data.ctrl", "data.ctrl[:] = chosen", "station.belt(1)"):
+            self.assertTrue(rules(pl.STRIP_RUN, "def record():\n    " + code))
+        self.assertFalse(rules(pl.STRIP_RUN, "def record():\n    arrays.update(final_qpos=data.qpos)"))
+
     def test_strip_rigid_ids(self):
         field = "isolated.body_" + pl.B2_WORD.pattern + "id[ids]"
         read = f"def compare():\n    return list(map(int, ids)), {field}.tolist()"

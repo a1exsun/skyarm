@@ -184,6 +184,8 @@ STRIP_BUILD = "sim/feed_strip_trial.py"
 OBSERVE = "runner/nero_v4_observe.py"
 OBS_CELL = "runner/nero_v4_cell.py"
 OBS_TEST = "runner/test_nero_v4_observe.py"
+STRIP_RUN = "sim/feed_strip_run.py"
+STRIP_SCORE = "sim/feed_strip_score.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -375,6 +377,8 @@ ROLES = [
     (OBSERVE, "audit"),
     (OBS_CELL, "plant"),
     (OBS_TEST, "audit"),
+    (STRIP_RUN, "plant"),
+    (STRIP_SCORE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -565,6 +569,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    STRIP_RUN: {"json", "io", "pathlib", "hashlib", "numpy", "mujoco", "sim"},
     STRIP_BUILD: {"numpy", "mujoco", "sim"},
     H05_RUN: {"numpy", "mujoco", "json", "io", "hashlib", "pathlib", "sim"},
     WAIT_RUN: {"json", "time", "pathlib", "numpy", "sim"},
@@ -630,6 +635,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    STRIP_SCORE: {"json", "hashlib", "numpy", "pathlib", "sim"},
     OBS_TEST: {"unittest", "runner"},
     OBS_CELL: {"argparse", "io", "json", "os", "sys", "pathlib", "numpy", "runner"},
     OBSERVE: {"ast", "json", "os", "secrets", "signal", "stat", "subprocess", "sys", "pathlib", "runner"},
@@ -796,6 +802,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    STRIP_SCORE: {STRIP},
+    STRIP_RUN: {STRIP_BUILD, STRIP, ARRIVAL, JOIN_RUN, JOIN_PLAN},
     OBS_TEST: {OBSERVE, OBS_CELL, FOREGROUND_TEST},
     OBS_CELL: {SESSION, INTERACTIVE},
     OBSERVE: {V4, FOREGROUND, SUPERVISOR},
@@ -2512,6 +2520,63 @@ def arm_checks(v, tree):
                         ("build", "model.flg_surfacevel = 1"),
                     }:
                         v.hit(op, "B4", "paired transport only accepts the reviewed belt and rack controls")
+        if v.path == STRIP_RUN:
+            allowed = set()
+            final = {
+                k
+                for call in ast.walk(fn)
+                if isinstance(call, ast.Call) and ast.unparse(call.func) == "arrays.update"
+                for k in call.keywords
+            }
+            for op in ast.walk(fn):
+                if fn.name == "record" and (
+                    op in final
+                    and ast.unparse(op)
+                    in {"final_qpos=data.qpos", "final_qvel=data.qvel", "final_qacc_warmstart=data.qacc_warmstart"}
+                    or isinstance(op, ast.Expr)
+                    and ast.unparse(op)
+                    in {
+                        "log['sensordata'].append(data.sensordata.copy())",
+                        "log[key].append(getattr(data, key).copy())",
+                    }
+                ):
+                    allowed.update(ast.walk(op))
+            for op in ast.walk(fn):
+                if op in allowed:
+                    continue
+                if isinstance(op, ast.Attribute) and op.attr in TRUTH | {
+                    "sensordata",
+                    "qpos",
+                    "qvel",
+                    "qacc_warmstart",
+                }:
+                    v.hit(op, "B1", "touch matrix state is evidence only")
+                if isinstance(op, ast.Call) and ast.unparse(op.func) == "getattr":
+                    v.hit(op, "B1", "only the fixed trace loop can extract state")
+                if (
+                    isinstance(op, ast.Attribute)
+                    and op.attr
+                    in {"belt", "command", "trigger", "step", "mj_step", "geom_surfacevel", "flg_surfacevel"}
+                    and (fn.name != "record" or ast.unparse(op) != "station.step")
+                ):
+                    v.hit(op, "B2", "fixed touch matrix never drives belts")
+                targets = (
+                    op.targets
+                    if isinstance(op, ast.Assign)
+                    else [op.target]
+                    if isinstance(op, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr))
+                    else []
+                )
+                if any(
+                    (isinstance(a, ast.Attribute) and a.attr == "ctrl") or (isinstance(a, ast.Name) and a.id == "home")
+                    for t in targets
+                    for a in ast.walk(t)
+                ):
+                    if fn.name != "record" or ast.unparse(op) not in {
+                        "home = np.r_[planner.home(planner.press.Arm()), 0.0]",
+                        "data.ctrl[:] = home",
+                    }:
+                        v.hit(op, "B4", "only fixed home compensation")
         if v.path == STRIP_BUILD:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Attribute) and (
@@ -2819,7 +2884,16 @@ def check_source(path, src):
     v = Visitor(path, tree)
     v.visit(tree)
     if path in CELL_LIBS:
-        if path in {FACE_AUDIT, FACE_CASE, STATIC_CASE, H_ANALYSIS, H_ANALYSIS_TEST, DOCK_SCORE, PAIR_SCORE}:
+        if path in {
+            FACE_AUDIT,
+            FACE_CASE,
+            STATIC_CASE,
+            H_ANALYSIS,
+            H_ANALYSIS_TEST,
+            DOCK_SCORE,
+            PAIR_SCORE,
+            STRIP_SCORE,
+        }:
             for item in ast.walk(tree):
                 if isinstance(item, ast.Attribute) and item.attr in {
                     "save",
