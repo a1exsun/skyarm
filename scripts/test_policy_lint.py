@@ -216,6 +216,11 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_garment_position_only(self):
+        for expr in ("m.mj_step(model, data)", "station.step()", "data.ctrl[:] = speed"):
+            self.assertTrue(rules(pl.ROLL_QUERY, "def position(model):\n    " + expr))
+        self.assertTrue(rules(pl.ROLL_QUERY, "def local():\n    m.mj_fwdPosition(model, data)"))
+
     def test_round_public_and_offset(self):
         for line in (
             "receiver = model.geom('receive_B').id",

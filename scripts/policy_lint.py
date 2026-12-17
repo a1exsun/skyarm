@@ -246,6 +246,8 @@ ROUND_AUDIT = "sim/nero_round_audit.py"
 OUTLINE = "perception/paper_outline.py"
 OFFSET_MOUNT = "perception/paper_offset.py"
 OUTLINE_TEST = "perception/test_paper_outline.py"
+ROLL_QUERY = "sim/nero_soft_grip_roll.py"
+ROLL_TEST = "sim/test_nero_soft_grip_roll.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -500,6 +502,8 @@ ROLES = [
     (OUTLINE, "policy"),
     (OFFSET_MOUNT, "plant"),
     (OUTLINE_TEST, "audit"),
+    (ROLL_QUERY, "audit"),
+    (ROLL_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -692,6 +696,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    ROLL_QUERY: {"numpy", "mujoco", "xml", "sim"},
     OFFSET_MOUNT: {"numpy", "perception", "sim"},
     ROUND_RUN: {"json", "pathlib", "xml", "numpy", "perception", "sim"},
     SLOPE_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
@@ -772,6 +777,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    ROLL_TEST: {"numpy", "unittest", "sim"},
     OUTLINE_TEST: {"unittest", "numpy", "perception"},
     OUTLINE: {"math", "numpy", "perception"},
     ROUND_AUDIT: {"hashlib", "json", "pathlib", "numpy"},
@@ -985,6 +991,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    ROLL_TEST: {ROLL_QUERY},
+    ROLL_QUERY: {ARM},
     OUTLINE_TEST: {OUTLINE, OFFSET_MOUNT},
     OFFSET_MOUNT: {P02_MOUNT, COVERAGE, RACK, TRIAL},
     OUTLINE: {POSE, COVERAGE},
@@ -3214,6 +3222,25 @@ def arm_checks(v, tree):
                     or op.attr.startswith("mj_")
                 ):
                     v.hit(op, "B2", "touch zone comparison is compilation only")
+        if v.path == ROLL_QUERY:
+            allowed = set()
+            if fn.name == "position":
+                for op in ast.walk(fn):
+                    if isinstance(op, (ast.Expr, ast.Assign)) and ast.unparse(op) in {
+                        "m.mj_fwdPosition(model, data)",
+                        "data = m.MjData(model)",
+                    }:
+                        allowed.update(ast.walk(op))
+            for op in ast.walk(fn):
+                if (
+                    isinstance(op, ast.Attribute)
+                    and op not in allowed
+                    and (
+                        op.attr.startswith("mj_")
+                        or op.attr in {"MjData", "Renderer", "step", "ctrl", "trigger", "run", "geom_surfacevel"}
+                    )
+                ):
+                    v.hit(op, "B2", "static garment position probe only")
         if v.path == STATIC_QUERY:
             for item in ast.walk(fn):
                 if (
