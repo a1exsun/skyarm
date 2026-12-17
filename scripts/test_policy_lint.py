@@ -216,6 +216,14 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_h08_no_plant(self):
+        for src in (
+            "data.ctrl[:] = command",
+            "from sim import nero_handover_h07_run",
+            "np.load('trace',allow_pickle=False)",
+        ):
+            self.assertTrue(rules(pl.H08, src), src)
+
     def test_latched_ranges_only(self):
         for src in (
             "load = data.sensordata",

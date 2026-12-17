@@ -252,6 +252,8 @@ BINDING = "telemetry/three_binding.py"
 BINDING_TEST = "telemetry/test_three_binding.py"
 PARALLAX = "sim/feed_parallax.py"
 PARALLAX_TEST = "sim/test_feed_parallax.py"
+H08 = "sim/nero_handover_h08.py"
+H08_TEST = "sim/test_nero_handover_h08.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -512,6 +514,8 @@ ROLES = [
     (BINDING_TEST, "audit"),
     (PARALLAX, "policy"),
     (PARALLAX_TEST, "audit"),
+    (H08, "audit"),
+    (H08_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -785,6 +789,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    H08_TEST: {"numpy", "unittest", "sim"},
+    H08: {"numpy"},
     PARALLAX_TEST: {"numpy", "unittest", "sim"},
     PARALLAX: {"numpy", "math"},
     BINDING_TEST: {"unittest", "numpy", "three_binding"},
@@ -1003,6 +1009,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H08_TEST: {H08},
+    H08: set(),
     PARALLAX_TEST: {PARALLAX},
     PARALLAX: set(),
     BINDING_TEST: {BINDING},
@@ -3571,6 +3579,8 @@ def check_source(path, src):
         H07_CASE,
         PARALLAX,
         PARALLAX_TEST,
+        H08,
+        H08_TEST,
         THREE_VERIFY_TEST,
         BINDING,
         BINDING_TEST,
@@ -4045,6 +4055,8 @@ def check_source(path, src):
                 ROUND_MOTION_TEST,
                 PARALLAX,
                 PARALLAX_TEST,
+                H08,
+                H08_TEST,
                 COVERAGE,
                 JOIN_PLAN,
                 PRINT_PLAN,
