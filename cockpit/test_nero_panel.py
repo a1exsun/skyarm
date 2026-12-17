@@ -180,6 +180,79 @@ class Review(unittest.TestCase):
         with self.assertRaises(ValueError):
             panel.exposure(dict(self.frame, camera="other"))
 
+    def click(self, **changes):
+        return (
+            dict(
+                seq=1,
+                target="rgb",
+                client=[330, 220],
+                rect=[10, 20, 640, 400],
+                viewport=[1280, 800],
+                visual=[0, 0, 1280, 800, 1],
+                scroll=[0, 50],
+                dpr=2,
+                at_ms=120.25,
+                visible_frame=1,
+            )
+            | changes
+        )
+
+    def test_geometry_does_not_snap(self):
+        self.publish()
+        cmd = self.cmd()
+        self.assertTrue(panel.click_matches(cmd, self.click()))
+        self.assertTrue(panel.click_matches(self.cmd(point=[0, 0]), self.click(target="depth", client=[10, 20])))
+        for changes in (
+            dict(target="stop"),
+            dict(client=[650, 220]),
+            dict(client=[330, 420]),
+            dict(client=[331, 220]),
+            dict(rect=[10, 20, 0, 400]),
+            dict(visual=[1, 0, 1280, 800, 1]),
+            dict(visual=[0, 0, 1280, 800, 2]),
+            dict(visible_frame=2),
+            dict(viewport=[330, 800], visual=[0, 0, 330, 800, 1]),
+        ):
+            self.assertFalse(panel.click_matches(cmd, self.click(**changes)))
+        for changes in (
+            dict(seq=True),
+            dict(at_ms=-1),
+            dict(target="other"),
+            dict(dpr=float("nan")),
+            dict(scroll=[0, float("inf")]),
+            dict(extra=0),
+            dict(client=[True, 220]),
+        ):
+            self.assertFalse(panel.valid_click(self.click(**changes)))
+        for target, action in (
+            ("confirm", "confirm"),
+            ("clear", "clear"),
+            ("refresh", "refresh"),
+            ("pick", "pick_place"),
+            ("stop", "estop"),
+        ):
+            cmd = self.cmd(action, point=[20, 30] if target == "pick" else None)
+            self.assertTrue(panel.click_matches(cmd, self.click(target=target)))
+
+    def test_poll_diagnostics(self):
+        first = dict(seq=1, planned_ms=0, start_ms=1, visible=True, previous=None)
+        prev = dict(seq=1, returned_ms=2, drawn_ms=6, end_ms=7, stage="ok")
+        second = dict(first, seq=2, planned_ms=501, start_ms=1800, previous=prev)
+        for row in (first, second, dict(second, previous=dict(prev, stage="depth-fetch", drawn_ms=None))):
+            self.assertEqual(panel.poll_sample(json.dumps(row)), row)
+        for row in (
+            dict(second, previous=None),
+            dict(first, visible=1),
+            dict(second, previous=dict(prev, stage="private")),
+            dict(second, previous=dict(prev, end_ms=5)),
+            dict(first, extra=1),
+            dict(first, planned_ms=2),
+        ):
+            self.assertIsNone(panel.poll_sample(json.dumps(row)))
+        for raw in (None, " " * 513, "{", '{"seq":1,"seq":2}'):
+            self.assertIsNone(panel.poll_sample(raw))
+        self.assertIsNone(self.p.beat)
+
     def test_archive_and_gateway(self):
         self.p.publish(self.packet, self.pred, trigger=1)
         with panel.gateway(self.p) as server:
@@ -231,6 +304,26 @@ class Review(unittest.TestCase):
                 request("/review", self.cmd(), 403, {"Origin": "null"})
                 self.assertEqual(json.loads(request("/review", self.cmd()))["reason"], "selection")
                 self.assertEqual(json.loads(request("/review", self.cmd("confirm")))["reason"], "completed")
+                seen = []
+
+                def mapped(obj, click):
+                    seen.append((obj, click))
+                    return self.p.command(obj)
+
+                self.assertIn(b'nero-mapping" content="0"', html.encode())
+                self.p.mapped_command = mapped
+                self.assertIn(b'nero-mapping" content="1"', request("/"))
+                cmd = self.cmd("clear")
+                click = self.click(target="clear")
+                request("/review", dict(cmd, click=click), 403, {"X-Nero-Session": "other"})
+                request("/review", dict(cmd, click=click, extra=1), 400)
+                self.assertFalse(seen)
+                result = json.loads(request("/review", dict(cmd, click=click)))
+                self.assertEqual(result["id"], cmd["id"])
+                self.assertEqual(seen, [(cmd, click)])
+                result = json.loads(request("/review", dict(cmd, click=self.click(extra=1))))
+                self.assertEqual(result["reason"], "debounced")
+                self.assertEqual(seen[-1], (cmd, None))
             finally:
                 server.shutdown()
                 worker.join()

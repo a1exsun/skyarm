@@ -162,8 +162,135 @@ def png(array):
     return out.getvalue()
 
 
+POLL_STAGES = {"ok", "state", "draw", "superseded"} | {
+    f"{name}-{stage}" for name in ("rgb", "depth") for stage in ("fetch", "headers", "bytes", "pixels")
+}
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("duplicate field")
+    return fields
+
+
+def poll_sample(value):
+    """Optional page-local timing. This never updates the station heartbeat."""
+    if type(value) is not str or len(value) > 512:
+        return None
+    try:
+        row = json.loads(value, object_pairs_hook=unique_fields)
+    except (ValueError, RecursionError):
+        return None
+    if (
+        type(row) is not dict
+        or set(row) != {"seq", "planned_ms", "start_ms", "visible", "previous"}
+        or type(row["visible"]) is not bool
+        or not all(type(row[k]) is int for k in ("seq", "planned_ms", "start_ms"))
+        or not 1 <= row["seq"] <= 100000
+        or not 0 <= row["planned_ms"] <= row["start_ms"] <= 86400000
+    ):
+        return None
+    prev = row["previous"]
+    if prev is None:
+        return row if row["seq"] == 1 else None
+    if (
+        type(prev) is not dict
+        or set(prev) != {"seq", "returned_ms", "drawn_ms", "end_ms", "stage"}
+        or type(prev["seq"]) is not int
+        or prev["seq"] != row["seq"] - 1
+        or prev["seq"] < 1
+        or type(prev["stage"]) is not str
+        or prev["stage"] not in POLL_STAGES
+        or type(prev["end_ms"]) is not int
+        or not 0 <= prev["end_ms"] <= row["start_ms"]
+    ):
+        return None
+    returned, drawn = prev["returned_ms"], prev["drawn_ms"]
+    if returned is None:
+        return row if drawn is None and prev["stage"] == "state" else None
+    if type(returned) is not int or not 0 <= returned <= prev["end_ms"]:
+        return None
+    if drawn is not None and (type(drawn) is not int or not returned <= drawn <= prev["end_ms"]):
+        return None
+    return row
+
+
+CLICK_ACTIONS = {
+    "rgb": "select",
+    "depth": "select",
+    "confirm": "confirm",
+    "clear": "clear",
+    "refresh": "refresh",
+    "pick": "pick_place",
+    "stop": "estop",
+}
+CLICK_VECTORS = dict(client=2, rect=4, viewport=2, visual=5, scroll=2)
+
+
+def valid_click(click):
+    """Bounded diagnostic data only. Never substitute it for command coordinates."""
+    if (
+        type(click) is not dict
+        or set(click) != set(CLICK_VECTORS) | {"seq", "target", "dpr", "at_ms", "visible_frame"}
+        or type(click["target"]) is not str
+        or click["target"] not in CLICK_ACTIONS
+        or type(click["seq"]) is not int
+        or not 1 <= click["seq"] <= 4096
+        or type(click["visible_frame"]) is not int
+        or not 0 <= click["visible_frame"] < 2**53
+        or type(click["at_ms"]) not in (int, float)
+        or not 0 <= click["at_ms"] <= 86400000
+        or type(click["dpr"]) not in (int, float)
+        or not 0 < click["dpr"] <= 32
+    ):
+        return False
+    for key, length in CLICK_VECTORS.items():
+        values = click[key]
+        if (
+            type(values) is not list
+            or len(values) != length
+            or not all(type(v) in (int, float) and -65536 <= v <= 65536 for v in values)
+        ):
+            return False
+    return True
+
+
+def click_matches(obj, click):
+    """Check page-local geometry only. Session, ordering and independent input are verified separately."""
+    if not valid_click(click) or type(obj) is not dict:
+        return False
+    target = click["target"]
+    x, y = click["client"]
+    left, top, w, h = click["rect"]
+    width, height = click["viewport"]
+    if (
+        type(obj.get("frame")) is not int
+        or obj["frame"] <= 0
+        or obj["frame"] != click["visible_frame"]
+        or obj.get("action") != CLICK_ACTIONS[target]
+        or click["visual"] != [0, 0, width, height, 1]
+        or not (0 <= x < width and 0 <= y < height and left <= x < left + w and top <= y < top + h)
+    ):
+        return False
+    point = obj.get("point")
+    if target not in ("rgb", "depth", "pick"):
+        return point is None
+    if not (
+        type(point) is list
+        and len(point) == 2
+        and all(type(n) is int for n in point)
+        and 0 <= point[0] < 1280
+        and 0 <= point[1] < 800
+    ):
+        return False
+    return target == "pick" or point == [math.floor((x - left) * 1280 / w), math.floor((y - top) * 800 / h)]
+
+
 class Panel:
     """One session per review, one immutable exposure per trigger. Times are local monotonic seconds."""
+
+    mapped_command = None
 
     def __init__(self, clock=time.monotonic):
         self.clock = clock
@@ -489,7 +616,10 @@ def gateway(panel):
                 file, mime = ASSETS[self.path]
                 return self.respond(
                     200,
-                    (HERE / file).read_bytes().replace(b"__SESSION__", panel.session.encode()),
+                    (HERE / file)
+                    .read_bytes()
+                    .replace(b"__SESSION__", panel.session.encode())
+                    .replace(b"__MAPPING__", b"1" if callable(panel.mapped_command) else b"0"),
                     mime + "; charset=utf-8",
                 )
             if self.path == "/state":
@@ -514,9 +644,14 @@ def gateway(panel):
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 1024 or self.headers.get("Content-Type") != "application/json":
                     return self.respond(400)
-                obj = json.loads(self.rfile.read(size))
+                obj = json.loads(self.rfile.read(size), object_pairs_hook=unique_fields)
             except (ValueError, RecursionError):
                 return self.respond(400)
+            if type(obj) is dict and "click" in obj and callable(panel.mapped_command):
+                if set(obj) != {"session", "frame", "id", "ack", "action", "point", "click"}:
+                    return self.respond(400)
+                click = obj.pop("click")
+                return self.respond(200, panel.mapped_command(obj, click if valid_click(click) else None))
             self.respond(200, panel.command(obj))
 
     return HTTPServer(("127.0.0.1", 0), Handler)
