@@ -140,3 +140,12 @@ class Audit(unittest.TestCase):
         self.assertAlmostEqual(result["moved_mm"], 300)
         a["q"][-1, 1] = 0.2
         self.assertEqual(audit.metrics(a, p, np.ones(3))["moved_mm"], 0)
+
+    def test_supervised(self):
+        audit.supervised(dict(mode="interact", fixture=0), 0)
+        for run in (dict(fixture=0), dict(mode="observe", fixture=0), dict(mode=None, fixture=0)):
+            with self.assertRaisesRegex(ValueError, "interaction mode"):
+                audit.supervised(run, 0)
+        for run in (dict(mode="interact"), dict(mode="interact", fixture=1), dict(mode="interact", fixture=False)):
+            with self.assertRaisesRegex(ValueError, "runner fixture"):
+                audit.supervised(run, 0)

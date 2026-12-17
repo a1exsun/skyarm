@@ -592,6 +592,11 @@ def optics(model, read, a, report, stock):
     return hashes
 
 
+def supervised(run, fixture):
+    need(run.get("mode") == "interact", "interaction mode")
+    need(type(run.get("fixture")) is int and run["fixture"] == fixture, "runner fixture")
+
+
 def project(folder, pins, model, home, fixture, key, manifest, originals):
     """Return (raw, physical) for separate nero_three.verify. No ledger or scoring here."""
     folder = Path(folder)
@@ -606,9 +611,9 @@ def project(folder, pins, model, home, fixture, key, manifest, originals):
         run["report_sha256"] == sha(raw["report.json"]) and run["steps"] == r["steps"] and r["fixture"] == fixture,
         "trial",
     )
+    supervised(run, fixture)
     need(
-        run.get("mode", "interact") == "interact"
-        and r["session"] == run["session"] == events[0]["session"]
+        r["session"] == run["session"] == events[0]["session"]
         and r["source"] == run["source"] == "unverified"
         and run["dt_ns"] == 2_000_000,
         "session",
