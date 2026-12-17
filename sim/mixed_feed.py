@@ -231,6 +231,10 @@ def record(m, d, steps, speed, *, timing=None, bare=False, witness=False):
             trace["flex_elem"] = m.flex_elem.copy().reshape(-1, 3)
             trace["flex_elemadr"] = m.flex_elemadr.copy()
             trace["flex_vertadr"] = m.flex_vertadr.copy()
+            trace["flex_elemdataadr"] = m.flex_elemdataadr.copy()
+            trace["flex_vertbodyid"] = m.flex_vertbodyid.copy()
+            trace["flex_radius"] = m.flex_radius.copy()
+            trace["flex_elemnum"] = m.flex_elemnum.copy()
             extras = {key: [] for key in ("index", "flex", "vert", "frame", "force")}
     step_ns = contact_ns = contact_count = 0
     if timing is not None:
@@ -1153,31 +1157,48 @@ def witness_check(z):
     idx = int(c[:, 5].argmin())
     frame = int(c[idx, 0])
     ids = z["contact_flex"][idx]
-    if np.any(ids < 0):
-        raise ValueError("peak is not a flex pair")
-    points = []
-    faces = []
-    for side, flex in enumerate(ids):
-        elem = int(c[idx, side + 3])
-        if elem < 0:
-            raise ValueError("peak requires face ids")
-        vertices = z["flex_elem"][z["flex_elemadr"][flex] + elem] + z["flex_vertadr"][flex]
-        faces.append(vertices.tolist())
-        points.append(z["nodes"][frame, vertices])
-    layers = z["flex_names"][ids].tolist()
-    return dict(
+    names = z["flex_names"]
+    nodes = z["nodes"][frame]
+    elements = z["flex_elem"].ravel()
+    bodies = z["flex_vertbodyid"]
+
+    def vertices(layer, elem):
+        offset = z["flex_elemdataadr"][layer] + 3 * elem
+        return elements[offset : offset + 3] + z["flex_vertadr"][layer]
+
+    outer = list(names).index("outer")
+    same_faces = [vertices(outer, k) for k in (126, 38)]
+    shared = set(bodies[same_faces[0]]) & set(bodies[same_faces[1]])
+    flex_pairs = (z["contact_flex"] >= 0).all(axis=1)
+    same_layer = z["contact_flex"][:, 0] == z["contact_flex"][:, 1]
+    vertex = (z["contact_vert"] >= 0).any(axis=1)
+    result = dict(
         worst_row=idx,
         frame=frame,
         raw_index=int(z["contact_index"][idx]),
-        layers=layers,
-        faces=faces,
-        plane_gaps_mm=[abs(float((c[idx, 7:] - p[0]) @ unit_normal(p))) * 1000 for p in points],
-        shared_vertices=sorted(set(faces[0]) & set(faces[1])),
+        layers=[str(names[i]) if i >= 0 else None for i in ids],
+        outer_candidate=[v.tolist() for v in same_faces],
+        shared_bodyids=sorted(int(i) for i in shared if i >= 0),
+        same_layer_rows=int(np.sum(flex_pairs & same_layer)),
+        vertex_rows=int(np.sum(flex_pairs & vertex)),
+        inter_layer_faces=int(np.sum(flex_pairs & ~same_layer & ~vertex)),
         n=z["contact_frame"][idx, 0].tolist(),
         force_local=z["contact_force"][idx].tolist(),
         vertex_ids=z["contact_vert"][idx].tolist(),
         max_force_error=abs(z["contact_force"][:, 0] - c[:, 6]).max(),
     )
+    if not flex_pairs[idx] or vertex[idx] or min(c[idx, 3:5]) < 0:
+        return result
+    faces = [vertices(layer, int(c[idx, side + 3])) for side, layer in enumerate(ids)]
+    points = [nodes[v] for v in faces]
+    result.update(
+        faces=[v.tolist() for v in faces],
+        bodyids=[bodies[v].tolist() for v in faces],
+        plane_gaps_mm=[abs(float((c[idx, 7:] - p[0]) @ unit_normal(p))) * 1000 for p in points],
+    )
+    if result["layers"] == ["outer", "inner"]:
+        result["actual_bound"] = face_bound(*points, c[idx, 7:])
+    return result
 
 
 def signature(data):
