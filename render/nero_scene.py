@@ -21,7 +21,7 @@ def mount(scene, name, data):
     return obj
 
 
-def conveyor(name, travel):
+def conveyor(name, travel, muted_q=False):
     n = sc.Nodes(name)
     offset = n.new("ShaderNodeVectorMath", operation="ADD")
     n.t.links.new(n.coord(), offset.inputs[0])
@@ -30,6 +30,8 @@ def conveyor(name, travel):
     dye = (0.041, 0.075, 0.104) if name == "feed_belt" else (0.048, 0.174, 0.156)
     if name.startswith("receive_") and name != "receive_C":
         dye = sc.LANES[name[-1]]
+    if muted_q and name == "receive_Q":
+        dye = nr.Q_DYE
     rubber = n.bsdf(dye, 0.63, coat=0.045)
     grain = n.noise(coords, 175, 3)
     n.t.links.new(
@@ -41,7 +43,7 @@ def conveyor(name, travel):
     return mat
 
 
-def build(scene, m, meshes, visuals, boxes, travel, tape=True):
+def build(scene, m, meshes, visuals, boxes, travel, tape=True, muted_q=False):
     parts = []
     cache = {}
     for g, key in {**dict(enumerate(boxes)), **visuals}.items():
@@ -50,7 +52,7 @@ def build(scene, m, meshes, visuals, boxes, travel, tape=True):
                 v, f = sc.box(*m["geom_size"][g])
                 v = v @ nr.rot(m["geom_quat"][g]).T + m["geom_pos"][g]
                 if isinstance(travel, dict) and g in travel:
-                    mat = conveyor(key, travel[g])
+                    mat = conveyor(key, travel[g], muted_q)
                 elif key == "crossbeam" or key.startswith("reflect_"):
                     mat = sc.mat_paint(
                         key, (0.21, 0.27, 0.32) if key == "crossbeam" else (0.78, 0.60, 0.23), 0.34, metal=0.55
@@ -276,7 +278,11 @@ def printed_paper(scene, case, m, parts):
     return papers
 
 
-def printed_stills(case, out):
+def printed_stills(case, out, *, contact=False):
+    review = {}
+    if contact:
+        review = {f["step"]: f for f in nr.j02_edit(case)["frames"] if f["step"] in nr.J02_CONTACT}
+        nr.check(tuple(review) == nr.J02_CONTACT, "contact steps")
     titles = {
         0: "进料起始",
         3551: "空架横移",
@@ -287,12 +293,12 @@ def printed_stills(case, out):
         10113: "Q 带首次承重",
         15440: "Q 带隔离 · 末停",
     }
-    for k, pose, m, meshes, visuals, log, z, travel in nr.printed(case):
+    for k, pose, m, meshes, visuals, log, z, travel in nr.printed(case, contact=contact):
         bpy.ops.wm.read_factory_settings(use_empty=True)
         scene = bpy.context.scene
         sc.setup_render(scene, "full", "CYCLES", "METAL", 10, 2, 0)
         scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1600, 900, 100
-        parts = build(scene, m, meshes, visuals, log["boxes"], travel, tape=False)
+        parts = build(scene, m, meshes, visuals, log["boxes"], travel, tape=False, muted_q=contact)
         papers = printed_paper(scene, case, m, parts)
         error = place(parts, pose)
         studio(scene, "overview", (0, 0, 0))
@@ -303,6 +309,10 @@ def printed_stills(case, out):
             view = ((0.4, -0.30, 0.32), (1, -0.18, 1.25), 5.7)
         elif k == 0:
             view = (center, (0.45, -1, 0.85), 0.68)
+        if contact:
+            view = review[k]["view"]
+            nr.check(view == nr.j02_view("touch", center), "contact view")
+            log["q_dye"] = nr.Q_DYE
         camera = set_view(scene, view)
         target, basis = nr.sensor(view)
         corners = [((p @ pose[2, :3, :3].T + pose[2, :3, 3] - target) @ basis + [800, 450]).tolist() for p in papers]
@@ -311,18 +321,21 @@ def printed_stills(case, out):
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
-        lines = [
-            (f"J02   /   {case}   ·   离线开发仿真", 0.022, 0.95, "LEFT", 23),
-            (f"{titles[k]}   ·   #{k}   ·   {z['t'][k]:.3f} s", 0.978, 0.95, "RIGHT", 22),
-            ("滑轨零位下界失败   ·   未测长时稳持", 0.022, 0.05, "LEFT", 20),
-        ]
-        if k >= 8900:
-            lines.append(("落带后有间歇断载" if k != 10113 else "尚未连续承重", 0.978, 0.05, "RIGHT", 20))
-        if wide:
-            for g, lane in zip(range(4, 14, 2), "ABCDQ", strict=True):
-                px, py = (pose[1, :3, 3] + m["geom_pos"][g] + [0.66, 0, 0.02] - target) @ basis + [800, 450]
-                lines.append((lane, float(px / 1600), float(1 - py / 900), "CENTER", 21))
-        feed_scene.compose(scene, path, lines)
+        if contact:
+            lines = review[k]["lines"]
+        else:
+            lines = [
+                (f"J02   /   {case}   ·   离线开发仿真", 0.022, 0.95, "LEFT", 23),
+                (f"{titles[k]}   ·   #{k}   ·   {z['t'][k]:.3f} s", 0.978, 0.95, "RIGHT", 22),
+                ("滑轨零位下界失败   ·   未测长时稳持", 0.022, 0.05, "LEFT", 20),
+            ]
+            if k >= 8900:
+                lines.append(("落带后有间歇断载" if k != 10113 else "尚未连续承重", 0.978, 0.05, "RIGHT", 20))
+            if wide:
+                for g, lane in zip(range(4, 14, 2), "ABCDQ", strict=True):
+                    px, py = (pose[1, :3, 3] + m["geom_pos"][g] + [0.66, 0, 0.02] - target) @ basis + [800, 450]
+                    lines.append((lane, float(px / 1600), float(1 - py / 900), "CENTER", 21))
+            feed_scene.compose(scene, path, lines)
         hits = z["contact_step"] == k
         log["images"].append(
             dict(
@@ -331,6 +344,7 @@ def printed_stills(case, out):
                 t=float(z["t"][k]),
                 camera=camera,
                 paper_px=corners,
+                sample=review.get(k),
                 world_error_m=error,
                 travel=travel,
                 labels=lines,
@@ -342,9 +356,13 @@ def printed_stills(case, out):
 
 
 def main(tag, shots):
-    if shots == ["j02"]:
+    if shots in (["j02"], ["j02_contact"]):
         out = feed.output(tag)
-        log = {case: printed_stills(case, out) for case in nr.J02}
+        log = (
+            {"conflict": printed_stills("conflict", out, contact=True)}
+            if shots == ["j02_contact"]
+            else {case: printed_stills(case, out) for case in nr.J02}
+        )
         with (out / "index.json").open("x", encoding="utf-8") as f:
             json.dump(log, f, indent=1, allow_nan=False)
         return
