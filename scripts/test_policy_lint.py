@@ -227,6 +227,30 @@ class Dependencies(unittest.TestCase):
         self.assertEqual(rules("sim/x.py", "import mink\nfrom PIL import Image\n"), [])
 
 
+class Deployment(unittest.TestCase):
+    """deployment/: stdlib-only tools, policy role, no first-party simulation imports; Windows paths normalise."""
+
+    def test_stdlib_only_and_no_truth(self):
+        self.assertEqual(rules("deployment/pc.py", "import json\nimport subprocess\nimport pathlib\n"), [])
+        for src, code in (
+            ("import mujoco\n", "D3"),
+            ("import numpy\n", "D3"),
+            ("from sim import runtime\n", "D2"),
+            ("from scripts import policy_lint\n", "D2"),
+            ("x = d.xpos\n", "B1"),
+            ("x = st.sim\n", "B1"),
+        ):
+            with self.subTest(src):
+                self.assertEqual([r for r, _ in rules("deployment/pc.py", src)], [code])
+        self.assertEqual(pl.role("deployment/pc.py"), "policy")
+
+    def test_backslash_paths_get_the_same_role_and_environment(self):
+        self.assertEqual(pl.role("sim\\runtime.py"), "plant")
+        self.assertEqual(pl.role("cockpit\\server.py"), "policy")
+        self.assertEqual(rules("sim\\runtime.py", "x = d.xpos\n"), [])
+        self.assertEqual([r for r, _ in rules("cockpit\\server.py", "x = d.xpos\n")], ["B1"])
+
+
 class RuntimeTamper(unittest.TestCase):
     """Counterexamples from the G1 audit (out/audit-g1/probe_lint.py) plus their legal neighbours."""
 
@@ -297,16 +321,20 @@ class Throughput(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         d = Path(tmp.name)
-        (d / "manifest.json").write_text(json.dumps(manifest if manifest is not None else {"clock": clock}))
+        (d / "manifest.json").write_text(
+            json.dumps(manifest if manifest is not None else {"clock": clock}), encoding="utf-8"
+        )
         if rows is None:
             rows = [
                 {"seq": i, "step": 500 * i, "t_sim": i * 1.0, "t_wall_ns": int((i + wall_gap * (i > 1)) * 1e9),
                  "clock": clock, "paused": paused and i == 1, "kind": "belt"}
                 for i in range(3)
             ]  # fmt: skip
-        (d / "events.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        (d / "events.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
         for name, content in (files or {}).items():
-            (d / name).write_text(content if isinstance(content, str) else json.dumps(content, ensure_ascii=False))
+            (d / name).write_text(
+                content if isinstance(content, str) else json.dumps(content, ensure_ascii=False), encoding="utf-8"
+            )
         return d
 
     def bad(self, d, *reports):
@@ -341,7 +369,7 @@ class Throughput(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         outside = Path(tmp.name) / "REPORT.json"
-        outside.write_text(json.dumps({"normal_success": 18}))
+        outside.write_text(json.dumps({"normal_success": 18}), encoding="utf-8")
         self.bad(self.batch(), outside)
 
 

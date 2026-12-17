@@ -65,6 +65,7 @@ ROLES = [
     ("evaluation/faults.py", "plant"),  # read: in-process fault hook, writes only sim.leak_extra and sim.supply
     ("evaluation/trial.py", "audit"),  # read: truth-driven oracle harness, registered oracle_truth, never scored
     ("evaluation/test_evaluation.py", "audit"),  # read: grading rules on fixtures, no simulation
+    ("evaluation/test_integration.py", "audit"),  # read: runs cockpit run_batch, then grades it against truth
     ("cockpit/test_station.py", "audit"),  # read: runs the real bridge and checks it against truth
     ("sim/skills.py", "skill"),  # plant-side, but skill point picking reads no truth (0001 B1)
     ("sim/", "plant"),
@@ -82,7 +83,7 @@ BLENDER = {"bpy", "mathutils", "bpy_extras", "numpy"}
 FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.py", "calib.py", "test_render.py")}
 FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
 OFFLINE_ONLY = ("evaluation/", "render/")  # nothing outside these may import them: results must not feed back
-PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
+PACKAGES = {*SIM_ENV, "render", "deployment", "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
 PRAGMA = re.compile(r"#\s*policy:(.*)")
 PRAGMA_FULL = re.compile(r"\s*allow\s+(B1|B2|B4)\s+(init|private|audit)\s+--\s+\S.*")
@@ -96,7 +97,7 @@ LAG_S = 0.5  # 0001 section 8: an instantaneous lag beyond this invalidates the 
 
 
 def role(path):
-    path = posixpath.normpath(path)  # "sim/../cockpit/x.py" must not borrow sim/'s role
+    path = posixpath.normpath(path.replace("\\", "/"))  # "sim/../cockpit/x.py" must not borrow sim/'s role
     if path in ROOT_MVP:
         return "plant"
     return next(
@@ -106,7 +107,7 @@ def role(path):
 
 def _requirements(path, seen=()):
     names = set()
-    for line in (ROOT / path).read_text().splitlines():
+    for line in (ROOT / path).read_text(encoding="utf-8").splitlines():
         line = line.split("#")[0].strip()
         if line.startswith("-r"):
             names |= _requirements(line[2:].strip(), seen)
@@ -124,10 +125,12 @@ def env_of(path):
         return FILE_ENVS[path]
     top = path.split("/")[0] if "/" in path else ""
     if top in SIM_ENV:
-        deps = tomllib.loads((ROOT / "sim/pyproject.toml").read_text())["project"]["dependencies"]
+        deps = tomllib.loads((ROOT / "sim/pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
         return "sim", _declared(re.split(r"[=<>!~\[; ]", d)[0] for d in deps)
     if top in ("scripts", "research"):
         return "tools", set()  # python3 -I, stdlib only
+    if top == "deployment":
+        return "deployment", set()  # stdlib-only deployment tools; policy role (unlisted), so no truth either
     if top == "":
         return "root", _declared(_requirements("requirements.txt") | _requirements("requirements-mlx.txt"))
     return "unknown:" + top, set()
@@ -360,7 +363,7 @@ def _pragmas(src):
 
 def check_source(path, src):
     """Return sorted (line, rule, message) violations for one repo-relative file."""
-    path = posixpath.normpath(path)
+    path = posixpath.normpath(path.replace("\\", "/"))  # Windows callers may pass sim\\runtime.py
     if path.endswith(".xml"):
         return [
             (i, "B2", "MJCF equality constraint")
@@ -417,8 +420,8 @@ def batch_errors(batch, reports=()):
     batch = Path(batch)
     files = sorted(f for f in batch.rglob("*") if f.is_file()) + [Path(r) for r in reports]
     try:
-        manifest = json.loads((batch / "manifest.json").read_text())
-        lines = (batch / "events.jsonl").read_text().splitlines()
+        manifest = json.loads((batch / "manifest.json").read_text(encoding="utf-8"))
+        lines = (batch / "events.jsonl").read_text(encoding="utf-8").splitlines()
         events = [json.loads(line) for line in lines if line.strip()]
     except (OSError, ValueError) as e:
         return [f"B8 {batch}: unverifiable batch ({type(e).__name__}: {e})"]
@@ -447,7 +450,7 @@ def batch_errors(batch, reports=()):
     found, errors = [], []
     for f in files:
         if f.suffix == ".json":
-            data = json.loads(f.read_text())
+            data = json.loads(f.read_text(encoding="utf-8"))
             keys = list(_keys({k: v for k, v in data.items() if k != "clock"} if f.name == "manifest.json" else data,
                               f.name, THROUGHPUT))  # fmt: skip
             found += keys
@@ -458,7 +461,9 @@ def batch_errors(batch, reports=()):
                     errors.append(
                         f"B8 {batch}: {f.name} denominator {_denominator(data)} != {len(data['items'])} items"
                     )
-        elif f.suffix in (".md", ".html", ".txt") and THROUGHPUT.search(f.read_text(errors="replace")):
+        elif f.suffix in (".md", ".html", ".txt") and THROUGHPUT.search(
+            f.read_text(encoding="utf-8", errors="replace")
+        ):
             found.append(f.name)
     if found and reasons:
         errors.append(f"B8 {batch}: throughput reported ({', '.join(found)}) but {'; '.join(reasons)}")
