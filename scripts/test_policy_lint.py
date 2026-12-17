@@ -295,6 +295,16 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_h04_controls(self):
+        for code in (
+            "data.ctrl[:] += delta",
+            "model.flg_surfacevel = 1",
+            "m.mj_step(model, data)",
+            "data.ctrl[:] = other",
+        ):
+            self.assertTrue(rules(pl.H04, "def run():\n    " + code))
+        self.assertTrue(rules(pl.H04_CASE, "def test_static():\n    h04.run()"))
+
     def test_seam_isolation(self):
         for code in (
             "data.ctrl[:] = other",

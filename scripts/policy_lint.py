@@ -159,6 +159,8 @@ STATIC_QUERY = "sim/nero_soft_grip_static.py"
 STATIC_CASE = "sim/test_nero_soft_grip_static.py"
 H_ANALYSIS = "sim/nero_handover_analysis.py"
 H_ANALYSIS_TEST = "sim/test_nero_handover_analysis.py"
+H04 = "sim/nero_handover_h04.py"
+H04_CASE = "sim/test_nero_handover_h04.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -325,6 +327,8 @@ ROLES = [
     (STATIC_CASE, "audit"),
     (H_ANALYSIS, "audit"),
     (H_ANALYSIS_TEST, "audit"),
+    (H04, "plant"),
+    (H04_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -515,6 +519,8 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    H04_CASE: {"unittest", "numpy", "sim"},
+    H04: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
     STATIC_QUERY: {"numpy", "mujoco", "sim"},
     DOCK_RUN: {"json", "math", "sys", "pathlib", "mujoco", "numpy", "sim"},
     PRINT_CASE: {"unittest", "numpy", "sim"},
@@ -721,6 +727,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H04_CASE: {H04},
+    H04: {ARM, TRIAL, PRESS, OUTFEED, HANDOVER, HANDOVER_RUN},
     H_ANALYSIS_TEST: {H_ANALYSIS},
     H_ANALYSIS: {HANDOVER_RUN, OUTFEED, PRESS, TRIAL},
     STATIC_CASE: {STATIC_QUERY},
@@ -2227,6 +2235,19 @@ def arm_checks(v, tree):
                     v.hit(op, "B1", "dock distances must include all geometry")
                 if fn.name == "sample" and isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(op, "B1", "dock observer only receives distances")
+        if v.path in {H04, H04_CASE}:
+            for op in ast.walk(fn):
+                if (
+                    isinstance(op, ast.Attribute)
+                    and op.attr in {"run", "mj_step", "mj_step1", "mj_step2", "step", "trigger", "command", "belt"}
+                    and not (v.path == H04 and fn.name == "run" and ast.unparse(op) == "station.step")
+                ):
+                    v.hit(op, "B2", "only H04 station.step in run")
+                if isinstance(op, (ast.AugAssign, ast.AnnAssign)) and any(
+                    isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"}
+                    for a in ast.walk(op.target)
+                ):
+                    v.hit(op, "B4", "no indirect handover control")
         if v.path == STATIC_QUERY:
             for item in ast.walk(fn):
                 if (
@@ -2309,7 +2330,7 @@ def arm_checks(v, tree):
                         "model.geom_surfacevel[receivers, 0] = speeds",
                     }:
                         v.hit(op, "B4", "unreviewed rack drive")
-        if v.path in {TRANSFER, HANDOVER_RUN}:
+        if v.path in {TRANSFER, HANDOVER_RUN, H04}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
                     for target in op.targets:
@@ -2317,7 +2338,7 @@ def arm_checks(v, tree):
                             isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"}
                             for a in ast.walk(target)
                         ):
-                            if v.path == HANDOVER_RUN and ast.unparse(op) != "data.ctrl[:] = command":
+                            if v.path in {HANDOVER_RUN, H04} and ast.unparse(op) != "data.ctrl[:] = command":
                                 v.hit(op, "B4", "handover uses native controls only")
                             if fn.name != "run" or ast.unparse(op) not in {
                                 "data.ctrl[:] = command",
@@ -2483,6 +2504,7 @@ def arm_checks(v, tree):
                     RACK_TEST,
                     JOIN_TEST,
                     PRINT_CASE,
+                    H04_CASE,
                 } and n.attr in {
                     "step",
                     "mj_step",
