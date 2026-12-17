@@ -1,5 +1,6 @@
 """Check an already verified single-parcel experiments.py recording. No resampling."""
 
+import argparse
 import json
 import sys
 
@@ -7,7 +8,20 @@ import numpy as np
 from experiments import Depth
 
 
-def audit(path):
+def rest_window(positions, quaternions, dt):
+    """Maximum displacement and sign-invariant orientation change from start of last second."""
+    count = int(np.ceil(1 / dt)) + 1
+    if len(positions) < count:
+        raise ValueError("recording shorter than one second")
+    pos = positions[-count:].astype(float)
+    q = quaternions[-count:].astype(float)
+    q /= np.linalg.norm(q, axis=1, keepdims=True)
+    mm = float(1000 * np.linalg.norm(pos - pos[0], axis=1).max())
+    rad = float(2 * np.arccos(np.clip(np.abs(q @ q[0]), 0, 1)).max())
+    return dict(mm=mm, rad=rad, ok=mm <= 0.01 and rad <= 1e-4)
+
+
+def audit(path, require_rest=False):
     from reader import Package
 
     pkg = Package(path)
@@ -42,8 +56,10 @@ def audit(path):
             stat.observe(step, dt, float(-1000 * seg["contact_dist"][i]), float(seg["contact_force"][i, 0]), float(vz))
     if not records:
         raise ValueError("missing parcel contacts")
+    rest = rest_window(rows["body_pos"][:, body], rows["body_quat"][:, body], dt) if require_rest else None
     return dict(
-        ok=not any(s.fails(g) for (_, g), s in records.items()),
+        rest=rest,
+        ok=(rest is None or rest["ok"]) and not any(s.fails(g) for (_, g), s in records.items()),
         closing_m_s=float(-speed[1:][closing].min()) if closing.any() else None,
         accel_m_s2=float(abs(np.diff(speed)[closing] / dt).max()) if closing.any() else None,
         min_vz=float(np.diff(z).min() / dt),
@@ -52,6 +68,9 @@ def audit(path):
 
 
 if __name__ == "__main__":
-    result = audit(sys.argv[1])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("path")
+    parser.add_argument("--require-rest", action="store_true")
+    result = audit(**vars(parser.parse_args()))
     print(json.dumps(result, indent=1))
     sys.exit(0 if result["ok"] else 1)

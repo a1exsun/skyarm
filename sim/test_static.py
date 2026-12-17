@@ -6,6 +6,7 @@ Usage: .venv/bin/python -m unittest test_static -v
 import unittest
 from types import SimpleNamespace
 
+import check_contacts
 import experiments
 import numpy as np
 import runtime
@@ -14,6 +15,19 @@ import sweep
 
 
 class Static(unittest.TestCase):
+    def test_rest(self):
+        pos = np.zeros((501, 3))
+        q = np.tile([1.0, 0, 0, 0], (501, 1))
+        q[10] *= -1
+        self.assertTrue(check_contacts.rest_window(pos, q, 0.002)["ok"])
+        pos[1, 0] = 0.00002
+        self.assertFalse(check_contacts.rest_window(pos, q, 0.002)["ok"])
+        pos[1, 0] = 0
+        q[-1] = [0, 1, 0, 0]
+        self.assertFalse(check_contacts.rest_window(pos, q, 0.002)["ok"])
+        with self.assertRaises(ValueError):
+            check_contacts.rest_window(pos[:500], q[:500], 0.002)
+
     def test_depth(self):
         stat = experiments.Depth()
         stat.observe(1, 0.002, 1, 5, 0)
