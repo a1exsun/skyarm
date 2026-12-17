@@ -1,0 +1,401 @@
+"""Offline reader and consistency validator for telemetry packages. Needs numpy only: no MuJoCo, no live sim, no pickle.
+
+Usage: python reader.py PACKAGE_DIR [--model-sha SHA256] [--allow-incomplete]
+Prints a JSON report; exit status 1 when any problem is found.
+"""
+
+import argparse
+import hashlib
+import json
+import pathlib
+import sys
+
+import numpy as np
+
+FORMAT = "skyarm-telemetry"
+ZERO_HASH = "0" * 64
+EVENT_KINDS = {
+    "command",
+    "receipt",
+    "decode",
+    "belt",
+    "grip",
+    "vacuum",
+    "drop",
+    "safe_stop",
+    "recheck",
+    "item_done",
+    "timeout",
+    "mode",
+}
+ROW_KEYS = {
+    "step": np.int64,
+    "t_sim": np.float64,
+    "t_wall_ns": np.int64,
+    "qpos": np.float64,
+    "body_pos": np.float32,
+    "body_quat": np.float32,
+    "cam_pos": np.float32,
+    "cam_quat": np.float32,
+    "belt_travel": np.float64,
+    "surfacevel_pre": np.float64,
+    "ctrl_pre": np.float64,
+    "sensor_pre": np.float32,
+    "contact_n_pre": np.int32,
+}
+CONTACT_KEYS = ("contact_geom", "contact_pos", "contact_normal", "contact_dist", "contact_friction", "contact_force")
+FREE, CAM_FIXED = 0, 0  # mjJNT_FREE, mjCAMLIGHT_FIXED
+
+
+def sha256_file(p) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def load_npz(p) -> dict:
+    with np.load(p, allow_pickle=False) as z:  # object arrays raise here
+        return {k: z[k] for k in z.files}
+
+
+# ---- quaternion helpers (w, x, y, z) ------------------------------------------------------------------------------
+def quat_mul(a, b):
+    aw, ax, ay, az = np.moveaxis(a, -1, 0)
+    bw, bx, by, bz = np.moveaxis(b, -1, 0)
+    return np.stack(
+        [
+            aw * bw - ax * bx - ay * by - az * bz,
+            aw * bx + ax * bw + ay * bz - az * by,
+            aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw,
+        ],
+        -1,
+    )
+
+
+def quat_rot(q, v):
+    """Rotate vectors v by unit quaternions q."""
+    w, u = q[..., :1], q[..., 1:]
+    t = 2 * np.cross(u, v)
+    return v + w * t + np.cross(u, t)
+
+
+def slerp(q0, q1, a):
+    dot = np.sum(q0 * q1, -1, keepdims=True)
+    q1 = np.where(dot < 0, -q1, q1)
+    dot = np.abs(dot)
+    th = np.arccos(np.clip(dot, -1, 1))
+    s = np.sin(th)
+    lin = s < 1e-8
+    w0 = np.where(lin, 1 - a, np.sin((1 - a) * th) / np.where(lin, 1, s))
+    w1 = np.where(lin, a, np.sin(a * th) / np.where(lin, 1, s))
+    q = w0 * q0 + w1 * q1
+    return q / np.linalg.norm(q, axis=-1, keepdims=True)
+
+
+# ---- package -------------------------------------------------------------------------------------------------------
+class Package:
+    """Read-only view of one batch directory. Rows from all indexed segments are concatenated in step order."""
+
+    def __init__(self, path, allow_incomplete=False):
+        self.path = pathlib.Path(path)
+        self.manifest = json.loads((self.path / "manifest.json").read_text())
+        if self.manifest.get("format") != FORMAT:
+            raise ValueError(f"not a {FORMAT} package")
+        if not self.manifest.get("complete") and not allow_incomplete:
+            raise ValueError("package not closed (truncated or still recording); pass allow_incomplete=True")
+        self.static = load_npz(self.path / "static.npz")
+        self.dt = float(self.manifest["dt"])
+        idx = self.path / "index.jsonl"
+        self.index = [json.loads(x) for x in idx.read_bytes().splitlines()] if idx.exists() else []
+        self.segments = [load_npz(self.path / r["file"]) for r in self.index]
+        self.rows = (
+            {k: np.concatenate([s[k] for s in self.segments]) for k in ROW_KEYS}
+            if self.segments
+            else {k: np.empty(0) for k in ROW_KEYS}
+        )
+        ev = self.path / "events.jsonl"
+        self.events = [json.loads(x) for x in ev.read_bytes().splitlines()] if ev.exists() else []
+
+    def contacts(self, step: int) -> dict:
+        """Contacts evaluated at t=(step-1)*dt that drove the step into `step` (see README, _pre fields)."""
+        for s in self.segments:
+            if s["step"][0] <= step <= s["step"][-1]:
+                i = int(step - s["step"][0])
+                off = np.concatenate([[0], np.cumsum(s["contact_n_pre"])])
+                return {k: s[k][off[i] : off[i + 1]] for k in CONTACT_KEYS}
+        raise KeyError(step)
+
+    def geom_world(self, rows=slice(None)):
+        """World geom poses derived from body poses and the static local geom frames."""
+        st = self.static
+        bp, bq = self.rows["body_pos"][rows], self.rows["body_quat"][rows]
+        gb = st["geom_bodyid"]
+        q = quat_mul(bq[..., gb, :], st["geom_quat"].astype(np.float32))
+        return bp[..., gb, :] + quat_rot(bq[..., gb, :], st["geom_pos"].astype(np.float32)), q
+
+    def sample(self, t: float) -> dict:
+        """Pose at time t for offline rendering: lerp positions, slerp quaternions between the two adjacent steps."""
+        steps = self.rows["step"]
+        x = t / self.dt
+        k0 = int(np.floor(x))
+        i = int(np.searchsorted(steps, k0))
+        if i >= len(steps) or steps[i] != k0:
+            raise KeyError(f"t={t} outside recorded steps")
+        if x == k0:
+            j, a = i, 0.0
+        else:
+            j, a = i + 1, x - k0
+            if j >= len(steps) or steps[j] != k0 + 1:
+                raise KeyError(f"t={t} outside recorded steps")
+        r = self.rows
+        lerp = lambda key: (1 - a) * r[key][i].astype(np.float64) + a * r[key][j]  # noqa: E731
+        return {
+            "t": t,
+            "body_pos": lerp("body_pos"),
+            "body_quat": slerp(r["body_quat"][i].astype(np.float64), r["body_quat"][j].astype(np.float64), a),
+            "cam_pos": lerp("cam_pos"),
+            "cam_quat": slerp(r["cam_quat"][i].astype(np.float64), r["cam_quat"][j].astype(np.float64), a),
+            "belt_travel": lerp("belt_travel"),
+        }
+
+
+# ---- checks -------------------------------------------------------------------------------------------------------
+def check_rows(static, manifest, rows) -> list:
+    """Semantic checks that hold no matter who rewrote the hashes (B6, A6 and the no-lag rule)."""
+    p = []
+    dt = float(manifest["dt"])
+    model = manifest["model"]
+    n = len(rows["step"])
+    if n == 0:
+        return ["no step rows"]
+    for k, dtype in ROW_KEYS.items():
+        if rows[k].dtype != dtype:
+            p.append(f"{k}: dtype {rows[k].dtype} != {np.dtype(dtype)}")
+    shapes = {
+        "qpos": (model["nq"],),
+        "body_pos": (model["nbody"], 3),
+        "body_quat": (model["nbody"], 4),
+        "cam_pos": (model["ncam"], 3),
+        "cam_quat": (model["ncam"], 4),
+        "belt_travel": (len(manifest["belts"]),),
+        "surfacevel_pre": (len(manifest["belts"]), 6),
+        "ctrl_pre": (model["nu"],),
+        "sensor_pre": (model["nsensordata"],),
+    }
+    for k, sh in shapes.items():
+        if rows[k].shape[1:] != sh:
+            p.append(f"{k}: shape {rows[k].shape[1:]} != {sh}")
+    if p:
+        return p
+    step = rows["step"]
+    gaps = np.flatnonzero(np.diff(step) != 1)
+    if gaps.size:
+        p.append(f"step gap or repeat after step {step[gaps[0]]} ({gaps.size} places)")
+    err = np.abs(rows["t_sim"] - step * dt)
+    if err.max() > 1e-6:
+        p.append(f"t_sim != step*dt, worst {err.max():.3g} s at step {step[err.argmax()]}")
+    if np.any(np.diff(rows["t_wall_ns"]) < 0):
+        p.append("t_wall_ns not monotonic")
+    # belt_travel must equal the running sum of the surfacevel each step actually used
+    sv = rows["surfacevel_pre"][1:, :, 0]
+    if np.isnan(sv).any():
+        p.append("surfacevel_pre is NaN after the first row")
+    else:
+        travel = rows["belt_travel"][0] + np.cumsum(sv * dt, axis=0)
+        e = np.abs(travel - rows["belt_travel"][1:])
+        if e.size and e.max() > 1e-9:
+            p.append(f"belt_travel != cumulative surfacevel*dt, worst {e.max():.3g} m")
+    for k in ("body_quat", "cam_quat"):
+        e = np.abs(np.linalg.norm(rows[k], axis=-1) - 1)
+        if e.size and e.max() > 1e-5:
+            p.append(f"{k} not unit, worst |q|-1 = {e.max():.3g}")
+    # no one-frame lag: a free body's recorded pose must be the qpos of the same row
+    free = [
+        (int(b), int(a))
+        for b, a, t in zip(static["jnt_bodyid"], static["jnt_qposadr"], static["jnt_type"], strict=True)
+        if t == FREE
+    ]
+    free = [(b, a) for b, a in free if static["body_parentid"][b] == 0]
+    for b, a in free:
+        e = np.abs(rows["body_pos"][:, b] - rows["qpos"][:, a : a + 3]).max()
+        q = rows["qpos"][:, a + 3 : a + 7]
+        q = q / np.linalg.norm(q, axis=-1, keepdims=True)
+        eq = np.minimum(np.abs(rows["body_quat"][:, b] - q), np.abs(rows["body_quat"][:, b] + q)).max()
+        if e > 1e-5 or eq > 1e-5:
+            p.append(f"body {static['body_name'][b]} pose differs from same-row qpos (pos {e:.3g}, quat {eq:.3g}): lag")
+            break
+    # cameras on a body must sit at body pose * local camera frame of the same row
+    bid = static["cam_bodyid"]
+    for c in np.flatnonzero(static["cam_mode"] == CAM_FIXED):
+        b = bid[c]
+        bp, bq = rows["body_pos"][:, b].astype(np.float64), rows["body_quat"][:, b].astype(np.float64)
+        pos = bp + quat_rot(bq, static["cam_pos"][c])
+        e = np.abs(pos - rows["cam_pos"][:, c]).max()
+        if e > 1e-5:
+            p.append(f"camera {static['cam_name'][c]} pose differs from its body's same-row pose by {e:.3g} m: lag")
+    return p
+
+
+def check_events(events, manifest, last_step) -> list:
+    p = []
+    dt = float(manifest["dt"])
+    prev = ZERO_HASH
+    for i, (raw, ev) in enumerate(events):
+        if ev.get("prev") != prev:
+            p.append(f"event seq {i}: hash chain broken")
+            break
+        prev = hashlib.sha256(raw).hexdigest()
+        if ev.get("seq") != i:
+            p.append(f"event line {i}: seq {ev.get('seq')}")
+        if ev.get("kind") not in EVENT_KINDS:
+            p.append(f"event {i}: unknown kind {ev.get('kind')!r}")
+        if ev.get("belt") not in ("run", "stopping", "stopped"):
+            p.append(f"event {i}: bad belt {ev.get('belt')!r}")
+        if abs(ev["t_sim"] - ev["step"] * dt) > 1e-9:
+            p.append(f"event {i}: t_sim != step*dt")
+        if last_step is not None and ev["step"] > last_step:
+            p.append(f"event {i}: step {ev['step']} after last recorded step {last_step}")
+        if manifest["clock"] == "continuous" and ev.get("paused"):
+            p.append(f"event {i}: paused in a continuous batch")
+    if manifest.get("complete"):
+        ex = manifest["events"]
+        if len(events) != ex["count"] or prev != ex["head"]:
+            p.append(f"events: {len(events)} lines / head {prev[:12]} != manifest {ex['count']} / {ex['head'][:12]}")
+    return p
+
+
+def verify(path, model_sha=None, allow_incomplete=False) -> dict:
+    path = pathlib.Path(path)
+    p = []
+    try:
+        man = json.loads((path / "manifest.json").read_text())
+    except (OSError, ValueError) as e:
+        return {"ok": False, "problems": [f"manifest unreadable: {e}"]}
+    if man.get("format") != FORMAT:
+        return {"ok": False, "problems": ["not a telemetry package"]}
+    if not man.get("complete") and not allow_incomplete:
+        p.append("package not closed: truncated or still recording")
+    if model_sha and man["model"]["mjb_sha256"] != model_sha:
+        p.append("model hash differs from the expected model")
+    for f, key in (("model.mjb", "mjb_sha256"), ("static.npz", "static_sha256")):
+        if not (path / f).exists() or sha256_file(path / f) != man["model"][key]:
+            p.append(f"{f}: missing or sha256 mismatch")
+    if man["model"].get("xml_sha256") and sha256_file(path / "model.xml") != man["model"]["xml_sha256"]:
+        p.append("model.xml: sha256 mismatch")
+    for f, h in man.get("files", {}).items():
+        if not (path / f).exists() or sha256_file(path / f) != h:
+            p.append(f"{f}: missing or sha256 mismatch")
+
+    # segment index: hash chain, file hashes, contiguous steps, nothing unindexed
+    idx_raw = (path / "index.jsonl").read_bytes().splitlines() if (path / "index.jsonl").exists() else []
+    prev, last, segs = ZERO_HASH, None, []
+    for raw in idx_raw:
+        r = json.loads(raw)
+        if r["prev"] != prev:
+            p.append(f"index: chain broken at segment {r['seg']}")
+            break
+        prev = hashlib.sha256(raw + b"\n").hexdigest()
+        if r["seg"] != len(segs):
+            p.append(f"index: segment {r['seg']} out of order")
+        f = path / r["file"]
+        if not f.exists():
+            p.append(f"{r['file']}: missing")
+            break
+        if sha256_file(f) != r["sha256"]:
+            p.append(f"{r['file']}: sha256 mismatch (tampered or corrupt)")
+            break
+        if last is not None and r["first"] != last + 1:
+            p.append(f"{r['file']}: starts at step {r['first']}, expected {last + 1}")
+        last = r["last"]
+        segs.append(r)
+    if man.get("complete"):
+        if prev != man.get("index_head") or len(segs) != man["steps"]["segments"]:
+            p.append(f"index: {len(segs)} segments / head {prev[:12]} != manifest (truncated or rewritten)")
+        if last != man["steps"]["last"]:
+            p.append(f"last step {last} != manifest {man['steps']['last']}")
+    listed = {r["file"] for r in segs}
+    extra = sorted(
+        str(x.relative_to(path)) for x in (path / "steps").glob("*") if str(x.relative_to(path)) not in listed
+    )
+    if extra:
+        p.append(f"unindexed files in steps/: {extra[:3]}")
+
+    rows = {}
+    st = {}
+    # semantic checks run even after a hash failure, so a forgery with rewritten hashes is still caught
+    try:
+        st = load_npz(path / "static.npz")
+        seg_data = [load_npz(path / r["file"]) for r in segs]
+        for s, r in zip(seg_data, segs, strict=True):
+            if len(s["step"]) != r["rows"] or s["step"][0] != r["first"] or s["step"][-1] != r["last"]:
+                p.append(f"{r['file']}: rows disagree with index")
+            lens = {len(s[k]) for k in CONTACT_KEYS}
+            if lens != {int(s["contact_n_pre"].sum())}:
+                p.append(f"{r['file']}: contact arrays {lens} != sum(contact_n_pre)")
+        if seg_data:
+            rows = {k: np.concatenate([s[k] for s in seg_data]) for k in ROW_KEYS}
+            p += check_rows(st, man, rows)
+            ck = [(s["ckpt_step"], s["ckpt_state"]) for s in seg_data]
+            p += check_checkpoints(man, rows, np.concatenate([c[0] for c in ck]), np.concatenate([c[1] for c in ck]))
+            if (path / "state.npz").exists():
+                sn = load_npz(path / "state.npz")
+                if not np.array_equal(sn["step"], np.concatenate([c[0] for c in ck])):
+                    p.append("state.npz checkpoints differ from segment checkpoints")
+    except (OSError, ValueError, KeyError) as e:
+        p.append(f"unreadable data: {e!r}")
+    ev_path = path / "events.jsonl"
+    raws = ev_path.read_bytes().splitlines() if ev_path.exists() else []
+    try:
+        events = [(r + b"\n", json.loads(r)) for r in raws]
+        p += check_events(events, man, int(rows["step"][-1]) if rows and man.get("complete") else None)
+    except ValueError as e:
+        p.append(f"events.jsonl unreadable: {e}")
+    summary = {
+        "steps": int(len(rows["step"])) if rows else 0,
+        "first_step": int(rows["step"][0]) if rows else None,
+        "last_step": int(rows["step"][-1]) if rows else None,
+        "segments": len(segs),
+        "events": len(raws),
+        "seconds": round(int(rows["step"][-1] - rows["step"][0]) * man["dt"], 6) if rows else 0,
+    }
+    return {"ok": not p, "problems": p, "summary": summary}
+
+
+def check_checkpoints(man, rows, ck_step, ck_state) -> list:
+    """Checkpoint state layout starts with time then qpos (mjSTATE_INTEGRATION); both must match the same row."""
+    p = []
+    if ck_state.shape[1:] != (man["state_size"],):
+        return [f"checkpoint size {ck_state.shape[1:]} != {man['state_size']}"]
+    if len(ck_step) == 0 or ck_step[0] != rows["step"][0]:
+        p.append("no checkpoint at the first recorded step")
+    every = man["checkpoint_every"]
+    if np.any(ck_step[1:] % every):
+        p.append("checkpoint off its period")
+    i = np.searchsorted(rows["step"], ck_step)
+    ok = (i < len(rows["step"])) & (rows["step"][np.minimum(i, len(rows["step"]) - 1)] == ck_step)
+    if not ok.all():
+        return p + ["checkpoint for a step without a row"]
+    nq = man["model"]["nq"]
+    if not np.array_equal(ck_state[:, 0], rows["t_sim"][i]) or not np.array_equal(
+        ck_state[:, 1 : 1 + nq], rows["qpos"][i]
+    ):
+        p.append("checkpoint time/qpos differ from the same row")
+    return p
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("package")
+    ap.add_argument("--model-sha")
+    ap.add_argument("--allow-incomplete", action="store_true")
+    a = ap.parse_args()
+    r = verify(a.package, a.model_sha, a.allow_incomplete)
+    print(json.dumps(r, indent=1, ensure_ascii=False))
+    return 0 if r["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

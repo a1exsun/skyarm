@@ -1,0 +1,455 @@
+"""Live trajectory recorder for the parcel cell (docs/architecture/0001-parcel-cell.md section 9).
+
+Attach with sim.add_step_callback(rec.on_step, every=1); the callback must run right after mj_step and before any
+controller, PLC or belt write, so d.ctrl and geom_surfacevel are the values that step actually used.
+The recorder never writes to the live MjData: poses and cameras are recomputed on a private MjData from qpos.
+Field semantics and package layout: telemetry/README.md.
+"""
+
+import hashlib
+import json
+import os
+import pathlib
+import platform
+import queue
+import subprocess
+import threading
+import time
+
+import mujoco
+import numpy as np
+
+FORMAT = "skyarm-telemetry"
+VERSION = 1
+STATE_SPEC = int(mujoco.mjtState.mjSTATE_INTEGRATION)
+EVENT_KINDS = {
+    "command",
+    "receipt",
+    "decode",
+    "belt",
+    "grip",
+    "vacuum",
+    "drop",
+    "safe_stop",
+    "recheck",
+    "item_done",
+    "timeout",
+    "mode",
+}
+ZERO_HASH = "0" * 64
+
+
+def sha256_bytes(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()
+
+
+def sha256_file(p) -> str:
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _atomic_write(path: pathlib.Path, write) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "wb") as f:
+        write(f)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def _git(*args) -> str | None:
+    try:
+        return subprocess.run(
+            ["git", *args], cwd=pathlib.Path(__file__).parent, capture_output=True, text=True, check=True
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def _names(m, kind, n) -> np.ndarray:
+    return np.array([mujoco.mj_id2name(m, kind, i) or "" for i in range(n)], dtype=np.str_)
+
+
+def intrinsics(fovy_deg: float, w: int, h: int) -> list:
+    """Pinhole K for a MuJoCo camera rendered at w x h (square pixels, principal point at the image centre)."""
+    f = 0.5 * h / np.tan(np.radians(fovy_deg) / 2)
+    return [[f, 0.0, w / 2], [0.0, f, h / 2], [0.0, 0.0, 1.0]]
+
+
+def static_arrays(m, belt_ids) -> dict:
+    """Static, version-locked geometry for offline readers (Blender, scorer). Plain arrays only, no pickle."""
+    return {
+        "body_name": _names(m, mujoco.mjtObj.mjOBJ_BODY, m.nbody),
+        "body_parentid": m.body_parentid.copy(),
+        "body_mocapid": m.body_mocapid.copy(),
+        "geom_name": _names(m, mujoco.mjtObj.mjOBJ_GEOM, m.ngeom),
+        "geom_type": m.geom_type.copy(),
+        "geom_bodyid": m.geom_bodyid.copy(),
+        "geom_size": m.geom_size.copy(),
+        "geom_pos": m.geom_pos.copy(),
+        "geom_quat": m.geom_quat.copy(),
+        "geom_rgba": m.geom_rgba.copy(),
+        "geom_dataid": m.geom_dataid.copy(),
+        "geom_matid": m.geom_matid.copy(),
+        "mesh_vertadr": m.mesh_vertadr.copy(),
+        "mesh_vertnum": m.mesh_vertnum.copy(),
+        "mesh_faceadr": m.mesh_faceadr.copy(),
+        "mesh_facenum": m.mesh_facenum.copy(),
+        "mesh_vert": m.mesh_vert.copy(),
+        "mesh_face": m.mesh_face.copy(),
+        "cam_name": _names(m, mujoco.mjtObj.mjOBJ_CAMERA, m.ncam),
+        "cam_bodyid": m.cam_bodyid.copy(),
+        "cam_mode": m.cam_mode.copy(),
+        "cam_pos": m.cam_pos.copy(),
+        "cam_quat": m.cam_quat.copy(),
+        "cam_fovy": m.cam_fovy.copy(),
+        "jnt_type": m.jnt_type.copy(),
+        "jnt_bodyid": m.jnt_bodyid.copy(),
+        "jnt_qposadr": m.jnt_qposadr.copy(),
+        "sensor_name": _names(m, mujoco.mjtObj.mjOBJ_SENSOR, m.nsensor),
+        "sensor_adr": m.sensor_adr.copy(),
+        "sensor_dim": m.sensor_dim.copy(),
+        "actuator_name": _names(m, mujoco.mjtObj.mjOBJ_ACTUATOR, m.nu),
+        "belt_geom": np.asarray(belt_ids, dtype=np.int32),
+        "timestep": np.float64(m.opt.timestep),
+    }
+
+
+class Recorder:
+    """Records one row per physics step into steps/NNNNN.npz segments written by a background thread.
+
+    Row k: step, t_sim, t_wall_ns, qpos, body/camera world poses and belt_travel describe the state AFTER
+    integration (t = k*dt). Fields ending in _pre (ctrl, surfacevel, sensors, contacts) are what drove step
+    k-1 -> k and belong to t = (k-1)*dt, the instant collision and sensors were evaluated inside mj_step.
+    """
+
+    def __init__(
+        self,
+        m,
+        d,
+        out,
+        *,
+        belts=(),
+        cameras=None,
+        model_xml=None,
+        asset_files=(),
+        seed_sha256=None,
+        clock="continuous",
+        seg_steps=5000,
+        ckpt_every_s=0.5,
+    ):
+        if clock not in ("continuous", "paused"):
+            raise ValueError(f"clock must be continuous or paused, got {clock!r}")
+        self.out = pathlib.Path(out)
+        if self.out.exists() and any(self.out.iterdir()):
+            raise FileExistsError(f"refusing to overwrite non-empty {self.out}")
+        (self.out / "steps").mkdir(parents=True, exist_ok=True)
+        self.m = m
+        self.dt = float(m.opt.timestep)
+        self.belt_ids = [m.geom(b).id for b in belts]
+        self.seg_steps = int(seg_steps)
+        self.ckpt_every = max(1, round(ckpt_every_s / self.dt))
+        self.clock = clock
+        self.belt = "run"
+        self.paused = False
+        self._d2 = mujoco.MjData(m)  # private kinematics scratch: never touch the live d
+        self._state = np.empty(mujoco.mj_stateSize(m, STATE_SPEC))
+        self._cq = np.empty(4)
+        self._travel = np.zeros(len(self.belt_ids))
+        self._seg = 0
+        self._hot_ns = []
+        self._ckpts = []
+
+        mujoco.mj_saveModel(m, str(self.out / "model.mjb"))
+        static = static_arrays(m, self.belt_ids)
+        _atomic_write(self.out / "static.npz", lambda f: np.savez(f, **static))
+        cams = {}
+        for i, name in enumerate(static["cam_name"]):
+            wh = (cameras or {}).get(str(name))
+            if wh is None and tuple(m.cam_resolution[i]) != (1, 1):
+                wh = [int(x) for x in m.cam_resolution[i]]
+            fovy = float(m.cam_fovy[i])
+            cams[str(name)] = {"resolution": wh, "fovy_deg": fovy, "K": intrinsics(fovy, *wh) if wh else None}
+        if model_xml is not None:  # Sim builds the scene with MjSpec, so this is XML text, kept for addressing
+            _atomic_write(self.out / "model.xml", lambda f: f.write(model_xml.encode()))
+        self.manifest = {
+            "format": FORMAT,
+            "version": VERSION,
+            "complete": False,
+            "git": {"commit": _git("rev-parse", "HEAD"), "dirty": bool(_git("status", "--porcelain"))},
+            "packages": {"mujoco": mujoco.__version__, "numpy": np.__version__, "python": platform.python_version()},
+            "machine": {
+                "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
+                "ncpu": os.cpu_count(),
+                "loadavg_start": list(os.getloadavg()),
+            },
+            "model": {
+                "mjb_sha256": sha256_file(self.out / "model.mjb"),
+                "static_sha256": sha256_file(self.out / "static.npz"),
+                "xml_sha256": sha256_file(self.out / "model.xml") if model_xml is not None else None,
+                "assets": [{"path": str(p), "sha256": sha256_file(p)} for p in sorted(map(str, asset_files))],
+                "nq": m.nq,
+                "nbody": m.nbody,
+                "ncam": m.ncam,
+                "nu": m.nu,
+                "nsensordata": m.nsensordata,
+                "flg_surfacevel": int(m.flg_surfacevel),
+            },
+            "seed_sha256": seed_sha256,
+            "clock": clock,
+            "dt": self.dt,
+            "start_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "belts": list(belts),
+            "cameras": cams,
+            "segment_steps": self.seg_steps,
+            "checkpoint_every": self.ckpt_every,
+            "state_spec": STATE_SPEC,
+            "state_size": int(self._state.size),
+        }
+        self._write_manifest()
+
+        self._events = open(self.out / "events.jsonl", "wb")
+        self._ev_prev = ZERO_HASH
+        self._ev_seq = 0
+        self._idx_prev = ZERO_HASH
+        self._q = queue.Queue()
+        self._qmax = 0
+        self._werr = None
+        self._wbytes = 0
+        self._wsec = 0.0
+        self._writer = threading.Thread(target=self._write_loop, name="telemetry-writer", daemon=True)
+        self._writer.start()
+
+        self.step = round(d.time / self.dt)
+        self._new_buffers()
+        nan = np.nan
+        self._record(
+            d, self._kinematics(m, d), ctrl=np.full(m.nu, nan), sv=np.full((len(self.belt_ids), 6), nan), sens=None
+        )
+
+    # ---- hot path -------------------------------------------------------------------------------------------
+    def on_step(self, m, d) -> None:
+        if self._werr:
+            raise RuntimeError(f"telemetry writer failed: {self._werr!r}")
+        t0 = time.perf_counter_ns()
+        self.step += 1
+        sv = m.geom_surfacevel[self.belt_ids] if m.flg_surfacevel else np.zeros((len(self.belt_ids), 6))
+        self._travel = self._travel + sv[:, 0] * self.dt
+        self._record(d, self._kinematics(m, d), ctrl=d.ctrl, sv=sv, sens=d.sensordata)
+        self._hot_ns.append(time.perf_counter_ns() - t0)
+
+    def _kinematics(self, m, d):
+        d2 = self._d2
+        d2.qpos[:] = d.qpos
+        d2.mocap_pos[:] = d.mocap_pos
+        d2.mocap_quat[:] = d.mocap_quat
+        mujoco.mj_kinematics(m, d2)
+        mujoco.mj_comPos(m, d2)  # needed by tracking camera modes
+        mujoco.mj_camlight(m, d2)
+        return d2
+
+    def _record(self, d, kin, *, ctrl, sv, sens) -> None:
+        m, b, i = self.m, self._buf, self._n
+        b["step"][i] = self.step
+        b["t_sim"][i] = d.time
+        b["t_wall_ns"][i] = time.monotonic_ns()
+        b["qpos"][i] = d.qpos
+        b["body_pos"][i] = kin.xpos
+        b["body_quat"][i] = kin.xquat
+        b["cam_pos"][i] = kin.cam_xpos
+        for c in range(m.ncam):
+            mujoco.mju_mat2Quat(self._cq, kin.cam_xmat[c])
+            b["cam_quat"][i, c] = self._cq
+        b["belt_travel"][i] = self._travel
+        b["surfacevel_pre"][i] = sv
+        b["ctrl_pre"][i] = ctrl
+        b["sensor_pre"][i] = np.nan if sens is None else sens
+        n = d.ncon if sens is not None else 0
+        b["contact_n_pre"][i] = n
+        if n:
+            c = d.contact
+            f = np.empty((n, 6))
+            for j in range(n):
+                mujoco.mj_contactForce(m, d, j, f[j])
+            self._con.append((c.geom.copy(), c.pos.copy(), c.frame[:, :3].copy(), c.dist.copy(), c.friction.copy(), f))
+        if self.step % self.ckpt_every == 0:
+            mujoco.mj_getState(m, d, self._state, STATE_SPEC)
+            self._seg_ckpts.append((self.step, self._state.copy()))
+        self._n += 1
+        if self._n == self.seg_steps:
+            self._flush()
+
+    # ---- segments -------------------------------------------------------------------------------------------
+    def _new_buffers(self) -> None:
+        m, s, nb = self.m, self.seg_steps, len(self.belt_ids)
+        self._buf = {
+            "step": np.empty(s, np.int64),
+            "t_sim": np.empty(s, np.float64),
+            "t_wall_ns": np.empty(s, np.int64),
+            "qpos": np.empty((s, m.nq), np.float64),
+            "body_pos": np.empty((s, m.nbody, 3), np.float32),
+            "body_quat": np.empty((s, m.nbody, 4), np.float32),
+            "cam_pos": np.empty((s, m.ncam, 3), np.float32),
+            "cam_quat": np.empty((s, m.ncam, 4), np.float32),
+            "belt_travel": np.empty((s, nb), np.float64),
+            "surfacevel_pre": np.empty((s, nb, 6), np.float64),
+            "ctrl_pre": np.empty((s, m.nu), np.float64),
+            "sensor_pre": np.empty((s, m.nsensordata), np.float32),
+            "contact_n_pre": np.empty(s, np.int32),
+        }
+        self._n = 0
+        self._con = []
+        self._seg_ckpts = []
+
+    def _flush(self) -> None:
+        if not self._n:
+            return
+        arrs = {k: v[: self._n] for k, v in self._buf.items()}
+        con = self._con
+        cat = (lambda j, shape, dt: np.concatenate([c[j] for c in con]).astype(dt)) if con else None
+        for j, (k, shape, dt) in enumerate(
+            [
+                ("contact_geom", (0, 2), np.int32),
+                ("contact_pos", (0, 3), np.float32),
+                ("contact_normal", (0, 3), np.float32),
+                ("contact_dist", (0,), np.float32),
+                ("contact_friction", (0, 5), np.float32),
+                ("contact_force", (0, 6), np.float32),
+            ]
+        ):
+            arrs[k] = cat(j, shape, dt) if con else np.empty(shape, dt)
+        arrs["ckpt_step"] = np.array([s for s, _ in self._seg_ckpts], np.int64)
+        arrs["ckpt_state"] = np.array([x for _, x in self._seg_ckpts], np.float64).reshape(-1, self._state.size)
+        self._ckpts.extend(self._seg_ckpts)
+        self._q.put((self._seg, arrs))
+        self._qmax = max(self._qmax, self._q.qsize())
+        self._seg += 1
+        self._new_buffers()
+
+    def _write_loop(self) -> None:
+        idx = open(self.out / "index.jsonl", "wb")
+        while (item := self._q.get()) is not None:
+            if self._werr:
+                continue
+            try:
+                seg, arrs = item
+                t = time.perf_counter()
+                rel = f"steps/{seg:05d}.npz"
+                _atomic_write(self.out / rel, lambda f, a=arrs: np.savez_compressed(f, **a))
+                rec = {
+                    "seg": seg,
+                    "file": rel,
+                    "sha256": sha256_file(self.out / rel),
+                    "first": int(arrs["step"][0]),
+                    "last": int(arrs["step"][-1]),
+                    "rows": len(arrs["step"]),
+                    "prev": self._idx_prev,
+                }
+                line = json.dumps(rec, sort_keys=True).encode() + b"\n"
+                idx.write(line)
+                idx.flush()
+                os.fsync(idx.fileno())
+                self._idx_prev = sha256_bytes(line)
+                self._wbytes += (self.out / rel).stat().st_size
+                self._wsec += time.perf_counter() - t
+            except Exception as e:  # surfaced on the next on_step so the batch cannot continue unrecorded
+                self._werr = e
+        idx.close()
+
+    # ---- events ---------------------------------------------------------------------------------------------
+    def sink(self, step, t_sim, kind, fields) -> None:
+        """Adapter for Sim.add_event_sink(fn): fn(step, t_sim, kind, fields)."""
+        self.event(kind, step=step, t_sim=t_sim, **fields)
+
+    def event(
+        self,
+        kind,
+        *,
+        arm=None,
+        plan_id=None,
+        phase_id=None,
+        frame_id=None,
+        belt=None,
+        paused=None,
+        data=None,
+        step=None,
+        t_sim=None,
+    ) -> None:
+        if kind not in EVENT_KINDS:
+            raise ValueError(f"unknown event kind {kind!r}")
+        if kind == "belt" and belt is None and data and "state" in data:
+            belt = data["state"]
+        step = self.step if step is None else int(step)
+        if belt is not None:
+            if belt not in ("run", "stopping", "stopped"):
+                raise ValueError(f"bad belt state {belt!r}")
+            self.belt = belt
+        if paused is not None:
+            self.paused = bool(paused)
+        ev = {
+            "v": VERSION,
+            "seq": self._ev_seq,
+            "step": step,
+            "t_sim": step * self.dt if t_sim is None else float(t_sim),
+            "t_wall_ns": time.monotonic_ns(),
+            "clock": self.clock,
+            "paused": self.paused,
+            "belt": self.belt,
+            "kind": kind,
+            "arm": arm,
+            "plan_id": plan_id,
+            "phase_id": phase_id,
+            "frame_id": frame_id,
+            "data": data or {},
+            "prev": self._ev_prev,
+        }
+        line = json.dumps(ev, ensure_ascii=False, sort_keys=True).encode() + b"\n"
+        self._events.write(line)
+        self._events.flush()
+        self._ev_prev = sha256_bytes(line)
+        self._ev_seq += 1
+
+    # ---- close ----------------------------------------------------------------------------------------------
+    def _write_manifest(self) -> None:
+        body = json.dumps(self.manifest, indent=1, ensure_ascii=False).encode()
+        _atomic_write(self.out / "manifest.json", lambda f: f.write(body))
+
+    def close(self) -> dict:
+        self._flush()
+        self._q.put(None)
+        self._writer.join()
+        self._events.close()
+        if self._werr:
+            raise RuntimeError(f"telemetry writer failed: {self._werr!r}")
+        steps = np.array([s for s, _ in self._ckpts], np.int64)
+        states = np.array([x for _, x in self._ckpts], np.float64).reshape(-1, self._state.size)
+        _atomic_write(self.out / "state.npz", lambda f: np.savez(f, step=steps, state=states))
+        hot = np.array(self._hot_ns or [0], np.int64)
+        self.manifest.update(
+            complete=True,
+            steps={"first": self.step - self._total_rows() + 1, "last": self.step, "segments": self._seg},
+            events={"count": self._ev_seq, "head": self._ev_prev},
+            index_head=self._idx_prev,
+            files={
+                f: sha256_file(self.out / f)
+                for f in ("model.mjb", "static.npz", "state.npz", "events.jsonl", "index.jsonl")
+            },
+            stats={
+                "hot_ns_mean": float(hot.mean()),
+                "hot_ns_p50": float(np.percentile(hot, 50)),
+                "hot_ns_p99": float(np.percentile(hot, 99)),
+                "hot_ns_max": int(hot.max()),
+                "writer_queue_max": self._qmax,
+                "writer_seconds": round(self._wsec, 3),
+                "steps_bytes": self._wbytes,
+            },
+        )
+        self.manifest["machine"]["loadavg_end"] = list(os.getloadavg())
+        self._write_manifest()
+        return self.manifest
+
+    def _total_rows(self) -> int:
+        return len(self._hot_ns) + 1
