@@ -371,21 +371,286 @@ def layer_scan(path):
     return result
 
 
+def nearest_pair(left, right):
+    """Evaluate all triangle pairs, including shared-edge ties. Coordinates in mm."""
+    a, b = left.repeat(len(right), axis=0), np.tile(right, (len(left), 1, 1))
+    best = np.full(len(a), np.inf)
+
+    def update(d):
+        np.minimum(best, d, out=best)
+
+    for src, dst in ((a, b), (b, a)):
+        x, y, z = dst.transpose(1, 0, 2)
+        n = np.cross(y - x, z - x)
+        for i in range(3):
+            p = src[:, i]
+            inside = np.ones(len(a), bool)
+            for start, end in ((x, y), (y, z), (z, x)):
+                v = end - start
+                w = p - start
+                inside &= dot(np.cross(v, w), n) >= 0
+                scale = np.clip(dot(v, w) / dot(v, v), 0, 1)
+                diff = w - scale[:, None] * v
+                update(dot(diff, diff))
+            update(np.where(inside, dot(p - x, n) ** 2 / dot(n, n), np.inf))
+            best[segment_triangle(p, src[:, (i + 1) % 3], dst)] = 0
+    for i, j in product(range(3), repeat=2):
+        p, q = a[:, i], b[:, j]
+        u, v = a[:, (i + 1) % 3] - p, b[:, (j + 1) % 3] - q
+        normal = np.cross(u, v)
+        den = dot(normal, normal)
+        m = dot(np.cross(q - p, v), normal)
+        n = dot(np.cross(q - p, u), normal)
+        ok = (den > 1e-24) & (m >= 0) & (m <= den) & (n >= 0) & (n <= den)
+        update(np.divide(dot(q - p, normal) ** 2, den, out=np.full(len(a), np.inf), where=ok))
+    return np.sqrt(best.reshape(len(left), len(right)))
+
+
+def frame_info(nodes, faces, radii, record, indices):
+    outer, inner = [nodes[f] for f in faces]
+    i, j = indices
+    gaps = nearest_pair(outer, inner)
+    p = record[7:] * 1000
+    return dict(
+        global_mm=gaps.min(),
+        global_pairs=np.argwhere(gaps <= gaps.min() + 1e-8).tolist(),
+        global_overlap_mm=sum(radii) - gaps.min(),
+        pair_mm=gaps[i, j],
+        pair_overlap_mm=sum(radii) - gaps[i, j],
+        shared_mm=nearest_pair(outer[[i]], outer[[j]])[0, 0],
+        point_mm=p.tolist(),
+        point_to_outer_i=distance(outer[[i]], p),
+        point_to_outer_j=distance(outer[[j]], p),
+        point_to_inner_j=distance(inner[[j]], p),
+        point_to_inner_min=distance(inner, p),
+    )
+
+
+def fingerprints(*files):
+    hashes = {}
+    for p in files:
+        with p.open("rb") as f:
+            hashes[p.name] = hashlib.file_digest(f, "sha256").hexdigest()
+    return hashes
+
+
+def checked_indices(values, limits):
+    if len(values) != len(limits) or not all(
+        np.isfinite(x) and 0 <= x < limit and x == int(x) for x, limit in zip(values, limits, strict=True)
+    ):
+        raise ValueError("invalid contact index")
+    return tuple(int(x) for x in values)
+
+
+def match_trace(raw, extra):
+    for key, a in raw.items():
+        b = extra[key]
+        if a.dtype != b.dtype or not np.array_equal(a, b):
+            raise ValueError(f"witness differs at {key}")
+
+
+def identity_check(witness, d, result, tree, layers, ids):
+    xml = witness.with_suffix(".xml")
+    hashes = fingerprints(witness, xml)
+    if hashes[xml.name] != result["sha256"][xml.name]:
+        raise ValueError("witness XML differs")
+    with np.load(witness, allow_pickle=False) as z:
+        match_trace(d, z)
+        w = {k: z[k] for k in z.files if k not in d}
+    names = list(d["body_names"])
+    meshes = tree.findall(".//flex")
+    bodies = []
+    for mesh in meshes:
+        indices = [names.index(n) for n in mesh.get("body").split()]
+        bodies.extend(indices if len(indices) > 1 else indices * (len(mesh.get("vertex").split()) // 3))
+    count = len(ids[0])
+    offset = len(meshes[0].get("body").split())
+    match_trace(
+        dict(
+            flex_names=np.array(layers, dtype=w["flex_names"].dtype),
+            flex_elem=np.concatenate(ids).astype(w["flex_elem"].dtype),
+        ),
+        w,
+    )
+    for key, expected in dict(
+        flex_elemadr=[0, count],
+        flex_elemdataadr=[0, 3 * count],
+        flex_elemnum=list(map(len, ids)),
+        flex_vertadr=[0, offset],
+        flex_vertbodyid=bodies,
+        flex_radius=[float(m.get("radius")) for m in meshes],
+    ).items():
+        if not np.array_equal(w[key], expected):
+            raise ValueError(f"bad compiled {key}")
+    c = d["contacts"]
+    force = w["contact_force"]
+    if not np.array_equal(force[:, 0], c[:, 6]):
+        raise ValueError("normal force differs")
+    mass = float(tree.find(f"./worldbody/body[@name='{meshes[1].get('body')}']/inertial").get("mass"))
+    dt = float(tree.find("option").get("timestep"))
+    i, j = result["faces"]
+    vertices = [ids[0][i], ids[0][j], ids[1][j] + offset]
+    for f in result["frames"]:
+        row, k = f["row"], f["frame"]
+        block = np.flatnonzero(c[:, 0] == k)
+        if not np.array_equal(w["contact_index"][block], np.arange(len(block))):
+            raise ValueError("bad contact order")
+        basis = w["contact_frame"]
+        world = np.einsum("ij,ijk->ik", force[block, :3], basis[block])
+        sign = (w["contact_flex"][block] == 1) @ np.array([-1, 1])
+        total = sign @ world
+        inferred = mass * ((d["qvel"][k + 1, -6:-3] - d["qvel"][k, -6:-3]) / dt + [0, 0, 9.81])
+        flex = checked_indices(w["contact_flex"][row], (2, 2))
+        f.update(
+            flex=flex,
+            vert=w["contact_vert"][row].tolist(),
+            index=int(w["contact_index"][row]),
+            normal=basis[row, 0].tolist(),
+            local_force=force[row].tolist(),
+            world_N=world[f["index"]].tolist(),
+            inner_total_N=total.tolist(),
+            inner_inferred_N=inferred.tolist(),
+            balance_error_N=float(np.linalg.norm(total - inferred)),
+        )
+        if f["vert"] == [-1, -1]:
+            residual = []
+            for side, (layer, elem) in enumerate(zip(flex, (i, j), strict=True)):
+                checked_indices([elem], [len(ids[layer])])
+                tri = d["nodes"][k, ids[layer][[elem]] + w["flex_vertadr"][layer]]
+                delta = (c[row, 5] / 2 + w["flex_radius"][layer]) * (2 * side - 1)
+                residual.append(1000 * distance(tri, c[row, 7:] + delta * basis[row, 0]))
+            f["surface_center_error_mm"] = residual
+    both = (w["contact_flex"] >= 0).all(axis=1)
+    vertex = (w["contact_vert"] >= 0).any(axis=1)
+    same = w["contact_flex"][:, 0] == w["contact_flex"][:, 1]
+    return dict(
+        same_layer_faces=int((both & same & ~vertex).sum()),
+        vertex_contacts=int((both & vertex).sum()),
+        distinct_layer_faces=int((both & ~same & ~vertex).sum()),
+        sha256=hashes,
+        matched=sorted(d),
+        vertices=[a.tolist() for a in vertices],
+        body_ids=[w["flex_vertbodyid"][a].tolist() for a in vertices],
+        mass_kg=mass,
+    )
+
+
+def contact_audit(path, witness=None):
+    xml = path.with_suffix(".xml")
+    tree = ET.parse(xml)
+    meshes = tree.findall(".//flex")
+    layers = [m.get("name") for m in meshes]
+    radii = [float(m.get("radius")) * 1000 for m in meshes]
+    shapes = [np.fromstring(m.get("vertex"), sep=" ").reshape(-1, 3) for m in meshes]
+    ids = [np.fromstring(m.get("element"), sep=" ", dtype=int).reshape(-1, 3) for m in meshes]
+    if layers != ["outer", "inner"] or any(
+        (f < 0).any() or (f >= len(v)).any() for f, v in zip(ids, shapes, strict=True)
+    ):
+        raise ValueError("invalid mesh")
+    faces = [ids[0], ids[1] + len(shapes[0])]
+    with np.load(path, allow_pickle=False) as raw:
+        d = dict(raw)
+    c = d["contacts"]
+    peak = int(c[:, 5].argmin())
+    t, i, j = checked_indices(c[peak, [0, 3, 4]], (len(d["nodes"]), len(ids[0]), min(map(len, ids))))
+    if not np.isfinite(c).all() or not np.all(c[peak, 1:3] == -1) or t < 3 or t + 4 >= len(d["nodes"]):
+        raise ValueError("peak incompatible with two-layer diagnostic")
+    dt = float(tree.find("option").get("timestep"))
+    nodes = d["nodes"] * 1000
+    names = list(d["body_names"])
+    outer_ids = [names.index(k) for k in meshes[0].get("body").split()]
+    inner = names.index(meshes[1].get("body"))
+    measured = local(d["nodes"][:, len(outer_ids) :], d["xpos"][:, inner], d["xquat"][:, inner])
+    q = d["qpos"]
+    v = d["qvel"]
+    xyz = np.array(
+        [np.fromstring(tree.find(f"./worldbody/body[@name='{names[k]}']").get("pos"), sep=" ") for k in outer_ids]
+    )
+    errors = dict(
+        outer_mm=1000 * abs(d["nodes"][:, : len(outer_ids)] - d["xpos"][:, outer_ids]).max(),
+        inner_mm=1000 * abs(measured - shapes[1]).max(),
+        slide_mm=1000 * abs(q[:, :-7].reshape(-1, len(xyz), 3) + xyz - d["xpos"][:, outer_ids]).max(),
+        free_mm=1000 * abs(q[:, -7:-4] - d["xpos"][:, inner]).max(),
+        quat=abs(q[:, -4:] - d["xquat"][:, inner]).max(),
+        velocity_mm=1000 * abs(np.diff(q[:, :-4], axis=0) - v[1:, :-3] * dt).max(),
+        clock_s=abs(d["t"] - np.arange(len(nodes)) * dt).max(),
+    )
+    if not all(np.isfinite(e) and e < 1e-7 for e in errors.values()):
+        raise ValueError("frame mismatch")
+    subset = np.flatnonzero((c[:, 1] == -1) & (c[:, 2] == -1) & (c[:, 3] == i) & (c[:, 4] == j))
+    result = dict(
+        sha256=fingerprints(path, xml),
+        peak_frame=t,
+        peak_time_s=d["t"][t],
+        radii_mm=radii,
+        faces=[i, j],
+        outer_i=ids[0][i].tolist(),
+        outer_j=ids[0][j].tolist(),
+        inner_j=ids[1][j].tolist(),
+        errors=errors,
+        frames=[],
+        peak_point_shift=[],
+    )
+    for k in range(t - 3, t + 4):
+        candidates = subset[c[subset, 0] == k]
+        if not len(candidates):
+            raise ValueError("missing paired record")
+        row = int(candidates[c[candidates, 5].argmin()])
+        info = frame_info(nodes[k], faces, radii, c[row], (i, j))
+        result["frames"].append(
+            dict(frame=k, row=row, count=len(candidates), depth_mm=-1000 * c[row, 5], force_N=c[row, 6], **info)
+        )
+        result["peak_point_shift"].append(distance(nodes[k, faces[1]], c[peak, 7:] * 1000))
+    if witness:
+        result["identity"] = identity_check(witness, d, result, tree, layers, ids)
+    return result
+
+
+def level_control(path, source):
+    """Require an identical XML except for one removed ridge, plus matched drive and initial state."""
+    ref = source / path.name
+    xml = ref.with_suffix(".xml")
+    root = ET.parse(xml)
+    world = root.find("worldbody")
+    world.remove(world.find("geom[@name='ridge']"))
+    if ET.tostring(root.getroot()) != ET.tostring(ET.parse(path.with_suffix(".xml")).getroot()):
+        raise ValueError("unmatched geometry")
+    with np.load(ref, allow_pickle=False) as a, np.load(path, allow_pickle=False) as b:
+        for key in ("t", "speed", "stroke"):
+            if not np.array_equal(a[key], b[key]):
+                raise ValueError("unmatched drive")
+        for key in ("qpos", "qvel", "nodes"):
+            if not np.array_equal(a[key][0], b[key][0]):
+                raise ValueError("unmatched initial state")
+    return fingerprints(ref, xml)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--layers", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--layers", action="store_true")
+    mode.add_argument("--contact", action="store_true")
+    parser.add_argument("--witness", type=Path)
+    parser.add_argument("--ridge-source", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("paths", type=Path, nargs="+")
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True, parents=True)
     for path in args.paths:
-        if args.layers:
+        prefix = ""
+        if args.contact:
+            prefix = "contact_"
+            r = contact_audit(path, args.witness)
+            print(path, r["frames"][3])
+        elif args.layers:
             r = layer_scan(path)
+            if args.ridge_source:
+                r["ridge_sha256"] = level_control(path, args.ridge_source)
             print(path, r["gap_mm"], r["peak"], len(r["intersections"]))
         else:
             r = scan(path)
             print(path, r["first"], r["failed_steps"], r["steps"], r["faces"], flush=True)
-        (args.output / f"{path.parent.name}_{path.stem}.json").write_text(json.dumps(r, allow_nan=False) + "\n")
+        (args.output / f"{prefix}{path.parent.name}_{path.stem}.json").write_text(json.dumps(r, allow_nan=False) + "\n")
 
 
 if __name__ == "__main__":

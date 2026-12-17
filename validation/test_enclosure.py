@@ -2,7 +2,19 @@ import unittest
 
 import numpy as np
 
-from validation.enclosure import bend, clearance, crossed, distance, edge_evidence, intrusion, local, winding
+from validation.enclosure import (
+    bend,
+    checked_indices,
+    clearance,
+    crossed,
+    distance,
+    edge_evidence,
+    intrusion,
+    local,
+    match_trace,
+    nearest_pair,
+    winding,
+)
 
 
 def shell(top):
@@ -80,3 +92,25 @@ class Enclosure(unittest.TestCase):
         sheet = np.stack([inside, inside, inside + 2])
         sheet[1, 1, 2] = 1.5
         self.assertEqual(crossed(outer, sheet, faces, np.array([[0, 1, 2]])), [1, 2])
+
+    def test_pair_witness(self):
+        a = np.array([[[-2.0, 0, 0], [2, 0, 0], [0, -1, 0]]])
+        b = np.array([[[0.0, -1, 2], [0, 1, 2], [0, 0, 3]]])
+        candidates = np.concatenate((b, b - [0, 0, 2.5], b + [0, 0, 3]))
+        np.testing.assert_allclose(nearest_pair(a, candidates), [[2, 0, 5]])
+        np.testing.assert_allclose(nearest_pair(candidates, a), [[2], [0], [5]])
+
+    def test_invalid_indices(self):
+        for field in range(3):
+            for value in (-1, 0.5, np.nan, np.inf, 4):
+                row = [1.0, 1.0, 1.0]
+                row[field] = value
+                with self.assertRaises(ValueError):
+                    checked_indices(row, (4, 4, 4))
+
+    def test_witness_mismatch(self):
+        a = np.arange(6)
+        match_trace({"nodes": a}, {"nodes": a.copy()})
+        for changed in (a[::-1], a.astype(float)):
+            with self.assertRaises(ValueError):
+                match_trace({"nodes": a}, {"nodes": changed})
