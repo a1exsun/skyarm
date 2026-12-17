@@ -1,11 +1,14 @@
 """Development schedule, tamper tests and opt-in serial gateway integration."""
 
+import argparse
 import copy
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import urllib.error
@@ -15,6 +18,127 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import batch  # noqa: E402
+
+
+class CodeHistory(unittest.TestCase):
+    @staticmethod
+    def scans(item, frame, texts):
+        key = dict(item_seq=item, frame_id=frame)
+        return [dict(kind="decode", texts=texts, **key), dict(kind="scan_public", **key)]
+
+    def test_publication_belongs_to_one_open_item(self):
+        events = [
+            dict(kind="item_start", item_seq=1),
+            *self.scans(1, 1, ["B", "A", "A", "", None, 5]),
+            *self.scans(1, 2, ["A"]),
+            self.scans(1, 3, ["unpublished"])[0],
+            self.scans(1, 4, [])[1],
+            self.scans(1, 4, ["not yet decoded"])[0],
+            dict(kind="item_end", item_seq=1),
+            *self.scans(1, 5, ["after close"]),
+            dict(kind="item_start", item_seq=2),
+            *self.scans(1, 6, ["late"]),
+            self.scans(2, 3, [])[1],
+            *self.scans(2, 7, ["A"]),
+            dict(kind="item_end", item_seq=2),
+        ]
+        self.assertEqual(batch.published_codes(events), {1: ["A", "B"], 2: ["A"]})
+        with self.assertRaisesRegex(ValueError, "unclosed"):
+            batch.published_codes(events[:-1])
+
+    @staticmethod
+    def write_events(folder, events):
+        prev = "0" * 64
+        with (folder / "ops.jsonl").open("xb") as log:
+            for i, e in enumerate(events):
+                line = (json.dumps(dict(e, seq=i, prev=prev)) + "\n").encode()
+                log.write(line)
+                prev = hashlib.sha256(line).hexdigest()
+
+    def test_fresh_process_replay_and_cache_poisoning(self):
+        batch.OUT.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=batch.OUT) as tmp:
+            run = Path(tmp)
+            plan = {
+                "segments": [dict(index=i, register_sha256=f"reg-{i}", names=[str(i)]) for i in range(2)],
+                "seed_sha256": "seed",
+            }
+            private = {}
+            (run / "data").mkdir()
+            batch.write(run / "data/routes.json", {"UNSEEN": "D"})
+            for i in range(2):
+                private[run / "prepared" / f"{i:02d}" / "faults.json"] = b"{}"
+            rows = []
+
+            def fake_launch(folder, req, script, window):
+                i = len(rows)
+                self.assertEqual(req["prior_codes"], ["A", "Z"] if i else [])
+                self.assertEqual(req["seen"], ["first-command"] if i else [])
+                out = folder / "batch"
+                out.mkdir(parents=True)
+                session = dict(
+                    kind="session",
+                    source="script",
+                    challenge=str(i),
+                    register_sha256=f"reg-{i}",
+                    seed_sha256="seed",
+                    dt=0.002,
+                    parcels=[dict(name=str(i))],
+                    prior_codes=req["prior_codes"],
+                )
+                self.write_events(
+                    out,
+                    [
+                        session,
+                        dict(kind="command", cmd={"cmd_id": "first-command" if not i else "next"}),
+                        dict(kind="item_start", item_seq=1),
+                        *self.scans(1, 1, ["A", "Z"] if i == 0 else ["A", "B"]),
+                        dict(kind="item_end", item_seq=1),
+                        dict(kind="end"),
+                    ],
+                )
+                batch.write(
+                    out / "batch.json", dict(ops_sha256=batch.digest(out / "ops.jsonl"), items=1, end_reason="complete")
+                )
+                return 0
+
+            args = argparse.Namespace(mode="run", source="script", freeze=None, port=18791)
+            with (
+                mock.patch.object(batch, "launch", side_effect=fake_launch),
+                mock.patch.object(batch.shutil, "disk_usage") as usage,
+            ):
+                usage.return_value.free = 30 * 1024**3
+                batch.segments(run, plan, args, {}, private, rows, None)
+            batch.write(run / "prior_codes.json", ["forged"])
+            batch.write(run / "plan.json", plan)
+            batch.write(run / "segments.json", dict(segments=rows))
+            cmd = """import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+import batch
+run=Path(sys.argv[2])
+print(batch.replay_codes(run,batch.read(run/'plan.json'),batch.read(run/'segments.json')['segments']))
+"""
+            result = subprocess.check_output(
+                [sys.executable, "-IB", "-c", cmd, str(batch.ROOT / "runner"), str(run)], text=True
+            )
+            self.assertEqual(result.strip(), "['A', 'B', 'Z']")
+            self.assertEqual(batch.replay_codes(run, plan, []), [])
+            with self.assertRaises(ValueError):
+                batch.replay_codes(run, plan, rows[::-1])
+            foreign = copy.deepcopy(plan)
+            foreign["segments"][0]["register_sha256"] = "other"
+            with self.assertRaises(ValueError):
+                batch.replay_codes(run, foreign, rows)
+            # Even recomputing every hash in segment two cannot justify a fabricated incoming history.
+            path = run / "01" / "batch" / "ops.jsonl"
+            events = [json.loads(line) for line in path.read_bytes().splitlines()]
+            events[0]["prior_codes"] = ["forged"]
+            path.unlink()
+            self.write_events(path.parent, events)
+            rows[1]["ops_sha256"] = batch.digest(path)
+            with self.assertRaisesRegex(ValueError, "inconsistent prior"):
+                batch.replay_codes(run, plan, rows)
 
 
 class WindowTests(unittest.TestCase):
