@@ -87,3 +87,42 @@ o.session = "b".repeat(32);
 await poll();
 assert.equal(get("confirm").disabled, true);
 assert.match(get("link").textContent, /失联/);
+
+// A displayed but aged frame can express intent. A queued move cannot block the stop click.
+o.session = session;
+o.live = { enabled: ["estop", "pick_place", "refresh"], pending: null, stopped: false, phase: "idle" };
+o.fresh = false;
+o.confirmed = true;
+await poll();
+assert.equal(get("pick").disabled, false);
+assert.equal(get("stop").disabled, false);
+assert.match(get("link").textContent, /历史画面/);
+const sent = [];
+let release;
+const waiting = new Promise((resolve) => {
+  release = resolve;
+});
+globalThis.fetch = async (path, options) => {
+  if (path === "/state") return { ok: true, json: () => structuredClone(o) };
+  assert.equal(path, "/review");
+  const cmd = JSON.parse(options.body);
+  sent.push(cmd);
+  if (cmd.action === "pick_place") await waiting;
+  return { ok: true, json: () => ({ id: cmd.id, frame: cmd.frame, request_ack: cmd.ack, result: "queued" }) };
+};
+const pendingMove = get("pick").onclick();
+await get("stop").onclick();
+assert.deepEqual(
+  sent.map((x) => x.action),
+  ["pick_place", "estop"],
+);
+assert.deepEqual(sent[0].point, [640, 400]);
+assert.equal(sent[1].point, null);
+o.live = { enabled: [], pending: null, stopped: true, phase: "idle" };
+o.ack++;
+o.recent = [{ id: sent[0].id, seq: 10, action: "pick_place", result: "dropped", reason: "interrupted" }];
+release();
+await pendingMove;
+assert.equal(get("pick").disabled, true);
+assert.match(get("phase").textContent, /锁定/);
+assert.match(get("log").children[0].textContent, /dropped interrupted/);

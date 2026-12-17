@@ -95,3 +95,15 @@ ol {
     width: auto;
   }
 }
+
+#stop {
+  background: #bc2639;
+  color: white;
+  font-weight: bold;
+}
+#stop:disabled {
+  background: #4c3a40;
+}
+#phase {
+  color: #ffcd80;
+}

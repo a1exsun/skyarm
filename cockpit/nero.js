@@ -5,6 +5,9 @@ let current;
 let images;
 let busy = false;
 let pending = false;
+let stopping = false;
+let lastLive;
+let revision = 0;
 const mm = (x) => (1000 * x).toFixed(3);
 
 async function request(path, options = {}) {
@@ -87,10 +90,49 @@ function draw(o) {
   );
   el("confirm").disabled = !o.fresh || !o.selection?.reviewable || o.confirmed;
   el("clear").disabled = !o.fresh || !marked;
+  if (o.live) {
+    lastLive = o;
+    el("live").hidden = false;
+    el("unused").hidden = true;
+    el("source").textContent = o.source === "script" ? "脚本 · 来源未证实" : "仿真 · 来源未证实";
+    el("stop").hidden = false;
+    const enabled = (key) => o.live.enabled.includes(key);
+    el("stop").disabled = !enabled("estop");
+    el("refresh").disabled = !enabled("refresh");
+    el("pick").disabled = !enabled("pick_place");
+    el("confirm").disabled = !enabled("confirm");
+    el("clear").disabled = !enabled("clear") || !marked;
+    el("link").textContent = o.fresh ? "已连接" : "历史画面 · 执行前须复拍";
+    const phase = {
+      idle: "等待选点",
+      queued: "已排队",
+      checking: "正在核对新帧和光幕",
+      ready: "正在检查路径",
+      moving: "执行中",
+      verified: "等待工位回执",
+      reselect: "复核未通过，请重新选点",
+    };
+    const terminal = o.recent.find(
+      (r) => ["done", "failed", "dropped"].includes(r.result) && ["pick_place", "refresh", "estop"].includes(r.action),
+    );
+    el("phase").textContent = o.live.stopped
+      ? "停止已锁定 · 请核对回执"
+      : !o.live.pending && terminal?.result === "failed"
+        ? "操作失败，请重新取像并选点"
+        : phase[o.live.phase];
+    const check = o.live.check;
+    if (check && !check.passed) {
+      const reasons = [...check.reasons, ...(check.single?.reasons ?? [])];
+      el("reason").textContent =
+        `#${check.frame} 复核拒绝 · ${reasons.join(" / ") || "连续性或光幕未确认"} · 请重新选点`;
+    }
+    if (o.live.pending) el("status").textContent = `#${o.live.pending.slice(-8)} · 等待实际回执`;
+  }
 }
 
 async function refresh() {
-  if (busy || pending) return;
+  if (busy || pending || stopping) return;
+  const version = revision;
   busy = true;
   try {
     const o = await (await request("/state")).json();
@@ -102,11 +144,12 @@ async function refresh() {
       if (images) for (const img of Object.values(images)) img.close();
       images = frame;
     }
-    if (!pending) {
+    if (!pending && version === revision) {
       if (
         current?.frame !== o.frame ||
         current?.ack !== o.ack ||
         current?.fresh !== o.fresh ||
+        current?.live?.phase !== o.live?.phase ||
         current?.recent[0]?.seq !== o.recent[0]?.seq
       )
         draw(o);
@@ -120,14 +163,20 @@ async function refresh() {
 }
 function offline() {
   current = null;
+  el("pick").disabled = el("refresh").disabled = true;
   el("link").textContent = "失联 · 禁止确认";
   el("status").textContent = "回执未知，等待复核";
   el("confirm").disabled = el("clear").disabled = true;
 }
 async function send(action, point = null) {
-  if (!current?.fresh || pending) return;
-  pending = true;
-  const { frame, ack } = current;
+  const emergency = action === "estop";
+  const shown = emergency ? lastLive : current;
+  if (!shown || stopping || (!emergency && pending)) return;
+  if (shown.live ? !shown.live.enabled.includes(action) : !shown.fresh) return;
+  if (emergency) stopping = true;
+  else pending = true;
+  revision++;
+  const { frame, ack } = shown;
   const id = crypto.randomUUID().replaceAll("-", "");
   try {
     const r = await (
@@ -141,7 +190,8 @@ async function send(action, point = null) {
   } catch {
     offline();
   } finally {
-    pending = false;
+    if (emergency) stopping = false;
+    else pending = false;
     await refresh();
   }
 }
@@ -154,6 +204,9 @@ for (const name of ["rgb", "depth"]) {
     ]);
   };
 }
+el("stop").onclick = () => send("estop");
+el("refresh").onclick = () => send("refresh");
+el("pick").onclick = () => send("pick_place", current?.selection?.point);
 el("confirm").onclick = () => send("confirm");
 el("clear").onclick = () => send("clear");
 refresh();

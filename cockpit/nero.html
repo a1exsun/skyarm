@@ -11,7 +11,9 @@
   </head>
   <body>
     <header>
-      <strong>NERO　双臂 / 整面平带</strong><span>来源未证实 · 仅复看</span><output id="link">等待观测</output>
+      <strong>NERO　双臂 / 整面平带</strong><span id="source">来源未证实 · 仅复看</span
+      ><output id="link">等待观测</output>
+      <button type="button" id="stop" hidden disabled>仿真安全停</button>
     </header>
     <main>
       <section>
@@ -38,16 +40,24 @@
           <button id="confirm" type="button" disabled>确认复看</button>
           <button id="clear" type="button" disabled>取消选点</button>
         </div>
-        <h2>动作未接入</h2>
-        <p>无机械控制通道。单视图不能证明独件或可夹持。</p>
-        <fieldset disabled>
-          <legend>工位技能</legend>
-          <button type="button">停带</button><button type="button">单爪路径</button
-          ><button type="button">双臂对压路径</button><button type="button">夹取</button
-          ><button type="button">扫码</button><button type="button">放置</button><button type="button">隔离</button
-          ><button type="button">安全停</button>
-        </fieldset>
-        <h2>复看回执</h2>
+        <div id="live" hidden>
+          <h2>单爪原位抓放</h2>
+          <p id="phase"></p>
+          <button type="button" id="refresh" disabled>重新取像</button>
+          <button type="button" id="pick" disabled>请求抓起并放回</button>
+        </div>
+        <div id="unused">
+          <h2>动作未接入</h2>
+          <p>无机械控制通道。单视图不能证明独件或可夹持。</p>
+          <fieldset disabled>
+            <legend>工位技能</legend>
+            <button type="button">停带</button><button type="button">单爪路径</button
+            ><button type="button">双臂对压路径</button><button type="button">夹取</button
+            ><button type="button">扫码</button><button type="button">放置</button><button type="button">隔离</button
+            ><button type="button">安全停</button>
+          </fieldset>
+        </div>
+        <h2>操作回执</h2>
         <output id="status"></output>
         <ol id="log"></ol>
       </aside>
