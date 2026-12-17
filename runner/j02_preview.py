@@ -46,6 +46,14 @@ def digest(data):
 
 
 def read(parts, pin=None):
+    listing = parts == ("out",) or (len(parts) == 6 and parts[2:] == ("snapshot", "sim", "out", "nero_operator"))
+    controller = (
+        len(parts) == 3
+        and parts[2] == "controller.json"
+        and re.fullmatch("j02-compact-interact-[0-9a-f]{32}", parts[1])
+    )
+    if not (listing or controller):
+        require(isinstance(pin, str) and re.fullmatch("[0-9a-f]{64}", pin))
     fd = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for part in parts:
@@ -54,7 +62,8 @@ def read(parts, pin=None):
             os.close(fd)
             fd = child
         info = os.fstat(fd)
-        if stat.S_ISDIR(info.st_mode) and pin is None:
+        if listing:
+            require(stat.S_ISDIR(info.st_mode))
             return os.listdir(fd)
         require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= 8_000_000)
         blob = os.read(fd, info.st_size)
@@ -72,7 +81,9 @@ def picture(blob, pin):
     with zipfile.ZipFile(io.BytesIO(blob)) as archive:
         require(sorted(archive.namelist()) == sorted(k + ".npy" for k in "shot t camera rgb gray depth focal".split()))
         require(archive.getinfo("rgb.npy").file_size == 3072128)
+        require(archive.getinfo("rgb.npy").compress_type == zipfile.ZIP_DEFLATED)
         data = archive.read("rgb.npy")
+        require(len(data) == 3072128)
     header = b"\x93NUMPY\x01\x00v\x00{'descr': '|u1', 'fortran_order': False, 'shape': (800, 1280, 3), }"
     rgb = data[128:]
     require(data[:128] == header.ljust(127) + b"\n" and digest(rgb) == pin)
