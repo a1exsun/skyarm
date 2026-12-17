@@ -144,6 +144,7 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/feed_pair_score.py": "7ce1fc074eb21f59c1dd0a42969e964264beec3145035e6487db3ca78a096fa8",
     "sim/feed_pair_trial.py": "8687d6655cffac69719a2d084e5ef01ed2f0242c3cd6435f9cd7d0644222287f",
     "cockpit/test_j02.mjs": "b4a401448302bf8b2e1335dac66de95bd0515a92cee7376492e7903d7717320d",
     "cockpit/j02.js": "7958c5e22d3ab1e9492cb23d2c4a353708ec2fb04b6dbc85768b6e8856203a36",
