@@ -185,6 +185,9 @@ class SensorBoundaries(unittest.TestCase):
         self.assertIn("B1", dict(rules("sim/test_support.py", "x = sim.seal")))
         self.assertEqual(pl.role("evaluation/support_audit.py"), "audit")
         self.assertEqual(pl.role("evaluation/sub/support_audit.py"), "policy")
+        self.assertEqual(pl.role("evaluation/test_support_audit.py"), "audit")
+        self.assertEqual(pl.role("evaluation/sub/test_support_audit.py"), "policy")
+        self.assertIn("D2", dict(rules("cockpit/picking.py", "import evaluation.support_audit")))
         for src in ("import sim.support", "import cockpit.station", "from sim import skills"):
             self.assertIn("D2", dict(rules("evaluation/support_audit.py", src)))
         self.assertIn("D2", dict(rules("sim/support.py", "import evaluation.support_audit")))
@@ -202,6 +205,8 @@ class SensorBoundaries(unittest.TestCase):
             "cockpit/station.py",
             "cockpit/baseline.py",
         ):
+            for write in ("sim.supply = True", "sim.leak_extra = 0", "setattr(sim, 'supply', True)"):
+                self.assertIn("B1", dict(rules(path, f"def recover():\n    {write}")))
             for expr in (
                 "sim.supply",
                 "sim.leak_extra",

@@ -68,6 +68,7 @@ ROLES = [
     ("runner/segment.py", "plant"),  # private station and fault injection, no operator
     ("evaluation/capture.py", "audit"),  # standalone witness, never receives station input
     ("evaluation/test_capture.py", "audit"),  # simulated window trees and images only
+    ("evaluation/test_support_audit.py", "audit"),  # forged support and recovery array fixtures
     ("evaluation/support_audit.py", "audit"),  # frozen contact replay and independent support assessment
     ("evaluation/prepare.py", "audit"),  # private references, registration and per-segment fault inputs
     ("evaluation/dataset.py", "audit"),  # read: offline sample generator, writes grader-only truth
@@ -326,11 +327,13 @@ class Visitor(ast.NodeVisitor):
                 self.write(node, field, f"{name}(out=) into")
         if name in INPLACE and isinstance(f, ast.Attribute) and _write_base(f.value, aliases):
             self.write(node, _write_base(f.value, aliases), f".{name}() on")
-        if name in ("setattr", "getattr", "attrgetter"):
+        if name in ("setattr", "getattr", "attrgetter", "hasattr"):
             for a in node.args:
                 if isinstance(a, ast.Constant) and isinstance(a.value, str):
                     if name == "setattr" and a.value in WRITES | MODEL_WRITES:
                         self.write(node, a.value, "setattr")
+                    elif name == "setattr" and self._decision() and a.value in PRIVATE_FIELDS:
+                        self.hit(node, "B1", f"changes private field {a.value}")
                     elif name != "setattr" and self._decision() and a.value in TRUTH | PRIVATE_FIELDS | {"fault"}:
                         self.hit(node, "B1", f"{name} {a.value}")
         if name in ("insert", "append", "extend") and isinstance(f, ast.Attribute) and _attr(f.value) == "path":
@@ -345,6 +348,14 @@ class Visitor(ast.NodeVisitor):
 
     def visit_Attribute(self, node):
         # Only the initial configuration recorded by the station, never a decision input.
+        if self._decision() and isinstance(node.ctx, (ast.Store, ast.Del)) and node.attr in {"supply", "leak_extra"}:
+            if not (
+                self.path == "cockpit/station.py"
+                and self.funcs == ["_reset_at_boundary"]
+                and isinstance(node.ctx, ast.Store)
+                and ast.unparse(node) == "sim.supply"
+            ):
+                self.hit(node, "B1", f"changes injected pneumatic state {node.attr}")
         if self.funcs == ["__init__"] and id(node) in self.initial_leak:
             return
         if (
