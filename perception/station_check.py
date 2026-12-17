@@ -10,6 +10,7 @@ Usage (repo root): nice sim/.venv/bin/python -m perception.station_check  -> per
 
 import json
 import pathlib
+import sys
 
 import mujoco
 import numpy as np
@@ -124,8 +125,18 @@ def six_faces(scene, png):
     return out
 
 
+def station_scene():
+    """The station imports its sibling line.py by name."""
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "sim"))
+    try:
+        from sim import scene
+    finally:
+        sys.path.pop(0)
+    return scene
+
+
 def main():
-    from sim import scene
+    scene = station_scene()
 
     tmp = OUT / "station"
     tmp.mkdir(parents=True, exist_ok=True)
