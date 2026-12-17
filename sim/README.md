@@ -48,10 +48,17 @@ sim/.venv/bin/python telemetry/replay.py sim/out/telemetry/flip_300_<哈希>
 
 请串行运行，不要并发压测。`--record` 的目标目录带提交哈希，目录已存在时记录器拒绝写入，不会覆盖旧包。每个场景写 `out/experiments/<名>/report.json`、`frames/`、`traj.npz`（50 Hz 的 qpos、皮带累计位移、ctrl、各杯真空）。退出码 0 表示全部成功；负例的"成功"指预期的失败确实发生并被传感器或事件发现。
 
+## 光学配置与验证范围
+
+`d70c435` 起按相机名重新生成参考模型和元数据。旧记录应使用随包模型，以下历史读码结果只对应各自提交。
+感知侧 `perception/optics.csv` 第 48 帧底扫 49°、偏航 0° 时仅 4768/4900 个标签采样点入画，第 49 帧转 90° 后完整入画。
+实验根据测量长度选首个朝向，超过 324 mm 时优先 ±90°，未读到时再尝试其余正交朝向。触发相机共用同尺寸渲染器，保存原生帧。
+这些参数和覆盖顺序尚未在新工位实测。
+
 ## 坐标系与接口
 
 - 世界系 z 向上，米、千克、秒、弧度，四元数 wxyz。输送方向 +x，带中心线 y=0，带面 z=0.75。左臂基座 (0, 0.45)，右臂基座 (0.75, −0.32)，均在 z=0.75 的立柱上。
-- 相机（MuJoCo 约定，沿相机 −z 观察，图像上方为 +y）：`top` 1920×1440、`scan_bottom` 和 `scan_side` 3840×2880、fovy 60°、`left_wrist`/`right_wrist` 640×480、`overview`/`closeup` 1280×960。分辨率在 `scene.CAMERA_RES`，`Sim.meta()["cameras"]` 与之一致。
+- 相机（MuJoCo 约定，沿相机 −z 观察，图像上方为 +y）：`top` 1920×1440 保留 45° 定位视场。独立触发相机 `scan_top`、`scan_bottom`、`scan_side` 均为原生 3840×2880，垂直视场分别 20°、49°、43°。顶扫图像长轴沿世界 x，底扫长轴沿 y，侧扫光轴高出带面 500 mm。`left_wrist`/`right_wrist` 640×480、`overview`/`closeup` 1280×960。分辨率在 `scene.CAMERA_RES`，`Sim.meta()["cameras"]` 与之一致。
 - 面单：`scene.Label(face, png, (宽, 高), offset)` 放进 `scene.Parcel(labels=[...])`。面坐标与感知约定一致：`+z:(+x,+y) −z:(+x,−y) +x:(+y,+z) −x:(−y,+z) +y:(−x,+z) −y:(+x,+z)`，+u 印刷右、+v 印刷上、u×v 为外法向，offset 以面中心为原点。每张生成纹理和仅视觉 geom `{包裹名}_label{i}`，与箱体同一刚体。实验里的面单 PNG 由 `perception/labels.py` 生成，文件名是哈希，单号不进资产名和 XML。
 - 记录回调：`Sim.step()` 内先写 ctrl 和 `geom_surfacevel`，再 `mj_step`，再按注册顺序调用 `fn(m, d)`。`Sim.add_event_sink(fn)` 收到 `(step, t_sim, kind, fields)`，kind 只用 ADR 0001 的 12 种。`Sim.meta()` 给出皮带和出料台 geom 名（全部运行时 `surfacevel`）、相机分辨率、模型 XML、资产路径。
 - 控制器（`skills.Cell` 和序列函数）只读：测距（光电、末端、两侧间隙、上游测高）、带编码器、关节位置、各杯真空、腕部力、夹爪开口和力。包裹位置来自传感器估计；评分用的 `Monitor` 读真值，但不交给控制器。
