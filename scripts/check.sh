@@ -97,11 +97,18 @@ sh() {
 }
 
 swift() {
-  # One reviewed executable. Never compile and run it, even for a negative test.
-  [ "$(files '*.swift')" = "cockpit/window.swift" ] && [ ! -L cockpit/window.swift ] ||
-    { echo "expected only cockpit/window.swift" >&2 && return 1; }
-  xcrun swift-format lint --strict cockpit/window.swift
-  xcrun swiftc -warnings-as-errors -typecheck -module-cache-path "$cache/swift" cockpit/window.swift
+  local reviewed=(cockpit/native/Audit.swift cockpit/native/Checks.swift cockpit/native/Host.swift cockpit/window.swift)
+  local path
+  [ "$(files '*.swift' | LC_ALL=C sort)" = "$(printf '%s\n' "${reviewed[@]}")" ] ||
+    { echo "unexpected Swift inventory" >&2 && return 1; }
+  for path in "${reviewed[@]}"; do
+    [ -f "$path" ] && [ ! -L "$path" ] || return 1
+  done
+  xcrun swift-format lint --strict "${reviewed[@]}"
+  local checker=(xcrun swiftc -j 1 -warnings-as-errors -typecheck -module-cache-path "$cache/swift")
+  "${checker[@]}" cockpit/window.swift
+  "${checker[@]}" cockpit/native/Audit.swift cockpit/native/Host.swift
+  "${checker[@]}" cockpit/native/Audit.swift cockpit/native/Checks.swift
 }
 
 boundaries() {

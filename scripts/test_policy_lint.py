@@ -216,6 +216,12 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_no_private_client_inputs(self):
+        for path in (pl.CLIENT, pl.LIVE, pl.PICK_AUDIT):
+            for code in ("from sim import nero", "from runner import nero_station", "import mujoco"):
+                self.assertTrue(rules(path, code), (path, code))
+        self.assertTrue(rules(pl.STATION, "from validation import pick"))
+
     def test_motion_inputs(self):
         for path in ("sim/nero_other.py", "sim/test_nero_new.py"):
             self.assertTrue(rules(path, "pass"))

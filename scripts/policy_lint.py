@@ -68,6 +68,13 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+STATION_TEST = "runner/test_nero_station.py"
+CLIENT = "runner/nero_client.py"
+STATION = "runner/nero_station.py"
+PICK_AUDIT_TEST = "validation/test_pick.py"
+PICK_AUDIT = "validation/pick.py"
+LIVE_TEST = "cockpit/test_nero_live.py"
+LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
 BOTTOM = "perception/nero_bottom.py"
 OUTFEED_TEST = "sim/test_nero_outfeed.py"
@@ -141,6 +148,13 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (STATION_TEST, "audit"),
+    (CLIENT, "policy"),
+    (STATION, "plant"),
+    (PICK_AUDIT_TEST, "audit"),
+    (PICK_AUDIT, "audit"),
+    (LIVE_TEST, "policy"),
+    (LIVE, "policy"),
     (PRINT_TEST, "audit"),
     (BOTTOM, "audit"),
     (OUTFEED_TEST, "plant"),
@@ -329,6 +343,23 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    STATION: {
+        "sim",
+        "perception",
+        "cockpit",
+        "numpy",
+        "argparse",
+        "hashlib",
+        "io",
+        "json",
+        "os",
+        "pathlib",
+        "queue",
+        "subprocess",
+        "sys",
+        "threading",
+        "time",
+    },
     SCAN_CAM: {"hashlib", "json", "pathlib", "xml", "numpy", "mujoco", "PIL", "perception", "sim"},
     PAPER: {"hashlib", "io", "pathlib", "xml", "PIL", "numpy", "mujoco", "perception"},
     OUTFEED: {"numpy", "mujoco", "sim"},
@@ -346,6 +377,12 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    STATION_TEST: {"runner", "cockpit", "math", "threading", "unittest", "numpy"},
+    CLIENT: {"PIL", "numpy", "http", "hashlib", "io", "json", "re", "secrets", "sys", "time"},
+    PICK_AUDIT_TEST: {"validation", "unittest", "numpy"},
+    PICK_AUDIT: {"validation", "json", "pathlib", "numpy"},
+    LIVE_TEST: {"unittest", "cockpit", "numpy", "math", "hashlib", "secrets", "http", "threading", "json"},
+    LIVE: {"cockpit", "math", "json", "hashlib", "time", "numpy"},
     PRINT_TEST: {"unittest", "numpy", "perception"},
     BOTTOM: {"hashlib", "json", "pathlib", "numpy"},
     OUTFEED_TEST: {"sim", "unittest"},
@@ -389,6 +426,13 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    STATION_TEST: {CLIENT, STATION, LIVE, PANEL},
+    CLIENT: set(),
+    STATION: {ARM, PICK, SENSE, ARRIVAL, LIVE, PANEL, POSE, SELECT},
+    PICK_AUDIT_TEST: {PICK_AUDIT},
+    PICK_AUDIT: {NERO_AUDIT},
+    LIVE_TEST: {LIVE, PANEL},
+    LIVE: {PANEL},
     PRINT_TEST: {BOTTOM, PAPER},
     BOTTOM: set(),
     OUTFEED_TEST: {OUTFEED},
@@ -460,6 +504,7 @@ SIM_LIMITS = {
     CELL_FEED_TEST: set(),
     PAIR: {"numpy", "PIL"},
     PANEL: {"numpy", "PIL"},
+    CLIENT: {"numpy", "PIL"},
     DRUM: {"numpy", "PIL"},
     VIS: {"numpy", "PIL"},
     SENSOR: {"numpy", "PIL"},

@@ -23,7 +23,7 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 |---|---|
 | `py` | Ruff 0.17.7 lint 和格式；覆盖校验：每个第一方 `.py` 都必须真的被 Ruff 检查，只排除 `research/clones` 和 `research/work` |
 | `web` | Biome 2.6.11 对 JS/CSS/HTML（含内联脚本和样式）的格式与 lint，html-validate 11.29.0 校验 HTML。文件按 git 模式列出，所以 `cockpit/` 等任意深度的新网页都在内，只有 `results/` 例外。出现没有门禁的语言（TS、Vue、Svelte、Sass、Less 等）即失败 |
-| `swift` | 只允许 `cockpit/window.swift`，用本机 Xcode 的 `xcrun swift-format lint --strict` 和 `swiftc -warnings-as-errors -typecheck`。不运行 Swift 程序，类型和格式各有一个反例 |
+| `swift` | 限 `cockpit/window.swift` 及 `cockpit/native/` 的 Audit、Host、Checks 三份 Swift 源文件，分别核对旧入口、Audit 与 Host、Audit 与 Checks，用本机 Xcode 的 `xcrun swift-format lint --strict` 和 `swiftc -warnings-as-errors -typecheck`。不运行 Swift 程序，类型和格式各有一个反例 |
 | `boundaries` | 检查窗口助手、runner 跨段管道与独立证据路径，运行内存变异反例，见下文 |
 | `sh` | ShellCheck 0.12.0 和 shfmt 3.15（两格缩进） |
 | `text` | 根目录 `.gitattributes` 为 `* -text`：不做换行转换，`core.autocrlf` 改写不了哈希证据。每个文本文件必须是 LF，出现 CR 即失败 |

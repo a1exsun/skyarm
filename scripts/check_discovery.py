@@ -103,6 +103,9 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_pick.Pick.test_bits",
+        "test_pick.Pick.test_public",
+        "test_pick.Pick.test_trigger",
         "test_nero.Press.test_press_wrench_and_palm",
         "test_nero.Press.test_uneven_tips",
         "test_nero.Press.test_release_penetration",
@@ -207,6 +210,10 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_nero_station.Station.test_preempt",
+        "test_nero_station.Station.test_disconnect",
+        "test_nero_station.Station.test_discontinuity",
+        "test_nero_station.Station.test_recheck_and_lost",
         "test_batch.CodeHistory",
         "test_batch.SupportConfig",
         "test_batch.ContinuousConfig.test_changed_series_prompt_stops_next_attempt",

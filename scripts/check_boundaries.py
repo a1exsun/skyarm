@@ -144,6 +144,14 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "runner/test_nero_station.py": "e0be8970cb758caf1bbee0ccb7b5faeb31330817029540a2650ef217b7b83df6",
+    "runner/nero_client.py": "c37dcec77f670671055174664037cfd8143c6b76a5dfab571e50f0a60a0bc1ad",
+    "runner/nero_station.py": "affd5cb1b37a275ceeec6a7793d1c6584efed55b9133599180f4dc1a75187523",
+    "validation/test_pick.py": "470ccc4df5d7d43da14c43f1add1e5b2f8a3b495404e4ec470c56078fa5e333f",
+    "validation/pick.py": "ff6289f8c47ecbb390e34e5e26246fdb51a36d4e90387fd238e70284b97f4b80",
+    "cockpit/native/Host.swift": "73fb9dc3bb16589227f50a8c86a9dcab9965ab8a440933f84f472a1acd6b3101",
+    "cockpit/native/Checks.swift": "52ae572406e17917fc1f43293713537b65f7818e85a397462264216911969258",
+    "cockpit/native/Audit.swift": "51c26ff81e86e9fc692941f3100180b11ba5b5de9831fe7f92467bb40adddaa5",
     "perception/prints/3.png": "fcfc7ea8d8fe5cdfbb1614c62bfbf9a3681a7ac6ecb6153530bf97ca2c151d4b",
     "perception/prints/2.png": "0ec2128908f50d979d3455dfdfe2c70c02776c610a24f681d7c471aafd9cb4ba",
     "perception/prints/1.png": "e939ffc5dedbf2f5ab6809b2461a72e663adb6c97f5be182d7ca2814f6ac14c9",

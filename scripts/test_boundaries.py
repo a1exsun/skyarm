@@ -13,6 +13,18 @@ import check_boundaries as checks  # noqa: E402
 class CellSources(unittest.TestCase):
     def test_only_reviewed_sources(self):
         cases = [
+            ("cockpit/native/Host.swift", "event.window === self", "true"),
+            (
+                "cockpit/native/Host.swift",
+                "config.userContentController.add(rules)",
+                "view.evaluateJavaScript(payload)",
+            ),
+            ("cockpit/native/Audit.swift", "127.0.0.1", "0.0.0.0"),
+            ("cockpit/native/Audit.swift", '"unverified"', '"verified"'),
+            ("runner/nero_station.py", "queue.Queue(maxsize=1)", "queue.Queue()"),
+            ("runner/nero_station.py", "not self.panel.allowed(key)", "False"),
+            ("runner/nero_station.py", 'source="script"', 'source="human"'),
+            ("runner/nero_client.py", "127.0.0.1", "example.org"),
             ("sim/nero.py", "nero_arm.xml", "nero.xml"),
             ("sim/nero.py", 'prefix=side + "_"', 'prefix=""'),
             ("sim/nero.py", "arm.option", "spec.option"),
