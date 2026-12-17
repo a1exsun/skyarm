@@ -135,6 +135,28 @@ class StockProbe(unittest.TestCase):
 
 
 class OfflineExperiments(unittest.TestCase):
+    def test_codec_has_no_replay_or_network_fallback(self):
+        self.assertFalse(rules(pl.CODEC_TEST, "import mixed_codec as codec"))
+        self.assertFalse(rules(pl.CODEC, "import zlib, numpy; data = f.read_bytes()"))
+        self.assertTrue(rules(pl.REPLAY, "import telemetry.mixed_codec"))
+        for path in (pl.CODEC, pl.CODEC_TEST):
+            for src in (
+                "import mujoco",
+                "import simulation",
+                "from telemetry import mixed_replay",
+                "from urllib.request import urlopen",
+                "import socket",
+                "import subprocess",
+                "np.lib.npyio.DataSource().open(url)",
+                "np.load('original.npz', allow_pickle=False)",
+                "exec(code)",
+                "__import__('http.client')",
+            ):
+                with self.subTest(path=path, src=src):
+                    self.assertTrue(rules(path, src))
+        for src in ("recording.read_bytes()", "original.write_bytes(data)", "np.save(path, data)"):
+            self.assertTrue(rules(pl.CODEC, src))
+
     def test_enclosure_is_independent(self):
         self.assertFalse(rules(pl.ENCLOSURE_TEST, "from validation.enclosure import intrusion"))
         for path in (pl.ENCLOSURE_TEST, pl.ENCLOSURE):

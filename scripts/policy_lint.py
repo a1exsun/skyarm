@@ -69,7 +69,11 @@ REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
 ENCLOSURE_TEST = "validation/test_enclosure.py"
+CODEC = "telemetry/mixed_codec.py"
+CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (CODEC, "audit"),
+    (CODEC_TEST, "audit"),
     (ENCLOSURE, "audit"),
     (ENCLOSURE_TEST, "audit"),
     (REPLAY, "audit"),
@@ -167,7 +171,11 @@ FEED = "sim/mixed_feed.py"
 FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
 MIXED_TEST = "validation/test_mixed.py"
-OFFLINE_IMPORTS = {ENCLOSURE: set(), ENCLOSURE_TEST: {ENCLOSURE}}
+CODEC_LIBS = {
+    CODEC: {"argparse", "hashlib", "json", "math", "resource", "tempfile", "time", "zlib", "pathlib", "numpy"},
+    CODEC_TEST: {"json", "tempfile", "unittest", "pathlib", "numpy", "mixed_codec", "telemetry"},
+}
+OFFLINE_IMPORTS = {CODEC: set(), CODEC_TEST: {CODEC}, ENCLOSURE: set(), ENCLOSURE_TEST: {ENCLOSURE}}
 SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
     **{path: {"mujoco", "numpy"} for path in STOCK},
@@ -392,6 +400,35 @@ class Visitor(ast.NodeVisitor):
         if self.path in (SIM_LIMITS.keys() | MESH_IMPORTS.keys()) and name == "load" and ast.unparse(f) != "json.load":
             if not any(kw.arg == "allow_pickle" and ast.unparse(kw.value) == "False" for kw in node.keywords):
                 self.hit(node, "D2", "experiment archives must explicitly disable pickle")
+        if self.path in CODEC_LIBS:
+            if name in {
+                "eval",
+                "exec",
+                "compile",
+                "__import__",
+                "import_module",
+                "DataSource",
+                "loadtxt",
+                "genfromtxt",
+                "fromfile",
+                "open",
+                "system",
+                "popen",
+                "mj_step",
+                "mj_forward",
+            }:
+                self.hit(node, "D2", "no external execution, runtime or network sources in the codec")
+            if name == "load" and not (self.path == CODEC and self.funcs == ["bench"]):
+                self.hit(node, "D2", "the decoder must not read an original recording")
+            if self.path == CODEC and name in {"write_bytes", "write_text", "save", "savez", "unlink", "tofile"}:
+                if self.funcs != ["pack"] or name != "write_bytes":
+                    self.hit(node, "D2", "only the encoder may write new archive files")
+            if (
+                self.path == CODEC
+                and name == "read_bytes"
+                and ast.unparse(node) not in {"index.read_bytes()", "f.read_bytes()"}
+            ):
+                self.hit(node, "D2", "reconstruction reads only the index and its shards")
         if self.path in MESH_IMPORTS and name in {
             "mj_step",
             "mj_forward",
@@ -538,6 +575,9 @@ class Visitor(ast.NodeVisitor):
     def _module(self, node, dotted):
         parts = dotted.split(".")
         top = parts[0]
+        if self.path in CODEC_LIBS and top not in CODEC_LIBS[self.path]:
+            self.hit(node, "D2", "codec may only use reviewed local byte-processing libraries")
+            return
         if self.path in MESH_IMPORTS and top in {"subprocess", "ctypes", "os", "shutil", "pickle", "runpy", "socket"}:
             self.hit(node, "D2", "offline mesh reader may not launch programs or alter inputs")
             return
