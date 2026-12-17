@@ -13,6 +13,9 @@ import check_boundaries as checks  # noqa: E402
 class CellSources(unittest.TestCase):
     def test_only_reviewed_sources(self):
         cases = [
+            ("cockpit/nero_live.py", 'watch["samples"] < 16', 'watch["samples"] < 1'),
+            ("cockpit/nero_live.py", 'self.phase = "review_only"', 'self.phase = "ready"'),
+            ("cockpit/nero_live.py", "if self.motion is not None:", "if False:"),
             ("cockpit/native/Offscreen.swift", "view.window == nil", "true"),
             ("cockpit/native/Host.swift", "event.window === self", "true"),
             (

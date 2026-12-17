@@ -68,6 +68,8 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+LAYERS_TEST = "sim/test_nero_pick_layers.py"
+LAYERS = "sim/nero_pick_layers.py"
 RECTIFY_SCORE = "perception/under_rectify_score.py"
 RECTIFY_TEST = "perception/test_under_rectify.py"
 RECTIFY = "perception/under_rectify.py"
@@ -161,6 +163,8 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (LAYERS_TEST, "policy"),
+    (LAYERS, "policy"),
     (RECTIFY_SCORE, "audit"),
     (RECTIFY_TEST, "audit"),
     (RECTIFY, "policy"),
@@ -405,6 +409,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    LAYERS_TEST: {"numpy", "unittest", "sim"},
+    LAYERS: {"numpy"},
     RECTIFY_SCORE: {"hashlib", "json", "pathlib", "PIL", "numpy"},
     RECTIFY_TEST: {"numpy", "unittest", "perception"},
     RECTIFY: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
@@ -465,6 +471,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    LAYERS_TEST: {LAYERS},
+    LAYERS: set(),
     RECTIFY_SCORE: set(),
     RECTIFY_TEST: {RECTIFY},
     RECTIFY: {"perception/decoder.py"},

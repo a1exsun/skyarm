@@ -216,6 +216,8 @@ REQUIRED = {
         "test_physbench.Strict.test_full_final_segment_keeps_off_period_checkpoint",
     ),
     "cockpit": (
+        "test_nero_live.Live.test_return_rejected",
+        "test_nero_live.Live.test_return_review_only",
         "test_nero_live.Live.test_loopback_refresh",
         "test_nero_live.Live.test_confirm_binding_and_repeated_id",
         "test_nero_live.Live.test_loss_latches",
@@ -238,6 +240,7 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_nero_station.Station.test_return_review_only",
         "test_nero_station.Station.test_five_second_expiry_despite_heartbeat",
         "test_nero_station.Timing.test_source_change",
         "test_nero_station.Timing.test_sustained_lag",
