@@ -288,6 +288,10 @@ MJB_CHILD = "telemetry/three_child.py"
 MJB_PIPE_CASE = "telemetry/test_three_pipe.py"
 CAPSULE_PROBE = "sim/nero_soft_grip_capsule.py"
 CAPSULE_CASE = "sim/test_nero_soft_grip_capsule.py"
+SCRIPT_INTENT = "cockpit/j02_policy.py"
+SCRIPT_INTENT_CASE = "cockpit/test_j02_policy.py"
+SHUTTLE = "sim/feed_shuttle.py"
+SHUTTLE_TEST = "sim/test_feed_shuttle.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -584,6 +588,10 @@ ROLES = [
     (MJB_PIPE_CASE, "audit"),
     (CAPSULE_PROBE, "plant"),
     (CAPSULE_CASE, "audit"),
+    (SCRIPT_INTENT, "policy"),
+    (SCRIPT_INTENT_CASE, "audit"),
+    (SHUTTLE, "policy"),
+    (SHUTTLE_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -878,6 +886,10 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    SHUTTLE_TEST: {"math", "dataclasses", "unittest", "sim"},
+    SHUTTLE: {"math", "dataclasses"},
+    SCRIPT_INTENT_CASE: {"unittest", "numpy", "cockpit"},
+    SCRIPT_INTENT: {"hashlib", "math", "re", "numpy"},
     CAPSULE_CASE: {"unittest", "numpy", "sim"},
     MJB_PIPE_CASE: {"unittest", "three_pipe"},
     MJB_CHILD: {"hashlib", "os", "sys", "pathlib", "runner"},
@@ -1122,6 +1134,10 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    SHUTTLE_TEST: {SHUTTLE},
+    SHUTTLE: set(),
+    SCRIPT_INTENT_CASE: {SCRIPT_INTENT},
+    SCRIPT_INTENT: set(),
     CAPSULE_CASE: {CAPSULE_PROBE},
     CAPSULE_PROBE: {ROLL_QUERY, IMPULSE},
     MJB_PIPE_CASE: {MJB_PIPE},
@@ -3962,6 +3978,18 @@ def check_source(path, src):
                 and _attr(item.func) in {"advance", "run", "seal", "umask"}
             ):
                 v.hit(item, "D2", "in-memory binding tests only")
+    if path == SCRIPT_INTENT:
+        for op in ast.walk(tree):
+            if isinstance(op, ast.keyword) and (
+                op.arg == "click" or (op.arg == "source" and ast.unparse(op.value) != "'script'")
+            ):
+                v.hit(op, "B1", "script intent cannot impersonate a click or user")
+            if isinstance(op, ast.Dict):
+                for k, val in zip(op.keys, op.values, strict=True):
+                    if isinstance(k, ast.Constant) and (
+                        k.value == "click" or k.value == "source" and ast.unparse(val) != "'script'"
+                    ):
+                        v.hit(k, "B1", "script-only intent provenance")
     if path == ROUND_MOTION:
         for op in ast.walk(tree):
             if (
@@ -4460,6 +4488,10 @@ def check_source(path, src):
                 YAW_CASE,
                 AXIAL,
                 AXIAL_CASE,
+                SHUTTLE,
+                SHUTTLE_TEST,
+                SCRIPT_INTENT,
+                SCRIPT_INTENT_CASE,
                 COVERAGE,
                 JOIN_PLAN,
                 PRINT_PLAN,

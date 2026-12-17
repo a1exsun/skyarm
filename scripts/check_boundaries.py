@@ -144,6 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_feed_shuttle.py": "0390acc02fba6f9a66258892011eafcbf54276ecbbb3cd011c431a26ab77247b",
+    "sim/feed_shuttle.py": "a0fa9c096f0597de8283a163ce59b688bad8160d7e2af2f8ff2207718a94a339",
+    "cockpit/test_j02_policy.py": "287da1c1d6edd7740ae376b2a381510a24f8eef87d4b28728556b40def3b30e5",
+    "cockpit/j02_policy.py": "ee525bd61e6c6b29233325213f63e27e9fcfddca396e53544a7ca2b6b0c6858e",
     "telemetry/test_three_pipe.py": "d43025dc665cd34d66dab7b7bd1754d0f8984a6b72bd43d51fcfd0e7f06efeda",
     "telemetry/three_child.py": "a138948e90016754511c3c85217a63bea17fd743f456a3336c1c29d89d8e5ff5",
     "telemetry/three_pipe.py": "2a802d778a07f64e74599568b2b8fd8a2475c4cd38059be6a0629d50bc9c8153",
@@ -458,6 +462,9 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "cockpit/J02_POLICY.md": (3664, "1bac8b070c27f27dbd77ddb834870e86b71a3ef15fad19658c03361d67c85ce9"),
+    "sim/NERO_HANDOVER_H09.md": (13268, "0dfde0a1348c6b9e8f7c2a930c7fd7f70b18f7de9df08cc04b64f899638075ff"),
+    "sim/FEED_SHUTTLE.md": (8206, "502e3e2f5cd7e1bb5227b13ea809eb76a8d432bda56061c0ac2ca8e00dc21fde"),
     "sim/NERO_SOFT_GRIP_CAPSULE.md": (1830, "b2756dfc17b167ce6d794efd5fffd4b3c48690fe80101cbd235e8e8ee269aeda"),
     "sim/NERO_ROUND_R02.md": (1478, "3758e34a65e16bfa4db026c5261dc49bf40681d3c0a6bc95f0c43afec015fa68"),
     "perception/PAPER_FLAG.md": (2978, "cf692b497d88966b3bd8c9dfd60bbc70ef5d78702efedd724b66a7cd098651b1"),
