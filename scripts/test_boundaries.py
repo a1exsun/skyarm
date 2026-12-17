@@ -50,6 +50,8 @@ class CellSources(unittest.TestCase):
                 "config.userContentController.add(rules)",
                 "view.evaluateJavaScript(payload)",
             ),
+            ("cockpit/native/Audit.swift", "down == expected, sameSize", "down == expected"),
+            ("cockpit/native/Audit.swift", "clickSeq: clicks.count + 1", "clickSeq: 1"),
             ("cockpit/native/Audit.swift", "127.0.0.1", "0.0.0.0"),
             ("cockpit/native/Audit.swift", '"unverified"', '"verified"'),
             ("runner/nero_station.py", "queue.Queue(maxsize=1)", "queue.Queue()"),
