@@ -200,11 +200,24 @@ select {
 }
 
 .cam:last-child {
-  width: min(100%, 306px);
+  width: min(100%, 276px);
   align-self: center;
 }
+#repeat {
+  color: var(--accent);
+}
+.prior {
+  font: 13px / 18px monospace;
+  max-height: 36px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.prior strong {
+  color: var(--accent);
+}
 .route-scroll {
-  max-height: 194px;
+  max-height: 130px;
   overflow: auto;
 }
 .routes th {

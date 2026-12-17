@@ -124,8 +124,9 @@ for (let k = 0; k < items; k++) {
   const reads = scans.filter((s) => !s.includes("未读出")).map((s) => s.slice(s.indexOf("：") + 1).split(" | "));
   const texts = new Set(reads.flat());
   const code = texts.size === 1 && scans.every((s) => / (ok|none)：/.test(s)) ? [...texts][0] : null;
-  const outlet = code && table[code] ? table[code].replace("隔离 ", "") : "Q";
-  note({ scans, code, outlet });
+  const prior = await page.locator("#prior > *").allTextContents();
+  const outlet = code && !prior.includes(code) && table[code] ? table[code].replace("隔离 ", "") : "Q";
+  note({ scans, code, prior, outlet });
   await snap(`item${k + 1}_scanned`);
   note({ place: await press(outlet === "Q" ? "隔离 Q" : outlet) });
   await snap(`item${k + 1}_placed`);

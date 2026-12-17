@@ -119,6 +119,23 @@ function render(o) {
   text($("force"), `${o.grip_force_n.toFixed(0)} N`);
   const armName = { idle: "空闲", moving: "运动", estop: "急停" };
   text($("arms"), `左 ${armName[o.arms.left] || o.arms.left} · 右 ${armName[o.arms.right] || o.arms.right}`);
+  const prior = $("prior");
+  const current = new Set(o.scans.flatMap((s) => s.texts));
+  const matches = o.prior_codes.filter((code) => current.has(code));
+  const priorKey = JSON.stringify([o.item_seq, o.prior_codes, matches]);
+  if (prior.dataset.key !== priorKey) {
+    prior.dataset.key = priorKey;
+    text($("repeat"), matches.length ? "与前件同码" : "");
+    const codes = [...matches, ...o.prior_codes.filter((code) => !current.has(code))];
+    prior.replaceChildren();
+    for (const code of codes) {
+      const entry = document.createElement(current.has(code) ? "strong" : "span");
+      text(entry, code);
+      prior.append(entry, " ");
+    }
+    if (!codes.length) text(prior, "无");
+    prior.parentElement.scrollTop = 0;
+  }
   const scans = $("scans");
   scans.replaceChildren(
     ...o.scans.map((s) => {
