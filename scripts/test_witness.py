@@ -72,7 +72,7 @@ def main():
 
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(Safety)
         result = unittest.TextTestRunner().run(suite)
-        if not result.wasSuccessful() or result.skipped or result.testsRun < 8:
+        if not result.wasSuccessful() or result.skipped or result.testsRun < 9:
             raise SystemExit("incomplete synthetic witness suite")
 
 
