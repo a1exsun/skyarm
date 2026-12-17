@@ -75,3 +75,31 @@ skyarm_blender render/feed_scene.py -- repeat_rigid v2/flat/press_rigid_250us pr
   取均值，含无接触零帧。flat 两组初态、行程与外形核对后为 5.97819、6.00000 N，
   两者及 6 N 目标相互差均不超过 0.1 N。图内分别列即时力与均值。dev 的 250 µs 软组
   为 6.39296 N，不能混作同载。v1 同指令也不等载。数值接近不表示材料已经标定。
+
+## v2/cells 复核与选帧
+
+对照 [47](../validation/enclosure/cells_47_soft_1000us.json) 和
+[101](../validation/enclosure/cells_101_soft_1000us.json) 的 SHA-256、步数、步长、
+内盒尺寸和零异常记录。两组分别为 3686、5605 帧，间隔 1 ms。逐帧核对了 54 个节点
+与世界位姿、104 个三角面面积非零、网格闭合和时间序列。全程零交面结论来自上述独立
+报告。渲染侧另查 0.020、0.631 s 和各自首次触栏帧的内盒外棱，均无穿出。
+旧 dev 47 的 0.631 s 仍检出 88 和 95 两面。旧 dev 101 的跌落记录不适用于 cells。
+
+- 每个 cargo 的 24 个碰撞盒原样重建。先核查共用刚体和 6×4 无缝排列，
+  仅在外棱检测时用合并尺寸。护栏内缘 y=±352 mm，带宽 720 mm，均取自 XML。
+- 两组 0.020 s 薄封中心负 Y 射线均受挡，不能作为无遮挡对照。47 的圆筒在
+  0.510 s 首触 rail_r，101 在 1.701 s 首触 rail_l，按接触对与正法向力筛选。
+  0.450 s 到 0.510 s 可查看筒身轴向宽窄印记和端面偏心印记的转动。
+- compare 固定旧图世界坐标、灯光、诊断材质和 610 mm 正交画宽，不跟随新袋中心。
+  studio 单独输出，皮面只改 UV 着色，未平滑或增厚。印刷、胶带、薄封封边与薄膜
+  高光均为示意，不代表材料标定。渲染索引另记几何局部尺寸、偏移、逐帧姿态和抽查交点。
+
+仅在收到串行窗口通知后按 README 设置函数，按顺序执行，先审第一张。以下为预定路径。
+
+```sh
+skyarm_blender render/feed_scene.py -- cells47_check v2/cells/47_soft_1000us compare:0.631
+skyarm_blender render/feed_scene.py -- cells47_studio v2/cells/47_soft_1000us \
+  queue:0.020 drum:0.450 drum:0.510 bag:0.631 --studio --samples 20
+skyarm_blender render/feed_scene.py -- cells101_studio v2/cells/101_soft_1000us \
+  queue:0.020 drum:1.701 --studio --samples 20
+```
