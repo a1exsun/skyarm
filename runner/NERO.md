@@ -1,5 +1,34 @@
 # NERO 本机单例开发工位
 
+## 本机交互入口
+
+仅用于获准后的独占联调。工位和专窗是两个进程，均由可信启动器管理。**当前仅做合成回环检查，未运行此入口的真实物理或专窗。** 固定 a02 的 cube，来源始终为 unverified，无来源切换、未见题、自动选点或计分。
+
+已核对入口 `3c332df` 与页面 `245c689` 的协议。固定复现时，将同一提交中 `runner/nero_interactive.py` 的 FILES 清单 17 项及 `research/nero.sha256` 归档到项目内新目录。按相对路径复制原厂 `research/work/grip8e1/a/mujoco/agilex_arm/agilex_nero` 实体文件和 `sim/out/feed_arrival/a02` 下的 `plan.json`、`cube/scene.xml`。前后核对所有输入摘要，确保快照内 `runner/out` 可写。清除 PYTHONPATH，设 PYTHONNOUSERSITE=1，工作目录切到快照根，将下方解释器换成原项目虚拟环境解释器的绝对路径。
+
+以独立标准输入、输出和错误管道启动下列工位。不要用会等待工位退出的命令替换来取端口。
+
+```sh
+nice -n 19 env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 MKL_NUM_THREADS=1 sim/.venv/bin/python -B -m runner.nero_interactive --ready-timeout 30 --think 180 --result-hold 20
+```
+
+1. 启动器保持工位 stdin 写端打开，不输入动作。只读 stdout 首行十进制端口，校验范围 1 至 65535。诊断走 stderr，须独立排空。按 [Swift Host 说明](../cockpit/native/README.md) 将该端口作为唯一参数传给同一次启动的 `cockpit/native/out/panel`，不用审计模式。禁止探测根页面或在第二个浏览器打开，第二次根请求视为接管。
+2. 端口发出后等待 1 至 60 秒，默认 30 秒。工位先构建模型，须成功交付一次根页面和带会话标识的首个 `/state` 才开始步进。等待首拍时 `waiting=true`、`frame=0`。状态中的 step 是已记录积分步，照片时间另见 t_sim。页面每 500 ms 取状态，心跳中断达 2 秒即锁停，恢复连接不恢复权限。
+3. 首拍发布后思考时限 1 至 180 秒，默认 180 秒。必须交付同帧 RGB、深度原始像素并取得最新 ack，页面才允许选择。无推荐点。操作者自行点选、确认、提交一次动作。等待期间物理持续按 2 ms 调度，沿用下文的滞后守卫。动作出队重新触发，须连续静止、同点复核和起动前帧龄不超过 5 秒。旧命令、失联和急停不重试。未选件到期记 no_selection，其他超时记 timeout 或 ready_timeout。
+4. 结束后停止步进，只读保留 1 至 60 秒，默认 20 秒。保持专窗和控制管直到工位自行关闭服务，启动器等待工位封存退出后再收尾专窗。需要立即中止时，先向工位 stdin 写入 `takeover` 加换行或关闭写端，再等待其锁停、关闭服务并落盘。任何输入都按接管处理。窗口提前退出应及时关闭控制管。只读期提前失联或接管也记失败，保留此前终态。正常应用等待有时限，存档压缩和磁盘写入另计，强制杀进程可能留下不完整证据。
+
+每次新建 `runner/out/interactive-时间戳`。除下文轨迹和图像外，report.json 的 session、timeline、receipts、heartbeat_ns、terminal、status 和 close_reason 分别记录会话、页面收发、回执、心跳、动作终态、最终状态和关闭异常。用同一会话下的帧号、操作 ID 和 ack 关联请求与回执。时间线以工位单调纳秒为准，页面送达只表示 HTTP 响应已写出，不证明已显示或由谁操作。没有系统输入事件。仅 reviewed、回执送达、未发生后续故障且源码核对一致时正常退出，物理结果仍待独立核验。
+
+无操作联验可预登记 `--ready-timeout 30 --think 10 --result-hold 5`。客户端须持续轮询至工位关服。预期终态 no_selection、退出码 1、receipts 为空、first_control 为 null。若提早退出而收到 signal_lost 或 eof，应另记失败原因。该预期尚未以动态试验验证。
+
+纯测命令只使用合成观测和临时本机回环服务。
+
+```sh
+nice -n 19 env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 sim/.venv/bin/python -B -m unittest -v runner.test_nero_interactive
+```
+
+## 已有脚本入口
+
 仅在获得独占时段、已有 a02 登记和厂家模型资产的项目根目录执行。每次运行须独立登记。下方命令已用于一次 `cube` 实测，请勿重复执行来替换失败。
 
 ```sh
