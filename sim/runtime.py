@@ -1,0 +1,250 @@
+"""SkyArm G1 runtime: fixed-step physics with belt PLC, per-cup vacuum plant, force-limited gripper and joint
+trajectories. Grasping is only through contacts: no weld, no mocap, no writes to parcel qpos/qvel, no xfrc_applied.
+
+Order inside Sim.step(): controller writes ctrl and geom_surfacevel -> mj_step -> step callbacks fn(m, d).
+"""
+
+import dataclasses
+import pathlib
+import time
+
+import mujoco
+import numpy as np
+import scene
+
+BELT_SPEED = 0.25  # m/s nominal
+BELT_ACCEL = 2.0  # m/s^2 ramp for start and stop
+P_SUPPLY = scene.VACUUM_KPA
+TAU_BUILD = 0.15  # s, vacuum build-up time constant with the valve open
+TAU_BLOW = 0.04  # s, blow-off when the valve closes
+LEAK_SEALED = 0.05  # 1/s, natural decay of a sealed cup when supply is cut
+LEAK_OPEN = 25.0  # 1/s, base leak when the lip is not fully in contact
+SEAL_COS = np.cos(np.deg2rad(10.0))  # rim contact normal must be within 10 deg of the cup axis
+
+
+@dataclasses.dataclass
+class Traj:
+    t0: float
+    knots_t: np.ndarray  # relative times
+    knots_q: np.ndarray  # (k, 6)
+
+    def __call__(self, t: float) -> tuple[np.ndarray, bool]:
+        s = t - self.t0
+        kt, kq = self.knots_t, self.knots_q
+        if s >= kt[-1]:
+            return kq[-1], True
+        i = int(np.searchsorted(kt, s, side="right") - 1)
+        u = (s - kt[i]) / (kt[i + 1] - kt[i])
+        u = u * u * u * (10 - 15 * u + 6 * u * u) if len(kt) == 2 else u  # min-jerk for single segments
+        return kq[i] + (kq[i + 1] - kq[i]) * u, False
+
+
+class Sim:
+    def __init__(
+        self,
+        parcels: list[scene.Parcel],
+        dt: float = scene.DT,
+        seed_sha256: str | None = None,
+        clock: str = "continuous",
+        grip_force: float = scene.GRIP_FORCE,
+        leak_extra: float = 0.0,
+    ):
+        self.parcels = parcels
+        self.spec = scene.build(parcels, dt)
+        self.model = m = self.spec.compile()
+        self.data = d = mujoco.MjData(m)
+        self.seed_sha256, self.clock = seed_sha256, clock
+        m.flg_surfacevel = 1  # finding from platform_probe: required to edit surfacevel at runtime
+        m.actuator_forcerange[m.actuator("right_grip").id] = [-grip_force, grip_force]
+        self.leak_extra = leak_extra  # extra leak (1/s) for porous-parcel negatives
+        self.arm_adr = {s: scene.arm_qpos_adr(m, s) for s in ("left", "right")}
+        self.arm_act = {s: np.array([m.actuator(f"{s}/{j}").id for j in _ACT]) for s in ("left", "right")}
+        for s in ("left", "right"):
+            d.qpos[self.arm_adr[s]] = scene.HOME[s]
+            d.ctrl[self.arm_act[s]] = scene.HOME[s]
+        d.qpos[m.jnt_qposadr[m.joint("right_finger_a").id]] = scene.FINGER_STROKE
+        d.qpos[m.jnt_qposadr[m.joint("right_finger_b").id]] = scene.FINGER_STROKE
+        d.ctrl[m.actuator("right_grip").id] = scene.FINGER_STROKE
+        mujoco.mj_forward(m, d)
+        self.belt_ids = [m.geom(f"belt_{z[0]}").id for z in scene.ZONES]
+        self.belt_cmd = np.zeros(len(self.belt_ids))  # PLC target speeds
+        self.belt_travel = np.zeros(len(self.belt_ids))
+        self.plc_auto = True
+        self.cup_act = [m.actuator(f"left_cup{c}_vacuum").id for c in range(len(scene.CUP_XY))]
+        self.cup_body = [m.body(f"left_cup{c}").id for c in range(len(scene.CUP_XY))]
+        self.cup_axis_site = [m.site(f"left_cup{c}").id for c in range(len(scene.CUP_XY))]
+        self.rim_geoms = {
+            m.geom(f"left_cup{c}_rim{k}").id: (c, k) for c in range(len(scene.CUP_XY)) for k in range(scene.CUP_RIM_N)
+        }
+        self.valve = np.zeros(len(self.cup_act), bool)
+        self.supply = True  # pneumatic supply present
+        self.p = np.zeros(len(self.cup_act))  # kPa vacuum per cup
+        self.seal = np.zeros(len(self.cup_act))  # fraction of rim points in a valid contact
+        self.traj: dict[str, Traj | None] = {"left": None, "right": None}
+        self.estop = False
+        self.step_count = 0
+        self._callbacks: list[tuple[int, object]] = []
+        self._sinks: list[object] = []
+        self.events: list[dict] = []
+        self.wall0 = time.monotonic_ns()
+        self.sensor_adr = {m.sensor(i).name: (m.sensor_adr[i], m.sensor_dim[i]) for i in range(m.nsensor)}
+
+    # --- interfaces for recorder / telemetry -------------------------------------------------------------
+    def add_step_callback(self, fn, every: int = 1) -> None:
+        """fn(m, d) right after each mj_step, before the next controller write. Treat d as read-only."""
+        self._callbacks.append((every, fn))
+
+    def add_event_sink(self, fn) -> None:
+        self._sinks.append(fn)
+
+    def event(self, kind: str, arm=None, plan_id=None, phase_id=None, frame_id=None, data=None) -> None:
+        f = {"arm": arm, "plan_id": plan_id, "phase_id": phase_id, "frame_id": frame_id, "data": data or {}}
+        self.events.append({"step": self.step_count, "t_sim": self.t, "kind": kind, **f})
+        for fn in self._sinks:
+            fn(self.step_count, self.t, kind, f)
+
+    def meta(self) -> dict:
+        m = self.model
+        files = sorted(str(p) for p in (scene.UR5E_XML.parent / "assets").glob("*.obj"))
+        files += [str(scene.UR5E_XML)] + [
+            str(pathlib.Path(lab.png).resolve()) for p in self.parcels for lab in p.labels
+        ]
+        return {
+            "belts": [m.geom(i).name for i in self.belt_ids],
+            "cameras": {m.camera(i).name: [1280, 960] for i in range(m.ncam)},
+            "model_xml": self.spec.to_xml(),
+            "asset_files": files,
+            "dt": m.opt.timestep,
+            "seed_sha256": self.seed_sha256,
+            "clock": self.clock,
+            "mujoco": mujoco.__version__,
+        }
+
+    @property
+    def t(self) -> float:
+        return self.step_count * self.model.opt.timestep
+
+    # --- controller-visible sensors (no parcel ground truth) ------------------------------------------------
+    def sensor(self, name: str) -> np.ndarray:
+        a, n = self.sensor_adr[name]
+        return self.data.sensordata[a : a + n].copy()
+
+    def arm_q(self, side: str) -> np.ndarray:
+        return np.array([self.sensor(f"{side}/{j}_pos")[0] for j in _ACT])
+
+    def sensors(self) -> dict:
+        s = {k: float(self.sensor(k)[0]) for k in (*scene.EYES, "eye_stop", "gap_l", "gap_r", "height")}
+        s["vacuum_kpa"] = self.p.tolist()
+        s["finger_opening"] = float(self.sensor("right_finger_a_pos")[0] + self.sensor("right_finger_b_pos")[0])
+        s["grip_force"] = float(self.sensor("right_grip_force")[0])
+        s["belt_speed"] = self.model.geom_surfacevel[self.belt_ids, 0].tolist()
+        s["belt_travel"] = self.belt_travel.tolist()
+        return s
+
+    # --- actuators ---------------------------------------------------------------------------------------
+    def set_traj(self, side: str, knots_t, knots_q) -> None:
+        q0 = self.data.ctrl[self.arm_act[side]].copy()
+        kt = np.concatenate([[0.0], np.asarray(knots_t, float)])
+        kq = np.vstack([q0, np.asarray(knots_q, float)])
+        self.traj[side] = Traj(self.t, kt, kq)
+
+    def moving(self, side: str) -> bool:
+        tr = self.traj[side]
+        return tr is not None and not tr(self.t)[1]
+
+    def grip(self, opening: float) -> None:
+        """Commanded opening in metres (0 = close fully, force-limited)."""
+        self.data.ctrl[self.model.actuator("right_grip").id] = np.clip(opening / 2, 0.0, scene.FINGER_STROKE)
+
+    def trigger_estop(self, cut_air: bool = False) -> None:
+        self.estop = True
+        for s in ("left", "right"):
+            q = self.arm_q(s)
+            self.traj[s] = Traj(self.t, np.array([0.0, 1e-9]), np.vstack([q, q]))
+        self.belt_cmd[:] = 0.0
+        self.plc_auto = False
+        if cut_air:
+            self.supply = False
+        self.event("safe_stop", data={"cut_air": cut_air})
+
+    # --- plant models -------------------------------------------------------------------------------------
+    def _plc(self) -> None:
+        """Zero-pressure accumulation: a zone runs unless its exit is blocked and the next zone is occupied."""
+        if not self.plc_auto:
+            return
+        s = {k: self.sensor(k)[0] for k in (*scene.EYES, "eye_stop")}
+        blocked = [0 <= s["eye_z1"] < 2 * scene.GUIDE_Y, 0 <= s["eye_z2"] < 2 * scene.GUIDE_Y]
+        at_stop = 0 <= s["eye_stop"] < scene.EYE_STOP_IN + 0.004
+        z3_busy = 0 <= s["eye_stop"] < 0.45
+        self.belt_cmd[2] = 0.0 if at_stop else BELT_SPEED
+        self.belt_cmd[1] = 0.0 if (blocked[1] and z3_busy) else BELT_SPEED
+        self.belt_cmd[0] = 0.0 if (blocked[0] and blocked[1]) else BELT_SPEED
+
+    def _belts(self) -> None:
+        dt = self.model.opt.timestep
+        for i, g in enumerate(self.belt_ids):
+            v = self.model.geom_surfacevel[g, 0]
+            v += np.clip(self.belt_cmd[i] - v, -BELT_ACCEL * dt, BELT_ACCEL * dt)
+            self.model.geom_surfacevel[g, 0] = v
+
+    def _vacuum(self) -> None:
+        d, dt = self.data, self.model.opt.timestep
+        n = len(self.cup_act)
+        hits = [dict() for _ in range(n)]  # cup -> {other geom: set(rim k)}
+        for i in range(d.ncon):
+            c = d.contact[i]
+            for g, other, sgn in ((c.geom1, c.geom2, -1.0), (c.geom2, c.geom1, 1.0)):
+                if g in self.rim_geoms:
+                    cup, k = self.rim_geoms[g]
+                    axis = d.site_xmat[self.cup_axis_site[cup]].reshape(3, 3)[:, 2]
+                    # normal points geom1 -> geom2; sgn makes it "surface into cup", which must oppose the cup axis
+                    if -sgn * float(np.dot(c.frame[:3], axis)) >= SEAL_COS and c.dist < 0.001:
+                        hits[cup].setdefault(other, set()).add(k)
+        for cup in range(n):
+            best = max((len(v) for v in hits[cup].values()), default=0)
+            self.seal[cup] = best / scene.CUP_RIM_N
+            sealed = best == scene.CUP_RIM_N
+            leak = (LEAK_SEALED + self.leak_extra) if sealed else LEAK_OPEN * (1 + (1 - self.seal[cup]) * 4)
+            p = self.p[cup]
+            if self.valve[cup] and self.supply:
+                dp = (P_SUPPLY - p) / TAU_BUILD - leak * p
+            elif self.valve[cup]:
+                dp = -leak * p
+            else:
+                dp = -p / TAU_BLOW
+            self.p[cup] = max(0.0, p + dp * dt)
+            d.ctrl[self.cup_act[cup]] = self.p[cup] * 1e3 * np.pi * scene.CUP_R**2
+
+    def _arms(self) -> None:
+        for s in ("left", "right"):
+            tr = self.traj[s]
+            if tr is not None:
+                self.data.ctrl[self.arm_act[s]] = tr(self.t)[0]
+
+    def step(self, n: int = 1) -> None:
+        m, d = self.model, self.data
+        for _ in range(n):
+            self._plc()
+            self._belts()
+            self._vacuum()
+            self._arms()
+            mujoco.mj_step(m, d)
+            self.belt_travel += m.geom_surfacevel[self.belt_ids, 0] * m.opt.timestep
+            self.step_count += 1
+            for every, fn in self._callbacks:
+                if self.step_count % every == 0:
+                    fn(m, d)
+
+    def run_until(self, cond, timeout: float) -> bool:
+        t_end = self.t + timeout
+        while self.t < t_end:
+            if cond():
+                return True
+            self.step()
+        return bool(cond())
+
+    def wait(self, seconds: float) -> None:
+        self.step(int(round(seconds / self.model.opt.timestep)))
+
+
+_ACT = scene._JOINTS
