@@ -277,8 +277,8 @@ EXPERIMENTS = {
     "runner/test_nero_station.py": "7b12ac845deb883bc36b42e313bfab613eea004790e39919e287c5dc3d0bc88f",
     "runner/nero_client.py": "9d69eeec2d3f2166f4cfb5545a71d35fe1421fc3a6da87d6d72a6408d2c7bc38",
     "runner/nero_station.py": "63b5d447c214a1832cbae73b46fdb237000dfebb0fb928172757795fc7a5a601",
-    "validation/test_pick.py": "5fda9fdb8c6526c3191e190d1a0997b8ed406a14d18d67fd6a5bac7cd48b2135",
-    "validation/pick.py": "1d5524766a2da264fccf9a9dbff942ea0dcfb0c0dfc74f35ae7458b060339c37",
+    "validation/test_pick.py": "43b886eef6b83d253de439bd347f5ece009a30ca18123ac0432c3e6be8d72a29",
+    "validation/pick.py": "48c214c2159647e11e35382c0003bba43ad2dd912f7935ff79fa1322092f43bb",
     "cockpit/native/Host.swift": "dab49719474e56f4e63a6a96710111066c16adacc9a21f99b0b126bbd13c3248",
     "cockpit/native/Checks.swift": "958bf8f95e80f04b26609f6e3e69a97bdfe92fdd3263b5435374d67072a7b10a",
     "cockpit/native/Audit.swift": "c183be3c11ea62338a06726b3aea25dbbd1ec83146876a0a03049ab48b43e306",
@@ -316,9 +316,9 @@ EXPERIMENTS = {
     "validation/test_nero.py": "82eff8085a515a1c9aa9d8357c289e3f7aa86578112678cb18fe9f7390340284",
     "validation/nero.py": "3591ad21aae419d19caa8d888a4c28aa40c65642b063ba026b1e71b2ed0a1af9",
     "sim/test_nero_press.py": "b7354455036f0d79d6dac527a99302b046ef32247a0489681cc3f26b3d84a1ce",
-    "render/nero_scene.py": "7bc2e643df3790eadba75d1ff40c9ea084118973727b3a8ffb101044742925c1",
-    "render/test_nero_raw.py": "d95b0adee8ef8f96da63af4ea335968c97fc35b1813d5a90d6b4db3e231d014b",
-    "render/nero_raw.py": "6542e165975103412f4fda20d92b6e1e1e5fba13891015c57ff0820448eb9736",
+    "render/nero_scene.py": "79af36d4a77646b565878ceaa43e15ab4efc2a8423c9658c1fe582fa9358c51b",
+    "render/test_nero_raw.py": "651bcc272313b5a67ebce6fb8167d2db772db09c12afc293fd58ee7426db4554",
+    "render/nero_raw.py": "f9c5acd51c5237b38236b8810aa0a233b201e6a34f47ba8d5498766cb12306db",
     "perception/belt_predict.py": "ddd085a7d96e3b96acd87dfb58f3df02e5bfc0aeaa3281312edc0d62fd454ecc",
     "perception/belt_score.py": "eea3228507e41897ce5f389415cfff9965b6a5033f4c8f7bf53c1c420a08e340",
     "perception/belt_capture.py": "c62cc8d6318d0d81d243cf30d5cbac486d50b0680ebe547b2198966f10ddea51",
@@ -350,6 +350,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "render/J02.md": (14713, "f68ab60337a7845054f568ef22f62356bfef48bf97baf72d79e592ce0d11f128"),
     "sim/FEED_STRIP.md": (2820, "c467813b8ef8e4e6c9410b82bb4a85ce7b2e9f3750c45e129ad9e82a2080aec3"),
     "sim/NERO_WAIT.md": (2664, "7d72e6bd9a350e40f2a7a8e1e3e120db73fd5cbc3c382d3e15e3230cf40fbf82"),
     "sim/NERO_HANDOVER_H05.md": (2125, "fc36c4074cf4c9223ed2c43778fa30f112091c41baf1f0816c5928c81fa80a96"),

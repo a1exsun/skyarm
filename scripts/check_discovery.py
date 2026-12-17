@@ -208,6 +208,8 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_pick.Pick.test_reserved_outlet",
+        "test_pick.Pick.test_touch_extension",
         "test_pick.Pick.test_return_gaps",
         "test_pick.Pick.test_stationary_quarantine",
         "test_pick.Pick.test_split_paper",
