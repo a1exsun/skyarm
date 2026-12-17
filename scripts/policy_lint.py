@@ -286,6 +286,8 @@ MJB_CASE = "runner/test_j02_receive.py"
 MJB_PIPE = "telemetry/three_pipe.py"
 MJB_CHILD = "telemetry/three_child.py"
 MJB_PIPE_CASE = "telemetry/test_three_pipe.py"
+CAPSULE_PROBE = "sim/nero_soft_grip_capsule.py"
+CAPSULE_CASE = "sim/test_nero_soft_grip_capsule.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -580,6 +582,8 @@ ROLES = [
     (MJB_PIPE, "audit"),
     (MJB_CHILD, "audit"),
     (MJB_PIPE_CASE, "audit"),
+    (CAPSULE_PROBE, "plant"),
+    (CAPSULE_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -772,6 +776,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    CAPSULE_PROBE: {"hashlib", "json", "io", "time", "pathlib", "xml", "shutil", "mujoco", "numpy", "sim"},
     MJB_PIPE: {
         "hashlib",
         "os",
@@ -873,6 +878,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    CAPSULE_CASE: {"unittest", "numpy", "sim"},
     MJB_PIPE_CASE: {"unittest", "three_pipe"},
     MJB_CHILD: {"hashlib", "os", "sys", "pathlib", "runner"},
     MJB_CASE: {"hashlib", "io", "unittest", "runner"},
@@ -1116,6 +1122,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    CAPSULE_CASE: {CAPSULE_PROBE},
+    CAPSULE_PROBE: {ROLL_QUERY, IMPULSE},
     MJB_PIPE_CASE: {MJB_PIPE},
     MJB_CHILD: {BOUND_STATION, MJB_READ},
     MJB_PIPE: {BINDING, PAPER, PRESS, PRINT_RUN},
@@ -3793,6 +3801,7 @@ def check_source(path, src):
         H08,
         H08_TEST,
         ROLL_BRANCH_TEST,
+        CAPSULE_CASE,
         IMPULSE_TEST,
         THREE_VERIFY_TEST,
         BINDING,
@@ -4557,9 +4566,11 @@ def check_source(path, src):
     pragmas, used, out = _pragmas(src), set(), set()
     # Only the three film vertices on the isolated actuator-free coupon at t=0.
     film_initial = None
-    if path == IMPULSE and hashlib.sha256(src.encode()).hexdigest() == (
-        "60ef0ae52aab3d3c984837df49a38fcc12847b1644e4b7d9e66459d6b1423bfc"
-    ):
+    coupons = {
+        IMPULSE: "60ef0ae52aab3d3c984837df49a38fcc12847b1644e4b7d9e66459d6b1423bfc",
+        CAPSULE_PROBE: "b3f6a2c325960c64130c875f19993bace1cb582c13099e2fde9e43d7ab3126b0",
+    }
+    if path in coupons and hashlib.sha256(src.encode()).hexdigest() == coupons[path]:
         for fn in tree.body:
             if isinstance(fn, ast.FunctionDef) and fn.name == "initial":
                 for op in fn.body:

@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_soft_grip_capsule.py": "a55789f43adca3b04c45bbde21558f5738252604801b31c2902a24936591c968",
+    "sim/nero_soft_grip_capsule.py": "b3f6a2c325960c64130c875f19993bace1cb582c13099e2fde9e43d7ab3126b0",
     "sim/nero_round_parallel_audit.py": "0796d67aa501c4f7b10b88d6d3804884643932ec57d7db4a3c6f52d55e5bbba3",
     "sim/nero_round_parallel_trial.py": "56b5f07861590b5116180d08e1867339484de31296a9b319be041e0629baef2c",
     "sim/test_nero_round_parallel.py": "89363f82047be52239d3d80474b04d925dceb6ba35668560a9451dfd15903255",
@@ -451,6 +453,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_SOFT_GRIP_CAPSULE.md": (1830, "b2756dfc17b167ce6d794efd5fffd4b3c48690fe80101cbd235e8e8ee269aeda"),
     "sim/NERO_ROUND_R02.md": (1478, "3758e34a65e16bfa4db026c5261dc49bf40681d3c0a6bc95f0c43afec015fa68"),
     "perception/PAPER_FLAG.md": (2978, "cf692b497d88966b3bd8c9dfd60bbc70ef5d78702efedd724b66a7cd098651b1"),
     "sim/NERO_SOFT_GRIP_BRANCH.md": (1125, "5e0df5cfae2cdc4052b57c6ef03832e2b7822cdc0053432ae24130f70d63786f"),

@@ -279,6 +279,12 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.AXIAL_RUN, src), src)
         self.assertTrue(rules(pl.AXIAL, "from sim import nero_round_parallel_audit"))
 
+    def test_capsule_initial(self):
+        src = (pl.ROOT / pl.CAPSULE_PROBE).read_text()
+        self.assertFalse(rules(pl.CAPSULE_PROBE, src))
+        for old, new in (("qvel[:9]", "qvel[:10]"), ("model.nv != 15", "False"), ("range(100)", "range(200)")):
+            self.assertIn(("B2", "write to qvel"), rules(pl.CAPSULE_PROBE, src.replace(old, new)))
+
     def test_h08_normal_only(self):
         for line in (
             "program = prior.Delivery('late', phases, profile.plan(rows))",
