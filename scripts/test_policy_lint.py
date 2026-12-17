@@ -258,6 +258,17 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.BOUND_STATION, src.replace("self._binding.consume", "unchecked")))
         self.assertTrue(rules(pl.BOUND_CASE, "pending.run(reply,fd)"))
 
+    def test_flag_isolation(self):
+        for src in (
+            "def run(): station.model.vis.map.znear = 0.003",
+            "def observe(): station.model.vis.map.znear = 0.01",
+            "def run(): command = d.geom_xpos",
+            "from perception import flag_score",
+        ):
+            self.assertTrue(rules(pl.P04_CAPTURE, src), src)
+        self.assertTrue(rules(pl.P04_SCORE, "from perception import flag_capture"))
+        self.assertTrue(rules(pl.P03_CAPTURE, "def run(): command = d.geom_xpos"))
+
     def test_h08_normal_only(self):
         for line in (
             "program = prior.Delivery('late', phases, profile.plan(rows))",

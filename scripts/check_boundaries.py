@@ -144,6 +144,9 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/test_flag_trial.py": "45680e80e2a419d9cb47a55cc8034f93e6e819f2a940be4198f0602b11fe8258",
+    "perception/flag_score.py": "e0f6061b95d9d2f58ec4bbb5abf7e8ec308f512bfaa228cbe5e1962dc7513660",
+    "perception/flag_capture.py": "bb1359e7a913e75ac143fff1e0aa314630431a535d7c47f18a94de62d6996f2c",
     "validation/nero/offset_drum.json": "ceac09c8fdb46536b08aa01a6a2b652041d9719ec21beea7352bd8c0c34c4f70",
     "runner/test_j02_bound.py": "7c7ba3fcf2465ac7ddb0b9a28aafa8f401a00c7a2f787a047751c5637c93a591",
     "runner/j02_bound.py": "d09a44fee1019682932c1cc6eaede759ae462b6e27d50e6568ea1ec548224ba1",
@@ -444,6 +447,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "perception/PAPER_FLAG.md": (2978, "cf692b497d88966b3bd8c9dfd60bbc70ef5d78702efedd724b66a7cd098651b1"),
     "sim/NERO_SOFT_GRIP_BRANCH.md": (1125, "5e0df5cfae2cdc4052b57c6ef03832e2b7822cdc0053432ae24130f70d63786f"),
     "sim/NERO_ROUND_YAW.md": (979, "5243c81d92f41bbb2812bb3988b240018105d442bfd8f9aff8aba1c983ce371b"),
     "sim/FEED_PARALLAX_CAPTURE.md": (1486, "0a8e962a840d9122412d8455ee107f57db102d6198f98173d75a5286ca8956a6"),

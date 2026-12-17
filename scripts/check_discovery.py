@@ -223,6 +223,11 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_flag_trial.FlagTrial.test_hidden_blank",
+        "test_flag_trial.FlagTrial.test_hidden_second",
+        "test_flag_trial.FlagTrial.test_both_axes",
+        "test_flag_trial.FlagTrial.test_clearance",
+        "test_flag_trial.FlagTrial.test_cones",
         "test_outline_trial.TestOutlineTrial.test_unproven",
         "test_outline_trial.TestOutlineTrial.test_flag_depth",
         "test_outline_trial.TestOutlineTrial.test_clearance",

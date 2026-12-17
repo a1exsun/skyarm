@@ -274,6 +274,9 @@ ROLL_BRANCH = "sim/nero_soft_grip_branch.py"
 ROLL_BRANCH_TEST = "sim/test_nero_soft_grip_branch.py"
 BOUND_STATION = "runner/j02_bound.py"
 BOUND_CASE = "runner/test_j02_bound.py"
+P04_CAPTURE = "perception/flag_capture.py"
+P04_SCORE = "perception/flag_score.py"
+P04_TEST = "perception/test_flag_trial.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -556,6 +559,9 @@ ROLES = [
     (ROLL_BRANCH_TEST, "audit"),
     (BOUND_STATION, "plant"),
     (BOUND_CASE, "audit"),
+    (P04_CAPTURE, "plant"),
+    (P04_SCORE, "audit"),
+    (P04_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -748,6 +754,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    P04_CAPTURE: {"hashlib", "json", "time", "pathlib", "mujoco", "numpy", "perception", "sim"},
     ROLL_BRANCH: {"xml", "mujoco", "numpy", "sim"},
     FAN_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
     H08_RUN: {"sys", "pathlib", "json", "numpy", "mujoco", "sim"},
@@ -834,6 +841,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    P04_TEST: {"unittest", "numpy", "perception"},
+    P04_SCORE: {"hashlib", "json", "pathlib", "numpy", "perception"},
     BOUND_CASE: {"unittest", "numpy", "runner"},
     BOUND_STATION: {"json", "time", "os", "stat", "pathlib", "numpy", "cockpit", "runner", "sim"},
     ROLL_BRANCH_TEST: {"unittest", "numpy", "sim"},
@@ -1069,6 +1078,22 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    P04_TEST: {P04_CAPTURE, P04_SCORE},
+    P04_SCORE: {P01_SCORE, P03_SCORE},
+    P04_CAPTURE: {
+        P03_CAPTURE,
+        P03_READ,
+        P01_CAPTURE,
+        OFFSET_MOUNT,
+        PRIVATE_FIXTURE,
+        INLET,
+        INLET_RUN,
+        ARRIVAL,
+        RACK,
+        JOIN_PLAN,
+        JOIN_RUN,
+        TRIAL,
+    },
     BOUND_CASE: {BOUND_STATION},
     BOUND_STATION: {J02, DUAL_CELL, J02_STATION, OPERATOR},
     ROLL_BRANCH_TEST: {ROLL_BRANCH},
@@ -3104,7 +3129,7 @@ def arm_checks(v, tree):
                     and ast.unparse(op) != "getattr(model, key)"
                 ):
                     v.hit(op, "B1", "only registered trace fields")
-        if v.path in {P01_CAPTURE, P03_CAPTURE}:
+        if v.path in {P01_CAPTURE, P03_CAPTURE, P04_CAPTURE}:
             approved = set()
             for op in ast.walk(fn):
                 if (
@@ -3139,7 +3164,7 @@ def arm_checks(v, tree):
                 ):
                     approved.update(ast.walk(op))
                 if (
-                    v.path == P03_CAPTURE
+                    v.path in {P03_CAPTURE, P04_CAPTURE}
                     and fn.name == "run"
                     and isinstance(op, ast.Expr)
                     and ast.unparse(op)
@@ -3235,6 +3260,16 @@ def arm_checks(v, tree):
                     and op.id in {"arm", "getattr"}
                 ):
                     v.hit(op, "B1", "only public slope sensors and fixed home controls")
+        if v.path == P04_CAPTURE:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Attribute) and op.attr == "znear" and isinstance(op.ctx, ast.Store):
+                    if fn.name != "observe" or not any(
+                        isinstance(stmt, ast.Assign)
+                        and op in stmt.targets
+                        and ast.unparse(stmt) == "station.model.vis.map.znear = 0.003"
+                        for stmt in ast.walk(fn)
+                    ):
+                        v.hit(op, "B4", "only the registered narrow-camera near plane")
         if v.path == ROUND_RUN:
             allowed = set()
             for op in ast.walk(fn):
@@ -3826,16 +3861,16 @@ def check_source(path, src):
                 )
             ):
                 v.hit(op, "B1", "only public drum geometry and route")
-    if path in {P03_SCORE, P03_TEST}:
+    if path in {P03_SCORE, P03_TEST, P04_SCORE, P04_TEST}:
         for item in ast.walk(tree):
             if (
                 isinstance(item, ast.Call)
                 and _attr(item.func) == "open"
-                and (path != P03_SCORE or ast.unparse(item) != "(ROOT / 'audit.json').open('x')")
+                and (path not in {P03_SCORE, P04_SCORE} or ast.unparse(item) != "(ROOT / 'audit.json').open('x')")
             ):
-                v.hit(item, "D2", "only exclusive P03 audit output")
+                v.hit(item, "D2", "only exclusive optical audit output")
             if (
-                path == P03_TEST
+                path in {P03_TEST, P04_TEST}
                 and isinstance(item, ast.Attribute)
                 and item.attr in {"run", "observe", "frame", "batch", "main", "audit", "trigger", "step", "assembly"}
             ):
@@ -3912,6 +3947,7 @@ def check_source(path, src):
             YAW_DRIFT,
             P01_SCORE,
             P03_SCORE,
+            P04_SCORE,
             STRIP_SCORE,
         }:
             for item in ast.walk(tree):
@@ -4304,6 +4340,7 @@ def check_source(path, src):
                 H08_TEST,
                 P03_READ,
                 P03_TEST,
+                P04_TEST,
                 YAW_PLAN,
                 YAW_CASE,
                 COVERAGE,
