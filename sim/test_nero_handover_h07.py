@@ -27,8 +27,11 @@ def waiting(weight=2.0, start=200):
 
 def trimmed():
     g = waiting()
-    for _ in range(61):
+    # The scale-only samples must first leave the 51-packet preload window.
+    for _ in range(50 + 60 + 1):
         send(g)
+    if g.wait != 1 or g.trim != h07.STEP:
+        raise AssertionError("fixture did not reach the first correction")
     return g
 
 
