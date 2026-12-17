@@ -21,6 +21,48 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import batch  # noqa: E402
 
 
+class LoadConfig(unittest.TestCase):
+    def test_display_continuity(self):
+        samples = [dict(session=hashlib.sha256(b"challenge").hexdigest(), ms=i * 1000, frame=i + 1) for i in range(601)]
+        self.assertEqual(batch.display_span(samples, "challenge"), 600)
+        for bad in (samples[:-1], samples[:5] + samples[9:], samples[:3] + samples[2:], []):
+            with self.assertRaises(ValueError):
+                batch.display_span(bad, "challenge")
+        with self.assertRaises(ValueError):
+            batch.display_span(samples, "restarted")
+
+    def test_stream_clock_and_reference(self):
+        import numpy as np
+
+        report = dict(
+            ok=True,
+            physics_benchmark="pass",
+            reference_digest="synthetic",
+            steps_replayed=3,
+            summary=dict(first_step=0, last_step=3, steps=4, realtime_guard_tripped=False),
+        )
+        batch.OUT.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=batch.OUT) as temp:
+            path = Path(temp)
+            for i in range(2):
+                steps = np.arange(2 * i, 2 * i + 2)
+                np.savez(path / f"{i}.npz", t_wall_ns=steps * 2000000, t_sim=steps * 0.002)
+            self.assertEqual(batch.load_clock(path, report, "synthetic", 3, False)["ratio"], 1)
+            for bad in (
+                dict(report, steps_replayed=1),
+                dict(report, ok=False),
+                dict(report, reference_digest="wrong"),
+                dict(report, summary=dict(report["summary"], realtime_guard_tripped=True)),
+            ):
+                with self.assertRaises(ValueError):
+                    batch.load_clock(path, bad, "synthetic", 3, False)
+            with self.assertRaises(ValueError):
+                batch.load_clock(path, report, "synthetic", 3, True)
+            np.savez(path / "1.npz", t_wall_ns=steps * 3000000, t_sim=steps * 0.002)
+            with self.assertRaises(ValueError):
+                batch.load_clock(path, report, "synthetic", 3, False)
+
+
 class SealedConfig(unittest.TestCase):
     """Synthetic envelopes only. Never call the assessor or generate a seed."""
 

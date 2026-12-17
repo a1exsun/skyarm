@@ -857,6 +857,58 @@ def sealed_run(run, args):
             proc.wait()
 
 
+def display_span(samples, challenge):
+    expected = hashlib.sha256(challenge.encode()).hexdigest()
+    if not samples or any(s["session"] != expected or not math.isfinite(s["ms"]) for s in samples):
+        raise ValueError("display session changed")
+    for a, b in zip(samples, samples[1:], strict=False):
+        if not 0 < b["ms"] - a["ms"] <= 3000 or b["frame"] <= a["frame"]:
+            raise ValueError("display stalled")
+    span = (samples[-1]["ms"] - samples[0]["ms"]) / 1000
+    if span < 600:
+        raise ValueError("short display interval")
+    return span
+
+
+def load_clock(folder, verified, reference, steps, a4):
+    import numpy as np
+
+    summary = verified["summary"]
+    if (
+        not verified["ok"]
+        or verified["physics_benchmark"] != "pass"
+        or verified["reference_digest"] != reference
+        or summary["realtime_guard_tripped"] is not False
+        or verified["steps_replayed"] != summary["steps"] - 1
+        or summary["last_step"] != steps
+        or summary["first_step"] != 0
+        or summary["steps"] != steps + 1
+    ):
+        raise ValueError("incomplete or invalid physics stream")
+    start = None
+    count = 0
+    worst = 0
+    for path in sorted(folder.glob("*.npz")):
+        with np.load(path, allow_pickle=False) as data:
+            wall, sim = data["t_wall_ns"], data["t_sim"]
+            if start is None:
+                start = int(wall[0])
+            seconds = (wall - start) / 1e9
+            worst = max(worst, float(np.abs(seconds - sim).max()))
+            elapsed = float(seconds[-1])
+            duration = float(sim[-1])
+            count += len(wall)
+    if (
+        count != steps + 1
+        or not elapsed > 0
+        or not 0.99 <= duration / elapsed <= 1.01
+        or not worst <= 0.5
+        or (a4 and elapsed < 600)
+    ):
+        raise ValueError("clock outside real-time limits")
+    return dict(rows=count, wall_s=elapsed, sim_s=duration, ratio=duration / elapsed, max_abs_lag_s=worst)
+
+
 def execute(run, args):
     if args.line and args.mode != "layout":
         preflight(run, 5 - args.replicate if args.mode == "series" else 1)
