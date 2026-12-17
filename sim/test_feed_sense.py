@@ -54,3 +54,37 @@ class Arrival(unittest.TestCase):
         for gap, status in ((0.070, "ambiguous"), (0.10, "tracking")):
             d = np.maximum(sample(-0.1), sample(-0.1 - gap))
             self.assertEqual(sense.StopGate().update(d), status)
+
+
+class Smooth(unittest.TestCase):
+    def test_feedback(self):
+        for target in (0.0, 0.30):
+            for cruise in (0.18, 0.35):
+                g = sense.RampGate(target, cruise)
+                speeds = []
+                x = -0.47
+                for k in range(3600):
+                    speeds.append(g.speed)
+                    if k % g.every == 0:
+                        d = np.full((2, len(sense.LONG_X)), -1.0)
+                        d[:, np.abs(sense.LONG_X - x) < 0.031] = sense.Y - 0.03
+                        g.update(d)
+                    x += g.speed * g.dt
+                    g.step += 1
+                self.assertEqual(g.status, "stopped")
+                self.assertAlmostEqual(x, target, delta=0.01)
+                self.assertLess(np.max(np.abs(np.diff(speeds))) / g.dt, 1.32)
+                self.assertLess(np.max(np.abs(np.diff(speeds, n=2))) / g.dt**2, 8.1)
+                self.assertEqual(g.speed, 0)
+
+    def test_loss(self):
+        for target in (0.05, -0.3, float("nan")):
+            with self.assertRaises(ValueError):
+                sense.RampGate(target)
+        g = sense.RampGate()
+        for k in range(701):
+            g.step = k * g.every
+            g.update(np.full((2, len(sense.LONG_X)), -1.0))
+        self.assertEqual(g.status, "timeout")
+        self.assertEqual(g.brake, 3000)
+        self.assertEqual(g.speed, 0.0)

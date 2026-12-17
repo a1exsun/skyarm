@@ -23,11 +23,11 @@ CASES = {
 }
 
 
-def sample(model, data):
-    result = np.full((2, len(feed_sense.X)), -1.0)
+def sample(model, data, axis=feed_sense.X):
+    result = np.full((2, len(axis)), -1.0)
     for i, sign in enumerate((-1, 1)):
         ray = np.array([0.0, -sign, 0.0])
-        for j, x in enumerate(feed_sense.X):
+        for j, x in enumerate(axis):
             start = np.array([x, sign * feed_sense.Y, feed_sense.Z])
             r = m.mj_ray(model, data, start, ray, None, True, -1, None)
             for f in range(model.nflex):
@@ -60,11 +60,24 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def run(folder):
+def advance(station, gate):
+    """One step; gate.speed is the command for this step before calling, and the next after."""
+    if station.model.opt.timestep != gate.dt:
+        raise ValueError("gate clock mismatch")
+    station.belt(gate.speed)
+    station.step()
+    if gate.step % gate.every == 0:
+        distances = sample(station.model, station.data, feed_sense.LONG_X)
+        gate.update(distances)
+    gate.step += 1
+    return gate.receipt()
+
+
+def run(folder, drive=None):
     scene = (folder / "scene.xml").read_text()
     station = nero.Station(scene)
     model, data = station.model, station.data
-    gate = feed_sense.StopGate()
+    gate = feed_sense.StopGate() if drive is None else feed_sense.RampGate(**drive)
     dt = model.opt.timestep
     every = round(feed_sense.PERIOD / dt)
     if dt != 0.002 or model.nflex:
@@ -107,36 +120,54 @@ def run(folder):
         )
     }
     stop = None
-    for step in range(round(7 / dt)):
+    receipts = []
+    for step in range(round((7 if drive is None else 7.5) / dt)):
         log["t"].append(data.time)
-        log["speed"].append(model.geom_surfacevel[belt, 0])
+        log["speed"].append(model.geom_surfacevel[belt, 0] if drive is None else gate.speed)
         log["qpos"].append(data.qpos.copy())
         log["qvel"].append(data.qvel.copy())
         log["ctrl"].append(data.ctrl.copy())
-        station.step()
+        if drive is None:
+            station.step()
+        else:
+            reply = advance(station, gate)
         capture(model, data, step, log, hit)
         if data.warning.number.any():
             break
         if step % every == 0:
-            distances = sample(model, data)
-            status = gate.update(distances)
+            if drive is None:
+                distances = sample(model, data)
+                status = gate.update(distances)
+            else:
+                receipts.append(reply)
+                distances = gate.distances
+                status = reply["status"]
+                stop = gate.zero
             log["sample_step"].append(step)
             log["distances"].append(distances)
             log["status"].append(status)
-            if stop is None and status not in feed_sense.MOVING:
+            if drive is None and stop is None and status not in feed_sense.MOVING:
                 station.belt(0.0)
                 stop = step
         if stop is not None and step - stop >= round(0.75 / dt):
             break
     arrays = {k: np.array(v) for k, v in log.items()} | {"contact_" + k: np.array(v) for k, v in hit.items()}
+    if drive is not None:
+        (folder / "receipts.json").write_text(json.dumps(receipts, allow_nan=False))
     path = folder / "trace.npz"
     with io.BytesIO() as buf:
         np.savez_compressed(buf, **arrays)
         if sum(p.stat().st_size for p in OUT.rglob("*") if p.is_file()) + buf.tell() > 191 * 2**20:
             raise ValueError("archive cap")
+        if (
+            drive is not None
+            and sum(p.stat().st_size for p in folder.parent.rglob("*") if p.is_file()) + buf.tell() > 127 * 2**20
+        ):
+            raise ValueError("incremental cap")
         path.write_bytes(buf.getbuffer())
     report = dict(
         status=gate.status,
+        brake_sample=None if drive is None else gate.brake,
         stop_sample=stop,
         steps=len(log["t"]),
         warnings=data.warning.number.tolist(),
@@ -160,14 +191,36 @@ def main(tag):
     root = OUT / tag
     root.mkdir(parents=True)
     scenes = {}
-    for name, (seed, kinds, material) in CASES.items():
+    cases = dict(CASES)
+    drives = {}
+    if tag == "a02":
+        cases["large"] = (10, ("b7",), "parcel_v2")
+        # Public line commands in preregistered order, no case input to the controller.
+        speeds = (
+            0.2028419214991082,
+            0.2028419214991082,
+            0.3235517147592581,
+            0.3425258262211723,
+            0.3425258262211723,
+            0.2028419214991082,
+            0.3088522484998514,
+            0.2771384410972852,
+        )
+        drives = {
+            name: dict(target=target, cruise=speed)
+            for name, target, speed in zip(cases, (0.0,) * 7 + (0.30,), speeds, strict=True)
+        }
+    for name, (seed, kinds, material) in cases.items():
         folder = root / name
         folder.mkdir()
         path = folder / "scene.xml"
         path.write_text(feed_cell.build(seed, kinds, material=material))
         scenes[name] = digest(path)
+        if drives and name in CASES and scenes[name] != digest(OUT / "a01" / name / "scene.xml"):
+            raise ValueError("changed frozen scene")
     plan = dict(
-        cases=CASES,
+        cases=cases,
+        drives=drives,
         scenes=scenes,
         mujoco=m.__version__,
         stock=nero.MANIFEST,
@@ -176,9 +229,9 @@ def main(tag):
         },
     )
     (root / "plan.json").write_text(json.dumps(plan, indent=1) + "\n")
-    for name in CASES:
+    for name in cases:
         try:
-            run(root / name)
+            run(root / name, drives.get(name))
         except Exception as e:
             (root / name / "failed.txt").write_text(str(e))
             raise
