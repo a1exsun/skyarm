@@ -62,6 +62,27 @@ The focused UI element is 0 system dialog Skydive Launcher."""
         self.calls = []
         self.wid = 343
 
+    def test_instruction_scroll(self):
+        field = f"text entry area (settable) Instructions {self.prompt}, Placeholder: Control computer"
+        buttons = ["increment arrow button", "decrement arrow button", "increment page button", "decrement page button"]
+        digest = self.args.prompt_sha256
+        for v in ("0", "0.75", "1", "1.00"):
+            rows = [field, "scroll bar " + v, "value indicator " + v, *buttons]
+            self.assertEqual(c.launcher_state(rows, digest), ("idle", True))
+        for v in ("-1", "1.01", "nan", "0.5 private", "2"):
+            with self.assertRaises(ValueError):
+                c.launcher_state([field, "scroll bar " + v, "value indicator " + v, *buttons], digest)
+        for bad in (
+            rows[:-1],
+            rows[:-1] + ["unknown button"],
+            rows + rows[1:],
+            rows[1:] + [field],
+            [field, rows[1], "value indicator 0", *buttons],
+            [field.replace(self.prompt, "wrong"), *rows[1:]],
+        ):
+            with self.assertRaises(ValueError):
+                c.launcher_state(bad, digest)
+
     def fetch(self, cmd, timeout):
         self.calls.append(cmd)
         browser = "pid:112" in cmd

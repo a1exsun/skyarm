@@ -112,7 +112,21 @@ def lines(result, a, browser):
 
 def launcher_state(rows, digest):
     seen, typed, working = False, False, "container Working" in rows
-    for row in rows:
+    scroll = False
+    remaining = iter(rows)
+    for row in remaining:
+        bar = re.fullmatch(r"scroll bar (0(?:\.[0-9]+)?|1(?:\.0+)?)", row)
+        if bar and typed and not scroll:
+            scroll = True
+            for expected in (
+                "value indicator " + bar[1],
+                "increment arrow button",
+                "decrement arrow button",
+                "increment page button",
+                "decrement page button",
+            ):
+                require(next(remaining, None) == expected, "unknown Launcher content")
+            continue
         m = re.fullmatch(r"text entry area \(settable\) Instructions(?: (.+))?, Placeholder: Control computer", row)
         if m:
             seen = True
