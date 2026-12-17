@@ -237,6 +237,8 @@ SLOPE_CASE = "sim/test_feed_slope.py"
 SLOPE_RUN = "sim/feed_slope_trial.py"
 SLOPE_SCORE = "sim/feed_slope_score.py"
 SLOPE_TEST = "sim/test_feed_slope_score.py"
+HANDOFF = "runner/j02_compact.py"
+HANDOFF_TEST = "runner/test_j02_compact.py"
 COMPACT = "runner/j02_layout.py"
 COMPACT_TEST = "runner/test_j02_layout.py"
 ROUND_MOTION = "sim/nero_round_motion.py"
@@ -539,6 +541,8 @@ ROLES = [
     (SLOPE_RUN, "plant"),
     (SLOPE_SCORE, "audit"),
     (SLOPE_TEST, "audit"),
+    (HANDOFF, "audit"),
+    (HANDOFF_TEST, "audit"),
     (COMPACT, "audit"),
     (COMPACT_TEST, "audit"),
     (ROUND_MOTION, "policy"),
@@ -932,6 +936,8 @@ CELL_LIBS = {
     ROUND_AUDIT: {"hashlib", "json", "pathlib", "numpy"},
     ROUND_MOTION_TEST: {"unittest", "numpy", "sim"},
     ROUND_MOTION: {"numpy", "sim"},
+    HANDOFF: {"ast", "os", "secrets", "signal", "stat", "subprocess", "sys", "pathlib", "runner"},
+    HANDOFF_TEST: {"unittest", "runner"},
     COMPACT_TEST: {"unittest", "runner"},
     COMPACT: {"ast", "os", "secrets", "signal", "stat", "sys", "pathlib", "runner"},
     SLOPE_TEST: {"unittest", "numpy", "sim"},
@@ -1220,6 +1226,8 @@ OFFLINE_IMPORTS = {
     ROUND_MOTION_TEST: {ROUND_MOTION},
     ROUND_RUN: {CELL_FEED, SENSE, ARRIVAL, ARM, ROUND_MOTION, TRANSFER, "perception/decoder.py"},
     ROUND_MOTION: {ROUND_PLAN, PRESS, JOIN_PLAN},
+    HANDOFF: {COMPACT, DUAL_SUP, SUPERVISOR},
+    HANDOFF_TEST: {HANDOFF, FOREGROUND_TEST},
     COMPACT_TEST: {COMPACT},
     COMPACT: {DUAL_SUP, SUPERVISOR},
     SLOPE_TEST: {SLOPE_SCORE},
@@ -4396,6 +4404,25 @@ def check_source(path, src):
                         break
             if expected or launches:
                 v.hit(ast.Pass(lineno=1), "D2", "only the three pinned supervisor children")
+        if path in {HANDOFF, HANDOFF_TEST}:
+            starts = {"start_host", "start_background", "handoff"}
+            original = ast.parse((ROOT / DUAL_SUP).read_text())
+            expected = {
+                n.name: ast.dump(n) for n in ast.walk(original) if isinstance(n, ast.FunctionDef) and n.name in starts
+            }
+            found = set()
+            for op in ast.walk(tree):
+                if isinstance(op, ast.FunctionDef) and op.name in starts:
+                    if path == HANDOFF_TEST or op.name in found or ast.dump(op) != expected.get(op.name):
+                        v.hit(op, "D2", "preserve native binary checks, pipes and arguments")
+                    found.add(op.name)
+                if isinstance(op, ast.ImportFrom) and op.module in {"os", "subprocess"}:
+                    v.hit(op, "D2", "no indirect native launchers")
+                if isinstance(op, ast.Attribute) and op.attr in {"start_station", "activate", "send_event", "click"}:
+                    v.hit(op, "D2", "no station replacement or synthetic input")
+            popens = [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == "Popen"]
+            if path == HANDOFF and (found != starts or len(popens) != 2) or path == HANDOFF_TEST and popens:
+                v.hit(ast.Pass(lineno=1), "D2", "only the two original native launch methods are permitted")
         if path == COMPACT:
             replacements = [
                 ast.unparse(op) for op in ast.walk(tree) if isinstance(op, ast.Call) and _attr(op.func) == "replace"
@@ -4506,6 +4533,7 @@ def check_source(path, src):
                 SESSION,
                 SUPERVISOR,
                 FOREGROUND,
+                HANDOFF,
                 COMPACT,
                 DUAL_SUP,
                 DUAL_CELL,
@@ -4525,7 +4553,19 @@ def check_source(path, src):
                     if kw.arg in {"score", "certified"} and ast.unparse(kw.value) != "False":
                         v.hit(kw, "B1", "diagnostic sessions cannot score or certify")
             if (
-                path in {SUPERVISOR, FOREGROUND, SESSION, OBSERVE, OBS_CELL, DUAL_SUP, DUAL_CELL, COMPACT}
+                path
+                in {
+                    SUPERVISOR,
+                    FOREGROUND,
+                    SESSION,
+                    OBSERVE,
+                    OBS_CELL,
+                    DUAL_SUP,
+                    DUAL_CELL,
+                    COMPACT,
+                    HANDOFF,
+                    HANDOFF_TEST,
+                }
                 and isinstance(n.func, ast.Attribute)
                 and (
                     n.func.attr

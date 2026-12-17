@@ -580,6 +580,11 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_j02_compact.Handoff.test_no_inferred_click_or_failure",
+        "test_j02_compact.Handoff.test_stop_or_focus_loss_still_needs_confirmation",
+        "test_j02_compact.Handoff.test_original_host_wrong_pid_and_repeat_refused",
+        "test_j02_compact.Handoff.test_separate_registration",
+        "test_j02_compact.Handoff.test_no_default_or_override",
         "test_j02_preview.PreviewTest.test_version",
         "test_j02_preview.PreviewTest.test_origin",
         "test_j02_preview.PreviewTest.test_input_is_not_landing",
