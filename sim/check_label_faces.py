@@ -1,11 +1,11 @@
-"""Six-face label orientation check (renders; run on the PC, not on the shared Mac).
+"""Six-face label orientation check (local offscreen render).
 
 A 0.30 m cube gets a corner-marked label on every face (perception/labels.make_label(corner_marks=True): red at the
 printed top-left, green top-right, blue bottom-left). For each face a camera looks along -n with image-up = +v, the
 agreed face frame of scene.FACE_FRAMES. The check passes when, in every image, red is left of green and above blue,
 so no face is mirrored or rotated. A QR that still decodes is not accepted as proof (mirrored QR codes can decode).
 
-Usage: .venv/bin/python check_label_faces.py    -> out/label_faces/*.png, exit 1 on any wrong face
+Usage: nice -n 15 .venv/bin/python check_label_faces.py    -> out/label_faces/*.png, exit 1 on any wrong face
 """
 
 import json

@@ -323,7 +323,7 @@ class Monitor:
 
 
 def _loadavg():
-    return os.getloadavg() if hasattr(os, "getloadavg") else None  # not available on Windows
+    return os.getloadavg() if hasattr(os, "getloadavg") else None
 
 
 def _json(o):
@@ -361,6 +361,7 @@ def _start(name: str, parcels, **simkw) -> tuple[Sim, skills.Cell, Monitor, Scan
 
 
 def _finish(name, sim, mon, report, parcel, expect_outlet, t_wall) -> dict:
+    report.setdefault("placed_pose", {"pos": mon.pose(parcel)[0].copy()})
     sim.wait(3.0)  # take-away carries the parcel into the bin
     if getattr(mon, "recorder", None) is not None:
         report["telemetry"] = {"path": str(mon.recorder.out), "close": mon.recorder.close()}
@@ -726,6 +727,31 @@ def sc_neg_centered_handover(name="neg_centered_handover") -> dict:
     return _neg_finish(name, sim, mon, rep, "planner rejects: finger-cup clearance < 10 mm", (not ok) and bool(rej))
 
 
+def sc_contact_matrix(name="contact_matrix"):
+    """All three physical paths must pass at each supported timestep."""
+    rows = {}
+    for scenario in (sc_flip_300, sc_handover_220, sc_big_350):
+        reference = None
+        for ms in (0.5, 1, 2):
+            key = f"{scenario.__name__[3:]}_{ms}ms"
+            r = scenario(name=key, dt=ms / 1000)
+            pos = np.asarray(r["placed_pose"]["pos"])
+            if reference is None:
+                reference = pos
+            dev = float(np.linalg.norm(pos - reference) * 1000)
+            rows[key] = dict(
+                success=r["success"] and dev <= 5,
+                dev_mm=dev,
+                max_mm=max((v["peak_mm"] for v in r["depth"]), default=None),
+                release=r["release"],
+            )
+            print(key, rows[key], flush=True)
+    rep = dict(success=all(v["success"] for v in rows.values()), runs=rows)
+    (OUT / name).mkdir(exist_ok=True)
+    (OUT / name / "report.json").write_text(json.dumps(rep, indent=1, default=_json))
+    return rep
+
+
 def sc_step_sensitivity(name="step_sensitivity") -> dict:
     """handover_220 at dt = 0.5, 1, 2, 4 ms: outcome and placed pose must agree."""
     out = {}
@@ -801,6 +827,7 @@ SCENARIOS = {
     "neg_estop_air": sc_neg_estop_air,
     "neg_sweep_hit": sc_neg_sweep_hit,
     "neg_centered_handover": sc_neg_centered_handover,
+    "contact_matrix": sc_contact_matrix,
     "step_sensitivity": sc_step_sensitivity,
     "perf": sc_perf,
 }
