@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import io
+import itertools
 import json
 import re
 import xml.etree.ElementTree as ET
@@ -235,6 +236,36 @@ class Record:
         return result
 
 
+def edge_crossings(vertices, faces, center, q, half):
+    """Proper segment/face interior crossings only. Absence is not a containment proof."""
+    corners = np.array(list(itertools.product((-1, 1), repeat=3))) * half
+    world = center + rot(q, corners)
+    a, b, c = vertices[faces].transpose(1, 0, 2)
+    hits = []
+    for i, j in itertools.combinations(range(8), 2):
+        if i ^ j not in (1, 2, 4):
+            continue
+        delta = world[j] - world[i]
+        matrix = np.stack([b - a, c - a, np.broadcast_to(-delta, a.shape)], axis=2)
+        det = np.linalg.det(matrix)
+        active = np.abs(det) > 1e-12
+        coords = np.zeros_like(a, dtype=float)
+        coords[active] = np.linalg.solve(matrix[active], (world[i] - a[active])[..., None])[..., 0]
+        u, v, t = coords.T
+        for k in np.flatnonzero((u > 0) & (v > 0) & (u + v < 1) & (t > 0) & (t < 1)):
+            hits.append(
+                dict(
+                    edge=[i, j],
+                    face=int(k),
+                    nodes=faces[k].tolist(),
+                    fraction=float(t[k]),
+                    outward=bool(det[k] < 0),
+                    xyz=(world[i] + t[k] * delta).tolist(),
+                )
+            )
+    return hits
+
+
 def rest_uv(points, faces):
     # Box mapping per triangle in the initial principal frame; indices stay fixed throughout.
     _, _, basis = np.linalg.svd(points - points.mean(0), full_matrices=False)
@@ -268,6 +299,12 @@ def paired(a, b):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("cases", nargs="+")
-    for case in ap.parse_args().cases:
+    ap.add_argument("--crossings", type=float, help="test cargo edges at nearest recorded time in seconds")
+    args = ap.parse_args()
+    for case in args.cases:
         r = read(case)
+        if args.crossings is not None:
+            i = r.frame(args.crossings)["frame"]
+            r.metrics["probe_frame"] = i
+            r.metrics["crossings"] = edge_crossings(r.z["nodes"][i], r.faces, *r.pose(i, "cargo"), r.geoms["cargo"][2])
         print(json.dumps({"case": case, "hashes": r.hashes, "dt": r.dt, **r.metrics}, allow_nan=False))

@@ -44,6 +44,16 @@ def record(z):
 
 
 class TestFeed(unittest.TestCase):
+    def test_edges(self):
+        # A triangle normal to +x cuts the four axial edges, but misses a displaced box.
+        tri = np.array([[0.0, -3, -3], [0, 3, -3], [0, 0, 4]])
+        faces = np.array([[0, 1, 2]])
+        q = np.array([1.0, 0, 0, 0])
+        self.assertEqual(feed.edge_crossings(tri, faces, [2, 0, 0], q, np.ones(3)), [])
+        hits = feed.edge_crossings(tri, faces, np.zeros(3), q, np.ones(3))
+        self.assertEqual(len(hits), 4)
+        self.assertTrue(all(x["outward"] and x["fraction"] == 0.5 for x in hits))
+
     def test_paths(self):
         for name in ("", ".", "..", "/tmp", "v2/../../../unsafe"):
             with self.assertRaisesRegex(ValueError, "unsafe"):
