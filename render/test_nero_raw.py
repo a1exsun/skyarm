@@ -44,6 +44,12 @@ class TestNeroRaw(unittest.TestCase):
             self.assertIn("合力向下", nr.j02_state(first + 2, [0, -1, 0.5], case))
             self.assertNotIn("向下", nr.j02_state(first + 2, [0, -1, 1.2], case))
             self.assertIn("独立", nr.j02_state(last + 1, [1, 0, 0], case))
+            self.assertEqual(nr.j02_view("stop", [0, 0, 0]), nr.j02_view("rack", [0, 0, 0]))
+            row = dict(shot="inlet", step=0, speed=4, t=0, forces=[0, 0, 0], state="进料", command=None)
+            labels = nr.j02_layout(case, row, ["future"])
+            for x, y, _, _, line in labels:
+                self.assertNotIn("future", line)
+                self.assertTrue(y < 84 or x >= 1600 or y >= 984)
         steps = nr.h_steps()
         self.assertEqual(len(steps), 216)
         self.assertTrue(np.all(np.diff(steps) > 0))

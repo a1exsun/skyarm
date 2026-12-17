@@ -728,7 +728,8 @@ def j02_samples(case):
         (stable - 8, 24, "receive"),
         (stable + 16, 12, "settle"),
         (shot + 9551, 20, "retreat"),
-        (shot + 12051, 20, "outlet"),
+        (shot + 12051, 12, "outlet"),
+        (shot + 12801, 8, "destination"),
         (shot + 13301, 6, "stop"),
         (shot + 13550, 1, "end"),
     )
@@ -743,11 +744,11 @@ def j02_samples(case):
 def j02_view(name, box):
     if name == "optical":
         return None
-    if name in ("rack", "approach", "retreat"):
+    if name in ("rack", "approach", "retreat", "destination", "stop"):
         return ((0.4, -0.30, 0.32), (1, -0.18, 1.25), 5.7)
     if name == "inlet":
         return (box, (0.45, -1, 0.85), 0.68)
-    if name in ("outlet", "stop"):
+    if name == "outlet":
         return ((0.35, 0, 0.06), (0.32, -1, 0.84), 0.92)
     if name in ("lift", "carry"):
         return (box, (1, 0.30, 0.55), 0.46)
@@ -758,7 +759,7 @@ def j02_state(k, forces, case):
     _, _, first, stable, last, _ = J02_EDIT[case]
     belt, one, two = forces
     if k < first:
-        return "尚未落带"
+        return "尚未到接收带"
     if k == first:
         return "首次承重"
     if k < stable:
@@ -770,11 +771,72 @@ def j02_state(k, forces, case):
     return "接收带独立承重"
 
 
+def j02_layout(case, frame, texts):
+    """Pixel positions in a 1920 × 1080 frame. Keep text outside the 1600 × 900 image."""
+    lane, shot, first, stable, _, _ = J02_EDIT[case]
+    k, name = frame["step"], frame["shot"]
+    speed = frame["speed"]
+    label = "01   单码件" if case == "single" else "02   双码件"
+    phase = {
+        "inlet": "进料",
+        "optical": "同刻双镜回看",
+        "rack": "空架对位",
+        "approach": "右臂接近",
+        "lift": "夹取",
+        "carry": "转运",
+        "touch": "落带观察",
+        "release": "间歇接收",
+        "receive": "撤指观察",
+        "settle": "静置",
+        "retreat": "退臂",
+        "outlet": "送出",
+        "destination": "送出去向",
+        "stop": "末停",
+    }[name]
+    rate = f"{speed:.3f}×" if speed else ("原图定格" if name == "optical" else "末步")
+    command = frame["command"]
+    belt, one, two = frame["forces"]
+    lines = [
+        (38, 22, 34, "white", f"J02   /   {label}    ·    {phase}"),
+        (875, 26, 28, "muted", f"仿真 {frame['t']:.3f} s     #{k}     {rate}"),
+        (1630, 26, 25, "accent", "离线开发仿真"),
+        (1630, 120, 24, "muted", "开环指定道"),
+        (1630, 163, 48, "accent", ("待指定" if not command else ("Q   隔离" if lane == "Q" else "B   接收"))),
+        (1630, 271, 22, "muted", "窄场读数" if k >= shot else "等待拍摄"),
+        (1630, 460, 22, "muted", "对箱竖力    N   ↑ 为正"),
+        (1630, 511, 26, "white", f"接收带   {belt:+.3f}"),
+        (1630, 559, 26, "white", f"右指一   {one:+.3f}"),
+        (1630, 607, 26, "white", f"右指二   {two:+.3f}"),
+        (1630, 655, 26, "accent", f"指合力   {one + two:+.3f}"),
+        (38, 1011, 28, "white", frame["state"]),
+        (970, 1014, 23, "warn", "滑轨下界失败    /    未测 10 秒稳持    /    开发命令，非盲测"),
+    ]
+    if k >= shot:
+        lines.extend((1630, 312 + i * 37, 25, "white", text) for i, text in enumerate(texts))
+        if len(texts) > 1:
+            lines.append((1630, 396, 21, "warn", "双码无唯一归属"))
+    for i, (step, title) in enumerate([(first, "首次承重"), (first + 2, "无带撑 · 指合力↓"), (stable, "持续承重")]):
+        if k >= step:
+            lines.append((1630, 752 + 68 * i, 21, "accent" if k == step else "muted", f"#{step}  {title}"))
+    if name == "optical":
+        lines.extend(
+            [
+                (30, 188, 25, "white", "广角  /  全幅缩览"),
+                (830, 188, 25, "white", "窄场  /  中心裁切 2×"),
+                (30, 800, 24, "muted", f"同一几何步   ·   回执 {frame['exposure_t']:.3f} s   ·   不计入物理耗时"),
+            ]
+        )
+    return lines
+
+
 def j02_edit(case):
     lane, shot, first, stable, last, gaps = J02_EDIT[case]
     _, _, m, _, _, log, z, _ = next(printed(case))
     n = len(z["t"])
     folder = ROOT / "sim/out/nero_printed/j02" / case / "trial"
+    scans = json.loads(read(folder / "report.json", log["report"]))["scans"]
+    texts = scans[0]["read"]["texts"]
+    check(texts == scans[1]["read"]["texts"] and len(texts) == len(J02[case][2]), "printed reads")
     exposure = []
     for j in range(1, 5):
         name = f"frame{j}.npz"
@@ -810,7 +872,7 @@ def j02_edit(case):
             pixels = (box_vertices(m["geom_size"][14]) @ rot(z["xquat"][k, 2]).T + center - target) @ basis + [800, 450]
             check(margins(pixels).min() > 30, "parcel crop")
             bounds = [pixels.min(0).tolist(), pixels.max(0).tolist()]
-            if name in ("rack", "approach", "retreat"):
+            if name in ("rack", "approach", "retreat", "destination", "stop"):
                 for g, letter in zip(range(4, 14, 2), "ABCDQ", strict=True):
                     xy = (m["geom_pos"][g] + [0.66, rack, 0.02] - target) @ basis + [800, 450]
                     check(np.all(xy > [32, 32]) and np.all(xy < [1568, 868]), "lane mark")
@@ -833,6 +895,11 @@ def j02_edit(case):
                 exposure_t=float(z["t"][k + 1]) if name == "optical" else None,
             )
         )
+        frame = frames[-1]
+        frame["lines"] = j02_layout(case, frame, texts)
+        if marks:
+            frame["locator"] = (np.mean(bounds, axis=0)).tolist()
+            check(min(np.linalg.norm(np.array(xy) - frame["locator"]) for xy in marks.values()) > 60, "marker overlap")
         tick += count
     return dict(
         case=case,
@@ -853,7 +920,17 @@ def j02_plan():
     for segment in segments:
         segment["start_tick"] = tick
         tick += segment["ticks"]
-    return dict(fps=24, ticks=tick, segments=segments)
+    return dict(
+        fps=24,
+        ticks=tick,
+        segments=segments,
+        canvas=[1920, 1080],
+        image_rect=[0, 84, 1600, 900],
+        q_dye=Q_DYE,
+        optical_rects=[[0, 242, 800, 500], [800, 242, 800, 500]],
+        narrow_crop=[440, 275, 400, 250],
+        colors=dict(white="#F4F8FA", accent="#6CE5D2", muted="#B2C5D1", warn="#FFC97B", background="#101E2A"),
+    )
 
 
 if __name__ == "__main__":
