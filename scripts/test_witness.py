@@ -62,6 +62,39 @@ def main():
                 with self.assertRaises(ValueError):
                     capture.station_view([*rows, "text 本批前件已读 · PRIVATE"], digest)
 
+            def test_only_exact_scroll_controls_after_matching_input(self):
+                capture = sys.modules["capture"]
+                entry = f"text entry area (settable) Instructions {self.prompt}, Placeholder: Control computer"
+                empty = entry.replace(" " + self.prompt, "")
+                digest = self.args.prompt_sha256
+
+                def group(value):
+                    return [
+                        f"scroll bar {value}",
+                        f"value indicator {value}",
+                        "increment arrow button",
+                        "decrement arrow button",
+                        "increment page button",
+                        "decrement page button",
+                    ]
+
+                for value in ("0", "0.25", "1", "1.00"):
+                    self.assertEqual(capture.launcher_state([entry, *group(value)], digest), ("idle", True))
+                block = group("0.25")
+                for rows in (
+                    [empty, *block],
+                    [*block, entry],
+                    [entry, *block, *block],
+                    [entry, *block[:-1]],
+                    [entry, *block[:-1], "decrement page button PRIVATE"],
+                    [entry, block[0], *group("1")[1:]],
+                    *([entry, *group(v)] for v in ("-1", "1.01", "2", "NaN", "0.25 PRIVATE")),
+                ):
+                    with self.assertRaises(ValueError):
+                        capture.launcher_state(rows, digest)
+                with self.assertRaises(ValueError):
+                    capture.launcher_state([entry, *block], "0" * 64)
+
             def test_no_overwrite(self):
                 self.out.write_bytes(b"keep")
                 with self.assertRaises(ValueError):
@@ -99,7 +132,7 @@ def main():
 
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(Safety)
         result = unittest.TextTestRunner().run(suite)
-        if not result.wasSuccessful() or result.skipped or result.testsRun < 14:
+        if not result.wasSuccessful() or result.skipped or result.testsRun < 16:
             raise SystemExit("incomplete synthetic witness suite")
 
 
