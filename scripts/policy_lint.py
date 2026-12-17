@@ -39,6 +39,7 @@ ROLES = [
     ("perception/scene.py", "plant"),
     ("perception/bench.py", "audit"),  # grader process: generates truth and scores reads
     ("perception/sweep.py", "audit"),
+    ("perception/station_check.py", "audit"),  # grader: expected px and tilt from the station model
     ("sim/", "plant"),
     ("telemetry/", "audit"),
     ("scripts/", "audit"),
