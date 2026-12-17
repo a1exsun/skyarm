@@ -553,14 +553,71 @@ def comparison():
     data = load_run(handover=True)
     return {
         label: [blockage(data, i, eye) for i in [*range(11500, 13000, 125), 12263, 12999]]
-        for label, eye in (("old", H03_DETAIL[1]), ("reverse", (0.69, 1, 0.31)), ("oblique", (1, 0.53, 0.4)))
+        for label, eye in (("old", H03_DETAIL[1]), ("reverse", (0.69, 1, 0.31)), ("oblique", OBLIQUE))
     }
+
+
+H_CUTS = (0, 36, 72, 108, 132, 156, 169, 193, 216)
+OBLIQUE = (1, 0.53, 0.4)
+
+
+def h_steps():
+    # One physical step per frame during the 24-frame contact detail.
+    return np.r_[film_steps()[:169], np.arange(14083, 14107), 14107 + film_steps()[:23]]
+
+
+def h_view(j):
+    if j < 36:
+        return H03_WIDE
+    if j < 72:
+        return ((0, 0, 0.176), (0.8, -1, 0.48), 1.15)
+    if j < 132:
+        u = float(np.clip((j - 108) / 17, 0, 1))
+        u = u * u * (3 - 2 * u)
+        eye = tuple((1 - u) * np.array(H03_DETAIL[1]) + u * np.array(OBLIQUE))
+        return (H03_DETAIL[0], eye, 0.57)
+    if j < 156:
+        return (H03_DETAIL[0], OBLIQUE, 0.46)
+    if j < 169:
+        return ((0, 0, 0.16), OBLIQUE, 0.84)
+    return (H03_LAND[0], OBLIQUE, 0.56)
+
+
+def h_timeline(data):
+    poses, z, m, _, _, report = data
+    support = vertical(z, [0])
+    upward = -poses[:, 1, 2, 2]
+    check(np.flatnonzero(upward > 0)[0] == 11542, "bottom hemisphere")
+    check(np.flatnonzero(support[13000:] > 0)[0] + 13000 == 14091, "return support")
+    check(np.flatnonzero(upward >= np.cos(np.radians(5)))[0] == 12263, "bottom angle")
+    frames = []
+    for j, i in enumerate(h_steps().tolist()):
+        view = h_view(j)
+        target, basis = sensor(view)
+        box = poses[i, 1]
+        pixels = (box_vertices(m["geom_size"][4]) @ box[:3, :3].T + box[:3, 3] - target) @ basis + [800, 450]
+        check(margins(pixels).min() > 70, "parcel crop")
+        frames.append(
+            dict(
+                frame=j,
+                step=i,
+                t=float(z["t"][i]),
+                view=view,
+                travel=0.0,
+                speed=0.048 if 169 <= j < 193 else 4,
+                support_z=float(support[i]),
+                **orientation(box, view),
+            )
+        )
+    return dict(source=report["report"], fps=24, rate="variable", frames=frames)
 
 
 if __name__ == "__main__":
     import sys
 
-    if sys.argv[1:] == ["occlusion"]:
+    if sys.argv[1:] == ["hfilm"]:
+        print(json.dumps(h_timeline(load_run(handover=True)), allow_nan=False, indent=1))
+    elif sys.argv[1:] == ["occlusion"]:
         print(json.dumps(comparison(), allow_nan=False, indent=1))
     elif sys.argv[1:] == ["diagram"]:
         diagram(handover_plan())

@@ -173,22 +173,50 @@ def movie_labels(frame, log):
     ]
 
 
-def movie(scene, cut, out, data, log, selected=None):
+def h_labels(frame):
+    i = frame["step"]
+    if i < 7983:
+        stage = "左臂取件"
+    elif i < 8931:
+        stage = "双臂交接"
+    elif i < 10500:
+        stage = "右臂独持"
+    elif i < 11542:
+        stage = "绕 −Y 翻转"
+    elif i < 12263:
+        stage = "原底转向上方"
+    elif i < 13884:
+        stage = "空中进入 5° 内"
+    elif i < 14083:
+        stage = "落带前又超 5°"
+    elif i < 14107:
+        stage = "触带前" if i < 14091 else "带面首次承重" if i == 14091 else "触带后支撑间歇"
+        stage += f"   ·   #{i}   ·   {frame['support_z']:.2f} N"
+    else:
+        stage = "落带后放平"
+    return [
+        ("H03   /   离线开发仿真 · 180 g", 0.022, 0.953, "LEFT", 23),
+        (f"仿真 {frame['t']:06.3f} s   ·   {frame['speed']}×", 0.978, 0.953, "RIGHT", 22),
+        ("完整持握位移及转角超线", 0.022, 0.05, "LEFT", 21),
+        (f"{stage}   /   原底距朝上 {frame['up_error_deg']:.2f}°", 0.978, 0.05, "RIGHT", 21),
+    ]
+
+
+def movie(scene, cut, out, data, log, selected=None, hand=False):
     poses, z, m, meshes, visuals = data
     nr.check(0 <= cut < len(VIEWS), "cut")
-    timeline = nr.timeline(z, log)
+    timeline = nr.h_timeline((*data, log)) if hand else nr.timeline(z, log)
+    cuts = nr.H_CUTS if hand else nr.CUTS
     log["fps"], log["rate"] = timeline["fps"], timeline["rate"]
     sc.setup_render(scene, "full", "CYCLES", "METAL", 10, 2, 0)
     scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1600, 900, 100
     look = scene.view_settings.look
-    parts = build(scene, m, meshes, visuals, log["boxes"], 0.0)
+    parts = build(scene, m, meshes, visuals, log["boxes"], 0.0, tape=not hand)
     studio(scene, "overview", (0, 0, 0))
     mat = scene.objects["receive_C"].data.materials[0]
     offset = mat.node_tree.nodes[mat["travel"]].inputs[1]
     frames = (
-        timeline["frames"][nr.CUTS[cut] : nr.CUTS[cut + 1]]
-        if selected is None
-        else [timeline["frames"][j] for j in selected]
+        timeline["frames"][cuts[cut] : cuts[cut + 1]] if selected is None else [timeline["frames"][j] for j in selected]
     )
     for frame in frames:
         stem = f"frame_{frame['frame']:04d}"
@@ -198,19 +226,24 @@ def movie(scene, cut, out, data, log, selected=None):
         scene.view_settings.view_transform = "AgX"
         scene.view_settings.look = look
         offset.default_value = (-frame["travel"], 0, 0)
-        camera = movie_view(scene, frame)
+        camera = set_view(scene, frame["view"]) if hand else movie_view(scene, frame)
         error = place(parts, poses[frame["step"]])
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str(path)
         bpy.ops.render.render(write_still=True)
-        lines = movie_labels(frame, log)
+        lines = h_labels(frame) if hand else movie_labels(frame, log)
         feed_scene.compose(scene, path, lines)
         log["images"].append(dict(**frame, camera=camera, world_error_m=error, labels=[line[0] for line in lines]))
 
 
 def handover_view(scene, log, row):
-    target, eye, width = log["views"][row["view"]]
-    studio(scene, "overview", target)
+    view = log["views"][row["view"]]
+    studio(scene, "overview", view[0])
+    return set_view(scene, view)
+
+
+def set_view(scene, view):
+    target, eye, width = view
     cam = scene.camera
     cam.location = Vector(target) + Vector(eye) * 3
     cam.rotation_euler = (-Vector(eye)).to_track_quat("-Z", "Y").to_euler()
@@ -221,17 +254,18 @@ def handover_view(scene, log, row):
 def main(tag, shots):
     handover = shots == ["h03"]
     compare = shots == ["reframe"]
-    is_movie = len(shots) == 2 and shots[0] == "film"
+    is_movie = len(shots) == 2 and shots[0] in ("film", "hfilm")
+    hfilm = is_movie and shots[0] == "hfilm"
     if is_movie or compare:
         cut = 0 if compare else int(shots[1])
         shots = []
-    transfer = is_movie or compare or bool(set(shots) & nr.TRANSFER_SHOTS.keys())
+    transfer = (is_movie and not hfilm) or compare or bool(set(shots) & nr.TRANSFER_SHOTS.keys())
     plan = nr.TRANSFER_SHOTS if transfer else nr.SHOTS
     if handover:
         plan = {f"h03_{i:05d}": i for i in nr.H03_REVIEW}
         shots = list(plan)
     nr.check(compare or is_movie or shots and set(shots) <= plan.keys() and len(set(shots)) == len(shots), "shot list")
-    data = nr.load_run(transfer, handover=handover)
+    data = nr.load_run(transfer, handover=handover or hfilm)
     poses, z, m, meshes, visuals, log = data
     if handover:
         rows = {r["step"]: r for r in nr.handover_plan(data)["keys"]}
@@ -239,7 +273,9 @@ def main(tag, shots):
     log["images"] = []
     if is_movie or compare:
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        movie(bpy.context.scene, cut, out, (poses, z, m, meshes, visuals), log, (0, 243) if compare else None)
+        movie(
+            bpy.context.scene, cut, out, (poses, z, m, meshes, visuals), log, (0, 243) if compare else None, hand=hfilm
+        )
     for stem in shots:
         i = plan[stem]
         bpy.ops.wm.read_factory_settings(use_empty=True)

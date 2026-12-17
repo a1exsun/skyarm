@@ -31,6 +31,15 @@ class TestNeroRaw(unittest.TestCase):
         self.assertEqual(z[4, 4], -np.inf)
         np.testing.assert_equal(nr.raster(pts - 9, [[0, 1, 2]], 5), np.full((5, 5), -np.inf))
 
+    def test_contact_detail(self):
+        steps = nr.h_steps()
+        self.assertEqual(len(steps), 216)
+        self.assertTrue(np.all(np.diff(steps) > 0))
+        np.testing.assert_equal(steps[169:193], np.arange(14083, 14107))
+        self.assertEqual(steps[177], 14091)
+        for j in range(216):
+            self.assertGreater(nr.h_view(j)[1][0], 0)
+
     def test_clock(self):
         t = np.arange(12750) * 0.002
         nr.clock(t, 25.5)
