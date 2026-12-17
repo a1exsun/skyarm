@@ -1,0 +1,187 @@
+"""Synthetic RGBD and local HTTP only. No browser or simulator."""
+
+import hashlib
+import http.client
+import json
+import math
+import secrets
+import threading
+import unittest
+
+import numpy as np
+
+from cockpit import nero_panel as panel
+
+
+class Review(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        d = np.full((800, 1280), 1.4, dtype=np.float32)
+        d[360:440, 580:700] = 1.3
+        cls.frame = dict(
+            camera="feed_top",
+            shot=1,
+            t=0.5,
+            rgb=np.zeros((800, 1280, 3), dtype=np.uint8),
+            gray=np.zeros((800, 1280), dtype=np.uint8),
+            depth=d,
+            focal=400 / math.tan(math.pi / 8),
+        )
+        cls.packet = panel.exposure(cls.frame)
+        cls.pose = dict(
+            x=0.0,
+            y=0.0,
+            height=0.1,
+            length=0.16,
+            width=0.11,
+            yaw=0.0,
+            period=180,
+            edge_m=0.2,
+            pitch_m=0.00135,
+            top_fill=1.0,
+            identity="unverified",
+            reasons=[],
+        )
+        cls.pred = dict(sha256=hashlib.sha256(cls.packet).hexdigest(), pose=cls.pose)
+
+    def setUp(self):
+        self.now = 1.0
+        self.p = panel.Panel(lambda: self.now)
+        self.result = dict(click=[640, 400], pose=self.pose, confirmed=True, reasons=[])
+
+    def publish(self, n=1, **changes):
+        receipt = dict(status="stopped", distances=np.zeros((2, 161))) | changes
+        header = dict(
+            shot=receipt.pop("shot", n),
+            t=receipt.pop("t", n * 0.5),
+            geometry_t=receipt.pop("geometry_t", n * 0.5 - 0.002),
+            sha256=self.pred["sha256"],
+            receipt=receipt,
+        )
+        self.p.publish(
+            self.packet,
+            self.pred,
+            trigger=n,
+            t_sim=n * 0.5,
+            captured=self.now,
+            header=header,
+            select=lambda *args: self.result,
+        )
+        self.p.state()
+
+    def cmd(self, action="select", **changes):
+        return (
+            dict(
+                session=self.p.session,
+                id=secrets.token_hex(16),
+                frame=self.p.frame,
+                ack=self.p.ack,
+                action=action,
+                point=[640, 400] if action == "select" else None,
+            )
+            | changes
+        )
+
+    def test_binding(self):
+        self.publish()
+        cmd = self.cmd()
+        self.assertEqual(self.p.command(cmd)["target"], [512, 512])
+        self.assertEqual(self.p.command(cmd)["reason"], "debounced")
+        self.assertEqual(self.p.command(self.cmd("confirm", ack=cmd["ack"]))["reason"], "stale")
+        self.assertEqual(self.p.command(self.cmd("confirm"))["result"], "done")
+        self.assertEqual(self.p.command(self.cmd("confirm"))["reason"], "interlock")
+        old = self.cmd("confirm")
+        self.publish(2)
+        self.assertEqual(self.p.command(old)["reason"], "stale")
+        self.assertIsNone(self.p.state()["selection"])
+        self.assertEqual(self.p.command(self.cmd(session="other"))["reason"], "invalid")
+        for name in ("stop", "pick", "press", "scan", "place", "quarantine", "estop"):
+            self.assertEqual(self.p.command(self.cmd(name))["result"], "rejected")
+
+    def test_loss_and_expiry(self):
+        self.publish()
+        self.p.command(self.cmd())
+        confirm = self.cmd("confirm")
+        self.now += 2
+        self.assertIsNone(self.p.state()["selection"])
+        self.assertEqual(self.p.command(confirm)["reason"], "stale")
+        self.now += 4
+        self.assertFalse(self.p.state()["fresh"])
+        self.assertEqual(self.p.command(self.cmd())["reason"], "stale")
+
+    def test_neighbor_uncertainty_and_unregistered_curtain(self):
+        for n, change in enumerate((dict(status="tracking"), dict(distances=np.zeros((2, 231))), {}, {}, {}), 1):
+            self.publish(n, **change)
+            if n == 3:
+                self.result["reasons"] = ["arrival_unconfirmed"]
+            if n == 4:
+                self.result.update(reasons=[], pose=dict(self.pose, reasons=["nonplanar_or_occluded"]))
+            if n == 5:
+                self.result.update(click=[641, 400], pose=self.pose)
+            self.p.command(self.cmd())
+            self.assertEqual(self.p.command(self.cmd("confirm"))["reason"], "interlock")
+
+    def test_ramp_needs_registered_target_speed_and_clock(self):
+        ramp = dict(distances=np.zeros((2, 231)), speed=0.0, target=0.30, center=0.302, velocity=0.0)
+        for n, change in enumerate(({}, dict(speed=0.2), dict(center=0.26), dict(status="timeout")), 1):
+            self.publish(n, **(ramp | change))
+            self.p.command(self.cmd())
+            self.assertEqual(self.p.state()["selection"]["reviewable"], n == 1)
+        with self.assertRaises(ValueError):
+            self.publish(5, geometry_t=2.5, **ramp)
+
+    def test_pairing(self):
+        with self.assertRaises(ValueError):
+            self.publish(shot=2)
+        with self.assertRaises(ValueError):
+            self.publish(t=1.0)
+        for bad in (dict(sha256=""), dict(pose=dict(self.pose, extra=1))):
+            with self.assertRaises(ValueError):
+                panel.unpack(self.packet, self.pred | bad)
+        with self.assertRaises(ValueError):
+            panel.exposure(dict(self.frame, camera="other"))
+
+    def test_archive_and_gateway(self):
+        self.p.publish(self.packet, self.pred, trigger=1)
+        with panel.gateway(self.p) as server:
+            worker = threading.Thread(target=server.serve_forever, args=(0.02,))
+            worker.start()
+            try:
+                host, port = server.server_address
+                self.assertEqual(host, "127.0.0.1")
+                headers = {
+                    "X-Nero-Session": self.p.session,
+                    "Origin": f"http://{host}:{port}",
+                    "Content-Type": "application/json",
+                }
+
+                def request(path, cmd=None, code=200, extra=None):
+                    conn = http.client.HTTPConnection(host, port, timeout=2)
+                    try:
+                        conn.request(
+                            "POST" if cmd else "GET", path, json.dumps(cmd) if cmd else None, headers | (extra or {})
+                        )
+                        r = conn.getresponse()
+                        self.assertEqual(r.status, code)
+                        return r.read()
+                    finally:
+                        conn.close()
+
+                html = request("/").decode()
+                self.assertIn(self.p.session, html)
+                self.assertIn("<fieldset disabled>", html)
+                self.assertIn("安全停", html)
+                self.assertIn(b"/review", request("/nero.js"))
+                request("/nero.css")
+                request("/state", code=403, extra={"X-Nero-Session": "bad"})
+                request("/state", code=403, extra={"Host": "other"})
+                self.assertEqual(json.loads(request("/state"))["gate"], "archive")
+                for channel in ("rgb", "depth"):
+                    self.assertTrue(request("/1/" + channel).startswith(b"\x89PNG"))
+                request("/2/rgb", code=404)
+                request("/review", self.cmd(), 403, {"Origin": "null"})
+                self.assertEqual(json.loads(request("/review", self.cmd()))["reason"], "selection")
+                self.assertEqual(json.loads(request("/review", self.cmd("confirm")))["reason"], "completed")
+            finally:
+                server.shutdown()
+                worker.join()

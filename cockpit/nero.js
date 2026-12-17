@@ -1,0 +1,142 @@
+const el = (id) => document.getElementById(id);
+const session = document.querySelector('meta[name="nero-session"]').content;
+const headers = { "X-Nero-Session": session };
+let current;
+let images;
+let busy = false;
+let pending = false;
+const mm = (x) => (1000 * x).toFixed(3);
+
+async function request(path, options = {}) {
+  const r = await fetch(path, { headers, signal: AbortSignal.timeout(1600), ...options });
+  if (!r.ok) throw new Error("unavailable");
+  return r;
+}
+
+function draw(o) {
+  const p = o.selection?.pose ?? o.pose;
+  const marked = o.selection?.point;
+  for (const name of ["rgb", "depth"]) {
+    const g = el(name).getContext("2d");
+    g.drawImage(images[name], 0, 0);
+    if (p.height) {
+      const scale = o.focal / (1.4 - p.height);
+      g.save();
+      g.translate(639.5 + scale * p.x, 399.5 - scale * p.y);
+      g.rotate((-p.yaw * Math.PI) / 180);
+      g.lineWidth = 3;
+      g.strokeStyle = p.reasons.length ? "#ffb343" : "#49ddf7";
+      g.strokeRect((-scale * p.length) / 2, (-scale * p.width) / 2, scale * p.length, scale * p.width);
+      g.restore();
+    }
+    if (marked) {
+      g.beginPath();
+      g.arc(...marked, 10, 0, Math.PI * 2);
+      g.strokeStyle = "#ff5c54";
+      g.lineWidth = 4;
+      g.stroke();
+    }
+  }
+  el("frame").textContent = `#${o.frame} · ${o.t_sim === null ? "存档，无原始时钟" : `${o.t_sim} s`}`;
+  el("link").textContent = o.fresh ? "已连接" : "帧已过期 · 重新采集";
+  el("cal").textContent =
+    `feed_top 1280 × 800 · 焦距 ${o.focal.toFixed(3)} px · 主点 (639.5, 399.5) · 高 1.4 m · 右 +X，上 +Y`;
+  el("digest").textContent = `${o.sha256} / ${session}`;
+  el("gate").textContent = {
+    archive: "离线观测 · 无停带记录",
+    stopped: "已收到停止状态 · 待核光幕",
+    blocked: "停带未确认",
+  }[o.gate];
+  el("pose").textContent = p.height
+    ? `中心 (${mm(p.x)}, ${mm(p.y)}) mm · ${mm(p.length)} × ${mm(p.width)} × ${mm(p.height)} mm · 长轴 ${p.yaw.toFixed(2)}°（模 ${p.period}°） · 边距 ${mm(p.edge_m)} mm · 顶面覆盖 ${(p.top_fill * 100).toFixed(2)}%`
+    : "无定位";
+  el("point").textContent = marked
+    ? `像素 ${marked.join(", ")} · XYZ (${o.selection.xyz.map(mm).join(", ")}) mm`
+    : "未选点";
+  const reasons = o.selection?.reasons ?? p.reasons;
+  el("reason").textContent = reasons.length
+    ? reasons.join(" · ")
+    : marked && !o.selection.reviewable
+      ? "点位或光幕未核准"
+      : "单帧估计，未校正定位误差";
+  el("status").textContent = o.confirmed ? "已确认复看 · 未发机械指令" : `复看版本 ${o.ack}`;
+  el("log").replaceChildren(
+    ...o.recent.map((r) => {
+      const li = document.createElement("li");
+      li.textContent = `#${r.seq} ${r.id.slice(-8)} ${r.action} ${r.result} ${r.reason}`;
+      return li;
+    }),
+  );
+  el("confirm").disabled = !o.fresh || !o.selection?.reviewable || o.confirmed;
+  el("clear").disabled = !o.fresh || !marked;
+}
+
+async function refresh() {
+  if (busy || pending) return;
+  busy = true;
+  try {
+    const o = await (await request("/state")).json();
+    if (o.session !== session) throw new Error("session");
+    if (current?.frame !== o.frame) {
+      const frame = {};
+      for (const name of ["rgb", "depth"])
+        frame[name] = await createImageBitmap(await (await request(`/${o.frame}/${name}`)).blob());
+      if (images) for (const img of Object.values(images)) img.close();
+      images = frame;
+    }
+    if (!pending) {
+      if (
+        current?.frame !== o.frame ||
+        current?.ack !== o.ack ||
+        current?.fresh !== o.fresh ||
+        current?.recent[0]?.seq !== o.recent[0]?.seq
+      )
+        draw(o);
+      current = o;
+    }
+  } catch {
+    offline();
+  } finally {
+    busy = false;
+  }
+}
+function offline() {
+  current = null;
+  el("link").textContent = "失联 · 禁止确认";
+  el("status").textContent = "回执未知，等待复核";
+  el("confirm").disabled = el("clear").disabled = true;
+}
+async function send(action, point = null) {
+  if (!current?.fresh || pending) return;
+  pending = true;
+  const { frame, ack } = current;
+  const id = crypto.randomUUID().replaceAll("-", "");
+  try {
+    const r = await (
+      await request("/review", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ session, frame, ack, id, action, point }),
+      })
+    ).json();
+    if (r.id !== id || r.frame !== frame || r.request_ack !== ack) throw new Error("stale");
+  } catch {
+    offline();
+  } finally {
+    pending = false;
+    await refresh();
+  }
+}
+for (const name of ["rgb", "depth"]) {
+  el(name).onclick = (e) => {
+    const b = e.currentTarget.getBoundingClientRect();
+    send("select", [
+      Math.floor(((e.clientX - b.left) * 1280) / b.width),
+      Math.floor(((e.clientY - b.top) * 800) / b.height),
+    ]);
+  };
+}
+el("confirm").onclick = () => send("confirm");
+el("clear").onclick = () => send("clear");
+refresh();
+setInterval(refresh, 500);

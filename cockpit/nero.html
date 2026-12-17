@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN" translate="no">
+  <head>
+    <meta charset="utf-8">
+    <meta name="google" content="notranslate">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="nero-session" content="__SESSION__">
+    <title>NERO 双臂 · 平带复看</title>
+    <link rel="stylesheet" href="/nero.css">
+    <script type="module" src="/nero.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong>NERO　双臂 / 整面平带</strong><span>来源未证实 · 仅复看</span><output id="link">等待观测</output>
+    </header>
+    <main>
+      <section>
+        <h1>俯视定位 <small id="frame"></small></h1>
+        <div id="views">
+          <canvas role="img" id="rgb" width="1280" height="800" aria-label="顶视彩色图，点击可见物件表面选点"></canvas>
+          <canvas role="img" id="depth" width="1280" height="800" aria-label="顶视深度图，点击选点"></canvas>
+        </div>
+        <p>点击彩色图或轴深图选点。深度图越亮越高，黑至白对应带上 0 至 500 mm。</p>
+        <p id="cal"></p>
+        <details>
+          <summary>公开帧摘要与会话</summary>
+          <code id="digest"></code>
+        </details>
+      </section>
+      <aside>
+        <h2>停带复看</h2>
+        <p id="gate"></p>
+        <p id="pose"></p>
+        <p id="point">未选点</p>
+        <p id="reason"></p>
+        <div>
+          <button id="confirm" type="button" disabled>确认复看</button>
+          <button id="clear" type="button" disabled>取消选点</button>
+        </div>
+        <h2>动作未接入</h2>
+        <p>无机械控制通道。单视图不能证明独件或可夹持。</p>
+        <fieldset disabled>
+          <legend>工位技能</legend>
+          <button type="button">停带</button><button type="button">单爪路径</button
+          ><button type="button">双臂对压路径</button><button type="button">夹取</button
+          ><button type="button">扫码</button><button type="button">放置</button><button type="button">隔离</button
+          ><button type="button">安全停</button>
+        </fieldset>
+        <h2>复看回执</h2>
+        <output id="status"></output>
+        <ol id="log"></ol>
+      </aside>
+    </main>
+  </body>
+</html>

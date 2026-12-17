@@ -1,0 +1,97 @@
+body {
+  margin: 0;
+  background: #101820;
+  color: #eaf2f3;
+  font:
+    16px / 1.45 system-ui,
+    sans-serif;
+}
+header,
+main {
+  display: flex;
+  gap: 24px;
+  padding: 16px 2vw;
+}
+header {
+  background: #1a2c38;
+  justify-content: space-between;
+}
+section {
+  flex: 1;
+  min-width: 0;
+  max-width: 104vh;
+}
+aside {
+  width: 380px;
+  background: #182733;
+  padding: 0 20px 12px;
+  border-radius: 10px;
+}
+h1,
+h2 {
+  font-size: 19px;
+  margin: 16px 0 10px;
+}
+small,
+p,
+code {
+  color: #bacbd3;
+  font-size: 14px;
+  margin: 8px 0;
+}
+code {
+  overflow-wrap: anywhere;
+}
+#views {
+  position: relative;
+}
+canvas {
+  display: block;
+  width: 100%;
+  cursor: crosshair;
+}
+#depth {
+  width: 26%;
+  margin-top: 6px;
+  outline: 2px solid #a2beca;
+}
+#reason,
+output {
+  color: #ffcd80;
+}
+fieldset {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  border: 0;
+  padding: 0;
+}
+legend {
+  font-size: 14px;
+  margin-bottom: 6px;
+}
+button {
+  background: #89e5cf;
+  color: #0f3339;
+  border: 0;
+  border-radius: 5px;
+  padding: 8px 16px;
+  font: inherit;
+}
+button:disabled {
+  background: #30414c;
+  color: #b2bdc2;
+}
+ol {
+  font: 13px / 1.65 monospace;
+  list-style: none;
+  padding: 0;
+}
+@media (max-width: 1000px) {
+  main {
+    display: block;
+  }
+  aside {
+    width: auto;
+  }
+}
