@@ -443,10 +443,50 @@ def transfer_projection():
     return dict(source=report["report"], frames=rows)
 
 
+def diagram(report):
+    """Static diagnostic overlay isolated from any real material or sensor."""
+    print('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="850" viewBox="0 0 1200 850">')
+    print('<rect width="1200" height="850" fill="#10202d"/>')
+    print('<g font-family="sans-serif" fill="white" font-size="20">')
+    print('<text x="32" y="38">H03　箱体正交投影　·　仅示方向，未计算遮挡</text>')
+    print('<text x="32" y="72" fill="#64daef">青色虚线　计划轴 −Y</text>')
+    print('<text x="365" y="72" fill="#ffc25e">橙色　原底面与实测外法向　·　角度为距朝上误差</text>')
+    keys = [r for r in report["keys"] if r["step"] in (8500, 10499, 11500, 12263, 12999, 14090, 14091, 14931)]
+    for j, r in enumerate(keys):
+        x, y = 20 + 295 * (j % 4), 94 + 375 * (j // 4)
+        print(f'<rect x="{x}" y="{y}" width="275" height="352" rx="10" fill="#1c3244"/>')
+        print(f'<text x="{x + 16}" y="{y + 34}">#{r["step"]}　{r["t"]:.3f} s</text>')
+        print(f'<text x="{x + 16}" y="{y + 324}" fill="#ffc25e">{r["up_error_deg"]:.3f}°</text>')
+        points = np.array(r["corners_px"])
+        center = points.mean(0)
+
+        def point(p, center=center, x=x, y=y):
+            a, b = (np.asarray(p) - center) * 0.39 + [x + 137, y + 167]
+            return f"{a:.2f},{b:.2f}"
+
+        for k in range(8):
+            for bit in (1, 2, 4):
+                if not k & bit:
+                    pair = point(points[k]) + " " + point(points[k + bit])
+                    print(f'<polyline points="{pair}" stroke="#b6cdd9" stroke-width="1.6"/>')
+        bottom = " ".join(point(points[k]) for k in (0, 2, 6, 4))
+        print(f'<polygon points="{bottom}" fill="#ffc25e" fill-opacity=".25" stroke="#ffc25e" stroke-width="3"/>')
+        for key, color, dash in (("axis_px", "#64daef", "6 3"), ("bottom_px", "#ffc25e", "none")):
+            a, b = map(np.array, r[key])
+            v = (a - b) / np.linalg.norm(a - b)
+            normal = np.array([-v[1], v[0]])
+            print(f'<path d="M{point(a)} {point(b)}" stroke="{color}" stroke-width="3" stroke-dasharray="{dash}"/>')
+            arrow = " ".join(point(p) for p in (b, b + 28 * v + 12 * normal, b + 28 * v - 12 * normal))
+            print(f'<polygon points="{arrow}" fill="{color}"/>')
+    print("</g></svg>")
+
+
 if __name__ == "__main__":
     import sys
 
-    if sys.argv[1:] == ["h03"]:
+    if sys.argv[1:] == ["diagram"]:
+        diagram(handover_plan())
+    elif sys.argv[1:] == ["h03"]:
         print(json.dumps(handover_plan(), allow_nan=False, indent=1))
     elif sys.argv[1:] == ["projection"]:
         print(json.dumps(transfer_projection(), allow_nan=False, indent=1))
