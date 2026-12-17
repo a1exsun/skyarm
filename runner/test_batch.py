@@ -20,6 +20,95 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import batch  # noqa: E402
 
 
+class SupportConfig(unittest.TestCase):
+    def setUp(self):
+        self.group = dict(index=0, register_sha256="a" * 64, names=["p"])
+        self.plain = dict(segments=[self.group], seed_sha256="b" * 64)
+        self.config = dict(
+            support=True,
+            support_rules=dict(
+                model="support_stage/v2",
+                spread_m=[0.0, 0.051],
+                spread_force_n=40,
+                spread_tolerance_m=0.0004,
+                thin_m=0.026,
+            ),
+            support_audit_sha256=batch.digest(batch.ROOT / "evaluation/support_audit.py"),
+        )
+        self.supported = dict(self.plain, **self.config)
+
+    def test_registration_and_legacy_control(self):
+        batch.check_support(self.plain, False, {})
+        batch.check_support(self.supported, True, self.config)
+        for record in (
+            {},
+            dict(self.config, support=False),
+            dict(self.config, support=1),
+            dict(self.config, support_audit_sha256="0" * 64),
+        ):
+            with self.subTest(record=record), self.assertRaises(ValueError):
+                batch.check_support(self.supported, True, record)
+        with self.assertRaises(ValueError):
+            batch.check_support(self.plain, False, self.config)
+        for bad in (True, 1, 0, "true", None):
+            with self.assertRaises(ValueError):
+                batch.check_support(dict(self.plain, support=bad), False)
+        with self.assertRaises(ValueError):
+            batch.check_support(dict(self.plain, segments=[dict(self.group, support=True)]), False)
+
+    def test_fixed_forks_or_mutated_limits(self):
+        for key, value in (
+            ("model", "support_stage/v1"),
+            ("spread_m", [0, 0.05]),
+            ("spread_force_n", 41),
+            ("spread_tolerance_m", 0.001),
+            ("thin_m", 0.025),
+        ):
+            changed = copy.deepcopy(self.supported)
+            changed["support_rules"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                batch.check_support(changed, True, changed)
+
+    def test_session_and_handoff(self):
+        session = dict(support=True, sim_kwargs=dict(support=True))
+        batch.check_station_support(session, {"support": True}, True)
+        batch.check_station_support({}, {}, False)
+        for bad in (False, 1, None):
+            with self.assertRaises(ValueError):
+                batch.check_station_support(dict(session, sim_kwargs=dict(support=bad)), {"support": True}, True)
+            with self.assertRaises(ValueError):
+                batch.check_station_support(session, {"support": bad}, True)
+
+    def test_reference_swap(self):
+        with mock.patch.object(batch.subprocess, "check_output", return_value="1" * 64 + "\n") as cli:
+            folder = Path("prepared/00/reference")
+            batch.check_reference(folder, "1" * 64)
+            self.assertEqual(cli.call_args.args[0][-2:], ["digest", folder])
+            with self.assertRaises(ValueError):
+                batch.check_reference(folder, "2" * 64)
+            with self.assertRaises(ValueError):
+                batch.check_reference(folder, "short")
+
+    def test_faults_cannot_choose_hardware(self):
+        class Captured(Exception):
+            pass
+
+        run = Path("unused")
+        for enabled, plan in ((False, self.plain), (True, self.supported)):
+            args = argparse.Namespace(mode="run", support=enabled, source="script", port=18791, freeze=None)
+            for payload in (b"{}", b'{"p":{"kind":"air_cut"}}', b'{"p":{"kind":"leak"}}'):
+                private = {run / "prepared/00/faults.json": payload}
+                with (
+                    mock.patch.object(batch, "launch", side_effect=Captured) as launch,
+                    mock.patch.object(batch, "read", return_value={}),
+                    mock.patch.object(batch.shutil, "disk_usage") as usage,
+                ):
+                    usage.return_value.free = 30 * 1024**3
+                    with self.assertRaises(Captured):
+                        batch.segments(run, plan, args, {}, private, [], None)
+                    self.assertIs(launch.call_args.args[1]["support"], enabled)
+
+
 class CodeHistory(unittest.TestCase):
     @staticmethod
     def scans(item, frame, texts):

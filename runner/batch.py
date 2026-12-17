@@ -16,6 +16,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "runner/out"
 BASELINE = ROOT / "cockpit/baseline.py"
+SUPPORT_CONTRACT = {
+    "model": "support_stage/v2",
+    "spread_m": [0.0, 0.051],
+    "spread_force_n": 40,
+    "spread_tolerance_m": 0.0004,
+    "thin_m": 0.026,
+}
 
 
 def command(script, *args):
@@ -63,9 +70,11 @@ def check_support(plan, expected, *registrations):
         if record.get("support", False) is not expected:
             raise ValueError("support differs from batch")
         if expected:
+            rules = record.get("support_rules")
             if (
-                not plan.get("support_rules")
-                or record.get("support_rules") != plan["support_rules"]
+                not isinstance(rules, dict)
+                or any(rules.get(k) != v for k, v in SUPPORT_CONTRACT.items())
+                or rules != plan["support_rules"]
                 or record.get("support_audit_sha256") != digest(ROOT / "evaluation/support_audit.py")
             ):
                 raise ValueError("inconsistent support audit registration")
