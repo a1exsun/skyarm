@@ -1038,9 +1038,353 @@ def load_check(path):
     )
 
 
+def grid_clock(t, dt):
+    if dt not in (0.0005, 0.001) or len(t) != round(1.5 / dt) or not np.array_equal(t, np.arange(len(t)) * dt):
+        raise ValueError("grid clock")
+    return round(0.001 / dt)
+
+
+def grid_coordinates(xy, faces, targets):
+    """Interpolate in the undeformed sheet, retaining triangle connectivity."""
+    a, b, c = xy[faces].transpose(1, 0, 2)
+    matrix = np.stack([b - a, c - a], axis=2)
+    weights = np.zeros((len(targets), len(xy)))
+    for i, target in enumerate(targets):
+        uv = np.linalg.solve(matrix, (target - a)[..., None])[..., 0]
+        w = np.column_stack([1 - uv.sum(axis=1), uv])
+        valid = np.flatnonzero(w.min(axis=1) >= -1e-9)
+        if not len(valid):
+            raise ValueError("outside material domain")
+        j = valid[0]
+        weights[i, faces[j]] = w[j]
+    return weights
+
+
+def grid_model(root, nx, ny):
+    bodies = root.findall("./worldbody/body")
+    xyz = np.array([np.fromstring(b.get("pos"), sep=" ") for b in bodies])
+    mass = np.array([float(b.find("inertial").get("mass")) for b in bodies])
+    sites = {b.find("site").get("name"): i for i, b in enumerate(bodies)}
+    n = nx * ny
+    if len(xyz) != 3 * n or not np.allclose(mass, [0.03 / (2 * n)] * (2 * n) + [0.15 / n] * n, rtol=0, atol=1e-14):
+        raise ValueError("node masses")
+    for b in bodies:
+        axes = np.array([np.fromstring(j.get("axis"), sep=" ") for j in b.findall("joint") if j.get("type") == "slide"])
+        if not np.array_equal(axes, np.eye(3)):
+            raise ValueError("unexpected joint")
+    meshes = root.findall(".//flex")
+    faces = [np.fromstring(m.get("element"), sep=" ", dtype=int).reshape(-1, 3) for m in meshes]
+    radii = [float(m.get("radius")) for m in meshes]
+    if radii != [0.0005, 0.0085] or list(map(len, faces)) != [4 * n - 4, 2 * (nx - 1) * (ny - 1)]:
+        raise ValueError("grid faces")
+    spans = []
+    edges = {}
+    for f, offset, size in zip(faces, [0, 2 * n], [2 * n, n], strict=True):
+        if f.min() < 0 or f.max() >= size:
+            raise ValueError("grid indices")
+        spans.append(((np.ptp(xyz[offset : offset + size], axis=0) + 2 * radii[len(spans)]) * 1000).tolist())
+        for a, b in zip(f.ravel() + offset, np.roll(f, 1, axis=1).ravel() + offset, strict=True):
+            key = tuple(sorted([a, b]))
+            edges[key] = edges.get(key, 0) + 1
+    if any(v != 2 for (a, b), v in edges.items() if a < 2 * n) or sum(v == 1 for v in edges.values()) != 2 * (
+        nx + ny - 2
+    ):
+        raise ValueError("grid boundary")
+    expected = set(edges)
+    for i, j in product(range(nx), range(ny)):
+        k = 2 * n + i * ny + j
+        if i + 2 < nx:
+            expected.add((k, k + 2 * ny))
+        if j + 2 < ny:
+            expected.add((k, k + 2))
+    energy = np.zeros((2, 2))
+    lengths = [[], []]
+    for spring in root.findall("./tendon/spatial"):
+        a, b = sorted(sites[s.get("site")] for s in spring.findall("site"))
+        expected.remove((a, b))
+        side = int(a >= 2 * n)
+        length = np.linalg.norm(xyz[a] - xyz[b])
+        lengths[side].append(length * 1000)
+        stretched = (xyz[a] - xyz[b]) * (1 + 0.01 * np.eye(3)[:2])
+        extension = np.maximum(0, np.linalg.norm(stretched, axis=1) - length * [1.003, 1][side])
+        energy[side] += 0.5 * [250, 900][side] * extension**2
+        rest = np.fromstring(spring.get("springlength"), sep=" ")
+        if (
+            float(spring.get("stiffness")) != [250, 900][side]
+            or float(spring.get("damping")) != 0.16
+            or not np.allclose(rest, length * np.array([[0.997, 1.003], [1, 1]][side]), rtol=0, atol=2e-11)
+        ):
+            raise ValueError("spring law")
+    if expected:
+        raise ValueError("missing springs")
+    summary = dict(
+        nodes=len(xyz),
+        faces=list(map(len, faces)),
+        energy_1pct_mJ=(energy * 1000).tolist(),
+        spans_mm=spans,
+        springs=[[len(x), min(x), max(x)] for x in lengths],
+        mass_g=[1000 * mass[: 2 * n].sum(), 1000 * mass[2 * n :].sum()],
+        gap_mm=1000 * (clearance(xyz[faces[0]], xyz[2 * n + faces[1]]) - sum(radii)),
+    )
+    return xyz, mass, faces, radii, summary
+
+
+def grid_case(path, nx, ny, dt):
+    xml = path.with_suffix(".xml")
+    root = ET.parse(xml)
+    if float(root.find("option").get("timestep")) != dt:
+        raise ValueError("unexpected timestep")
+    xyz, mass, faces, radii, report = grid_model(root, nx, ny)
+    n = nx * ny
+    with np.load(path, allow_pickle=False) as z:
+        t = z["t"]
+        stride = grid_clock(t, dt)
+        nodes = z["nodes"]
+        v = z["qvel"].reshape(nodes.shape)
+        q = z["qpos"].reshape(nodes.shape)
+        if (
+            not np.isfinite(v).all()
+            or np.any(v[0])
+            or np.any(q[0])
+            or not np.array_equal(z["xpos"][:, 1:], nodes)
+            or not np.allclose(q + xyz, nodes, atol=1e-12, rtol=0)
+        ):
+            raise ValueError("material track")
+        for key, val in dict(
+            speed=np.full(len(t), 0.5),
+            stroke=np.zeros(len(t)),
+            flex_elem=np.concatenate(faces),
+            flex_radius=radii,
+            flex_vertadr=[0, 2 * n],
+            flex_names=["outer", "inner"],
+            flex_vertbodyid=np.arange(1, 3 * n + 1),
+        ).items():
+            if not np.array_equal(z[key], val):
+                raise ValueError(key)
+        c = z["contacts"]
+        block = (c[:, 1:3] == -1).all(axis=1)
+        if (
+            not np.isfinite(c).all()
+            or not (z["contact_flex"][block] == [0, 1]).all()
+            or not (z["contact_vert"][block] == -1).all()
+        ):
+            raise ValueError("pair identity")
+        if "contact_force" in z and not np.array_equal(z["contact_force"][:, 0], c[:, 6]):
+            raise ValueError("contact force")
+        frame = c[:, 0].astype(int)
+        if not np.array_equal(frame, c[:, 0]) or frame.min() < 0 or frame.max() >= len(t) or np.any(np.diff(frame) < 0):
+            raise ValueError("contact clock")
+        if not np.array_equal(z["contact_index"], np.arange(len(c)) - np.searchsorted(frame, frame)):
+            raise ValueError("contact rows")
+        islands = z["islands"]
+        report["warnings"] = z["warnings"].tolist() if "warnings" in z else None
+    outer, inner = nodes[:, : 2 * n], nodes[:, 2 * n :]
+    rms = bend(inner, faces[1])["plane_rms_mm"]
+    center = inner.mean(1)
+    reaches = np.flatnonzero(center[:, 0] >= 0.15)
+    totals = np.bincount(c[:, 0].astype(int), weights=c[:, 6], minlength=len(t))
+    errors, bad = point_audit(nodes, [faces[0], faces[1] + 2 * n], c[block], radii)
+    pair_peak = c[block][c[block, 5].argmin()]
+    checks = []
+    for k in sorted({int(c[c[:, 5].argmin(), 0]), int(pair_peak[0]), *(int(x["row"][0]) for x in errors)}):
+        gaps = nearest_pair(1000 * outer[k, faces[0]], 1000 * inner[k, faces[1]])
+        checks.append([k, 1000 * sum(radii) - gaps.min()])
+    report.update(
+        geometry_samples=checks,
+        pair_peak_mm=-1000 * pair_peak[5],
+        depth_frame=int(c[c[:, 5].argmin(), 0]),
+        normal_frame=int(totals.argmax()),
+    )
+    ids = np.array([i * ny + j for i, j in product([0, nx // 2, nx - 1], [0, ny // 2, ny - 1])])
+    sample = np.concatenate([2 * ids, 2 * ids + 1, 2 * n + ids])
+    points = nodes[:, sample]
+    targets = np.array(list(product(np.linspace(-0.1465, 0.1465, 5), np.linspace(-0.1025, 0.1025, 3)))) + [-0.35, 0.03]
+    interp = grid_coordinates(inner[0, :, :2], faces[1], targets)
+    mapped = np.einsum("ij,tjk->tik", interp, inner)
+    bag = np.einsum("i,tij->tj", mass, nodes) / mass.sum()
+    report.update(
+        sha256=fingerprints(path, xml),
+        frames=len(t),
+        contacts=len(c),
+        pairs=int(block.sum()),
+        off=len(bad),
+        errors=errors,
+        crossed=crossed(outer, inner, *faces),
+        caps=np.unique(islands[islands[:, 2] >= 100, 0]).tolist(),
+        depth_mm=-1000 * c[:, 5].min(),
+        bend_mm=rms.max(),
+        bend_s=t[rms.argmax()],
+        arrival_s=t[reaches[0]] if len(reaches) else None,
+        normal_N=totals.max(),
+        end_inner_mm=(center[::stride][-1] * 1000).tolist(),
+        end_bag_mm=(bag[::stride][-1] * 1000).tolist(),
+    )
+    return report, dict(
+        t=t,
+        initial=points[0],
+        xyz=xyz,
+        common=points - points[0],
+        mapped=mapped - mapped[0],
+        momentum=np.einsum("i,tij->tj", mass, v),
+        rms=rms,
+    )
+
+
+def grid_pair(first, second):
+    a, x = first
+    b, y = second
+    t, i, j = np.intersect1d(x["t"], y["t"], return_indices=True)
+    if len(t) != min(len(x["t"]), len(y["t"])):
+        raise ValueError("time mismatch")
+
+    def delta(key):
+        return np.linalg.norm(x[key][i] - y[key][j], axis=-1)
+
+    d = delta("common")
+    peak, point = np.unravel_index(d.argmax(), d.shape)
+    return dict(
+        samples=len(t),
+        initial_mm=1000 * np.linalg.norm(x["initial"] - y["initial"], axis=1).max(),
+        common_mm=1000 * d.max(),
+        peak_s=t[peak],
+        point=int(point),
+        mapped_mm=1000 * delta("mapped").max(),
+        momentum_ns=delta("momentum").max(),
+        bend_mm=abs(a["bend_mm"] - b["bend_mm"]),
+        instant_bend_mm=abs(x["rms"][i] - y["rms"][j]).max(),
+        arrival_ms=None if None in (a["arrival_s"], b["arrival_s"]) else 1000 * abs(a["arrival_s"] - b["arrival_s"]),
+        normal_fraction=abs(b["normal_N"] / a["normal_N"] - 1),
+        inner_mm=np.linalg.norm(np.subtract(a["end_inner_mm"], b["end_inner_mm"])),
+        bag_mm=np.linalg.norm(np.subtract(a["end_bag_mm"], b["end_bag_mm"])),
+    )
+
+
+GRID_LIMITS = dict(
+    depth_mm=1.0, arrival_s=0.005, bend_mm=0.1, node_mm=2.0, peak_fraction=0.1, momentum_ns=0.01, end_mm=5.0
+)
+
+
+def grid_ledger(rows):
+    names = ["fine1000", "coarse500", "coarse1000"]
+    events = [("grid", "rules"), *((n, "planned") for n in names)]
+    events.extend(product(names, ["started", "done"]))
+    actual = [(r["stem"], r["status"]) for r in rows]
+    if len(rows) < 4 or len(rows) > len(events) or rows[0]["limits"] != GRID_LIMITS:
+        raise ValueError("invalid grid plan")
+    if actual[-1][1] == "failed" and events[len(rows) - 1][1] == "done":
+        actual[-1] = (actual[-1][0], "done")
+    if actual != events[: len(actual)]:
+        raise ValueError("unexpected grid events")
+
+
+def grid_check(folder, base):
+    ledger = folder / "ledger.jsonl"
+    rows = [json.loads(line) for line in ledger.read_text().splitlines()]
+    grid_ledger(rows)
+    rules = rows[0]
+    frozen = json.loads((Path(__file__).parent / "enclosure/matrix_pb01_base.json").read_text())["sha256"]
+    if rules["base"] != frozen["base.npz"] or rules["base_xml"] != frozen["base.xml"]:
+        raise ValueError("wrong baseline")
+    results = {}
+    attempts = {}
+    xmls = {}
+    for name, nx, ny, dt in [
+        ("base", 7, 5, 0.0005),
+        ("fine1000", 7, 5, 0.001),
+        ("coarse500", 5, 3, 0.0005),
+        ("coarse1000", 5, 3, 0.001),
+    ]:
+        path = base if name == "base" else folder / (name + ".npz")
+        xml = path.with_suffix(".xml")
+        expected = frozen
+        if name != "base":
+            group = [r for r in rows if r["stem"] == name]
+            (plan,) = [r for r in group if r["status"] == "planned"]
+            attempts[name] = [r["status"] for r in group]
+            done = [r for r in group if r["status"] == "done"]
+            if not done:
+                attempts[name].append(group[-1].get("error", "incomplete"))
+                continue
+            if attempts[name] != ["planned", "started", "done"]:
+                raise ValueError("duplicate attempt")
+            expected = {xml.name: plan["xml_sha256"], path.name: done[0]["npz_sha256"]}
+        if any(expected[k] != v for k, v in fingerprints(xml, path).items()):
+            raise ValueError("archive mismatch")
+        root = ET.parse(xml).getroot()
+        root.find("option").set("timestep", ".0005")
+        xmls[name] = ET.tostring(root)
+        for b in root.findall("./worldbody/body"):
+            root.find("worldbody").remove(b)
+        root.remove(root.find("tendon"))
+        for mesh in root.findall(".//flex"):
+            for key in ("body", "element", "vertex"):
+                del mesh.attrib[key]
+        if name == "base":
+            static = ET.tostring(root)
+        elif ET.tostring(root) != static:
+            raise ValueError("changed fixtures or contact parameters")
+        results[name] = grid_case(path, nx, ny, dt)
+        if name != "base":
+            report = results[name][0]
+            if report["warnings"] != done[0]["warnings"]:
+                raise ValueError("warnings mismatch")
+            report["compiled"] = {key: done[0][key] for key in ("nv", "sparse", "disableflags", "solref", "last_B")}
+    ref = results["base"][1]["xyz"]
+    sampled = np.concatenate(
+        [ref[:70].reshape(7, 5, 2, 3)[:, ::2].reshape(7, 6, 3), ref[70:].reshape(7, 5, 3)[:, ::2]], axis=1
+    )
+    sampled = np.stack(
+        [sampled[0], (sampled[1] + sampled[2]) / 2, sampled[3], (sampled[4] + sampled[5]) / 2, sampled[6]]
+    )
+    expected_xyz = np.concatenate([sampled[:, :6].reshape(-1, 3), sampled[:, 6:].reshape(-1, 3)])
+    for name, (summary, data) in results.items():
+        if name.startswith("coarse"):
+            error = 1000 * abs(data["xyz"] - expected_xyz).max()
+            if error > 1e-7:
+                raise ValueError("coarse sampling")
+            summary["initial_error_mm"] = error
+    for report, _ in results.values():
+        report["failures"] = [
+            name
+            for name, failed in dict(
+                off_face=report["off"] > 0,
+                depth=report["depth_mm"] > 1,
+                iteration_cap=bool(report["caps"]),
+                crossing=bool(report["crossed"]),
+                warning=any(report["warnings"] or []),
+                missed=report["arrival_s"] is None,
+            ).items()
+            if failed
+        ]
+    limits = dict(common_mm=2, bend_mm=0.1, arrival_ms=5, momentum_ns=0.01, normal_fraction=0.1, bag_mm=5, inner_mm=5)
+    comparisons = {}
+    for left, right in [
+        ("base", "fine1000"),
+        ("base", "coarse500"),
+        ("base", "coarse1000"),
+        ("fine1000", "coarse1000"),
+        ("coarse500", "coarse1000"),
+    ]:
+        if left in results and right in results:
+            if left.startswith("coarse") == right.startswith("coarse") and xmls[left] != xmls[right]:
+                raise ValueError("not timestep only")
+            metrics = grid_pair(results[left], results[right])
+            metrics["outside"] = [
+                key for key, limit in limits.items() if metrics[key] is None or metrics[key] > limit + 1e-12
+            ]
+            comparisons[left + "_" + right] = metrics
+    return dict(
+        ledger=fingerprints(ledger),
+        attempts=attempts,
+        cases={k: v[0] for k, v in results.items()},
+        comparisons=comparisons,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--grid-base", type=Path)
     mode.add_argument("--loads", action="store_true")
     mode.add_argument("--layers", action="store_true")
     mode.add_argument("--contact", action="store_true")
@@ -1055,7 +1399,10 @@ def main():
     args.output.mkdir(exist_ok=True, parents=True)
     for path in args.paths:
         prefix = ""
-        if args.loads:
+        if args.grid_base:
+            prefix = ""
+            r = grid_check(path, args.grid_base)
+        elif args.loads:
             prefix = "load_"
             r = load_check(path)
         elif args.matrix_ref:

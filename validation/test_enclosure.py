@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 
 from validation.enclosure import (
+    GRID_LIMITS,
     bend,
     checked_indices,
     clearance,
@@ -11,6 +12,9 @@ from validation.enclosure import (
     crossed,
     distance,
     edge_evidence,
+    grid_clock,
+    grid_coordinates,
+    grid_ledger,
     intrusion,
     local,
     match_trace,
@@ -155,3 +159,35 @@ class Enclosure(unittest.TestCase):
     def test_misaligned_force(self):
         with self.assertRaisesRegex(ValueError, "misaligned"):
             retained_forces(np.zeros((2, 10)), np.array([1, 0]), np.zeros((2, 3, 3)), np.zeros((2, 6)), 0, "")
+
+    def test_grid_clock(self):
+        self.assertEqual(grid_clock(np.arange(3000) * 0.0005, 0.0005), 2)
+        for t in (np.arange(1499) * 0.001, (np.arange(1500) + 1) * 0.001):
+            with self.assertRaises(ValueError):
+                grid_clock(t, 0.001)
+
+    def test_grid_coordinates(self):
+        xy = np.array([[0.0, 0], [1, 0], [1, 1], [0, 1]])
+        faces = np.array([[0, 1, 2], [0, 2, 3]])
+        p = np.array([[0.5, 0.5], [0.5, 0.25], [0.25, 0.75]])
+        w = grid_coordinates(xy, faces, p)
+        np.testing.assert_allclose(w @ xy, p)
+        np.testing.assert_allclose(w @ [1, 0, 1, 0], [1, 0.75, 0.5])
+        with self.assertRaises(ValueError):
+            grid_coordinates(xy, faces, [[2, 0]])
+
+    def test_grid_ledger(self):
+        names = ["fine1000", "coarse500", "coarse1000"]
+        rows = [dict(stem="grid", status="rules", limits=GRID_LIMITS)]
+        rows.extend(dict(stem=name, status="planned") for name in names)
+        start = dict(stem=names[0], status="started")
+        fail = dict(stem=names[0], status="failed")
+        grid_ledger([*rows, start, fail])
+        for malformed in (
+            [*rows, start, start],
+            [*rows, start, fail, start],
+            [*rows, dict(start, stem="unknown")],
+            [dict(rows[0], limits={}), *rows[1:]],
+        ):
+            with self.assertRaises(ValueError):
+                grid_ledger(malformed)
