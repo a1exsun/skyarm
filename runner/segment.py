@@ -18,7 +18,16 @@ def main():
         raise ValueError("support must be boolean")
     parcels = load_input(request["input"])
     faults = request["faults"]
-    if scene.DT != 0.002 or [p.name for p in parcels] != request["names"] or not 1 <= len(parcels) <= 3:
+    if request["line"] is None:
+        size_ok = 1 <= len(parcels) <= 3
+    else:
+        size_ok = (
+            request["line"] == "continuous30_v1"
+            and len(parcels) == 30
+            and request["seen"] == []
+            and request["prior_codes"] == []
+        )
+    if scene.DT != 0.002 or [p.name for p in parcels] != request["names"] or not size_ok:
         raise ValueError("invalid step or layout")
     if not faults.keys() <= set(request["names"]):
         raise ValueError("fault outside segment")
@@ -46,6 +55,7 @@ def main():
         seen_cmd_ids=request["seen"],
         prior_codes=request["prior_codes"],
         support=request["support"],
+        line=request["line"],
         batch_timeout=request["timeout"],
         heartbeat_s=5,
         plant_hook=inject if faults else None,

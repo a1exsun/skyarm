@@ -20,6 +20,80 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import batch  # noqa: E402
 
 
+class ContinuousConfig(unittest.TestCase):
+    def setUp(self):
+        batch.OUT.mkdir(exist_ok=True)
+        temp = tempfile.TemporaryDirectory(dir=batch.OUT)
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.names = [f"box{i}" for i in range(30)]
+        self.parcels = [
+            dict(name=name, size=[0.35, 0.25, 0.2], yaw=0, pos=[-0.745 - 0.45 * i, 0, 0.8501])
+            for i, name in enumerate(self.names)
+        ]
+        self.plan = dict(line=batch.LINE, order=self.names, split="dev", register_sha256="a" * 64, seed_sha256="b" * 64)
+        self.args = argparse.Namespace(line=batch.LINE, source="script", freeze=None, support=False, port=18791)
+
+    def test_geometry_and_order(self):
+        probe = batch.capacity(self.parcels, placed=True)
+        self.assertLess(probe["worst_infeed_m"], 16)
+        self.assertLess(probe["indexed_outlet_m"], 18)
+        self.parcels[-1]["pos"][0] += 0.001
+        with self.assertRaises(ValueError):
+            batch.capacity(self.parcels, placed=True)
+        for names in (self.names[:-1], self.names[::-1], self.names[:1] * 30):
+            with self.assertRaises(ValueError):
+                batch.check_order(self.plan, names, batch.LINE)
+        for change in (dict(segments=[]), dict(line=None), dict(segment=0), dict(items=self.names)):
+            with self.assertRaises(ValueError):
+                batch.check_order(dict(self.plan, **change), self.names, batch.LINE)
+        with self.assertRaises(ValueError):
+            batch.check_order(self.plan, self.names)
+
+    def test_one_fresh_request(self):
+        src = self.root / "prepared"
+        src.mkdir()
+        (self.root / "data").mkdir()
+        batch.write(src / "input.json", dict(parcels=self.parcels))
+        batch.write(self.root / "data/routes.json", {})
+        with mock.patch.object(batch, "launch", side_effect=TimeoutError) as launch:
+            with self.assertRaises(TimeoutError):
+                batch.continuous(self.root, self.plan, self.args, {}, {src / "faults.json": b"{}"})
+            launch.assert_called_once()
+            folder, req, script = launch.call_args.args
+            self.assertTrue(script)
+            self.assertEqual(folder, self.root / "line")
+            self.assertEqual((req["names"], req["line"], req["timeout"]), (self.names, batch.LINE, 5400))
+            self.assertEqual((req["seen"], req["prior_codes"], req["support"]), ([], [], False))
+            self.assertNotIn("truth", json.dumps(req))
+
+    def test_reserve_all_remaining(self):
+        with mock.patch.object(batch.shutil, "disk_usage", return_value=argparse.Namespace(free=111 * 2**30)):
+            with self.assertRaises(OSError):
+                batch.preflight(self.root, 5)
+        self.assertEqual(batch.read(self.root / "space.json")["required_gib"], 261)
+        self.assertEqual(batch.storage(1)["required_gib"], 65)
+
+    def test_no_retry_or_missing_denominator(self):
+        def attempt(folder, options):
+            (folder / "grade").mkdir()
+            batch.write(folder / "grade/report.json", {})
+            return int(options.replicate == 2)
+
+        with mock.patch.object(batch, "execute", side_effect=attempt) as run:
+            self.assertEqual(batch.series(self.root, self.args), 1)
+            self.assertEqual([call.args[1].replicate for call in run.call_args_list], list(range(5)))
+        result = batch.read(self.root / "attempts.json")
+        self.assertEqual(result["total"], 150)
+        self.assertEqual([r["exit"] for r in result["attempts"]], [0, 0, 1, 0, 0])
+
+    def test_abort_preserves_unstarted(self):
+        with mock.patch.object(batch, "execute", side_effect=OSError), self.assertRaises(OSError):
+            batch.series(self.root, self.args)
+        rows = batch.read(self.root / "attempts.json")["attempts"]
+        self.assertEqual([r["state"] for r in rows], ["started"] + ["not_started"] * 4)
+
+
 class SupportConfig(unittest.TestCase):
     def setUp(self):
         self.group = dict(index=0, register_sha256="a" * 64, names=["p"])
@@ -372,6 +446,7 @@ class Live(unittest.TestCase):
                     seen=[],
                     prior_codes=[],
                     support=False,
+                    line=None,
                 )
                 batch.launch(run / name, request, True)
                 fired.extend(e["kind"] for e in batch.read(run / name / "plant.json") if "kind" in e)

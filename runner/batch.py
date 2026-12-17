@@ -1,9 +1,10 @@
-"""Serial segmented SkyArm runs. Re-entry is deliberately unsupported."""
+"""SkyArm segmented runs and an opt-in continuous development line. No resumption."""
 
 import argparse
 import fcntl
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -16,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "runner/out"
 BASELINE = ROOT / "cockpit/baseline.py"
+LINE = "continuous30_v1"
 SUPPORT_CONTRACT = {
     "model": "support_stage/v2",
     "spread_m": [0.0, 0.051],
@@ -34,7 +36,8 @@ def read(path):
 
 
 def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def write(path, obj):
@@ -42,14 +45,94 @@ def write(path, obj):
         json.dump(obj, stream, indent=1)
 
 
-def check_order(plan, names):
-    groups = plan["segments"]
+def check_order(plan, names, line=None):
     if len(names) != 30 or len(set(names)) != 30 or plan["order"] != names:
         raise ValueError("expected exactly 30 different registered parcels in input order")
+    if plan.get("line") != line:
+        raise ValueError("line differs from registration")
+    if line is not None:
+        if (
+            line != LINE
+            or "segments" in plan
+            or any(plan.get(k) is not None for k in ("plan_sha256", "segment", "items"))
+        ):
+            raise ValueError("continuous runs require one whole-batch registration")
+        return
+    groups = plan["segments"]
     if any(g["index"] != i or not 1 <= len(g["names"]) <= 3 for i, g in enumerate(groups)):
         raise ValueError("bad segment number or size")
     if [n for g in groups for n in g["names"]] != names:
         raise ValueError("missing, repeated or reordered parcel")
+
+
+def capacity(parcels, *, placed=False):
+    """Offline geometry and raw telemetry budget. No simulator or scoring imports."""
+    names = [p["name"] for p in parcels]
+    check_order({"line": LINE, "order": names}, names, LINE)
+    edge = -0.57
+    worst = 0.35 * math.cos(0.05) + 0.25 * math.sin(0.05)
+    for p in parcels:
+        length, width, height = p["size"]
+        yaw = abs(p["yaw"])
+        if not (0 < length <= 0.35 and 0 < width <= 0.25 and 0 < height <= 0.20 and yaw <= 0.05):
+            raise ValueError("outside the development box envelope")
+        extent = length * math.cos(yaw) + width * math.sin(yaw)
+        if placed and not all(
+            math.isclose(x, y, abs_tol=1e-9, rel_tol=0)
+            for x, y in zip(p["pos"], (edge - extent / 2, 0, 0.7501 + height / 2), strict=True)
+        ):
+            raise ValueError("continuous placement changed")
+        edge -= extent + 0.1
+    # Allow 20 mm behind the last box. A rotated box can occupy its full diagonal downstream.
+    required = -edge - 0.1 + 0.02
+    worst_in = 0.57 + 30 * worst + 29 * 0.1 + 0.02
+    worst_out = 30 * math.hypot(0.35, 0.25) + 29 * 0.1
+    if max(required, worst_in) > 16 or worst_out > 18:
+        raise ValueError("insufficient queue length")
+    return dict(
+        line=LINE,
+        kind="geometry_only",
+        count=30,
+        infeed_required_m=required,
+        worst_infeed_m=worst_in,
+        worst_per_outlet_m=worst_out,
+        indexed_outlet_m=30 * 0.56,
+        infeed_m=16,
+        per_outlet_m=18,
+        **storage(1),
+    )
+
+
+def storage(remaining):
+    # Explicit planning assumptions, independent of compression ratio.
+    budget = dict(bodies=90, cameras=8, belts=16, controls=24, sensors=128, contacts=120)
+    row_bytes = (
+        28
+        + 28 * (budget["bodies"] + budget["cameras"])
+        + 56 * budget["belts"]
+        + 8 * budget["controls"]
+        + 4 * budget["sensors"]
+        + 80 * budget["contacts"]
+    )
+    raw = 5400 * 500 * row_bytes / 2**30
+    extra = dict(frames=6, reference_and_model=3, checkpoints_and_logs=4)
+    return dict(
+        assumed_counts=budget,
+        raw_step_bytes=row_bytes,
+        raw_90min_gib=raw,
+        extra_gib=extra,
+        system_gib=16,
+        remaining=remaining,
+        required_gib=16 + remaining * (math.ceil(raw) + sum(extra.values())),
+    )
+
+
+def preflight(run, remaining):
+    budget = storage(remaining)
+    free = shutil.disk_usage(run).free
+    write(run / "space.json", dict(free_bytes=free, **budget))
+    if free < budget["required_gib"] * 2**30:
+        raise OSError(f"need {budget['required_gib']} GiB for {remaining} remaining attempts")
 
 
 def frozen(commit):
@@ -64,7 +147,7 @@ def frozen(commit):
 def check_support(plan, expected, *registrations):
     if type(expected) is not bool:
         raise ValueError("support must be boolean")
-    if any("support" in g for g in plan["segments"]):
+    if any("support" in g or "line" in g for g in plan.get("segments", [])):
         raise ValueError("per-segment support overrides forbidden")
     for record in (plan, *registrations):
         if record.get("support", False) is not expected:
@@ -108,6 +191,9 @@ def prepare(run, args, registry):
         extra = ["--layout-only"]
     if args.support:
         extra.append("--support")
+    if args.line:
+        extra.extend(["--line", args.line])
+        generate.extend(["--replicate", str(args.replicate)])
     prompt = run / "prompt"
     prompt.write_bytes(args.prompt.read_bytes() if args.prompt else BASELINE.read_bytes())
     if not prompt.read_bytes().strip():
@@ -134,7 +220,7 @@ def prepare(run, args, registry):
     plan = read(prepared / "plan.json")
     check_support(plan, args.support)
     station = data / "station/station_input.json"
-    check_order(plan, [p["name"] for p in read(station)["parcels"]])
+    check_order(plan, [p["name"] for p in read(station)["parcels"]], args.line)
     if (plan["source"], plan["split"], plan["clock"]) != (
         args.source,
         "unseen" if args.freeze else "dev",
@@ -149,7 +235,28 @@ def prepare(run, args, registry):
     ]:
         if digest(path) != plan[field + "_sha256"]:
             raise ValueError("input hash mismatch")
-    if args.mode != "layout":
+    if args.line:
+        rep = args.replicate
+        seed = "skyarm-dev-2026-12-17" + (f"/replicate/{rep}" if rep else "")
+        if (
+            type(plan["replicate"]) is not int
+            or plan["replicate"] != rep
+            or plan["seed_sha256"] != hashlib.sha256(seed.encode()).hexdigest()
+        ):
+            raise ValueError("wrong development replicate")
+        parcels = read(prepared / "input.json")["parcels"]
+        check_order(plan, [p["name"] for p in parcels], args.line)
+        write(run / "capacity.json", capacity(parcels, placed=True))
+        if args.mode != "layout":
+            path = registry / (plan["batch_id"] + ".json")
+            record = read(path)
+            check_support(plan, args.support, record)
+            if digest(path) != plan["register_sha256"] or record != {
+                k: v for k, v in plan.items() if k != "register_sha256"
+            }:
+                raise ValueError("continuous registration mismatch")
+            check_reference(prepared / "reference", record["reference_digest"])
+    elif args.mode != "layout":
         plan_path = registry / (plan["plan_id"] + ".json")
         if digest(plan_path) != plan["plan_sha256"]:
             raise ValueError("wrong registered plan")
@@ -251,7 +358,9 @@ def launch(folder, request, script, window=None):
             while plant.poll() is None:
                 if window:
                     window.check()
-                if operator and operator.poll() not in (None, 0):
+                if request.get("line") and shutil.disk_usage(folder).free < 16 * 2**30:
+                    failure = "disk_reserve"
+                elif operator and operator.poll() not in (None, 0):
                     failure = "operator_exit"
                 elif time.monotonic() > end + 5:
                     failure = "deadline"
@@ -385,6 +494,7 @@ def segments(run, plan, args, locked, private, rows, window):
         folder = run / f"{i:02d}"
         req = dict(
             names=g["names"],
+            line=None,
             input=str(src / "input.json"),
             routes=read(run / "data/routes.json"),
             faults=json.loads(private[src / "faults.json"]),
@@ -404,6 +514,8 @@ def segments(run, plan, args, locked, private, rows, window):
         ops = batch / "ops.jsonl"
         events = [json.loads(line) for line in ops.read_bytes().splitlines()]
         session = events[0]
+        if session.get("line") is not None or session.get("sim_kwargs", {}).get("line") is not None:
+            raise ValueError("continuous session in segmented plan")
         if session.get("sim_kwargs", {}).get("support") is not support:
             raise ValueError("station did not attest the requested support configuration")
         if (
@@ -451,7 +563,78 @@ def segments(run, plan, args, locked, private, rows, window):
                 break
 
 
+def continuous(run, plan, args, locked, private):
+    """Exactly one process and one gateway session. No segment loop or previous history."""
+    support = plan.get("support", False)
+    check_support(plan, args.support)
+    if args.line != LINE or args.source != "script" or plan["split"] != "dev" or args.freeze:
+        raise ValueError("continuous development scripts only")
+    src = run / "prepared"
+    check_order(plan, [p["name"] for p in read(src / "input.json")["parcels"]], LINE)
+    if any(digest(p) != h for p, h in locked.items()):
+        raise ValueError("sealed inputs changed")
+    req = dict(
+        names=plan["order"],
+        input=str(src / "input.json"),
+        routes=read(run / "data/routes.json"),
+        faults=json.loads(private[src / "faults.json"]),
+        port=args.port,
+        source=args.source,
+        register_sha256=plan["register_sha256"],
+        seed_sha256=plan["seed_sha256"],
+        seen=[],
+        prior_codes=[],
+        support=support,
+        line=plan["line"],
+        timeout=5400,
+    )
+    folder = run / "line"
+    status = launch(folder, req, True)
+    plant = folder / "batch"
+    summary = read(plant / "batch.json")
+    ops = plant / "ops.jsonl"
+    events = [json.loads(x) for x in ops.read_bytes().splitlines()]
+    session = events[0]
+    check_station_support(session, {"support": support}, support)
+    if (
+        digest(ops) != summary["ops_sha256"]
+        or session["kind"] != "session"
+        or events[-1]["kind"] != "end"
+        or any(e["kind"] in ("session", "end") for e in events[1:-1])
+        or session["sim_kwargs"].get("support") is not support
+        or session.get("line") != LINE
+        or session["sim_kwargs"].get("line") != LINE
+        or summary.get("line") != LINE
+        or summary.get("support") is not support
+        or session.get("prior_codes") != []
+        or session["source"] != "script"
+        or session["dt"] != 0.002
+        or session["clock"] != "continuous"
+        or session["realtime"] != 1
+        or session["register_sha256"] != plan["register_sha256"]
+        or session["seed_sha256"] != plan["seed_sha256"]
+        or [p["name"] for p in session["parcels"]] != plan["order"]
+    ):
+        raise ValueError("continuous station identity mismatch")
+    write(
+        run / "session.json",
+        dict(
+            line=LINE,
+            support=support,
+            batch_id=plan["batch_id"],
+            register_sha256=plan["register_sha256"],
+            ops_sha256=summary["ops_sha256"],
+            operator_exit=status,
+            opened=summary["items"],
+            end_reason=summary["end_reason"],
+        ),
+    )
+    return status == 0 and summary["end_reason"] == "complete" and summary["items"] == 30 and summary["valid"]
+
+
 def execute(run, args):
+    if args.line and args.mode != "layout":
+        preflight(run, 5 - args.replicate if args.mode == "series" else 1)
     if args.mode == "run" and shutil.disk_usage(run).free < 24 * 1024**3:
         raise OSError("need 24 GiB free before starting a run")
     registry = OUT / "registry" if args.freeze else run / "registry"
@@ -461,7 +644,8 @@ def execute(run, args):
     if args.source != "script":
         (run / "evidence").mkdir()
     truth = run / "data/truth/truth.json"
-    private = {p: p.read_bytes() for p in [truth, *sorted((run / "prepared").glob("*/faults.json"))]}
+    fault_paths = [run / "prepared/faults.json"] if args.line else sorted((run / "prepared").glob("*/faults.json"))
+    private = {p: p.read_bytes() for p in [truth, *fault_paths]}
     files = [run / "prompt", BASELINE]
     if args.support:
         files.extend([ROOT / "evaluation/support_audit.py", ROOT / "sim/support.py"])
@@ -481,25 +665,31 @@ def execute(run, args):
             window=args.window,
             result_hold=args.result_hold,
             code_history="scan_public/v1",
-            plan_sha256=plan["plan_sha256"],
+            line=args.line,
+            plan_sha256=plan.get("plan_sha256"),
+            register_sha256=plan.get("register_sha256"),
             sha256={str(p): digest(p) for p in files},
             start_ns=time.monotonic_ns(),
         ),
     )
     locked[run / "lock.json"] = digest(run / "lock.json")
     rows = []
+    completed = False
     window = Window(args.port, args.result_hold) if args.window else None
     try:
         for p in private:
             p.unlink()
         try:
-            segments(run, plan, args, locked, private, rows, window)
+            if args.line:
+                completed = continuous(run, plan, args, locked, private)
+            else:
+                segments(run, plan, args, locked, private, rows, window)
         finally:
             if window:
                 window.close(len(rows) == len(plan["segments"]) and rows[-1]["end_reason"] == "complete")
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
         write(run / "failure.json", {"failure": str(exc), "completed_handoffs": len(rows)})
-        if len(rows) == len(plan["segments"]):
+        if not args.line and len(rows) == len(plan["segments"]):
             raise
     finally:
         for p, body in private.items():
@@ -509,6 +699,24 @@ def execute(run, args):
         frozen(args.freeze)
     if any(digest(p) != h for p, h in locked.items()) or any(p.read_bytes() != body for p, body in private.items()):
         raise ValueError("sealed inputs changed")
+    if args.line:
+        result = subprocess.run(
+            command(
+                "evaluation/grade.py",
+                "grade",
+                run / "line/batch",
+                "--truth",
+                truth,
+                "--registry",
+                registry,
+                "--reference",
+                run / "prepared/reference",
+                "--out",
+                run / "grade",
+            ),
+            cwd=run,
+        )
+        return result.returncode or int(not completed)
     index = run / "segments.json"
     write(index, dict(mode="segmented", support=args.support, plan_sha256=plan["plan_sha256"], segments=rows))
     if args.mode == "smoke":
@@ -524,9 +732,43 @@ def execute(run, args):
     )
 
 
+def series(root, args):
+    """All five planned attempts stay in the record, including any never reached."""
+    ids = list(range(5))
+    write(
+        root / "schedule.json",
+        dict(
+            line=LINE,
+            source="script",
+            split="dev",
+            support=args.support,
+            replicates=ids,
+            normal=100,
+            abnormal=50,
+            total=150,
+        ),
+    )
+    records = [dict(replicate=i, state="not_started") for i in ids]
+    try:
+        for i in ids:
+            folder = root / f"dev-{i}"
+            folder.mkdir()
+            records[i]["state"] = "started"
+            options = argparse.Namespace(**{**vars(args), "replicate": i})
+            code = execute(folder, options)
+            report = folder / "grade/report.json"
+            records[i].update(state="ended", exit=code, report_sha256=digest(report) if report.is_file() else None)
+            write(folder / "attempt.json", records[i])
+    finally:
+        write(root / "attempts.json", dict(total=150, attempts=records))
+    return int(any(r.get("exit") != 0 or not r.get("report_sha256") for r in records))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["layout", "smoke", "run"])
+    parser.add_argument("mode", choices=["layout", "smoke", "run", "series", "capacity"])
+    parser.add_argument("--line", choices=[LINE])
+    parser.add_argument("--input", type=Path, help="public station input for offline capacity only")
     parser.add_argument("--source", choices=["script", "human", "skydive"], default="script")
     parser.add_argument("--port", type=int, default=18791)
     parser.add_argument("--prompt", type=Path)
@@ -535,6 +777,16 @@ def main():
     parser.add_argument("--result-hold", type=float, default=5, help="seconds to retain the final window before EOF")
     parser.add_argument("--freeze", help="full clean HEAD commit, unseen seed hex on stdin")
     args = parser.parse_args()
+    if args.mode == "capacity":
+        if not args.input or args.window or args.freeze:
+            parser.error("capacity needs only --input station_input.json")
+        print(json.dumps(capacity(read(args.input)["parcels"]), indent=2))
+        return 0
+    if args.input or (args.mode == "series" and args.line != LINE):
+        parser.error("series requires --line continuous30_v1 and --input is for capacity only")
+    if args.line and (args.freeze or args.window or args.source != "script" or args.mode == "smoke"):
+        parser.error("continuous line is limited to development script layout, run or series")
+    args.replicate = 0
     if not 0 <= args.result_hold <= 600:
         parser.error("--result-hold must be between 0 and 600 seconds")
     if args.window and (
@@ -555,7 +807,7 @@ def main():
         run = OUT / f"{args.mode}-{time.time_ns()}"
         run.mkdir()
         print(run, flush=True)
-        return execute(run, args)
+        return series(run, args) if args.mode == "series" else execute(run, args)
 
 
 if __name__ == "__main__":
