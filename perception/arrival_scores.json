@@ -1,0 +1,418 @@
+{
+  "predictions": "c47cb13e3646dd33a86fd7deb11ebec021d250368e4c2ab2144a7dabecfde79f",
+  "cases": [
+    {
+      "name": "legacy",
+      "status": "stopped",
+      "meta": "7db83c4b0c52c2d5b638e9c38143dc821d5a35b04a5b0679fb6aa81f14e79ce4",
+      "stop": 1315,
+      "step": 1690,
+      "count_delta": 0,
+      "picks": [
+        {
+          "click": [
+            637,
+            426
+          ],
+          "pose": {
+            "x": -0.003418463725087824,
+            "y": -0.0315332103989848,
+            "height": 0.22999551296234122,
+            "length": 0.17117608645533924,
+            "width": 0.07121657361419664,
+            "yaw": 1.8499999999999943,
+            "period": 180,
+            "edge_m": 0.29033418930579613,
+            "pitch_m": 0.0012115793164209358,
+            "top_fill": 0.9993839329719073,
+            "reasons": [
+              "upright"
+            ],
+            "identity": "unverified"
+          },
+          "confirmed": true,
+          "reasons": [
+            "upright"
+          ],
+          "errors": {
+            "center": 0.013831639754244599,
+            "height": 0.00011502880084557354,
+            "length": 1.1760864553392314,
+            "width": 1.2165736141966366,
+            "yaw": 0.028135145309960308
+          },
+          "within": true
+        }
+      ],
+      "blank": {
+        "click": [
+          0,
+          0
+        ],
+        "pose": null,
+        "confirmed": false,
+        "reasons": [
+          "background"
+        ]
+      }
+    },
+    {
+      "name": "side",
+      "status": "stopped",
+      "meta": "273895a4805a980a7f406975dd8ec867e0de61f4c6a6c6d7f85a4970089de785",
+      "stop": 1320,
+      "step": 1695,
+      "count_delta": 0,
+      "picks": [
+        {
+          "click": [
+            639,
+            426
+          ],
+          "pose": {
+            "x": -0.0007342058666043041,
+            "y": -0.03154659024748105,
+            "height": 0.22999551296234122,
+            "length": 0.17119883479460582,
+            "width": 0.0712065040055403,
+            "yaw": 1.7999999999999972,
+            "period": 180,
+            "edge_m": 0.29033418930579613,
+            "pitch_m": 0.0012115793164209358,
+            "top_fill": 0.9998766650222003,
+            "reasons": [
+              "upright"
+            ],
+            "identity": "unverified"
+          },
+          "confirmed": true,
+          "reasons": [
+            "upright"
+          ],
+          "errors": {
+            "center": 0.014879123559787688,
+            "height": 0.00011502869357027379,
+            "length": 1.1988347946058076,
+            "width": 1.2065040055402876,
+            "yaw": 0.018847642185789937
+          },
+          "within": true
+        }
+      ],
+      "blank": {
+        "click": [
+          0,
+          0
+        ],
+        "pose": null,
+        "confirmed": false,
+        "reasons": [
+          "background"
+        ]
+      }
+    },
+    {
+      "name": "cube",
+      "status": "stopped",
+      "meta": "7fc43aa6893f9a1031d86e04854ac22f8ea5edcebd2942f3ef1c83244ce5a4e1",
+      "stop": 795,
+      "step": 1170,
+      "count_delta": 0,
+      "picks": [
+        {
+          "click": [
+            647,
+            406
+          ],
+          "pose": {
+            "x": 0.00997665299269387,
+            "y": -0.00885061201593886,
+            "height": 0.05999543666839591,
+            "length": 0.06133590073440305,
+            "width": 0.061335900734403044,
+            "yaw": 14.549999999999997,
+            "period": 90,
+            "edge_m": 0.3135147246589453,
+            "pitch_m": 0.0013876201594344684,
+            "top_fill": 1.0,
+            "reasons": [],
+            "identity": "unverified"
+          },
+          "confirmed": true,
+          "reasons": [],
+          "errors": {
+            "center": 0.03217720343874142,
+            "height": 0.00019132270780153338,
+            "length": 1.3359007344030531,
+            "width": 1.3359007344030462,
+            "yaw": 0.009517216320773514
+          },
+          "within": true
+        }
+      ],
+      "blank": {
+        "click": [
+          0,
+          0
+        ],
+        "pose": null,
+        "confirmed": false,
+        "reasons": [
+          "background"
+        ]
+      }
+    },
+    {
+      "name": "offset",
+      "status": "stopped",
+      "meta": "b420e693f62744ffa5643deac95a510c464abeca3465837852f2efc4009162ee",
+      "stop": 700,
+      "step": 1075,
+      "count_delta": 0,
+      "picks": [
+        {
+          "click": [
+            645,
+            544
+          ],
+          "pose": {
+            "x": 0.008166490047400651,
+            "y": -0.20408792100838727,
+            "height": 0.05999543666839591,
+            "length": 0.06142177762404108,
+            "width": 0.061046795095213685,
+            "yaw": 33.7,
+            "period": 90,
+            "edge_m": 0.11369742170038183,
+            "pitch_m": 0.0013876201594344684,
+            "top_fill": 1.0,
+            "reasons": [],
+            "identity": "unverified"
+          },
+          "confirmed": true,
+          "reasons": [],
+          "errors": {
+            "center": 0.14524861789150767,
+            "height": 0.00019132265398347226,
+            "length": 1.4217776240410818,
+            "width": 1.0467950952136873,
+            "yaw": 0.12810334691579328
+          },
+          "within": true
+        }
+      ],
+      "blank": {
+        "click": [
+          0,
+          0
+        ],
+        "pose": null,
+        "confirmed": false,
+        "reasons": [
+          "background"
+        ]
+      }
+    },
+    {
+      "name": "edge",
+      "status": "stopped",
+      "meta": "e414d9e10e4466c23e0cc138fd302ed6766eedc029f053f7cc7472c66ed5cd9d",
+      "stop": 835,
+      "step": 1210,
+      "count_delta": 0,
+      "picks": [
+        {
+          "click": [
+            645,
+            562
+          ],
+          "pose": {
+            "x": 0.007397776999162248,
+            "y": -0.23338047300243278,
+            "height": 0.011995339393615634,
+            "length": 0.2314434549183165,
+            "width": 0.15646133881640278,
+            "yaw": 20.349999999999994,
+            "period": 180,
+            "edge_m": 0.012885798132386586,
+            "pitch_m": 0.001437325887650573,
+            "top_fill": 0.9998841385702699,
+            "reasons": [
+              "thin"
+            ],
+            "identity": "unverified"
+          },
+          "confirmed": true,
+          "reasons": [
+            "thin"
+          ],
+          "errors": {
+            "center": 0.0074399380616734885,
+            "height": 0.00028859741460843247,
+            "length": 1.443454918316489,
+            "width": 1.4613388164027852,
+            "yaw": 0.009864526890538627
+          },
+          "within": true
+        }
+      ],
+      "blank": {
+        "click": [
+          0,
+          0
+        ],
+        "pose": null,
+        "confirmed": false,
+        "reasons": [
+          "background"
+        ]
+      }
+    },
+    {
+      "name": "roll",
+      "status": "timeout",
+      "meta": "9d3635997a5ada3ea029be637b3fb9ec355d76e8cddfce3dcccdf1dea0d21507",
+      "stop": 3000,
+      "step": 3375,
+      "count_delta": 0,
+      "picks": [
+        {
+          "click": [
+            579,
+            450
+          ],
+          "pose": {
+            "x": -0.08654373645270327,
+            "y": -0.07109127069686258,
+            "height": 0.059985899925231845,
+            "length": 0.4213326650198021,
+            "width": 0.06136990843339541,
+            "yaw": -85.05000000000001,
+            "period": 180,
+            "edge_m": 0.0761853504259576,
+            "pitch_m": 0.001387630035055367,
+            "top_fill": 0.9928507596067918,
+            "reasons": [
+              "nonplanar_or_occluded"
+            ],
+            "identity": "unverified"
+          },
+          "confirmed": false,
+          "reasons": [
+            "nonplanar_or_occluded",
+            "arrival_unconfirmed"
+          ],
+          "errors": {
+            "center": 0.020848108508609513,
+            "height": 0.0053566695529388975,
+            "length": 1.332665019802115,
+            "width": 1.3699084333954128,
+            "yaw": 0.0025442503617369994
+          },
+          "within": true
+        }
+      ],
+      "blank": {
+        "click": [
+          0,
+          0
+        ],
+        "pose": null,
+        "confirmed": false,
+        "reasons": [
+          "background"
+        ]
+      }
+    },
+    {
+      "name": "pair",
+      "status": "stopped",
+      "meta": "cc99048540a2d4b559fe15b1e8cb1164870ae1b75ec316fe99f0de748617010b",
+      "stop": 1015,
+      "step": 1390,
+      "count_delta": 0,
+      "picks": [
+        {
+          "click": [
+            645,
+            430
+          ],
+          "pose": {
+            "x": 0.007756422098202233,
+            "y": -0.043886942210793936,
+            "height": 0.011995339393615634,
+            "length": 0.2314338121053975,
+            "width": 0.1564264797132439,
+            "yaw": -86.80000000000001,
+            "period": 180,
+            "edge_m": 0.19686351175165992,
+            "pitch_m": 0.001437325887650573,
+            "top_fill": 1.0,
+            "reasons": [
+              "thin"
+            ],
+            "identity": "unverified"
+          },
+          "confirmed": true,
+          "reasons": [
+            "thin"
+          ],
+          "errors": {
+            "center": 0.008487750975682969,
+            "height": 0.00028859741462924915,
+            "length": 1.4338121053975028,
+            "width": 1.426479713243889,
+            "yaw": 0.01002997259321603
+          },
+          "within": true
+        },
+        {
+          "click": [
+            426,
+            227
+          ],
+          "pose": {
+            "x": -0.28235472138410556,
+            "y": 0.22922591096337697,
+            "height": 0.16999545097351065,
+            "length": 0.2312548753488329,
+            "width": 0.07127900608423263,
+            "yaw": -11.600000000000023,
+            "period": 180,
+            "edge_m": 0.07277807592461769,
+            "pitch_m": 0.001273711414968436,
+            "top_fill": 1.0,
+            "reasons": [
+              "upright"
+            ],
+            "identity": "unverified"
+          },
+          "confirmed": false,
+          "reasons": [
+            "upright",
+            "arrival_unconfirmed"
+          ],
+          "errors": {
+            "center": 0.013170846079382627,
+            "height": 0.00017701752783039204,
+            "length": 1.2548753488328956,
+            "width": 1.27900608423262,
+            "yaw": 0.0030993341081284598
+          },
+          "within": true
+        }
+      ],
+      "blank": {
+        "click": [
+          0,
+          0
+        ],
+        "pose": null,
+        "confirmed": false,
+        "reasons": [
+          "background"
+        ]
+      }
+    }
+  ]
+}
