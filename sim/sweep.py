@@ -24,7 +24,7 @@ class Sweep:
         self.forks = forks
         spec = scene.build([])
         if forks is not None:
-            support.attach(spec, scene.BELT_Z, scene.FIRM)
+            support.attach(spec, scene.BELT_Z)
         # The phantom has its own jointless child body so it can be moved by body_pos (MuJoCo's per-body BVH is
         # built at compile time in body coordinates). It is compiled at the largest parcel so its bounds cover any
         # later, smaller size; parked = 1 mm cube inside the flange adapter.

@@ -317,6 +317,8 @@ class Cell:
             sim.pick_watch = None
             self.suction_release()
             z = scene.BELT_Z + support.BASE + forks.position()[2] + est.size[2]
+            if not self.move_l("left", [*xy, z + 0.004], R, speed=0.004):
+                return False, "pick_interlock unload"
             if not self.move_l("left", [*xy, z + 0.05], R, speed=0.08):
                 return False, "pick_interlock separation"
             sim.wait(0.8)

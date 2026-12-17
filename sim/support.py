@@ -14,7 +14,7 @@ FORCES = (110, 110, 150)
 AXES = ("support_x", "support_y", "support_z")
 
 
-def attach(spec, belt_z, contact):
+def attach(spec, belt_z):
     import mujoco as mj
 
     body = spec.worldbody.add_body(name="support_stage", pos=[0, Y_HOME, belt_z + BASE])
@@ -64,7 +64,9 @@ def attach(spec, belt_z, contact):
             mass=0.75,
             friction=[0.45, 0.005, 0.0001],
             rgba=[0.84, 0.58, 0.15, 1],
-            **contact,
+            # Compliant contact strip. Preserve the scene's minimum friction mixing.
+            solref=[0.024, 1.0],
+            solimp=[0.78, 0.885, 0.001, 0.5, 2.0],
         )
         body.add_site(name=name, type=mj.mjtGeom.mjGEOM_BOX, pos=pos, size=[v + 0.001 for v in size], rgba=[0, 0, 0, 0])
         spec.add_sensor(

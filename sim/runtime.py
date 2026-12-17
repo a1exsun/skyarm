@@ -57,7 +57,7 @@ class Sim:
         self.parcels = parcels
         self.spec = scene.build(parcels, dt)
         if support:
-            forks.attach(self.spec, scene.BELT_Z, scene.FIRM)
+            forks.attach(self.spec, scene.BELT_Z)
         self.model = m = self.spec.compile()
         self.data = d = mujoco.MjData(m)
         self.seed_sha256, self.clock = seed_sha256, clock
