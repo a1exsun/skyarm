@@ -349,6 +349,10 @@ REQUIRED = {
         "test_batch.SealedConfig.test_synthetic_handshake_and_input_tamper",
     ),
     "evaluation": (
+        "test_click_audit.Nero.test_foreground_false_terminal",
+        "test_click_audit.Nero.test_foreground_rejection",
+        "test_click_audit.Nero.test_foreground_phases",
+        "test_click_audit.Nero.test_foreground_binding",
         "test_click_audit.Nero.test_reused_command",
         "test_click_audit.Nero.test_session_and_source",
         "test_click_audit.Nero.test_queued_terminal",

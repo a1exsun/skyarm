@@ -38,6 +38,9 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("evaluation/click_audit.py", 'bound < number(native["edges"][0]["ns"])', "0 < bound"),
+            ("evaluation/click_audit.py", 'release["release"] == "confirmed"', "True"),
+            ("evaluation/click_audit.py", 'result["evidence"] == evidence', "True"),
             ("perception/f01_capture.py", "feed_transfer_trial.advance(cell, gate)", "receipts[k // 10]"),
             ("perception/f01_score.py", "len(support) >= len(expected)", "True"),
             ("perception/feed_read.py", 'wide["shot"] + 1', 'wide["shot"] + 2'),
