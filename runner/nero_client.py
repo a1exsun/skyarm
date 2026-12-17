@@ -77,11 +77,13 @@ class Client:
         state = self.state()
         frame = state["frame"]
         rgb, depth = (self.get(f"/{frame}/{kind}") for kind in ("rgb", "depth"))
+        seen = time.monotonic_ns()
         click = point(depth)
         print(
             json.dumps(
                 dict(
                     source="script",
+                    seen_ns=seen,
                     frame=frame,
                     point=click,
                     rgb=hashlib.sha256(rgb).hexdigest(),
@@ -90,6 +92,11 @@ class Client:
             ),
             flush=True,
         )
+        while time.monotonic_ns() - seen < 6_000_000_000:
+            time.sleep(0.15)
+            current = self.state()
+            if current["frame"] != frame or current["ack"] != state["ack"] or current["live"]["stopped"]:
+                return 1
         if self.send(state, "select", click)["reason"] != "selection":
             return 1
         state = self.state()
@@ -110,7 +117,7 @@ class Client:
             for row in state["recent"]:
                 if row["id"] == accepted["id"] and row["result"] in ("done", "rejected", "failed", "dropped"):
                     print(json.dumps(dict(terminal=row)), flush=True)
-                    return int(row["result"] != "done")
+                    return int((row["result"], row["reason"]) != ("done", "reviewed"))
             time.sleep(0.15)
         return 1
 

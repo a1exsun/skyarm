@@ -16,7 +16,7 @@ def exposure(n, now, status="stopped"):
     frame = dict(
         camera="feed_top",
         shot=n,
-        t=n * 0.1,
+        t=n * 0.4 + 0.002,
         gray=None,
         depth=depth,
         rgb=np.zeros((800, 1280, 3), np.uint8),
@@ -48,6 +48,7 @@ class Timing(unittest.TestCase):
         with self.assertRaises(TimeoutError):
             pace.wait(4)
         self.assertTrue(pace.tripped)
+        self.assertEqual(pace.peak_at["step"], 4)
 
     def test_sustained_lag(self):
         now = 0
@@ -109,6 +110,36 @@ class Station(unittest.TestCase):
         self.now += 0.1
         self.assertFalse(self.panel.recheck(key, **exposure(2, self.now), continuous=False))
         self.assertFalse(self.panel.allowed(key))
+
+    def test_return_review_only(self):
+        for _ in range(6):
+            self.now += 1
+            self.client.state()
+        self.assertFalse(self.client.state()["fresh"])
+        key = self.select()
+        self.now += 0.1
+        self.assertTrue(self.panel.recheck(key, **exposure(2, self.now), continuous=True))
+        self.assertTrue(self.panel.allowed(key))
+        self.assertTrue(self.panel.request_return(key, 500))
+        self.now += 0.2
+        watch = dict(
+            session=self.panel.session,
+            step=600,
+            shot=3,
+            samples=20,
+            status="review",
+            reason=None,
+            lost_at=420,
+            returned_at=480,
+            opened=True,
+        )
+        self.assertTrue(self.panel.postcheck(key, **exposure(3, self.now, "lost"), watch=watch))
+        self.assertFalse(self.panel.allowed(key))
+        self.assertFalse(self.panel.finish(key, "done", "completed"))
+        self.assertTrue(self.panel.finish(key, "done", "reviewed"))
+        state = self.client.state()
+        self.assertEqual(state["live"]["enabled"], ["estop"])
+        self.assertEqual(state["recent"][0]["arrival"], "lost")
 
     def test_disconnect(self):
         key = self.select()

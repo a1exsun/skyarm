@@ -63,9 +63,10 @@ class Pace:
         self.over = None
         self.count = 0
         self.peak = 0
+        self.peak_at = None
         self.tripped = False
 
-    def wait(self, k):
+    def wait(self, k, phase=None):
         if k != self.count:
             raise ValueError("nonconsecutive step")
         if self.start is None:
@@ -76,7 +77,9 @@ class Pace:
             self.sleep((target - now) / 1e9)
             now = self.clock()
         lag = now - target
-        self.peak = max(self.peak, lag)
+        if self.peak_at is None or lag > self.peak:
+            self.peak = lag
+            self.peak_at = dict(step=k, phase=phase, ns=now)
         if lag <= 250_000_000:
             self.over = None
         elif self.over is None:
@@ -140,12 +143,16 @@ def publish_args(frame, receipt, captured):
 class Cell:
     def __init__(self, folder, scene, drive):
         self.folder = folder
+        compile_start = time.monotonic_ns()
         self.station = nero.Station(scene)
+        compile_end = time.monotonic_ns()
         self.gate = feed_sense.RampGate(**drive)
         self.box = Mailbox()
         self.panel = ObservedPanel(source="script", submit=self.box.submit)
         self.pace = Pace()
-        channels = "wall_ns t speed phase ctrl qpos qvel xpos xquat actuator_force warnings niter sample_step distances"
+        channels = (
+            "wall_ns end_ns t speed phase ctrl qpos qvel xpos xquat actuator_force warnings niter sample_step distances"
+        )
         self.log = {k: [] for k in channels.split()}
         self.hit = {k: [] for k in "step index geom flex elem vert dist pos frame force friction solref solimp".split()}
         self.report = dict(
@@ -154,12 +161,20 @@ class Cell:
         self.baseline = None
         self.stable = True
         self.curtain = []
+        self.spans = [dict(name="compile", step=0, start_ns=compile_start, end_ns=compile_end)]
+
+    def timed(self, name, fn, *args, **kwargs):
+        start = time.monotonic_ns()
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            self.spans.append(dict(name=name, step=self.gate.step, start_ns=start, end_ns=time.monotonic_ns()))
 
     def step(self, phase, control=None):
         gate = self.gate
         k = gate.step
         data = self.station.data
-        self.pace.wait(k)
+        self.pace.wait(k, phase)
         if self.box.stop.is_set():
             raise InterruptedError("interrupted")
         if control is not None:
@@ -184,6 +199,7 @@ class Cell:
             self.log[key].append(value)
         receipt = feed_trial.advance(self.station, gate)
         self.report["last_step_end_ns"] = time.monotonic_ns()
+        self.log["end_ns"].append(self.report["last_step_end_ns"])
         feed_trial.capture(self.station.model, data, k, self.log, self.hit)
         if k % gate.every == 0:
             self.curtain.append(receipt)
@@ -203,10 +219,12 @@ class Cell:
         if (gate.step - 1) % gate.every:
             raise ValueError("curtain not sampled on this step")
         captured = time.monotonic()
-        frame = self.station.trigger("feed_top", 1280, 800)
-        args = publish_args(frame, gate.receipt() | dict(distances=gate.distances.tolist()), captured)
+        frame = self.timed("render", self.station.trigger, "feed_top", 1280, 800)
+        args = self.timed(
+            "perception_packet", publish_args, frame, gate.receipt() | dict(distances=gate.distances.tolist()), captured
+        )
         stem = self.folder / f"shot{frame['shot']}"
-        save(stem.with_suffix(".npz"), args["packet"])
+        self.timed("packet_write", save, stem.with_suffix(".npz"), args["packet"])
         record(stem.with_suffix(".json"), args["header"])
         self.report["events"].append(
             dict(
@@ -231,11 +249,20 @@ class Cell:
             if self.gate.zero is not None and k - self.gate.zero >= 375:
                 break
         self.report.update(stop_sample=self.gate.zero, brake_sample=self.gate.brake)
-        self.panel.publish(**self.expose())
-        self.archive_display()
+        self.timed("publish", self.panel.publish, **self.expose())
+        self.timed("preview", self.archive_display)
         self.baseline = self.gate.distances.copy()
 
-    def move(self, key, solution, pose):
+    def move(self, key, solution, review):
+        pose = review["pose"]
+        gate = self.gate
+        session = self.panel.session
+        watch = feed_sense.ReturnWatch(
+            session, gate.step - 1, self.panel.frame, pose["width"], gate.receipt(), gate.distances
+        )
+        if watch.reason:
+            self.report["watch_reason"] = watch.reason
+            return "review_rejected"
         side, park, stroke = solution
         self.report["side"] = side
         data = self.station.data
@@ -244,14 +271,49 @@ class Cell:
             fingers = [data.joint(f"{side}_gripper_joint{i}").qpos[0] for i in (1, 2)]
             force = data.actuator(f"{side}_gripper").force[0]
             fault = nero_pick.alarm(self.station.encoders(side), fingers, force, q, pose["width"], loaded)
+            k = gate.step - 1
+            if k % gate.every == 0:
+                watch.observe(
+                    session,
+                    k,
+                    phase,
+                    gate.receipt(),
+                    gate.distances,
+                    float(fingers[0] - fingers[1]),
+                    float(force),
+                    fault is None,
+                )
+                if phase == "rest" and watch.status == "watching":
+                    if not self.panel.request_return(key, k):
+                        return "review_rejected"
+                    self.report["request_step"] = k
+                    watch.request()
+                if watch.reason:
+                    self.report["watch_reason"] = watch.reason
             if fault:
                 return fault
         self.report["trajectory_end"] = self.gate.step
         sample = self.expose()
-        passed = self.panel.postcheck(key, **sample)
+        h = sample["header"]
+        _, rgb, depth, focal, _ = nero_panel.unpack(sample["packet"], sample["prediction"])
+        final = self.timed("return_review", nero_pick.review, rgb, depth, focal, h["receipt"], click=review["click"])
+        state = watch.review(session, k, h["shot"], h["t"], h["geometry_t"], nero_pick.return_centers(review, final))
+        proof = dict(
+            session=session,
+            step=k,
+            shot=h["shot"],
+            samples=len(watch.samples),
+            status=state,
+            reason=watch.reason,
+            lost_at=watch.lost_at,
+            returned_at=watch.returned_at,
+            opened=watch.opened,
+        )
+        self.report.update(watch=proof, return_review=final)
+        passed = self.timed("postcheck", self.panel.postcheck, key, watch=proof, **sample)
         if self.panel.frame == sample["trigger"]:
-            self.archive_display()
-        return "completed" if passed else "review_rejected"
+            self.timed("preview", self.archive_display)
+        return "reviewed" if passed and state == "review" else "review_rejected"
 
     def execute(self, cmd):
         key = cmd["id"]
@@ -260,9 +322,9 @@ class Cell:
                 return "interrupted"
             self.step("recheck")
         sample = self.expose()
-        good = self.panel.recheck(key, **sample, continuous=self.stable)
+        good = self.timed("recheck", self.panel.recheck, key, **sample, continuous=self.stable)
         if self.panel.frame == sample["trigger"]:
-            self.archive_display()
+            self.timed("preview", self.archive_display)
         if not good:
             return "review_rejected"
         if cmd["action"] == "refresh":
@@ -270,11 +332,11 @@ class Cell:
         review = self.panel.reviewed(key)
         if not review or review["click"] != cmd["point"]:
             return "interlock"
-        checks, solution = nero_pick.plan(review)
+        checks, solution = self.timed("plan", nero_pick.plan, review)
         self.report.update(reach=checks, review=review)
         if solution is None:
             return "unreachable"
-        return self.move(key, solution, review["pose"])
+        return self.move(key, solution, review)
 
     def supervise(self, client):
         deadline = time.monotonic() + 10
@@ -291,7 +353,9 @@ class Cell:
                         return "interrupted"
                     self.step("review")
                 continue
-            self.report.update(request=cmd, received=issued, dequeue_step=self.gate.step)
+            self.report.update(
+                request=cmd, received=issued, dequeue_step=self.gate.step, dequeue_ns=time.monotonic_ns()
+            )
             reason = "execution"
             try:
                 reason = "stale" if time.monotonic() - issued > 2 else self.execute(cmd)
@@ -300,7 +364,7 @@ class Cell:
             except TimeoutError:
                 reason = "timeout"
             finally:
-                status = "done" if reason == "completed" else "failed"
+                status = "done" if reason in ("completed", "reviewed") else "failed"
                 self.report["delivered"] = self.panel.finish(cmd["id"], status, reason)
             return "clock_lag" if self.pace.tripped else reason
         return "timeout"
@@ -350,7 +414,12 @@ class Cell:
         drift = changed(BEFORE)
         self.report.update(
             clock=dict(
-                epoch_ns=self.pace.start, peak_lag_ns=self.pace.peak, paused=False, lag_tripped=self.pace.tripped
+                epoch_ns=self.pace.start,
+                peak_lag_ns=self.pace.peak,
+                peak_at=self.pace.peak_at,
+                spans=self.spans,
+                paused=False,
+                lag_tripped=self.pace.tripped,
             ),
             heartbeat_ns=self.panel.heartbeats,
             source_changes=drift,
@@ -399,6 +468,8 @@ def main():
             numpy=np.__version__,
             mujoco=sys.modules["mujoco"].__version__,
             clock="monotonic_1x",
+            think_s=6,
+            review_only=True,
             dt=0.002,
         ),
     )
@@ -413,7 +484,7 @@ def main():
         cell.archive_trace()
     print(cell.report["status"], flush=True)
     return int(
-        cell.report["status"] != "completed"
+        cell.report["status"] != "reviewed"
         or cell.report["client_exit"] != 0
         or not cell.report["delivered"]
         or not cell.report["source_consistent"]
