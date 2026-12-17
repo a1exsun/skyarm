@@ -318,6 +318,17 @@ class CellIsolation(unittest.TestCase):
         ):
             self.assertTrue(rules(path, code), code)
 
+    def test_only_original_papers(self):
+        code = "def printed_paper(index):\n    bpy.data.images.load(str(nr.paper_file(index)))"
+        self.assertFalse(rules(pl.NERO_SCENE, code))
+        for bad in (
+            code.replace("printed_paper", "other"),
+            code.replace("nr.paper_file(index)", "path"),
+            code.replace("index)))", "index)), allow_pickle=False)"),
+        ):
+            self.assertTrue(rules(pl.NERO_SCENE, bad))
+        self.assertTrue(rules(pl.RAW, code))
+
     def test_pair_transport(self):
         for code in (
             "self.cell.step()",

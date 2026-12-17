@@ -293,7 +293,7 @@ EXPERIMENTS = {
     "sim/test_nero_press.py": "b7354455036f0d79d6dac527a99302b046ef32247a0489681cc3f26b3d84a1ce",
     "render/nero_scene.py": "701705d0093591bcba5173a582d82ba67634637395acc93feeb2a89b9a08457e",
     "render/test_nero_raw.py": "d95b0adee8ef8f96da63af4ea335968c97fc35b1813d5a90d6b4db3e231d014b",
-    "render/nero_raw.py": "832c022a2e22212803040d56aad5507a5f391b3869cdfa8cbab5751fe388e71d",
+    "render/nero_raw.py": "6542e165975103412f4fda20d92b6e1e1e5fba13891015c57ff0820448eb9736",
     "perception/belt_predict.py": "ddd085a7d96e3b96acd87dfb58f3df02e5bfc0aeaa3281312edc0d62fd454ecc",
     "perception/belt_score.py": "eea3228507e41897ce5f389415cfff9965b6a5033f4c8f7bf53c1c420a08e340",
     "perception/belt_capture.py": "c62cc8d6318d0d81d243cf30d5cbac486d50b0680ebe547b2198966f10ddea51",

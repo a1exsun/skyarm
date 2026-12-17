@@ -1184,6 +1184,13 @@ class Visitor(ast.NodeVisitor):
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
         if self.path in (SIM_LIMITS.keys() | MESH_IMPORTS.keys()) and name == "load" and ast.unparse(f) != "json.load":
+            if self.path == NERO_SCENE and ast.unparse(f) == "bpy.data.images.load":
+                if (
+                    self.funcs != ["printed_paper"]
+                    or ast.unparse(node) != "bpy.data.images.load(str(nr.paper_file(index)))"
+                ):
+                    self.hit(node, "D2", "only the two original pinned prints are available")
+                return self.generic_visit(node)
             if self.path == MESH_SCENE and ast.unparse(node) == (
                 "bpy.data.fonts.load(str(Path(bpy.utils.system_resource('DATAFILES', path='fonts'))"
                 " / 'Noto Sans CJK Regular.woff2'))"
