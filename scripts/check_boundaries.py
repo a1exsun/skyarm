@@ -144,6 +144,16 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "evaluation/test_click_audit.py": "4993cb6f8a4577e95eec447ebd2b5f77ffc01619d535fc0b78d3ec8314e4eb37",
+    "evaluation/click_audit.py": "54d830f7aef876edcfd950834e0232024887770d8552341771e601f82bc9ec25",
+    "sim/feed_trial.py": "62107f42a1646e17202afd9ad9a33e124db1fcc386692eb05259fa228f6ff620",
+    "sim/test_feed_cell.py": "3ba7bc2ca221c96f13e9b28c2bcfc2122f9b1f3e2be926e14f1c67fcc96175a0",
+    "sim/test_feed_sense.py": "ffd3c6e28b75b41c34464f957bfb5edebe1866c303f82f6aabafe743652e9580",
+    "sim/feed_cell.py": "79c97207b49f72dc8fcd37ef497ea673f24482d6f756218ec8c4dda9b61d33e5",
+    "sim/feed_sense.py": "19f413a297327f864503d3bb50e0f5e029578d47a76148ea512ca5f8e4049750",
+    "sim/test_nero.py": "2936d361d8b08123ab974ed87d9df4267c0ecf61fc002eb979b78ff434dacfb7",
+    "sim/nero_trial.py": "f2d0cc21318232703ed428f9492c085ea718ec2b9b79d2857c2831ad44ed3dc9",
+    "sim/nero.py": "2f63579376bbdfed167f1c91177fa1bad1f5e75f2dd3f825368f28c87304a1b9",
     "perception/drum_pair.py": "77836bf52cf97020c937d899ac5335b079d3c2ffe6e96bf374ad09b0c7db7dee",
     "perception/drum_unwrap.py": "d731f8ecffc2bb3a1afc2a894b577b8e11e83c20a7da41816493da0c1a779cb5",
     "perception/test_drum_unwrap.py": "6e8c073f411acdde905b27afd0760946c36c8dbe78743f0505300afef6920f54",
@@ -158,6 +168,9 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "validation/nero/PRESS.md": (2556, "6b6bfa321374215c2cb5ee4a1a762e53c9eacfc95ce866f5ee0e976e0a68d6b2"),
+    "validation/nero/README.md": (3596, "965ff1872fccd32337a63de1b65b0d955b5ce4693e99a260e60aca0b930af2e7"),
+    "sim/NERO.md": (9671, "ecbda357b1cc0d4e297d8074572bf80448c897fd030b74b579e30d117d56bbc7"),
     "validation/enclosure/GRID.md": (1392, "e009e9a6de573ff3e9ed821e2bfbc33b687892b8c47ce8df03373804e3383e0a"),
     "validation/enclosure/LOAD.md": (1426, "ec77caca9b37a3d7158c5a14922c07a0e85f0dc15f98f172a89246fed4a9f0e3"),
     "perception/DRUM_UNWRAP.md": (1855, "5ae46997fc6437155a3c4cb13a82a37e4848077f79633eb9de6a8280b572c35f"),

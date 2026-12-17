@@ -65,6 +65,23 @@ INPLACE = {"fill", "put", "itemset", "setfield", "__setitem__"}
 INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 # First match wins. Anything unlisted is "policy", the strictest role, until it is classified here. A file is
 # listed by exact path only after its code was read; directory grants exist only for telemetry/ and tools.
+CLICK = "evaluation/click_audit.py"
+CLICK_TEST = "evaluation/test_click_audit.py"
+ARM = "sim/nero.py"
+SENSE = "sim/feed_sense.py"
+SENSE_TEST = "sim/test_feed_sense.py"
+ARRIVAL = "sim/feed_trial.py"
+CAMERA = "perception/belt_capture.py"
+PREDICT = "perception/belt_predict.py"
+POSE = "perception/belt_pose.py"
+POSE_TEST = "perception/test_belt_pose.py"
+SCORE = "perception/belt_score.py"
+TRIAL = "sim/nero_trial.py"
+ARM_TEST = "sim/test_nero.py"
+NERO_AUDIT_TEST = "validation/test_nero.py"
+CELL_FEED_TEST = "sim/test_feed_cell.py"
+NERO_AUDIT = "validation/nero.py"
+CELL_FEED = "sim/feed_cell.py"
 NERO = "research/nero_probe.py"
 BENCH = "research/bench173.py"
 FACES = "research/faces173.py"
@@ -95,6 +112,14 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (CAMERA, "plant"),
+    (PREDICT, "policy"),
+    (POSE, "policy"),
+    (POSE_TEST, "policy"),
+    (SCORE, "audit"),
+    (SENSE, "policy"),
+    (SENSE_TEST, "policy"),
+    (ARRIVAL, "plant"),
     (PAIR, "audit"),
     (SINGLE, "policy"),
     (SINGLE_TEST, "policy"),
@@ -112,6 +137,15 @@ ROLES = [
     (DELTA_TEST, "audit"),
     (CODEC, "audit"),
     (CODEC_TEST, "audit"),
+    (ARM, "plant"),
+    (TRIAL, "plant"),
+    (ARM_TEST, "plant"),
+    (CLICK, "audit"),
+    (CLICK_TEST, "audit"),
+    (NERO_AUDIT_TEST, "audit"),
+    (CELL_FEED_TEST, "policy"),
+    (NERO_AUDIT, "audit"),
+    (CELL_FEED, "plant"),
     (ENCLOSURE, "audit"),
     (ENCLOSURE_TEST, "audit"),
     (REPLAY, "audit"),
@@ -232,7 +266,45 @@ DELTA_LIBS = {
     DELTA: {"argparse", "hashlib", "json", "resource", "tempfile", "time", "zlib", "pathlib", "numpy", "mujoco"},
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
+ARM_LIBS = {
+    CAMERA: {"copy", "hashlib", "math", "xml", "json", "pathlib", "numpy", "mujoco", "sim"},
+    ARRIVAL: {"hashlib", "io", "json", "sys", "pathlib", "numpy", "mujoco", "sim"},
+    ARM: {"hashlib", "math", "pathlib", "xml", "numpy", "mujoco"},
+    TRIAL: {"hashlib", "json", "sys", "pathlib", "numpy", "mujoco", "sim"},
+    ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
+}
+CELL_LIBS = {
+    POSE: {"math", "numpy"},
+    POSE_TEST: {"math", "unittest", "numpy", "perception"},
+    PREDICT: {"pathlib", "hashlib", "json", "numpy", "perception"},
+    SCORE: {"pathlib", "hashlib", "json", "math"},
+    SENSE: {"numpy"},
+    SENSE_TEST: {"unittest", "numpy", "sim"},
+    CLICK: {"hashlib", "json", "re"},
+    CLICK_TEST: {"json", "sys", "unittest", "pathlib", "click_audit"},
+    NERO_AUDIT_TEST: {"unittest", "validation", "numpy", "xml"},
+    CELL_FEED_TEST: {"math", "unittest", "xml", "sim"},
+    NERO_AUDIT: {"argparse", "hashlib", "json", "pathlib", "xml", "numpy"},
+    CELL_FEED: {"math", "random", "xml", "sim"},
+}
 OFFLINE_IMPORTS = {
+    CAMERA: {ARM, CELL_FEED},
+    PREDICT: {POSE},
+    POSE: set(),
+    POSE_TEST: {POSE},
+    SCORE: set(),
+    SENSE: set(),
+    SENSE_TEST: {SENSE},
+    ARRIVAL: {ARM, CELL_FEED, SENSE},
+    ARM: set(),
+    TRIAL: {ARM},
+    ARM_TEST: {ARM, TRIAL},
+    CLICK: set(),
+    CLICK_TEST: {CLICK},
+    NERO_AUDIT_TEST: {NERO_AUDIT},
+    CELL_FEED_TEST: {CELL_FEED},
+    NERO_AUDIT: set(),
+    CELL_FEED: {FEED},
     PAIR: {DRUM, SENSOR},
     SINGLE: {UNWRAP, "perception/decoder.py"},
     SINGLE_TEST: {SINGLE},
@@ -255,11 +327,15 @@ OFFLINE_IMPORTS = {
 }
 SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
+    CLICK: set(),
+    CLICK_TEST: set(),
+    CELL_FEED: set(),
+    CELL_FEED_TEST: set(),
     PAIR: {"numpy", "PIL"},
     DRUM: {"numpy", "PIL"},
     VIS: {"numpy", "PIL"},
     SENSOR: {"numpy", "PIL"},
-    **{path: {"mujoco", "numpy"} for path in STOCK},
+    **{path: {"mujoco", "numpy"} for path in STOCK | ARM_LIBS.keys()},
     B7: {"mujoco", "numpy", "scipy"},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
@@ -726,6 +802,15 @@ class Visitor(ast.NodeVisitor):
             "validation",
         }:
             self.hit(node, "D2", "offline geometry audit only")
+            return
+        if self.path in ARM_LIBS and top not in ARM_LIBS[self.path]:
+            self.hit(node, "D2", "NERO assembly and open-loop trials run in isolation")
+            return
+        if self.path in CELL_LIBS and top not in CELL_LIBS[self.path]:
+            self.hit(node, "D2", "unexpected isolated experiment dependency")
+            return
+        if self.path == CELL_FEED and top == "sim" and ast.unparse(node) != "from sim.mixed_feed import layer_xml":
+            self.hit(node, "D2", "feed generator may only import the passive layer builder")
             return
         if self.path in INSTANCE_LIBS and top not in INSTANCE_LIBS[self.path]:
             self.hit(node, "D2", "unexpected camera experiment dependency")
@@ -1394,6 +1479,79 @@ def rs_checks(visitor, tree):
             visitor.hit(n, "B2", "unreviewed RS model or integration operation")
 
 
+def arm_checks(v, tree):
+    """Only the gravity scratch model and fresh FK tests have a private joint state."""
+    private = {
+        (ARM, "gravity"): {"self.scratch.qpos[:7] = q"},
+        (ARM_TEST, "test_reach_round_trip"): {"data.qpos[self.station.joints[side]] = q"},
+        (ARM_TEST, "test_planned_paths_are_clear"): {
+            "data.qpos[s.joints[side]] = q",
+            "data.qpos[fingers] = (gap, -gap)",
+        },
+    }
+    exceptions = set()
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        writes = private.get((v.path, fn.name), set())
+        for node in ast.walk(fn):
+            if isinstance(node, ast.Assign) and v.path == ARM:
+                for t in node.targets:
+                    if isinstance(t, (ast.Attribute, ast.Subscript)) and ast.unparse(t) not in {
+                        "self.model",
+                        "self.data",
+                        "self.joints",
+                        "self.drives",
+                        "self.arm",
+                        "self.shots",
+                        "self.scratch",
+                        "self.scratch.qpos[:7]",
+                        "self.data.ctrl[ids]",
+                        "self.model.flg_surfacevel",
+                        "self.model.geom_surfacevel[self.model.geom('feed_belt').id, 0]",
+                    }:
+                        v.hit(node, "B4", "unreviewed assembly or plant mutation")
+                    if ast.unparse(t) == "self.scratch" and ast.unparse(node.value) != "m.MjData(self.arm)":
+                        v.hit(node, "B2", "gravity requires a private single-arm state")
+            if not isinstance(node, ast.Call):
+                continue
+            if (
+                v.path == ARRIVAL
+                and _attr(node.func) in {"command", "update", "belt"}
+                and ast.unparse(node) not in {"gate.update(distances)", "station.belt(0.0)"}
+            ):
+                v.hit(node, "B1", "arrival can only stop the belt from range observations")
+            if (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "setattr"
+                and ast.unparse(node) != ("setattr(spec.option, name, getattr(arm.option, name))")
+            ):
+                v.hit(node, "B4", "unreviewed model override")
+        if v.path == SENSE and fn.name == "update" and ast.unparse(fn.args) != "self, distances":
+            v.hit(fn, "B1", "only opposed distances may reach the stop gate")
+        for n in ast.walk(fn):
+            if isinstance(n, ast.Assign) and ast.unparse(n) in writes:
+                exceptions.add(n.lineno)
+
+            if isinstance(n, ast.Attribute):
+                if n.attr in {"add_actuator", "add_equality", "add_exclude", "mj_applyFT", "mj_resetData"}:
+                    v.hit(n, "B2", "no auxiliary actuator, constraint, force or reset")
+                if v.path == CAMERA and n.attr in {"command", "step", "mj_step", "belt"} | TRUTH:
+                    v.hit(n, "B2", "static camera fixtures cannot drive the plant")
+                if v.path == ARRIVAL and fn.name == "sample" and n.attr in TRUTH | PRIVATE_FIELDS:
+                    v.hit(n, "B1", "range samples may not read ground truth")
+                if v.path == ARM_TEST and n.attr in {"step", "mj_step", "trigger", "Renderer"}:
+                    v.hit(n, "B2", "assembly tests must not run physics or rendering")
+                if n.attr in TRUTH | PRIVATE_FIELDS and (
+                    v.path == ARM and fn.name not in {"gravity", "encoders"} or v.path == TRIAL and fn.name != "run"
+                ):
+                    v.hit(n, "B1", "NERO commands cannot read parcel or simulator truth")
+            if isinstance(n, ast.Call) and _attr(n.func) == "command":
+                if v.path == TRIAL and ast.unparse(n) != "station.command(side, q, opening)":
+                    v.hit(n, "B1", "the recorder cannot feed commands back into the trial")
+    return exceptions
+
+
 def check_source(path, src):
     """Return sorted (line, rule, message) violations for one repo-relative file."""
     path = posixpath.normpath(path.replace("\\", "/"))  # Windows callers may pass sim\\runtime.py
@@ -1406,6 +1564,30 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
+    if path in CELL_LIBS:
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Attribute) and n.attr in TRUTH | {"ctrl", "mj_step", "mj_forward", "MjData"}:
+                v.hit(n, "B1", "offline cell modules cannot access runtime handles")
+            if not isinstance(n, ast.Call):
+                continue
+            name = n.func.id if isinstance(n.func, ast.Name) else _attr(n.func)
+            if name in {"exec", "eval", "__import__", "import_module", "ctypeslib"}:
+                v.hit(n, "D2", "no dynamic code in cell inputs or audit")
+            if path in {CLICK, CLICK_TEST} and name in {
+                "open",
+                "read_text",
+                "read_bytes",
+                "write_text",
+                "write_bytes",
+                "input",
+                "load",
+                "dump",
+                "getattr",
+            }:
+                v.hit(n, "D2", "event comparison is in-memory only")
+            if path == CELL_FEED and name == "layer_xml":
+                if ast.unparse(n) != "layer_xml('PB', False)":
+                    v.hit(n, "B2", "require flexible PB inner and outer layers")
     if path == ENCLOSURE:
         for fn in tree.body:
             if not isinstance(fn, ast.FunctionDef) or fn.name not in {
@@ -1505,6 +1687,7 @@ def check_source(path, src):
                 }
             ):
                 v.hit(node, "B2", "unexpected mesh output path")
+    arm_private = arm_checks(v, tree) if path in ARM_LIBS or path == SENSE else set()
     fk = nero_private_lines(v, tree) if path == NERO else set()
     if path in STATIC_FK:
         fk = face_private_lines(v, tree)
@@ -1519,6 +1702,7 @@ def check_source(path, src):
             and p.group(2) == "private"
         ):
             p = None
+        private_arm = line in arm_private and msg == "write to qpos" and p and p.group(2) == "private"
         fixture = (
             path == REPLAY_TEST
             and msg == f"{B2_WORD.pattern} in a string"
@@ -1526,7 +1710,7 @@ def check_source(path, src):
         )
         if (
             path not in MESH_IMPORTS
-            and (path not in SIM_LIMITS or path in {NERO, *STATIC_FK} or fixture)
+            and (path not in SIM_LIMITS or path in {NERO, *STATIC_FK} or private_arm or fixture)
             and p
             and p.group(1) == rule
         ):

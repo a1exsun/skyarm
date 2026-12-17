@@ -215,6 +215,47 @@ for step in frames:
             self.assertTrue(rules(path, "from perception import mixed_sensor"))
 
 
+class CellIsolation(unittest.TestCase):
+    def test_stock_station(self):
+        for code in (
+            "self.scratch = self.data",
+            "self.model.body_mass[0] = 1",
+            "spec.add_actuator()",
+            "spec.add_exclude()",
+            "self.data.qpos[:] = q",
+            "return self.data.xpos",
+        ):
+            self.assertTrue(rules(pl.ARM, "def command(self):\n    " + code), code)
+        self.assertTrue(rules(pl.TRIAL, "def run():\n    station.command(side, data.xpos, opening)"))
+        self.assertTrue(rules(pl.ARM_TEST, "def test():\n    station.step()"))
+
+    def test_public_stop(self):
+        for code in ("from sim import feed_cell", "import mujoco", "def update(self, distances, seed): pass"):
+            self.assertTrue(rules(pl.SENSE, code))
+        for code in ("gate.update(data.xpos)", "station.belt(0.1)", "station.command(side,q,gap)"):
+            self.assertTrue(rules(pl.ARRIVAL, "def run():\n    " + code))
+        self.assertTrue(rules(pl.CAMERA, "def main():\n    station.step()"))
+        self.assertTrue(rules(pl.PREDICT, "from perception import belt_score"))
+        self.assertTrue(rules(pl.POSE, "from sim import feed_cell"))
+
+    def test_source_diagnostics(self):
+        self.assertFalse(rules(pl.CLICK_TEST, "import click_audit as audit"))
+        for code in ("import socket", "open(log)", "from evaluation import grade", "import subprocess"):
+            self.assertTrue(rules(pl.CLICK, code))
+        self.assertTrue(rules("evaluation/grade.py", "import click_audit"))
+
+    def test_plant_and_offline_inputs(self):
+        self.assertFalse(rules(pl.CELL_FEED, "from sim.mixed_feed import layer_xml\nlayer_xml('PB', False)"))
+        self.assertFalse(rules(pl.NERO_AUDIT_TEST, "from validation.nero import assess"))
+        for path in (pl.CELL_FEED, pl.NERO_AUDIT):
+            for code in ("import mujoco", "from sim import runtime", "import socket", "state.ctrl[0] = 1"):
+                self.assertTrue(rules(path, code))
+        for code in ("from sim.mixed_feed import record", "import sim.mixed_feed", "layer_xml('PB', True)"):
+            self.assertTrue(rules(pl.CELL_FEED, code))
+        for code in ("from sim.feed_cell import layout", "from validation.nero import assess"):
+            self.assertTrue(rules("cockpit/baseline.py", code))
+
+
 class StockProbe(unittest.TestCase):
     def test_no_project_imports(self):
         self.assertEqual(pl.role(pl.NERO), "plant")
