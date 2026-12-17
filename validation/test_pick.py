@@ -2,10 +2,23 @@ import unittest
 
 import numpy as np
 
-from validation.pick import bits, layer_points, public, section, surface, trigger
+from validation.pick import bits, layer_points, public, relative_motion, runs, section, surface, trigger
 
 
 class Pick(unittest.TestCase):
+    def test_disjoint_grips(self):
+        self.assertEqual(runs([True, True, False, True]).tolist(), [[0, 2], [3, 4]])
+        self.assertEqual(runs([False]).tolist(), [])
+
+    def test_joint_turn(self):
+        r = np.tile(np.eye(3), (2, 2, 1, 1))
+        r[1] = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+        x = np.zeros((2, 2, 3))
+        x[0, 0, 0] = x[1, 0, 1] = 1
+        self.assertEqual(relative_motion(x, r, [1]), dict(mm=[0], deg=[0]))
+        r[1, 0] = np.eye(3)
+        self.assertEqual(relative_motion(x, r, [1]), dict(mm=[0], deg=[90]))
+
     def test_trigger(self):
         event = dict(geometry_step=5, trigger_step=6, delivery_step=6)
         shot = dict(t=0.012, geometry_t=0.01)

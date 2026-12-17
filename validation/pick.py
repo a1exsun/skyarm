@@ -660,7 +660,7 @@ def surface(vertices):
     return result
 
 
-def hand_samples(d, right, expected, measured, indices):
+def hand_meshes():
     meshes = []
     for i, name in enumerate(("gripper_base", "gripper_flange", "gripper_link1", "gripper_link2")):
         data = np.fromfile(ORIGINAL / "assets" / (name + ".stl"), offset=84, dtype="(12,)f4,u2")
@@ -670,7 +670,31 @@ def hand_samples(d, right, expected, measured, indices):
             tri = tri @ rotations(q[None] / np.linalg.norm(q))[0].T + (
                 [0.0375, -2.02026e-8, -0.0235] if not i else [0.032, 0, -0.0235]
             )
-        meshes.append((9 + right * 10 + max(i - 1, 0), tri))
+        meshes.append((max(i - 1, 0), tri))
+    return meshes
+
+
+def hand_gap(x, r):
+    bounds = np.full((2, len(x)), np.inf)
+    for offset, tri in hand_meshes():
+        v = tri.reshape(-1, 3)
+        lo, hi = v.min(0), v.max(0)
+        for j, sign in enumerate((1, -1)):
+            body = 1 + 3 * j + offset
+            axis = sign * r[:, body, 1]
+            edge = sign * x[:, body, 1] + axis @ ((lo + hi) / 2) - abs(axis) @ ((hi - lo) / 2)
+            ids = np.flatnonzero(edge < 0.006)
+            if len(ids):
+                points = np.unique(v, axis=0)
+                for k in range(0, len(ids), 64):
+                    sel = ids[k : k + 64]
+                    edge[sel] = sign * x[sel, body, 1] + (axis[sel] @ points.T).min(1)
+            bounds[j] = np.minimum(bounds[j], edge)
+    return bounds.sum(0)
+
+
+def hand_samples(d, right, expected, measured, indices):
+    meshes = [(9 + right * 10 + offset, tri) for offset, tri in hand_meshes()]
     checks = []
     for i in indices:
         t = int(d["layer_step"][i])
@@ -896,45 +920,9 @@ T01_REPORTS = {
 }
 
 
-def transfer(name):
-    path = T01 / name
-    require(digest(path / "report.json") == T01_REPORTS[name])
-    report = json.loads((path / "report.json").read_text())
-    for file in ("scene.xml", "model.npz", "trace.npz"):
-        require(digest(path / file) == report["sha256"][file])
-    dual = name in ("large", "b7")
-    half = np.array([0.175, 0.125, 0.1] if name == "b7" else [0.2, 0.145, 0.07] if dual else [0.03] * 3)
-    mass = 2.5 if name == "b7" else 1.1 if dual else 0.18
-    with np.load(path / "model.npz", allow_pickle=False) as z:
-        m = compiled(z, mass, half, 0.64, 10.045, transfer=True)
-    with np.load(path / "trace.npz", allow_pickle=False) as z:
-        d = dict(z)
-    n = 22250 if dual else 16750
-    same(d["t"], np.arange(n) * DT, "time")
-    same(d["final_t"], n * DT, "end")
-    same(d["qpos"][0], np.r_[-0.3 if dual else 0, 0, half[2] + 0.0002, 1, np.zeros(21)], "initial")
-    same(d["ctrl"], np.clip(d["ctrl"], *m["actuator_ctrlrange"].T), "ctrl")
-    ids = m["actuator_trnid"][:, 0]
-    drive = (d["ctrl"] - d["qpos"][:, m["jnt_qposadr"][ids]]) * m["actuator_gainprm"][:, 0] + d["qvel"][
-        :, m["jnt_dofadr"][ids]
-    ] * m["actuator_biasprm"][:, 2]
-    same(d["actuator_force"], np.clip(drive, *m["actuator_forcerange"].T), "drive")
-    same(np.unique(d["contact_friction"][:, :2]), [0.52], "material")
-    same(np.unique(d["contact_solref"], axis=0), [[0.004, 1]], "solref")
-    start, up, end, settle = (4750, 6250, 15750, 17000) if dual else (3250, 4250, 11750, 12500)
-    hold = slice(up, up + 5000)
-    convey = n - 1500
-    same(report["phases"]["hold"], [up, up + 5000], "hold")
+def grasp(d, r, finger_ids, dual):
     x = d["xpos"]
-    r = rotations(d["xquat"].reshape(-1, 4)).reshape(n, 7, 3, 3)
-    pos = x[:, 0]
-    same(pos, d["qpos"][:, :3], "center")
-    motion = press_motion(x, r, half)
-    bottom = motion["bottom"]
-    extent = abs(r[:, 0]) @ half
-    low, high = pos - extent, pos + extent
-    margin = np.minimum.reduce([low[:, 0] - 0.11, 1.31 - high[:, 0], 0.27 - abs(pos[:, 1]) - extent[:, 1]])
-    require(high[0, 0] < 0.09 and low[0, 0] > -20 and extent[0, 1] < 0.36)
+    n = len(x)
     g = d["contact_geom"]
     t = d["contact_step"]
     frame = d["contact_frame"].reshape(-1, 3, 3)
@@ -944,7 +932,6 @@ def transfer(name):
     other = g[np.arange(len(t)), 1 - sign]
     f, tau = world_wrench(frame, loads, sign)
     normal = frame[:, 0] * (2 * sign - 1)[:, None]
-    finger_ids = [0, 1, 2, 3] if dual else [0, 1] if name == "left" else [2, 3]
     push = np.zeros((n, 4))
     lift = np.zeros_like(push)
     valid = other < 2
@@ -983,6 +970,51 @@ def transfer(name):
         valid[rows] = True
         np.add.at(push[:, i], t[rows], loads[rows, 0])
         np.add.at(lift[:, i], t[rows], f[rows, 2])
+    return g, t, other, f, tau, push, lift, valid, invalid_points
+
+
+def transfer(name):
+    finger_ids = [0, 1, 2, 3] if name in ("large", "b7") else [0, 1] if name == "left" else [2, 3]
+    path = T01 / name
+    require(digest(path / "report.json") == T01_REPORTS[name])
+    report = json.loads((path / "report.json").read_text())
+    for file in ("scene.xml", "model.npz", "trace.npz"):
+        require(digest(path / file) == report["sha256"][file])
+    dual = name in ("large", "b7")
+    half = np.array([0.175, 0.125, 0.1] if name == "b7" else [0.2, 0.145, 0.07] if dual else [0.03] * 3)
+    mass = 2.5 if name == "b7" else 1.1 if dual else 0.18
+    with np.load(path / "model.npz", allow_pickle=False) as z:
+        m = compiled(z, mass, half, 0.64, 10.045, transfer=True)
+    with np.load(path / "trace.npz", allow_pickle=False) as z:
+        d = dict(z)
+    n = 22250 if dual else 16750
+    same(d["t"], np.arange(n) * DT, "time")
+    same(d["final_t"], n * DT, "end")
+    same(d["qpos"][0], np.r_[-0.3 if dual else 0, 0, half[2] + 0.0002, 1, np.zeros(21)], "initial")
+    same(d["ctrl"], np.clip(d["ctrl"], *m["actuator_ctrlrange"].T), "ctrl")
+    ids = m["actuator_trnid"][:, 0]
+    drive = (d["ctrl"] - d["qpos"][:, m["jnt_qposadr"][ids]]) * m["actuator_gainprm"][:, 0] + d["qvel"][
+        :, m["jnt_dofadr"][ids]
+    ] * m["actuator_biasprm"][:, 2]
+    same(d["actuator_force"], np.clip(drive, *m["actuator_forcerange"].T), "drive")
+    same(np.unique(d["contact_friction"][:, :2]), [0.52], "material")
+    same(np.unique(d["contact_solref"], axis=0), [[0.004, 1]], "solref")
+    start, up, end, settle = (4750, 6250, 15750, 17000) if dual else (3250, 4250, 11750, 12500)
+    hold = slice(up, up + 5000)
+    convey = n - 1500
+    same(report["phases"]["hold"], [up, up + 5000], "hold")
+    x = d["xpos"]
+    r = rotations(d["xquat"].reshape(-1, 4)).reshape(n, 7, 3, 3)
+    pos = x[:, 0]
+    same(pos, d["qpos"][:, :3], "center")
+    motion = press_motion(x, r, half)
+    bottom = motion["bottom"]
+    extent = abs(r[:, 0]) @ half
+    low, high = pos - extent, pos + extent
+    margin = np.minimum.reduce([low[:, 0] - 0.11, 1.31 - high[:, 0], 0.27 - abs(pos[:, 1]) - extent[:, 1]])
+    require(high[0, 0] < 0.09 and low[0, 0] > -20 and extent[0, 1] < 0.36)
+    g, t, other, f, tau, push, lift, valid, invalid_points = grasp(d, r, finger_ids, dual)
+    loads = d["contact_force"]
     support = np.bincount(t, weights=f[:, 2] * (other == 1), minlength=n)
     table = np.bincount(t[other < 2], minlength=n) > 0
     robot = np.bincount(t[other >= 2], minlength=n) > 0
@@ -1077,6 +1109,134 @@ def transfer(name):
         dp=np.linalg.norm(dp, axis=1).max(),
         dh=np.linalg.norm(dh, axis=1).max(),
     )
+
+
+H03 = OUT / "nero_handover/h03"
+H03_SHA = "c5567b4ad683273972002f264a18bfa1e116d359de93c2acfd5d3a1cd08ee283"
+
+
+def relative_motion(x, r, bodies):
+    frames = r[:, bodies].transpose(0, 1, 3, 2)
+    delta = x[:, 0, None] - x[:, bodies]
+    pos = np.einsum("tnij,tnj->tni", frames, delta)
+    rot = frames @ r[:, 0, None]
+    change = rot @ rot[0].transpose(0, 2, 1)
+    deg = np.degrees(np.arccos(np.clip((np.trace(change, axis1=2, axis2=3) - 1) / 2, -1, 1)))
+    return dict(mm=(1000 * np.linalg.norm(pos - pos[0], axis=2).max(0)).tolist(), deg=deg.max(0).tolist())
+
+
+def runs(mask):
+    bounds = np.flatnonzero(np.diff(np.r_[False, mask, False].astype(int)))
+    return bounds.reshape(-1, 2)
+
+
+def handover():
+    require(digest(H03 / "report.json") == H03_SHA)
+    report = json.loads((H03 / "report.json").read_text())
+    for file in ("scene.xml", "model.npz", "trace.npz"):
+        require(digest(H03 / file) == report["sha256"][file])
+    half = np.array([0.03, 0.05, 0.04])
+    with np.load(H03 / "model.npz", allow_pickle=False) as z:
+        m = compiled(z, 0.18, half, 0.64, 10.045, transfer=True)
+    with np.load(H03 / "trace.npz", allow_pickle=False) as z:
+        d = dict(z)
+    n = 16000
+    same(d["t"], DT * np.arange(n), "clock")
+    same(d["final_t"], 32, "end")
+    x = d["xpos"]
+    r = rotations(d["xquat"].reshape(-1, 4)).reshape(n, 7, 3, 3)
+    same(d["qpos"][:, :3], x[:, 0], "box")
+    same(d["qpos"][:, 3:7], d["xquat"][:, 0], "rotation")
+    g, t, other, f, tau, push, lift, valid, bad = grasp(d, r, [0, 1, 2, 3], False)
+    require(set(np.unique(other)) == {0, 26, 28, 50, 52})
+    normal = np.zeros_like(push)
+    for i, geom in enumerate((26, 28, 50, 52)):
+        mask = other == geom
+        np.add.at(normal[:, i], t[mask], d["contact_force"][mask, 0])
+
+    def vertical(mask):
+        return np.bincount(t, weights=f[:, 2] * mask, minlength=n)
+
+    loads = np.stack([vertical((other == 26) | (other == 28)), vertical(other >= 50)], 1)
+    table = vertical(other == 0)
+    table_touch = np.bincount(t[other == 0], minlength=n) > 0
+    touched = np.stack([np.bincount(t[np.isin(other, ids)], minlength=n) > 0 for ids in ([26, 28], [50, 52])], 1)
+    bottom = x[:, 0, 2] - abs(r[:, 0, 2]) @ half
+    error = np.degrees(np.arccos(np.clip(-r[:, 0, 2, 2], -1, 1)))
+    land = int(10500 + np.flatnonzero(table[10500:] > 0)[0])
+    last = int(np.flatnonzero(touched.any(1))[-1])
+    v = np.vstack([d["qvel"], d["final_qvel"]])
+    rot = rotations(np.vstack([d["qpos"][:, 3:7], d["final_qpos"][3:7]]))
+    dh = np.diff(np.einsum("tij,tj->ti", rot, v[:, 3:6] * m["body_inertia"][1]), axis=0)
+    dp = 0.18 * (np.diff(v[:, :3], axis=0) + [0, 0, DT * 9.81])
+    np.add.at(dp, t, -DT * f)
+    np.add.at(dh, t, -DT * (tau + np.cross(d["contact_pos"] - x[t, 0], f)))
+    gap = hand_gap(x, r)
+    takeoff = int(np.flatnonzero(table_touch[:10500])[-1] + 1)
+    solo = int(np.flatnonzero(touched[:, 0])[-1] + 1)
+    out = dict(
+        takeoff=takeoff,
+        friction=np.unique(d["contact_friction"][:, :2]).tolist(),
+        flip_min_mm=1000 * bottom[10500:13000].min(),
+        hand_gap_lower_mm=1000 * gap.min(),
+        gap_step=int(gap.argmin()),
+        min_air_error_deg=error[takeoff:land].min(),
+        right_only_min_N=loads[solo:land, 1].min(),
+        right_only_missing=int((push[solo:land, 2:] <= 0).any(1).sum()),
+        end_error_deg=np.degrees(np.arccos(np.clip(-rot[-1, 2, 2], -1, 1))),
+        report=H03_SHA,
+        trace=report["sha256"]["trace.npz"],
+        invalid=bad,
+        penetration_mm=-1000 * d["contact_dist"].min(),
+        warnings=int(d["warnings"].max()),
+        iterations=int(d["niter"].max()),
+        first_up=int(np.flatnonzero(error <= 5)[0]),
+        landing=land,
+        last_touch=last,
+        release_mm=1000 * bottom[last],
+        final_range_mm=1000 * np.linalg.norm(x[-100:, 0] - x[-100, 0], axis=1).max(),
+        end_support_N=table[-100:].min(),
+        up_error_deg={str(i): error[i] for i in (12999, land - 1, land, last, n - 1)},
+        dp_Ns=np.linalg.norm(dp, axis=1).max(),
+        dh_Nms=np.linalg.norm(dh, axis=1).max(),
+        unsupported=runs(
+            (normal.sum(1) == 0) & (table == 0) & (np.arange(n) >= takeoff) & (np.arange(n) < land)
+        ).tolist(),
+    )
+    for j, key in enumerate(("left", "right")):
+        both = (push[:, 2 * j : 2 * j + 2] > 0).all(1)
+        span = runs(both)
+        a, b = span[np.argmax(np.diff(span, axis=1))]
+        win = slice(5850, 6000) if not j else slice(10250, 10500)
+        ends = [np.flatnonzero(push[:, i] > 0)[[0, -1]] for i in (2 * j, 2 * j + 1)]
+        lo, hi = max(e[0] for e in ends), min(e[1] for e in ends) + 1
+        out[key] = dict(
+            envelope=[int(lo), int(hi)],
+            missing=int((~both[lo:hi]).sum()),
+            envelope_motion=relative_motion(x[lo:hi], r[lo:hi], [1 + 3 * j, 2 + 3 * j, 3 + 3 * j]),
+            first_last=np.flatnonzero(touched[:, j])[[0, -1]].tolist(),
+            both=span.tolist(),
+            solo_steps=int((both[win] & ~touched[win, 1 - j] & ~table_touch[win]).sum()),
+            height_mm=1000 * bottom[win].min(),
+            vertical_N=loads[win, j].mean(),
+            min_N=loads[win, j].min(),
+            longest=relative_motion(x[a:b], r[a:b], [1 + 3 * j, 2 + 3 * j, 3 + 3 * j]),
+        )
+    out["stages"] = {}
+    for key, (a, b) in report["phases"].items():
+        widths = (push[a:b] > 0).all(1)
+        out["stages"][key] = dict(
+            interval=[a, b],
+            simultaneous=int(widths.sum()),
+            longest_four=int(np.diff(runs(widths), axis=1).max(initial=0)),
+            shared=int((widths & (loads[a:b] > 0).all(1)).sum()),
+            vertical_N=loads[a:b].mean(0).tolist(),
+            normal_N=normal[a:b].mean(0).tolist(),
+            belt_steps=int(table_touch[a:b].sum()),
+            bad_rows=int(((t >= a) & (t < b) & ~valid).sum()),
+            relative=relative_motion(x[a:b], r[a:b], list(range(1, 7))),
+        )
+    return out
 
 
 if __name__ == "__main__":
