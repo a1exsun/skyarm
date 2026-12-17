@@ -137,6 +137,8 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_pick.Pick.test_joint_turn",
+        "test_pick.Pick.test_disjoint_grips",
         "test_pick.Pick.test_disjoint",
         "test_pick.Pick.test_nearest",
         "test_pick.Pick.test_empty_not_identity",
@@ -248,6 +250,8 @@ REQUIRED = {
         "test_physbench.Strict.test_full_final_segment_keeps_off_period_checkpoint",
     ),
     "cockpit": (
+        "test_nero_panel.Review.test_poll_diagnostics",
+        "test_nero_panel.Review.test_geometry_does_not_snap",
         "test_nero_live.Live.test_return_rejected",
         "test_nero_live.Live.test_return_review_only",
         "test_nero_live.Live.test_loopback_refresh",
