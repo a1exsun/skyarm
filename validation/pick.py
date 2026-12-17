@@ -1152,6 +1152,10 @@ def transfer(name, batch="t01", details=False):
     first = result["first_C"]
     raw = np.bincount(t, weights=f[:, 2] * (other >= 2), minlength=n)
     result.update(
+        C_gap_partial=[
+            dict(step=int(i), normal_N=actual[i].tolist(), vertical_N=raw[i], bottom_mm=1000 * bottom[i])
+            for i in first + np.flatnonzero((support[first:] <= 0) & ~squeeze[first:])
+        ],
         C_gap_no_robot=int(((support[first:] <= 0) & ~robot[first:]).sum()),
         C_gap_no_pressure=int(((support[first:] <= 0) & ~squeeze[first:]).sum()),
         landing_vz_mm_s=1000 * v[first, 2],
