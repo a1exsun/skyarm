@@ -77,6 +77,9 @@ HANDOVER_VERIFY = "telemetry/handover_replay.py"
 SUPERVISOR_TEST = "runner/test_nero_supervisor.py"
 SESSION = "runner/nero_session.py"
 SUPERVISOR = "runner/nero_supervisor.py"
+JOIN_PLAN = "sim/nero_integrated.py"
+JOIN_RUN = "sim/nero_integrated_trial.py"
+JOIN_TEST = "sim/test_nero_integrated.py"
 RACK_TEST = "sim/test_nero_index.py"
 RACK = "sim/nero_index.py"
 F01_CAPTURE = "perception/f01_capture.py"
@@ -219,6 +222,9 @@ ROLES = [
     (SUPERVISOR_TEST, "audit"),
     (SESSION, "plant"),
     (SUPERVISOR, "audit"),
+    (JOIN_PLAN, "policy"),
+    (JOIN_RUN, "plant"),
+    (JOIN_TEST, "audit"),
     (RACK_TEST, "plant"),
     (RACK, "plant"),
     (F01_CAPTURE, "audit"),
@@ -468,6 +474,8 @@ DELTA_LIBS = {
 }
 ARM_LIBS = {
     HANDOVER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay", "transfer_replay"},
+    JOIN_RUN: {"json", "pathlib", "time", "xml", "mujoco", "numpy", "sim"},
+    JOIN_TEST: {"unittest", "numpy", "sim"},
     RACK_TEST: {"unittest", "numpy", "sim"},
     RACK: {"json", "sys", "pathlib", "numpy", "mujoco", "sim"},
     F01_CAPTURE: {"hashlib", "json", "pathlib", "time", "numpy", "mujoco", "sim", "perception"},
@@ -612,6 +620,7 @@ CELL_LIBS = {
     SCAN_SCORE: {"hashlib", "json", "pathlib"},
     SCAN: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
     PICK_TEST: {"sim", "unittest", "numpy", "perception"},
+    JOIN_PLAN: {"numpy", "perception", "sim"},
     PICK: {"math", "numpy", "sim", "perception"},
     PB_TEST: {"sim", "unittest", "numpy", "xml"},
     PRESS_VERIFY_TEST: {"unittest", "numpy", "press_replay"},
@@ -658,6 +667,9 @@ OFFLINE_IMPORTS = {
     SUPERVISOR_TEST: {SUPERVISOR},
     SESSION: {INTERACTIVE},
     SUPERVISOR: set(),
+    JOIN_PLAN: {FEED_READ, TOP_READ, PRESS},
+    JOIN_RUN: {INLET, INLET_RUN, ARRIVAL, ARM, RACK, JOIN_PLAN, TRANSFER},
+    JOIN_TEST: {RACK, JOIN_PLAN, JOIN_RUN},
     RACK_TEST: {RACK},
     RACK: {ARM, TRANSFER},
     F01_CAPTURE: {FEED_READ, PAPER, ARM, TRANSFER, INLET, INLET_RUN, ARRIVAL},
@@ -2080,6 +2092,38 @@ def arm_checks(v, tree):
             for call in ast.walk(fn):
                 if isinstance(call, ast.Call) and ast.unparse(call.func) in {"analyze", "measure", "np.load"}:
                     v.hit(call, "B1", "transfer commands cannot consume offline measurements")
+        if v.path in {JOIN_RUN, JOIN_TEST}:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Assign):
+                    targets = op.targets
+                elif isinstance(op, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+                    targets = [op.target]
+                else:
+                    targets = []
+                if any(
+                    isinstance(a, ast.Attribute)
+                    and a.attr
+                    in {"ctrl", "geom_surfacevel", "flg_surfacevel", "pos", "quat", "qpos0", "actuator_trnid"}
+                    for target in targets
+                    for a in ast.walk(target)
+                ):
+                    if v.path != JOIN_RUN or (fn.name, ast.unparse(op)) not in {
+                        ("run", "data.ctrl[:] = command"),
+                        ("run", "model.geom_surfacevel[receivers, 0] = speeds"),
+                        ("build", "parcel.pos = np.fromstring(source.get('pos'), sep=' ')"),
+                        ("build", "parcel.quat = np.fromstring(source.get('quat'), sep=' ')"),
+                    }:
+                        v.hit(op, "B4", "only feed initialization, stock control and receiver speed are permitted")
+                if isinstance(op, ast.Call) and _attr(op.func) in {
+                    "command",
+                    "mj_step",
+                    "mj_step1",
+                    "mj_step2",
+                    "belt",
+                    "run",
+                    "integrate",
+                }:
+                    v.hit(op, "B2", "the continuous cell reuses only the original arrival and station step")
         if v.path == RACK:
             for op in ast.walk(fn):
                 if (
@@ -2271,6 +2315,7 @@ def arm_checks(v, tree):
                     OUTFEED_TEST,
                     SOFT,
                     RACK_TEST,
+                    JOIN_TEST,
                 } and n.attr in {
                     "step",
                     "mj_step",
@@ -2313,6 +2358,36 @@ def check_source(path, src):
     v = Visitor(path, tree)
     v.visit(tree)
     if path in CELL_LIBS:
+        if path == JOIN_PLAN:
+            limits = {
+                a.value
+                for a in ast.walk(tree)
+                if isinstance(a, ast.Attribute) and ast.unparse(a) == "arm.model.actuator_ctrlrange"
+            }
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.Import, ast.ImportFrom)) and ast.unparse(node) not in {
+                    "import numpy as np",
+                    "from perception import feed_read, top_read",
+                    "from sim import nero_press as press",
+                }:
+                    v.hit(node, "D2", "only public transfer vision and the private stock arm are available")
+                if isinstance(node, ast.Attribute) and (
+                    (
+                        node.attr in {"model", "data", "Station", "run", "step", "trigger", "command"}
+                        and node not in limits
+                    )
+                    or (ast.unparse(node.value) == "press" and node.attr not in {"Arm", "DT", "G"})
+                ):
+                    v.hit(node, "B1", "no station access in the integrated planner")
+                if isinstance(node, ast.Constant) and node.value in {
+                    "mass",
+                    "seed",
+                    "expected",
+                    "label",
+                    "case",
+                    "truth",
+                }:
+                    v.hit(node, "B1", "no private case input to the planner")
         if path == PICK:
             for node in ast.walk(tree):
                 if (
@@ -2415,7 +2490,7 @@ def check_source(path, src):
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")
             if path == PANEL and name == "HTTPServer" and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)":
                 v.hit(n, "D2", "review panel is loopback only")
-            if path in {SELECT, POSE, SENSE, PICK, INLET, LAYERS, TOP_READ, FEED_READ} and name in {
+            if path in {SELECT, POSE, SENSE, PICK, INLET, LAYERS, TOP_READ, FEED_READ, JOIN_PLAN} and name in {
                 "load",
                 "save",
                 "savez",

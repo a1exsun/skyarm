@@ -295,6 +295,39 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_integrated_plan(self):
+        self.assertFalse(
+            rules(
+                pl.JOIN_PLAN,
+                "from sim import nero_press as press\narm = press.Arm()\nlow, high = arm.model.actuator_ctrlrange.T",
+            )
+        )
+        for code in (
+            "from sim import nero_index",
+            "press.run(name)",
+            "station.data",
+            "np.load(path)",
+            "row['expected']",
+            "arm.model.body_mass",
+        ):
+            with self.subTest(code=code):
+                self.assertTrue(rules(pl.JOIN_PLAN, code))
+
+    def test_integrated_writes(self):
+        for change in (
+            "data.ctrl[:] = data.qpos",
+            "data.ctrl[:] += delta",
+            "model.geom_surfacevel[item, 0] = speeds",
+            "parcel.pos = x",
+            "model.qpos0[:] = pose",
+            "station.command(side, q, opening)",
+            "assembly.add_actuator()",
+        ):
+            with self.subTest(change=change):
+                self.assertTrue(rules(pl.JOIN_RUN, f"def run():\n    {change}"))
+        self.assertFalse(rules(pl.JOIN_RUN, "def run():\n    data.ctrl[:] = command"))
+        self.assertTrue(rules(pl.JOIN_TEST, "def test_motion():\n    station.step()"))
+
     def test_bag_probe(self):
         self.assertFalse(rules(pl.BAG_PROBE, "from sim.pb_live import face_distance"))
         for code in (
