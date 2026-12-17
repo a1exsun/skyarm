@@ -136,3 +136,13 @@ class MixedFeed(unittest.TestCase):
             self.assertEqual(tree.tostring(root, encoding="unicode"), level)
             with self.assertRaises(ValueError):
                 feed.level_xml(level)
+
+    def test_ccd_choices(self):
+        from types import SimpleNamespace
+
+        for choice, expected in (("base", (1e-6, 35)), ("tolerance", (1e-10, 35)), ("iterations", (1e-6, 140))):
+            m = SimpleNamespace(opt=SimpleNamespace(ccd_tolerance=1e-6, ccd_iterations=35))
+            feed.switch_ccd(m, choice)
+            self.assertEqual((m.opt.ccd_tolerance, m.opt.ccd_iterations), expected)
+        with self.assertRaises(ValueError):
+            feed.switch_ccd(m, "both")

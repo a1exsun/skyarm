@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import io
 import json
 import math
 import os
@@ -207,7 +208,7 @@ def start(xml):
     return m, d
 
 
-def record(m, d, steps, speed, *, timing=None, bare=False, witness=False):
+def record(m, d, steps, speed, *, timing=None, bare=False, witness=False, probe=None):
     # mj_step leaves positions, contacts and solved forces at the pre-integration configuration.
     dt = m.opt.timestep
     substeps = round(DT / dt)
@@ -247,6 +248,12 @@ def record(m, d, steps, speed, *, timing=None, bare=False, witness=False):
             trace["stroke"][frame] = stroke
             trace["qpos"][frame] = d.qpos
             trace["qvel"][frame] = d.qvel
+        if probe is not None and frame <= 1742:
+            if not np.array_equal(d.qpos, probe["qpos"][frame]) or not np.array_equal(d.qvel, probe["qvel"][frame]):
+                raise RuntimeError(f"prefix mismatch {frame}")
+            if frame == 1742:
+                probe["state"] = signature(d)
+                switch_ccd(m, probe["choice"])
         if timing is not None:
             before = time.perf_counter_ns()
         mj.mj_step(m, d)
@@ -255,6 +262,8 @@ def record(m, d, steps, speed, *, timing=None, bare=False, witness=False):
             step_ns += elapsed
         if abs(d.time - (frame + 1) * dt) > 1e-8 or d.warning.number.any():
             raise RuntimeError(f"solver warning or time discontinuity at {i}")
+        if probe is not None and frame >= 1739:
+            probe["window"].append(contact_window(m, d, frame, elapsed))
         if bare:
             continue
         trace["nodes"][frame] = d.flexvert_xpos
@@ -557,12 +566,21 @@ def main():
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--v2", action="store_true")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--engine", choices=("timers", "probe", "tolerance", "iterations", "tight-pb"))
     mode.add_argument("--profile", choices=("offline", "timed", "level", "witness"))
     mode.add_argument("--layers", action="store_true")
     mode.add_argument("--split", choices=("screen", "full"))
     mode.add_argument("--press", choices=("flat", "balance"))
     mode.add_argument("--boundary", choices=("floor", "rails", "overlap", "cells"))
     args = parser.parse_args()
+    if args.engine:
+        if not args.tag.isidentifier() or args.v2 or args.audit:
+            parser.error("use fresh engine tag")
+        if args.engine == "tight-pb":
+            tight_pb(ROOT / "engine" / args.tag)
+            return
+        engine_probe(ROOT / "engine" / args.tag, args.engine)
+        return
     if args.profile:
         if args.v2 or args.audit or not args.tag.isidentifier():
             parser.error("use a fresh profile tag")
@@ -1343,6 +1361,163 @@ def profile(folder, mode):
         except (ValueError, RuntimeError) as error:
             ledger(folder, stem, "failed", error=str(error))
             raise
+
+
+def switch_ccd(m, choice):
+    if choice == "tolerance":
+        m.opt.ccd_tolerance = 1e-10
+    elif choice == "iterations":
+        m.opt.ccd_iterations = 140
+    elif choice != "base":
+        raise ValueError("unknown CCD probe")
+
+
+def contact_window(m, d, frame, elapsed):
+    c = d.contact
+    targets = np.flatnonzero((c.flex == [0, 1]).all(1) & (c.elem == [126, 38]).all(1))
+    hits = []
+    for j in targets:
+        load = np.zeros(6)
+        mj.mj_contactForce(m, d, j, load)
+        hits.append(
+            dict(
+                index=int(j), dist=c.dist[j], pos=c.pos[j].tolist(), force=load.tolist(), normal=c.frame[j, :3].tolist()
+            )
+        )
+    return dict(frame=frame, step_ns=elapsed, ncon=d.ncon, peak_mm=-1000 * c.dist.min(initial=0), pair=hits)
+
+
+def engine_times(xml, speed, steps, enabled):
+    m, d = start(xml)
+    prior = mj.get_mjcb_time()
+    if prior is not None:
+        raise RuntimeError("timer callback already installed")
+    durations = d.timer.duration.copy()
+    counts = d.timer.number.copy()
+    try:
+        if enabled:
+            mj.set_mjcb_time(time.perf_counter)
+        stats = {}
+        record(m, d, steps, speed, bare=True, timing=stats)
+    finally:
+        if enabled:
+            mj.set_mjcb_time(prior)
+    stats.update(final=signature(d), steps=steps, enabled=enabled)
+    if enabled:
+        stats["us"] = {
+            key.removeprefix("mjTIMER_"): [
+                float((d.timer.duration[i] - durations[i]) * 1e6 / steps),
+                int(d.timer.number[i] - counts[i]),
+            ]
+            for key, i in mj.mjtTimer.__members__.items()
+            if key.startswith("mjTIMER_")
+        }
+    return stats
+
+
+def engine_probe(folder, mode):
+    folder.mkdir(parents=True, exist_ok=False)
+    start_cpu = time.process_time()
+    ledger(
+        folder,
+        mode,
+        "rules",
+        source=digest(Path(__file__)),
+        mujoco=mj.__version__,
+        numpy=np.__version__,
+        command=sys.argv,
+        cpu_start=start_cpu,
+        clock=time.time_ns(),
+        tolerance=1e-10,
+        iterations=140,
+    )
+    cases = [("layers_exact", "KP_rigid")]
+    if mode == "timers":
+        cases.extend([("layers_exact", "PB_soft"), ("cells", "47_soft_1000us"), ("cells", "101_soft_1000us")])
+    for group, stem in cases:
+        source, checks = frozen_input(group, stem)
+        xml = (source / f"{stem}.xml").read_text()
+        ledger(folder, stem, "input", **checks)
+        with np.load(source / f"{stem}.npz", allow_pickle=False) as z:
+            speed = float(z["speed"][0])
+            if mode == "timers":
+                steps = min(len(z["t"]), 1800)
+                for enabled in (False, True):
+                    stats = engine_times(xml, speed, steps, enabled)
+                    expected = hashlib.sha256(z["qpos"][steps].tobytes() + z["qvel"][steps].tobytes()).hexdigest()
+                    ledger(folder, stem, "timer", **stats, same=stats["final"] == expected)
+                    print(stem, enabled, stats["step_ns"] / steps / 1000, stats["final"] == expected, flush=True)
+            elif mode == "probe":
+                for choice in ("base", "tolerance", "iterations"):
+                    m, d = start(xml)
+                    probe = dict(qpos=z["qpos"], qvel=z["qvel"], choice=choice, window=[])
+                    stats = {}
+                    record(m, d, 1747, speed, timing=stats, bare=True, probe=probe)
+                    ledger(
+                        folder,
+                        choice,
+                        "prefix",
+                        **stats,
+                        state=probe["state"],
+                        window=probe["window"],
+                        tolerance=m.opt.ccd_tolerance,
+                        iterations=m.opt.ccd_iterations,
+                    )
+                    print(choice, probe["window"][3], flush=True)
+            else:
+                root = ET.fromstring(xml)
+                root.find("option").set("ccd_" + mode, "1e-10" if mode == "tolerance" else "140")
+                micro(
+                    folder,
+                    stem,
+                    ET.tostring(root, encoding="unicode"),
+                    speed,
+                    len(z["t"]),
+                    lambda trace: transport(trace, "KP"),
+                )
+    ledger(folder, mode, "end", cpu_seconds=time.process_time() - start_cpu)
+
+
+def tight_pb(folder):
+    start_cpu = time.process_time()
+    folder.mkdir(parents=True, exist_ok=False)
+    stem = "PB_soft"
+    source, checks = frozen_input("layers_exact", stem)
+    root = ET.parse(source / f"{stem}.xml").getroot()
+    root.find("option").set("ccd_tolerance", "1e-10")
+    xml = ET.tostring(root, encoding="unicode")
+    path = folder / f"{stem}.xml"
+    path.write_text(xml)
+    ledger(
+        folder,
+        stem,
+        "planned",
+        source=checks,
+        command=sys.argv,
+        code=digest(Path(__file__)),
+        xml_sha256=digest(path),
+        steps=3000,
+        speed=0.5,
+        mujoco=mj.__version__,
+    )
+    z, stats = benchmark(xml, 3000, 0.5, False)
+    np.savetxt(
+        folder / f"{stem}.csv",
+        stats.pop("snapshots"),
+        delimiter=",",
+        fmt="%.17g",
+        header="frame,post_time,step_ns,contact_ns,ncon,nefc,solver_iterations",
+    )
+    stats.update(transport(z, "PB"))
+    with io.BytesIO() as buffer:
+        np.savez_compressed(buffer, **z)
+        used = sum(p.stat().st_size for p in ROOT.rglob("*") if p.is_file())
+        if used + buffer.tell() + 2**20 > 2**31:
+            ledger(folder, stem, "failed", error="storage budget", **stats)
+            raise ValueError("storage budget")
+        archive = folder / f"{stem}.npz"
+        archive.write_bytes(buffer.getbuffer())
+    ledger(folder, stem, "done", cpu_seconds=time.process_time() - start_cpu, npz_sha256=digest(archive), **stats)
 
 
 if __name__ == "__main__":
