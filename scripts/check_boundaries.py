@@ -144,7 +144,9 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
-    "cockpit/native/Offscreen.swift": "cd6550ffa29c07d0b77a2cef127a7973339ec54e8bf39d94dcd745b7d34844d0",
+    "telemetry/test_pick_replay.py": "6f5a79bc97588d23b7c7eb52870b42c16872e89a33552bfb578670a3461c5fc1",
+    "telemetry/pick_replay.py": "5c3be732e0af7acab3436622891d97b6c1f9fcafecaedc8f97a4c3fd00a38c38",
+    "cockpit/native/Offscreen.swift": "886a14387c880ba7568d626d1a3996e936284fbfe8592bf7bf7570a439eb23ac",
     "perception/under_score.py": "189c0b8f27590db1d3e9a6e8c00d44cf2b250dc30ef1670d6879e17bbe6f892a",
     "perception/under_scan.py": "ecca76ee7c2bfdc553e847eefc9b736b3629f1374022310266ebf9e3e4632227",
     "perception/under_capture.py": "d7115794dd7fabaa7f142623d08a9f6be970b3c2f555209f0829cd5568ed77de",

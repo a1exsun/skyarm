@@ -237,6 +237,12 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.PICK, code), code)
         for code in ("m.geom_surfacevel[belt, 0] = 1", "d.ctrl[:] = z['qpos'][k]", "d.qvel[:] = v"):
             self.assertTrue(rules(pl.PRESS_VERIFY, "def integrate():\n    " + code))
+        for path in (pl.PICK_VERIFY, pl.UNDER):
+            self.assertTrue(rules(path, "def integrate():\n    d.ctrl[:] = z['qpos'][k]"))
+        for path in (pl.PICK_RUN, pl.STATION):
+            self.assertTrue(rules(path, "def step():\n    self.station.command(side, data.xpos, opening)"))
+        for path in (pl.PAPER, pl.SCAN_CAM):
+            self.assertTrue(rules(path, "def build():\n    m.mj_step(m,d)"))
         self.assertTrue(rules(pl.PRESS_VERIFY_TEST, "import mujoco"))
         self.assertTrue(rules(pl.OUTFEED, "def clearance():\n    m.mj_step(m,d)"))
         self.assertTrue(rules(pl.PB_LIVE, "def probe():\n    m.mju_threadpool(data, 8)"))

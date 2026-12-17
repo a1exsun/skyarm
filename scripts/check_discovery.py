@@ -179,6 +179,9 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_pick_replay.Audit.test_control",
+        "test_pick_replay.Audit.test_terminal",
+        "test_pick_replay.Audit.test_segment",
         "test_press_replay.Audit.test_tamper",
         "test_press_replay.Audit.test_timing",
         "test_press_replay.Audit.test_support",

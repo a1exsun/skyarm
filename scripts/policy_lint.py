@@ -1827,8 +1827,18 @@ def arm_checks(v, tree):
                 ):
                     v.hit(n, "B1", "NERO commands cannot read parcel or simulator truth")
             if isinstance(n, ast.Call) and _attr(n.func) == "command":
-                if v.path == TRIAL and ast.unparse(n) != "station.command(side, q, opening)":
+                if v.path in {TRIAL, PICK_RUN} and ast.unparse(n) != "station.command(side, q, opening)":
                     v.hit(n, "B1", "the recorder cannot feed commands back into the trial")
+                if v.path == STATION and (
+                    fn.name != "step" or ast.unparse(n) != "self.station.command(side, q, opening)"
+                ):
+                    v.hit(n, "B1", "only the paced station may issue a reviewed command")
+            if (
+                v.path in {SCAN_CAM, PAPER}
+                and isinstance(n, ast.Attribute)
+                and n.attr in {"mj_step", "command", "step", "belt"}
+            ):
+                v.hit(n, "B2", "static print comparisons cannot move the plant")
     return exceptions
 
 
