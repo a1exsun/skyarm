@@ -92,15 +92,15 @@ def replay(data, report):
             "通过" if row["pass"] else "失败"
         ) + f" · 模型闭环 {row['ms']:.1f} ms · 基线 {base['ms']:.1f} ms"
         trace["audit"] += " ｜ " + " → ".join(f"{c.get('skill', '拒绝')} ({c['ms']:.0f} ms)" for c in row["calls"])
-    script = "const png=" + json.dumps(list(images)) + ";\nconst data="
+    script = "const png = " + json.dumps(list(images)) + ";\n    const data = "
     page = Path(__file__).with_name("player.html").read_text()
     return (
-        page.replace("const data=", script)
-        .replace(".src=s.images[key]", ".src=png[s.images[key]]")
+        page.replace("const data = ", script)
+        .replace(".src = s.images[key]", ".src = png[s.images[key]]")
         .replace("<nav>", '<p id="audit"></p><nav>')
-        .replace("steps=r.steps", "steps=r.steps; el('audit').textContent=r.audit")
+        .replace("steps = r.steps;", 'steps = r.steps;\n      el("audit").textContent = r.audit;')
         .replace("@MODE@", "Qwen2.5-VL-3B · MLX 4bit 实测回放")
-        .replace("@DATA@", json.dumps(data, ensure_ascii=False))
+        .replace('"@DATA@"', json.dumps(data, ensure_ascii=False))
     )
 
 

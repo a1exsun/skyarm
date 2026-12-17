@@ -1,0 +1,8 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**/*.html", "**/*.css", "**/*.js", "**/*.mjs", "**/*.cjs", "!results"] },
+  "formatter": { "indentStyle": "space", "lineWidth": 120 },
+  "html": { "experimentalFullSupportEnabled": true, "formatter": { "enabled": true }, "linter": { "enabled": true } },
+  "linter": { "rules": { "correctness": { "noUndeclaredVariables": "error" } } }
+}
