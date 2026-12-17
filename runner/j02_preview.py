@@ -18,9 +18,10 @@ BASE = "j02-compact-observe-4f1009fbe3d1c89e46a9ec70759971d1"
 VERSION = "a37100f8a27810085d171b04cda454ce06fc5af8262cdbc95fd496ba8abfa51d"
 HOST = "127.0.0.1:18762"
 ORIGIN = "http://" + HOST
-ACTIONS = dict(select="点选", confirm="确认", route="选道", execute="执行", refresh="刷新", stop="停止")
+ACTIONS = dict(select="点选", confirm="确认", route="选道", execute="执行", refresh="刷新", estop="急停")
 STAGES = dict(
     publish="双镜头发布",
+    preview="原图请求",
     public_reads="公开读码",
     dequeue="指令出队",
     renew="重新采集",
@@ -34,7 +35,32 @@ STAGES = dict(
 )
 REPLIES = dict(done="接受", queued="已排队", rejected="拒绝", duplicate="重复")
 STATUSES = dict(failed="未完成", rejected="已拒绝", estop="急停", done="流程完成")
-REASONS = dict(no_selection="未选取", completed="流程完成", stopped="已停止", timeout="超时")
+MONITOR = dict(
+    window_closed="窗口关闭（window_closed）",
+    station_closed="工位关闭",
+    window_failed="窗口异常",
+    verification_failed="核验失败",
+    takeover="接管中止",
+    stop="停止",
+    background_closed="背景窗口关闭",
+    aborted="中止",
+    closed="等待关闭超时",
+    online="等待上线超时",
+    port="等待端口超时",
+    archive="等待归档超时",
+)
+REASONS = dict(
+    interrupted="已中断（interrupted）",
+    clock_lag="时钟滞后",
+    operator_stop="操作急停",
+    review_rejected="复核拒绝",
+    renew_rejected="重采拒绝",
+    first_connection_timeout="首次连接超时",
+    no_selection="未选取",
+    completed="流程完成",
+    stopped="已停止",
+    timeout="超时",
+)
 
 
 def require(ok):
@@ -114,6 +140,9 @@ def timeline(events, epoch):
                 label += " · " + lane(cmd["lane"])
             require(type(reply["ack"]) is int)
             label += f" → {REPLIES.get(reply['result'], '未知')} · ACK {reply['ack']}"
+        elif kind == "preview":
+            require(type(event["shot"]) is int)
+            label = f"原图请求 · 第 {event['shot']} 张"
         elif kind in STAGES:
             label = STAGES[kind]
             if "accepted" in event:
@@ -128,11 +157,51 @@ def canonical_hash(data):
     return digest(json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode())
 
 
+INTERRUPTED = "j02-compact-interact-925432a43e332a61d092c078a5c04ef4"
+FIXED = {
+    BASE: "db1b6f7eecd4770219b3b30741838739396c671bf7e754e797d0c052d8e47a20",
+    INTERRUPTED: "b583465bbbe7232b450a7993e9f77ae50a8cc55d07fee483fbf683461eddbc31",
+}
+
+
+def audit_rows(native):
+    # Native timestamps use uptime. Do not mix them with the station monotonic epoch.
+    origin = native["registration"]["registered_ns"]
+    rows = []
+    for index, edge in enumerate(native["edges"], 1):
+        require(edge["order"] == index and type(edge["down"]) is bool and type(edge["click_seq"]) is int)
+        label = "按下" if edge["down"] else "松开"
+        rows.append([round((edge["ns"] - origin) / 1e9, 3), f"{index} · {label} · 点击序号 {edge['click_seq']}"])
+    return rows
+
+
+def outcome(result, terminal, mode):
+    reason = terminal["reason"]
+    status = terminal["status"]
+    require(type(result["complete"]) is bool)
+    if mode == "observe" or result["complete"]:
+        require(result["status"] == reason)
+    else:
+        require(result["status"] != "completed")
+    if reason == "completed" or status == "done":
+        require(
+            mode == "interact"
+            and result["complete"]
+            and status == "done"
+            and reason == "completed"
+            and result["station_exit"] == 0
+            and result["host_exit"] == 0
+        )
+    else:
+        require(status in ("failed", "estop", "rejected") and (mode == "observe" or not result["complete"]))
+    return REASONS.get(reason, STATUSES[status])
+
+
 def project(name):
     mode = "observe" if name == BASE else "interact"
     require(name == BASE or re.fullmatch("j02-compact-interact-[0-9a-f]{32}", name))
     root = ("out", name)
-    pin = "db1b6f7eecd4770219b3b30741838739396c671bf7e754e797d0c052d8e47a20" if name == BASE else None
+    pin = FIXED.get(name)
     control = json.loads(read((*root, "controller.json"), pin))
     require(control["missing"] == [])
     result = json.loads(read((*root, "result.json"), control["sha256"]["result.json"]))
@@ -166,20 +235,17 @@ def project(name):
     terminal = report["terminal"]
     (end,) = [e for e in events if e["kind"] == "terminal"]
     require(all(end[k] == v for k, v in terminal.items()))
-    if terminal["reason"] == "completed" or terminal["status"] == "done":
+    status = outcome(result, terminal, mode)
+    if terminal["status"] == "done":
+        require(report["command"] and terminal["id"] == report["command"]["id"] and len(report["exposures"]) == 3)
+    if name == INTERRUPTED:
         require(
-            mode == "interact"
-            and result["complete"] is True
-            and terminal["status"] == "done"
-            and terminal["reason"] == "completed"
-            and result["station_exit"] == 0
-            and report["command"]
-            and terminal["id"] == report["command"]["id"]
-            and len(report["exposures"]) == 3
+            result["status"] == "window_closed"
+            and terminal["reason"] == "interrupted"
+            and report["steps"] == 9453
+            and not native["clicks"]
+            and not native["edges"]
         )
-    else:
-        require(terminal["status"] in ("failed", "estop", "rejected"))
-    require(result["status"] == terminal["reason"])
     if mode == "observe":
         background = json.loads(read((*root, "background.json"), control["sha256"]["background.json"]))
         require(
@@ -210,7 +276,8 @@ def project(name):
             ]
             pair.append(dict(image=picture(blob, pin), codes=codes))
         shots.append(dict(pair=pair, step=int(event["step"]), stage=STAGES[event["kind"]]))
-    require(shots)
+    require(shots or (mode == "interact" and not result["complete"]))
+    origin = timing.get("epoch_ns") or timing["waiting_ns"]
     return dict(
         observe=mode == "observe",
         shots=shots,
@@ -219,15 +286,26 @@ def project(name):
         selected=lane((report["command"] or {}).get("lane")),
         actual=lane(terminal["actual_lane"]),
         verified=terminal["verified"] is True,
-        status=REASONS.get(terminal["reason"], STATUSES[terminal["status"]]),
-        rows=timeline(events, timing["epoch_ns"]),
+        status=status,
+        monitor=MONITOR.get(result["status"], "核验通过" if result["complete"] else "未完成"),
+        commands=sum(e["kind"] == "command" for e in events),
+        nativeRows=audit_rows(native),
+        epoch=bool(timing.get("epoch_ns")),
+        duration=round((timing["end_ns"] - origin) / 1e9, 3),
+        version=59,
+        rows=timeline(events, origin),
         steps=int(report["steps"]),
     )
 
 
 def payload():
     runs = [project(BASE)]
-    names = [n for n in read(("out",)) if re.fullmatch("j02-compact-interact-[0-9a-f]{32}", n)]
+    if INTERRUPTED in read(("out",)):
+        try:
+            runs.append(project(INTERRUPTED))
+        except Exception:
+            pass
+    names = [n for n in read(("out",)) if n != INTERRUPTED and re.fullmatch("j02-compact-interact-[0-9a-f]{32}", n)]
     sealed = []
     for name in names:
         try:

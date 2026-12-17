@@ -64,3 +64,24 @@ class PreviewTest(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 preview.project("j02-compact-interact-" + "1" * 32)
+
+    def test_interruption_is_not_completion(self):
+        monitor = dict(status="window_closed", complete=False)
+        failed = dict(status="failed", reason="interrupted")
+        self.assertIn("中断", preview.outcome(monitor, failed, "interact"))
+        done = dict(status="done", reason="completed")
+        for invalid in (monitor, dict(status="completed", complete=False), dict(status="window_closed", complete=True)):
+            with self.assertRaises(ValueError):
+                preview.outcome(invalid, done, "interact")
+        valid = dict(status="completed", complete=True, station_exit=0, host_exit=0)
+        self.assertEqual(preview.outcome(valid, done, "interact"), "流程完成")
+        with self.assertRaises(ValueError):
+            preview.outcome(valid, failed, "interact")
+
+    def test_native_events_never_create_commands(self):
+        edges = [dict(order=i, click_seq=1, down=i == 1, ns=i * 1000000000, target=[32, 89]) for i in (1, 2)]
+        native = dict(registration=dict(registered_ns=0), edges=edges)
+        self.assertEqual(preview.audit_rows(native), [[1, "1 · 按下 · 点击序号 1"], [2, "2 · 松开 · 点击序号 1"]])
+        self.assertEqual(preview.timeline([], 0), [])
+        with self.assertRaises(ValueError):
+            preview.audit_rows(dict(native, edges=edges[::-1]))
