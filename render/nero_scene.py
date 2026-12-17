@@ -34,7 +34,9 @@ def conveyor(name, travel):
         n.ramp(grain, tuple(v * 0.68 for v in dye), tuple(v * 1.35 for v in dye)), rubber.inputs["Base Color"]
     )
     n.bump(grain, 0.09, 0.00024, rubber)
-    return n.finish(rubber)
+    mat = n.finish(rubber)
+    mat["travel"] = offset.name
+    return mat
 
 
 def build(scene, m, meshes, visuals, boxes, travel):
@@ -133,13 +135,88 @@ def studio(scene, shot, center):
     return dict(target=target, eye=list(cam.location), width=width)
 
 
+# Keep +x pointing right. Camera movements are independent of the recorded object.
+VIEWS = (
+    ((-0.34, 0, 0.42), (0.39, -1, 0.62), 2.75, 2.48),
+    ((-0.31, 0, 0.145), (1.18, -1, 0.43), 1.42, 1.22),
+    ((-0.30, -0.08, 0.197), (0.93, -1, 0.30), 0.96, 0.80),
+    ((0, 0, 0.20), (0.36, -1, 1.12), 2.18, 2.18),
+    ((0.34, 0, 0.145), (0.54, -1, 0.36), 1.30, 1.22),
+    ((0.34, 0, 0.105), (0.73, -1, 0.51), 1.06, 1.17),
+    ((0.10, 0, 0.32), (0.32, -1, 0.87), 1.88, 1.95),
+    ((0.47, 0, 0.07), (0.26, -1, 0.94), 1.28, 1.28),
+)
+
+
+def movie_view(scene, frame):
+    j = frame["cut"]
+    target, eye, a, b = VIEWS[j]
+    u = (frame["frame"] - nr.CUTS[j]) / (nr.CUTS[j + 1] - nr.CUTS[j] - 1)
+    cam = scene.camera
+    cam.location = Vector(target) + Vector(eye) * 3
+    cam.rotation_euler = (-Vector(eye)).to_track_quat("-Z", "Y").to_euler()
+    cam.data.ortho_scale = a + (b - a) * u * u * (3 - 2 * u)
+    return dict(target=target, eye=list(cam.location), width=cam.data.ortho_scale)
+
+
+def movie_labels(frame, log):
+    t = frame["t"]
+    text = f"试验失败  /  搬运滑移 {max(log['wrist_slip_mm']):.2f} mm"
+    if 30.542 <= t < 36.9:
+        text += f"    接收带 ↑ {frame['support_z']:.2f} N    指端竖向 {frame['finger_z']:+.3f} N"
+    elif t >= 36.9:
+        text += "    带撑后仍有向下指力（34–34.5 s）"
+    return [
+        ("NERO   /   离线开发仿真", 0.022, 0.953, "LEFT", 23),
+        (f"仿真 {t:06.3f} s   ·   4×", 0.978, 0.953, "RIGHT", 22),
+        (text, 0.022, 0.05, "LEFT", 21),
+    ]
+
+
+def movie(scene, cut, out, data, log):
+    poses, z, m, meshes, visuals = data
+    nr.check(0 <= cut < len(VIEWS), "cut")
+    timeline = nr.timeline(z, log)
+    log["fps"], log["rate"] = timeline["fps"], timeline["rate"]
+    sc.setup_render(scene, "full", "CYCLES", "METAL", 10, 2, 0)
+    scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1600, 900, 100
+    look = scene.view_settings.look
+    parts = build(scene, m, meshes, visuals, log["boxes"], 0.0)
+    studio(scene, "overview", (0, 0, 0))
+    mat = scene.objects["receive_C"].data.materials[0]
+    offset = mat.node_tree.nodes[mat["travel"]].inputs[1]
+    for frame in timeline["frames"][nr.CUTS[cut] : nr.CUTS[cut + 1]]:
+        stem = f"frame_{frame['frame']:04d}"
+        path = out / (stem + ".png")
+        scene.sequence_editor_clear()
+        scene.render.use_sequencer = False
+        scene.view_settings.view_transform = "AgX"
+        scene.view_settings.look = look
+        offset.default_value = (-frame["travel"], 0, 0)
+        camera = movie_view(scene, frame)
+        error = place(parts, poses[frame["step"]])
+        scene.render.image_settings.file_format = "PNG"
+        scene.render.filepath = str(path)
+        bpy.ops.render.render(write_still=True)
+        lines = movie_labels(frame, log)
+        feed_scene.compose(scene, path, lines)
+        log["images"].append(dict(**frame, camera=camera, world_error_m=error, labels=[line[0] for line in lines]))
+
+
 def main(tag, shots):
-    transfer = bool(set(shots) & nr.TRANSFER_SHOTS.keys())
+    is_movie = len(shots) == 2 and shots[0] == "film"
+    if is_movie:
+        cut = int(shots[1])
+        shots = []
+    transfer = is_movie or bool(set(shots) & nr.TRANSFER_SHOTS.keys())
     plan = nr.TRANSFER_SHOTS if transfer else nr.SHOTS
-    nr.check(shots and set(shots) <= plan.keys() and len(set(shots)) == len(shots), "shot list")
+    nr.check(is_movie or shots and set(shots) <= plan.keys() and len(set(shots)) == len(shots), "shot list")
     poses, z, m, meshes, visuals, log = nr.load_run(transfer)
     out = feed.output(tag)
     log["images"] = []
+    if is_movie:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        movie(bpy.context.scene, cut, out, (poses, z, m, meshes, visuals), log)
     for stem in shots:
         i = plan[stem]
         bpy.ops.wm.read_factory_settings(use_empty=True)
