@@ -165,6 +165,9 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_pick.Pick.test_rejected_motion",
+        "test_pick.Pick.test_mixed_support",
+        "test_pick.Pick.test_square_confirmation",
         "test_soft.Soft.test_contact_not_on_claimed_face",
         "test_soft.Soft.test_drum_extent",
         "test_soft.Soft.test_mixed_returns",

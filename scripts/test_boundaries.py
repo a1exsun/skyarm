@@ -38,6 +38,8 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("validation/pick.py", 'digest(path / "report.json") == J_REPORTS[name]', "True"),
+            ("validation/pick.py", "not np.diff(ctrl, axis=0).any()", "True"),
             ("cockpit/j01.js", "t.actual_lane !== requestedLane", "false"),
             ("cockpit/j01.js", "shown.fresh === true", "true"),
             ("cockpit/j01.js", 'r.result === "done"', 'r.result === "queued"'),

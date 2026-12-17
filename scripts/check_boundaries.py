@@ -224,8 +224,8 @@ EXPERIMENTS = {
     "runner/test_nero_station.py": "7b12ac845deb883bc36b42e313bfab613eea004790e39919e287c5dc3d0bc88f",
     "runner/nero_client.py": "9d69eeec2d3f2166f4cfb5545a71d35fe1421fc3a6da87d6d72a6408d2c7bc38",
     "runner/nero_station.py": "63b5d447c214a1832cbae73b46fdb237000dfebb0fb928172757795fc7a5a601",
-    "validation/test_pick.py": "fedd1a8d99dd5313944b2907015e5f96bcb815cb9b0d834705262f486470d864",
-    "validation/pick.py": "77ce31b04cebdc3e1dea2481010659b9cb18edb493d3d59826f78238a9c361d0",
+    "validation/test_pick.py": "4bcc5adc79512339d4c7161843ab16c6f8f216f6c89cb17f344d3a9a253368b9",
+    "validation/pick.py": "5c60a89eea3e16c950ddb1cc33989e76d0c227851a81f006eb49fc4c071d32b5",
     "cockpit/native/Host.swift": "f9d6e698433b6586d32ada17310c5dc2b4af7dced94df2a65fdaedbf0e8b5a15",
     "cockpit/native/Checks.swift": "c62bbc72dd8f728e8b739b97d02ceae4f56807d14a254fced8757eff5c493d9b",
     "cockpit/native/Audit.swift": "c183be3c11ea62338a06726b3aea25dbbd1ec83146876a0a03049ab48b43e306",
@@ -297,6 +297,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "validation/nero/J01.md": (1486, "ccac4b9fdb24bd823c6a865441997b3d1c54d51f97e89d04764c93e18bcf8f50"),
     "sim/NERO_SOFT_GRIP_NATIVE.md": (1741, "731400776d383d62c3e109bd99986df481a5dbb1d88b43abbac1a8418678c643"),
     "sim/NERO_INTEGRATED.md": (2686, "65ee68a084d2bc44a71ea6533858c546822d429ad385830da10991f212ab56ae"),
     "perception/F01_READ.md": (2584, "9292c4e5b0514791f08277b92996eeecd0254a19b5dd7b8b6a0da4ad2c9e2f1e"),
