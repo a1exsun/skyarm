@@ -8,8 +8,10 @@ from validation.pick import (
     contact_breaks,
     coverage_check,
     delivered,
+    drum_extent,
     hold_windows,
     inactive,
+    inside_quad,
     layer_points,
     owned_touch,
     paired_pose,
@@ -29,6 +31,17 @@ from validation.pick import (
 
 
 class Pick(unittest.TestCase):
+    def test_offset_edges(self):
+        face = np.array([[0, 0], [4, 0], [4, 4], [0, 4]])
+        for quad in [face, face[::-1]]:
+            np.testing.assert_allclose(inside_quad(np.array([[2, 2], [4, 3], [2, 5]]), quad), [2, 0, -1])
+
+    def test_drum_extent(self):
+        a = np.deg2rad(6)
+        half = drum_extent(np.array([0, np.cos(a), np.sin(a)]))
+        self.assertAlmostEqual(half[0], 0.03)
+        self.assertGreater(half[2], 0.05)
+
     def test_hold_windows(self):
         samples = np.tile([0.0, 0.97, 0.03, 2, 2, 0.03, 0, 0], (105, 1))
         samples[:, 0] = np.arange(105) - 1

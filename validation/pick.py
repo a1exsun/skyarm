@@ -3049,5 +3049,282 @@ def holds():
     return output
 
 
+def inside_quad(points, quad):
+    edge = np.roll(quad, -1, axis=0) - quad
+    normal = edge[:, ::-1] * [-1.0, 1.0]
+    normal /= np.linalg.norm(normal, axis=1)[:, None]
+    normal *= np.sign(((quad.mean(0) - quad) * normal).sum(1))[:, None]
+    return (points @ normal.T - (quad * normal).sum(1)).min(axis=-1)
+
+
+def offset_face(depth, eye, f, pose, center, rotation, sheets, read):
+    origin = (np.array(depth.shape[::-1]) - 1) / 2
+    d = 1.4 - pose["height"]
+    half = np.array([pose["length"], pose["width"]]) / 2
+    theta = np.deg2rad(pose["yaw"])
+    turn = np.array([[np.cos(theta), np.sin(theta)], [-np.sin(theta), np.cos(theta)]])
+    corners = np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+    outer = half + 0.0035 + 2 * np.linalg.norm(half + 0.001) * np.sin(np.deg2rad(0.5))
+    offset = np.array([pose["x"], pose["y"]]) - eye
+    far = offset + corners * outer @ turn
+    margin = (origin - 2 - abs(far) * f * 1.001 / (d - 0.0025)).min()
+    guard = np.linalg.norm(far, axis=1).max() * (1.001 * d / (d - 0.0025) - 1) + np.sqrt(0.5) * d / f
+    hull = origin + (offset + corners * (outer + guard) @ turn) * [f / d, -f / d]
+    require(margin >= 0 and (hull > 0).all() and (hull < origin * 2).all())
+    x, y = np.floor(hull.min(0)).astype(int)
+    a, b = np.ceil(hull.max(0)).astype(int)
+    yy, xx = np.mgrid[y : b + 1, x : a + 1]
+    uv = np.column_stack((xx.ravel(), yy.ravel()))
+    z = depth[yy, xx].ravel()
+    bounds = inside_quad(uv, hull)
+    layer = (bounds >= 0) & (abs(z - d) <= 0.002)
+    # Project the physical top and compare its native pixel centres with the measured surface.
+    plane = rotation[:2, abs(rotation[2]) < 0.5]
+    top = origin + (center[:2] - eye + corners * 0.03 @ plane.T) * [f, -f] / (1.37 - center[2])
+    physical = inside_quad(uv, top) >= 0
+    axes = plane * np.array([[1], [-1]])
+    measured = uv[layer] @ axes
+    face = np.where(corners > 0, measured.max(0), measured.min(0)) @ axes.T
+    unknown = np.sqrt(0.5) - inside_quad(hull, face).min()
+    missing = int((physical & ~layer).sum())
+    gaps = int(((inside_quad(uv, face) >= -1e-7) & ~layer).sum())
+    radius = 0.0091875 * 0.999 * f / (d + 0.0025)
+    full = not (missing or gaps or (z[bounds >= 0] < d - 0.002).any() or bounds[layer].min() <= 1 or unknown >= radius)
+    hits = []
+    for code in read["codes"]:
+        pix = np.array(code["corners"])
+        require(pix.shape == (4, 2) and (pix >= 0).all() and (pix <= origin * 2).all())
+        near = depth[pix[:, 1], pix[:, 0]].astype(float)
+        xy = eye + (pix - origin) * [1, -1] * near[:, None] / f
+        match = printed_quad((np.column_stack((xy, 1.4 - near)) - center) @ rotation, sheets)
+        support = inside_quad(uv, pix) >= -2
+        require((inside_quad(pix, face) >= 0.002 * f / d).all() and support.any() and layer[support].all())
+        hits.append([code["text"], match])
+    return dict(
+        hits=hits,
+        full=bool(full),
+        missing=missing,
+        gaps=gaps,
+        unknown_px=unknown,
+        radius_px=radius,
+        extra=int((layer & ~physical).sum()),
+        margin=margin,
+    )
+
+
+def offset_review():
+    root = Path("perception/out/paper_pair/p03")
+    seal = root / "seal.json"
+    require(digest(seal) == "0d330b1a7d93c0d5b0b853293c81497bcb291606ba835134a46e234f47d1aca2")
+    hashes = json.loads(seal.read_text())
+    require(len(hashes) == 12)
+    labels = ["SA18572643", "SA28371564"]
+    order = []
+    result = []
+    for i, sha in enumerate(hashes):
+        base = root / f"{i:02}"
+        sealed = base / "sealed.json"
+        pred = base / "prediction.json"
+        clear = base / "clearance.npy"
+        require(digest(sealed) == sha)
+        truth = json.loads(sealed.read_text())
+        require(digest(pred) == truth["predicted"] and digest(clear) == truth["clearance"])
+        if i < 8:
+            old = root.parent / "p01" / base.name / "sealed.json"
+            require(digest(old) == PAPER_SEALS[i] and truth["trace"] == json.loads(old.read_text())["trace"])
+        j = json.loads(pred.read_text())
+        steps = j["step"] + 1
+        lower = np.load(clear, allow_pickle=False)
+        require(steps == truth["trace"]["steps"] == len(lower) and np.isfinite(lower).all() and (lower > 0).all())
+        require(j["receipt"]["status"] == "stopped" and j["receipt"]["speed"] == 0)
+        center = np.array(truth["center"])
+        rotation = np.array(truth["rotation"]).reshape(3, 3)
+        sheets = np.array(truth["vertices"])
+        mask = i % 4 if i < 8 else [3, 1, 3, 2][i - 8]
+        expected = [[word, [k]] for k, word in enumerate(labels) if mask & (1 << k)]
+        req = j["request"]
+        pose = req["pose"]
+        angle = np.degrees(np.arctan2(rotation[1, 0], rotation[0, 0]))
+        err = [
+            1000 * np.linalg.norm(center[:2] - [pose["x"], pose["y"]]),
+            abs(1000 * (pose["height"] - center[2]) - 30),
+            abs(pose["length"] * 1000 - 60),
+            abs(pose["width"] * 1000 - 60),
+            abs((pose["yaw"] - angle + 45) % 90 - 45),
+        ]
+        loc = bool((np.array(err) <= [2, 2, 2, 2, 1]).all() and req["wide"]["matched"])
+        out = dict(
+            expected=expected,
+            steps=steps,
+            clearance_mm=(1000 * lower.min(0)).tolist(),
+            errors=err,
+            located=loc,
+            reasons=req["reasons"],
+            scans=[],
+        )
+        require(len(j["scans"]) == (2 if req["lens"] else 0))
+        for shot, frame in enumerate([j["wide"]] + [s["info"] for s in j["scans"]], 1):
+            h = 1000 if shot == 3 else 800
+            file = base / "public" / f"{h}_{shot}.npz"
+            require(digest(file) == frame["sha256"] and frame["shot"] == shot and abs(frame["t"] - steps * DT) < 1e-8)
+            order.append(file.stat().st_mtime_ns)
+            with np.load(file, allow_pickle=False) as z:
+                depth = z["depth"]
+                f = float(z["focal"])
+                require(
+                    z["rgb"].shape == (h, h * 8 // 5, 3) and depth.shape == (h, h * 8 // 5) and np.isfinite(depth).all()
+                )
+            same(f, h / 2 / np.tan(np.deg2rad(22.5 if shot == 1 else 5.75)), "focal")
+            require(f == frame["focal"])
+            if shot == 1:
+                require(frame["camera"] == "feed_top" and not req["wide"]["read"]["codes"])
+                if i >= 10:
+                    yy, xx = np.mgrid[350:450, 590:690]
+                    ray = np.column_stack((xx.ravel() - 639.5, 399.5 - yy.ravel())) / f
+                    screen = abs(ray[:, 0] * 1.279 - (-0.01 if i == 10 else 0.019)) <= 0.006
+                    front = abs(depth[yy, xx].ravel() - 1.279) <= 0.002
+                    out["occlusion"] = []
+                    for _, (idx,) in expected:
+                        paper = sheets[idx] @ rotation.T + center
+                        code = paper.mean(0) + (paper - paper.mean(0)) * 21 / 32
+                        area = inside_quad(ray, code[:, :2] / (1.4 - code[:, 2:])) >= 0
+                        out["occlusion"].append(
+                            [idx, int(area.sum()), int((area & screen).sum()), int((area & screen & front).sum())]
+                        )
+                continue
+            require(frame["camera"] == req["lens"])
+            eye = np.array(
+                [0.1, dict(enumerate([0, -0.16, 0.16, -0.28, 0.28]))[int(req["lens"].removeprefix("offset_"))]]
+            )
+            scan = j["scans"][shot - 2]["result"]
+            read = scan["read"]
+            check = offset_face(depth, eye, f, pose, center, rotation, sheets, read)
+            assoc = scan["associated"]
+            ok = loc and check["full"] and sorted(check["hits"]) == expected and not read["errors"]
+            ok = (
+                ok
+                and read["status"] == ["none", "ok", "conflict"][len(expected)]
+                and assoc == ([expected[0][0]] if len(expected) == 1 else [])
+            )
+            out["scans"].append(dict(**check, associated=assoc, errors=read["errors"], passed=ok))
+        order.extend(path.stat().st_mtime_ns for path in (pred, clear, sealed))
+        result.append(out)
+    order.extend([seal.stat().st_mtime_ns, (root / "audit.json").stat().st_mtime_ns])
+    return dict(seal=digest(seal), ordered=order == sorted(order), cases=result)
+
+
+def drum_extent(axis):
+    return 0.21 * abs(axis) + 0.03 * np.sqrt(np.maximum(0, 1 - axis**2))
+
+
+def drum_review():
+    root = OUT / "nero_round/r01/trial"
+    sha = digest(root / "report.json")
+    require(sha == "c9cb3cb68349721021c9b1946181b1798c04fb92c6682ec68843f59320aec97a")
+    report = json.loads((root / "report.json").read_text())
+    for file in ("initial.xml", "scene.xml", "model.npz", "trace.npz", "frame.npz", "receipts.json"):
+        require(digest(root / file) == report["sha256"][file])
+    with np.load(root / "trace.npz", allow_pickle=False) as z:
+        d = dict(z)
+    with np.load(root / "model.npz", allow_pickle=False) as m:
+        ids = [
+            m["name_body"].tolist().index(name)
+            for name in (
+                "feed_000",
+                "left_link7",
+                "left_gripper_link1",
+                "left_gripper_link2",
+                "right_link7",
+                "right_gripper_link1",
+                "right_gripper_link2",
+            )
+        ]
+        bounds = m["jnt_range"][1:]
+        inertia = m["body_inertia"][ids[0]]
+    n = 18376
+    same(d["t"], np.arange(n) * DT, "clock")
+    same(d["final_t"], n * DT, "end")
+    q = np.vstack((d["qpos"], d["final_qpos"]))
+    v = np.vstack((d["qvel"], d["final_qvel"]))
+    x = d["xpos"][:, ids]
+    d["xpos"] = x
+    r = rotations(d["xquat"][:, ids].reshape(-1, 4)).reshape(n, 7, 3, 3)
+    rot = rotations(q[:, 3:7])
+    same(rot[:-1], r[:, 0], "pose")
+    center = q[:, :3]
+    same(center[:-1], x[:, 0], "drum")
+    axis = rot[:, :, 2]
+    tilt = np.degrees(np.arcsin(abs(axis[:, 2])))
+    extent = drum_extent(axis)
+    change = rot[:-1].transpose(0, 2, 1) @ rot[1:]
+    roll = np.arctan2(change[:, 1, 0] - change[:, 0, 1], change[:, 0, 0] + change[:, 1, 1])
+    _, t, other, f, tau, push, lift, _, bad = grasp(d, r, [2, 3], False)
+    require(set(other) == {0, 1, 50, 52})
+    weight = np.bincount(t[other == 1], weights=f[other == 1, 2], minlength=n)
+    touches = np.bincount(t[other >= 50], minlength=n)
+    momentum = 0.3 * (np.diff(v[:, :3], axis=0) + [0, 0, 9.81 * DT])
+    np.add.at(momentum, t, -DT * f)
+    angular = np.diff(np.einsum("nij,nj->ni", rot, v[:, 3:6] * inertia), axis=0)
+    np.add.at(angular, t, -DT * (tau + np.cross(d["contact_pos"] - center[t], f)))
+    wrist = np.einsum("tji,tj->ti", r[:, 4], center[:-1] - x[:, 4])
+    land = int(np.flatnonzero(weight > 0)[0])
+    edge = [0.6, 0.27] - abs(center[14126:, :2] - [0.71, 0]) - extent[14126:, :2]
+    deck = np.bincount(t[other == 0], weights=f[other == 0, 2], minlength=n)
+    total = deck + weight + lift.sum(1)
+    result = dict(
+        report=sha,
+        invalid=bad,
+        first_C=land,
+        C_at_gap_N=weight[13060],
+        no_support=(runs(total[land:] <= 0) + land).tolist(),
+        missing_C=int((weight[land:] <= 0).sum()),
+        continuous_C=int(np.flatnonzero(weight <= 0)[-1] + 1),
+        back_geoms=np.unique(other[(t >= 14126) & (other >= 50)]).tolist(),
+        settle_driven=int((push[14126:14376, 2:].sum(1) > 0).sum()),
+        force_N=push[6701:11701, 2:].min(0).tolist(),
+        feed_hold=int((deck[6701:11701] > 0).sum()),
+        touch=(runs(touches[land:] > 0) + land).tolist(),
+        settle_only=int(((weight > 0) & (touches == 0))[14126:14376].sum()),
+        settle_peak_N=push[14126:14376, 2:].max(),
+        residual_Ns=abs(momentum).max(),
+        residual_Nms=abs(angular).max(),
+        edge_mm=1000 * edge.min(),
+        end_mm=(1000 * center[-1]).tolist(),
+        end_roll_s=v[-1, 5],
+        warnings=int(d["warnings"].max()),
+        overrun=np.maximum(0, np.maximum(bounds[:, 0] - q[:, 7:], q[:, 7:] - bounds[:, 1]).max(0)).tolist(),
+        penetration_mm=-1000 * d["contact_dist"].min(),
+    )
+    for label, a, b in (
+        ("feed", 0, 2826),
+        ("whole", 6076, 13376),
+        ("hold", 6701, 11701),
+        ("settle", 14126, 14376),
+        ("convey", 16876, 18126),
+        ("stop", 18126, n),
+    ):
+        sl = slice(a, b)
+        item = dict(
+            delta_mm=(1000 * (center[b] - center[a])).tolist(),
+            belt_mm=1000 * DT * d["feed" if a == 0 else "speed"][sl].sum(),
+            pose_roll=roll[sl].sum(),
+            pre_roll=DT * v[sl, 5].sum(),
+            tilt=tilt[sl].max(),
+            over5=(runs(tilt[sl] > 5) + a).tolist(),
+            C=int((weight[sl] > 0).sum()),
+        )
+        if label in ("whole", "hold"):
+            slip = 1000 * np.linalg.norm(wrist[sl] - wrist[a], axis=1)
+            item.update(
+                slip_mm=slip.max(),
+                over1=(runs(slip > 1) + a).tolist(),
+                gap_mm=1000 * (center[sl, 2] - extent[sl, 2]).min(),
+                missed=(runs((push[sl, 2:] <= 0).any(1)) + a).tolist(),
+                mean_N=lift[b - 250 : b, 2:].sum(1).mean(),
+            )
+        result[label] = item
+    return result
+
+
 if __name__ == "__main__":
     print(json.dumps(dict(p01=pick(), live02=live()), indent=2, allow_nan=False))
