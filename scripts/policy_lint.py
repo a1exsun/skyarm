@@ -95,6 +95,8 @@ INLET_SCORE = "sim/feed_transfer_score.py"
 INLET_RUN = "sim/feed_transfer_trial.py"
 INLET_TEST = "sim/test_feed_transfer.py"
 INLET = "sim/feed_transfer.py"
+BAG_NATIVE = "sim/nero_soft_grip_native.py"
+BAG_NATIVE_TEST = "sim/test_nero_soft_grip_native.py"
 BAG_PROBE = "sim/nero_soft_grip_probe.py"
 BAG_PROBE_TEST = "sim/test_nero_soft_grip_probe.py"
 SOFT_RUN_TEST = "sim/test_nero_soft_grip_trial.py"
@@ -240,6 +242,8 @@ ROLES = [
     (INLET_RUN, "plant"),
     (INLET_TEST, "policy"),
     (INLET, "policy"),
+    (BAG_NATIVE, "audit"),
+    (BAG_NATIVE_TEST, "audit"),
     (BAG_PROBE, "audit"),
     (BAG_PROBE_TEST, "audit"),
     (SOFT_RUN_TEST, "audit"),
@@ -481,6 +485,8 @@ ARM_LIBS = {
     F01_CAPTURE: {"hashlib", "json", "pathlib", "time", "numpy", "mujoco", "sim", "perception"},
     H03_CAPTURE: {"hashlib", "json", "pathlib", "numpy", "mujoco", "sim", "perception"},
     INLET_RUN: {"json", "pathlib", "sys", "shutil", "xml", "numpy", "mujoco", "sim"},
+    BAG_NATIVE: {"io", "json", "numpy", "mujoco", "sim"},
+    BAG_NATIVE_TEST: {"unittest", "numpy", "sim"},
     SOFT_RUN: {"hashlib", "json", "pathlib", "shutil", "time", "zipfile", "xml", "numpy", "mujoco", "sim"},
     TRANSFER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay"},
     HANDOVER_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
@@ -685,6 +691,8 @@ OFFLINE_IMPORTS = {
     INLET_RUN: {CELL_FEED, INLET, ARRIVAL, ARM, TRANSFER},
     INLET_TEST: {INLET},
     INLET: set(),
+    BAG_NATIVE: {ARM, SOFT_RUN, PB_LIVE},
+    BAG_NATIVE_TEST: {BAG_NATIVE},
     BAG_PROBE: {SOFT, SOFT_SCORE, PRESS, OUTFEED, PB_LIVE},
     BAG_PROBE_TEST: {BAG_PROBE},
     SOFT_RUN_TEST: {SOFT_RUN, SOFT_SCORE},
@@ -1286,6 +1294,14 @@ class Visitor(ast.NodeVisitor):
             return
         if self.path in CELL_LIBS and top not in CELL_LIBS[self.path]:
             self.hit(node, "D2", "unexpected isolated experiment dependency")
+            return
+        if (
+            self.path == BAG_NATIVE
+            and top == "sim"
+            and ast.unparse(node)
+            not in {"from sim import nero, nero_soft_grip_trial", "from sim.pb_live import face_distance"}
+        ):
+            self.hit(node, "D2", "native contact witness must reuse the original trial and point to face distance")
             return
         if (
             self.path == BAG_PROBE
@@ -2074,6 +2090,36 @@ def arm_checks(v, tree):
                         }
                     ):
                         v.hit(op, "B1", "only the public request selects a second camera")
+        if v.path in {BAG_NATIVE, BAG_NATIVE_TEST}:
+            steps = [n for n in fn.body if isinstance(n, ast.For) and ast.unparse(n.iter) == "enumerate(targets[:250])"]
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Call) and _attr(op.func) in {
+                    "command",
+                    "step",
+                    "mj_step",
+                    "mj_step1",
+                    "mj_step2",
+                    "belt",
+                    "program",
+                    "run",
+                    "capture",
+                    "trigger",
+                }:
+                    if (
+                        v.path == BAG_NATIVE_TEST
+                        or fn.name != "capture"
+                        or not (
+                            ast.unparse(op) == "nero_soft_grip_trial.program(3.0)"
+                            or len(steps) == 1
+                            and op in ast.walk(steps[0])
+                            and ast.unparse(op) in {"station.command(side, row[:7], row[7])", "station.step()"}
+                        )
+                    ):
+                        v.hit(op, "B2", "only the original first 250 press targets may drive the contact witness")
+                if isinstance(op, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+                    targets = op.targets if isinstance(op, ast.Assign) else [op.target]
+                    if any(_attr(a) in {"ctrl", "geom_surfacevel"} for t in targets for a in ast.walk(t)):
+                        v.hit(op, "B4", "no raw overrides in the contact witness")
         if v.path == SOFT_RUN:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Call) and _attr(op.func) in {"step", "command", "belt", "mj_step"}:

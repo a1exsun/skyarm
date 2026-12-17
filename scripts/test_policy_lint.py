@@ -328,6 +328,20 @@ class CellIsolation(unittest.TestCase):
         self.assertFalse(rules(pl.JOIN_RUN, "def run():\n    data.ctrl[:] = command"))
         self.assertTrue(rules(pl.JOIN_TEST, "def test_motion():\n    station.step()"))
 
+    def test_bag_native_prefix(self):
+        code = (Path(__file__).resolve().parents[1] / pl.BAG_NATIVE).read_text()
+        self.assertFalse(rules(pl.BAG_NATIVE, code))
+        for old, new in (
+            ("targets[:250]", "targets[:251]"),
+            ("program(3.0)", "program(0)"),
+            ("row[7]", "0"),
+            ("station.step()", "data.ctrl[:] = target"),
+        ):
+            with self.subTest(change=old):
+                self.assertIn(old, code)
+                self.assertTrue(rules(pl.BAG_NATIVE, code.replace(old, new, 1)))
+        self.assertTrue(rules(pl.BAG_NATIVE_TEST, "def test_run():\n    native.capture(station)"))
+
     def test_bag_probe(self):
         self.assertFalse(rules(pl.BAG_PROBE, "from sim.pb_live import face_distance"))
         for code in (
