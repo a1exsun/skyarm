@@ -1,4 +1,4 @@
-"""Synthetic page transport only. No browser, plant, launcher or pick command."""
+"""Synthetic page transport only. No browser, plant, launcher or physical execution."""
 
 import http.client
 import json
@@ -37,6 +37,7 @@ class InteractiveTests(unittest.TestCase):
 
     def open(self):
         raw = self.request("/")
+        self.assertIn(b'name="nero-mapping" content="1"', raw)
         session = re.search(rb'name="nero-session" content="([0-9a-f]{32})"', raw)[1].decode()
         self.headers = {
             "X-Nero-Session": session,
@@ -117,3 +118,117 @@ class InteractiveTests(unittest.TestCase):
         self.assertEqual(self.page.events[-1]["id"], cmd["id"])
         self.assertEqual(self.page.events[-1]["result"], "done")
         self.assertTrue(self.page.box.pending.empty())
+
+    def sample(self, seq=1):
+        return dict(
+            session=self.page.session,
+            id=f"{seq:032x}",
+            frame=1,
+            ack=self.page.ack,
+            action="select",
+            point=[640, 400],
+            click=dict(
+                seq=seq,
+                target="rgb",
+                client=[320, 200],
+                viewport=[1440, 900],
+                rect=[0, 0, 640, 400],
+                visual=[0, 0, 1440, 900, 1],
+                scroll=[0, 0],
+                dpr=2,
+                at_ms=seq * 500,
+                visible_frame=1,
+            ),
+        )
+
+    def rows(self, kind="command"):
+        return [row for row in self.page.timeline + self.page.transport if row["kind"] == kind]
+
+    def test_mapping_replay(self):
+        self.open()
+        cmd = self.sample()
+        for reason in ("interlock", "debounced"):
+            reply = json.loads(self.request("/review", command=cmd))
+            self.assertEqual(reply["reason"], reason)
+        first, second = self.rows()
+        self.assertEqual((first["attempt"], second["attempt"]), (1, 2))
+        self.assertEqual((first["mapping"], second["mapping"]), ("matched", "sequence"))
+        self.assertIsNone(first["reply"]["point"])
+        self.assertEqual(first["command"]["point"], cmd["point"])
+        self.assertEqual(first["click"], cmd["click"])
+        self.assertLessEqual(first["received_ns"], first["sampled_ns"])
+        self.assertLessEqual(first["sampled_ns"], first["ns"])
+        self.assertGreater(first["uptime_ns"], 0)
+        self.assertTrue(self.page.box.pending.empty())
+
+    def test_invalid_mapping(self):
+        self.open()
+        for seq, change in enumerate(
+            (
+                {"client": [321, 200]},
+                {"visible_frame": 2},
+                {"visual": [0, 0, 1440, 900, 2]},
+                {"private": "secret"},
+                {"dpr": float("nan")},
+            ),
+            1,
+        ):
+            cmd = self.sample(seq)
+            cmd["click"].update(change)
+            self.request("/review", command=cmd)
+        self.assertEqual([row["mapping"] for row in self.rows()], ["geometry"] * 3 + ["invalid"] * 2)
+        cmd = self.sample(6)
+        cmd["ack"] += 1
+        self.request("/review", command=cmd)
+        self.assertEqual(self.rows()[-1]["mapping"], "stale")
+        self.assertEqual(self.rows()[-1]["reply"]["reason"], "stale")
+        self.page.command({"private": "secret"})
+        self.assertEqual(self.rows()[-1]["command"], {})
+        self.assertNotIn("secret", json.dumps(self.page.timeline, allow_nan=False))
+        self.assertTrue(self.page.box.pending.empty())
+
+    def test_http_rejection(self):
+        self.open()
+        self.request("/review", 400, dict(self.sample(), extra="secret"))
+        self.headers["Origin"] = "null"
+        self.request("/review", 403, self.sample())
+        self.assertEqual([row["status"] for row in self.rows("http_rejected")], [400, 403])
+        self.assertEqual(self.rows(), [])
+        self.assertNotIn("secret", json.dumps(self.page.timeline))
+
+    def test_poll_timing(self):
+        self.open()
+        sample = dict(seq=1, visible=False, planned_ms=0, start_ms=4, previous=None)
+        self.headers["X-Nero-Poll"] = json.dumps(sample)
+        self.request("/state")
+        self.headers["X-Nero-Poll"] = "not-json"
+        self.request("/state")
+        self.assertEqual(self.rows("poll")[-2]["poll"], sample)
+        self.assertIsNone(self.rows("poll")[-1]["poll"])
+        poll = self.rows("poll")[-2]
+        self.assertLessEqual(poll["accepted_ns"], poll["started_ns"])
+        self.assertEqual(self.rows("state")[-2]["accepted_ns"], poll["accepted_ns"])
+
+    def test_async_receipt(self):
+        self.open()
+        self.request("/1/rgb")
+        self.request("/1/depth")
+        self.request("/state")
+        self.request("/review", command=self.sample())
+        confirm = self.sample(2)
+        confirm.update(action="confirm", point=None)
+        confirm["click"]["target"] = "confirm"
+        self.request("/review", command=confirm)
+        pick = self.sample(3)
+        pick["action"] = "pick_place"
+        pick["click"]["target"] = "pick"
+        self.request("/review", command=pick)
+        self.request("/review", command=pick)
+        self.assertEqual(self.rows()[2]["reply"]["result"], "queued")
+        self.assertEqual(self.rows()[3]["reply"]["reason"], "debounced")
+        self.assertTrue(self.page.finish(pick["id"], "failed", "review_rejected"))
+        (row,) = self.rows("outcome")
+        self.assertEqual(row["attempt"], 3)
+        self.assertEqual(row["receipt_seq"], self.page.events[-1]["seq"])
+        self.assertEqual(row["result"], "failed")
+        self.assertEqual(self.rows()[2]["command"]["point"], self.page.box.pending.get_nowait()[1]["point"])

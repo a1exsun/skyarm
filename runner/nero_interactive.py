@@ -31,6 +31,27 @@ from cockpit import nero_panel  # noqa: E402
 from runner import nero_station as base  # noqa: E402
 
 
+def command_fields(obj):
+    """Keep only protocol fields. Never copy arbitrary JSON into a report."""
+    if type(obj) is not dict:
+        return {}
+    fields = {}
+    for name in ("id", "session"):
+        token = obj.get(name)
+        if type(token) is str and len(token) == 32 and all(c in "0123456789abcdef" for c in token):
+            fields[name] = token
+    for name in ("frame", "ack"):
+        if type(obj.get(name)) is int:
+            fields[name] = obj[name]
+    if obj.get("action") in nero_panel.CLICK_ACTIONS.values():
+        fields["action"] = obj["action"]
+    if "point" in obj:
+        point = obj["point"]
+        if point is None or type(point) is list and len(point) == 2 and all(type(n) is int for n in point):
+            fields["point"] = None if point is None else point.copy()
+    return fields
+
+
 class Page(base.ObservedPanel):
     """Only a single served root can start this session. Never infer who is operating it."""
 
@@ -43,11 +64,27 @@ class Page(base.ObservedPanel):
         self.failure = None
         self.terminal = None
         self.timeline = []
+        self.transport = []
+        self.announced = 0
         self.served = set()
         self.deadline = None
         self.step = 0
+        self.attempt = 0
+        self.last_click_ms = -1
+        self.request_ids = set()
+        self.queued = {}
 
     def note(self, kind, **details):
+        if kind in ("connection", "poll", "write_error"):
+            if len(self.transport) < 4096:
+                self.transport.append(dict(ns=time.monotonic_ns(), kind=kind, **details))
+            else:
+                self.halt("event_limit")
+            return
+        if self.frame != self.announced and kind != "published":
+            self.note("published")
+        if kind == "published":
+            self.announced = self.frame
         if len(self.timeline) >= 4096:
             self.halt("event_limit")
             return
@@ -59,7 +96,7 @@ class Page(base.ObservedPanel):
             if self.failure is None:
                 self.failure = reason
                 if len(self.timeline) < 4096:
-                    self.note("stop", reason=reason)
+                    self.note("stop", reason=reason, last_heartbeat_ns=self.heartbeats[-1] if self.heartbeats else None)
             self.stopped = True
 
     def check(self):
@@ -76,6 +113,13 @@ class Page(base.ObservedPanel):
             # Publishing invalidates selection but must never manufacture a heartbeat.
             self.beat = beat
             self.note("published")
+
+    def _capture(self, *args, **kwargs):
+        passed = super()._capture(*args, **kwargs)
+        with self.lock:
+            if self.announced != self.frame:
+                self.note("published")
+        return passed
 
     def state(self):
         with self.lock:
@@ -107,6 +151,62 @@ class Page(base.ObservedPanel):
         return [a for a in super()._enabled() if a != "refresh"]
 
     def command(self, obj):
+        return self._receive(obj, None, False)
+
+    def mapped_command(self, obj, click):
+        return self._receive(obj, click, True)
+
+    def _receive(self, obj, click, mapped):
+        received = time.monotonic_ns()
+        uptime = time.clock_gettime_ns(time.CLOCK_UPTIME_RAW)
+        sampled = time.monotonic_ns()
+        with self.lock:
+            self.attempt += 1
+            ack = self.ack
+            fields = command_fields(obj)
+            key = fields.get("id")
+            duplicate = key in self.request_ids
+            if key and len(self.request_ids) < 4096:
+                self.request_ids.add(key)
+            if not nero_panel.valid_click(click):
+                click = None
+                mapping = "invalid" if mapped else "missing"
+            else:
+                click = json.loads(json.dumps(click, allow_nan=False))
+                if len(fields) != 6 or fields != obj or fields["session"] != self.session:
+                    mapping = "invalid"
+                elif duplicate or click["seq"] != self.attempt or click["at_ms"] <= self.last_click_ms:
+                    mapping = "sequence"
+                elif fields["frame"] != self.frame or fields["ack"] != ack:
+                    mapping = "stale"
+                elif sampled - received > 1_000_000:
+                    mapping = "clock"
+                elif not nero_panel.click_matches(fields, click):
+                    mapping = "geometry"
+                else:
+                    mapping = "matched"
+                self.last_click_ms = max(self.last_click_ms, click["at_ms"])
+            reply = dict(result="failed", reason="execution")
+            try:
+                reply = self._decide(obj)
+                if reply["result"] == "queued":
+                    self.queued[key] = self.attempt
+                return reply
+            finally:
+                self.note(
+                    "command",
+                    attempt=self.attempt,
+                    received_ns=received,
+                    uptime_ns=uptime,
+                    sampled_ns=sampled,
+                    observed_ack=ack,
+                    command=fields,
+                    click=click,
+                    mapping=mapping,
+                    reply=json.loads(json.dumps(reply)),
+                )
+
+    def _decide(self, obj):
         with self.lock:
             if self.online.is_set() and not self.connected():
                 self.halt("signal_lost")
@@ -124,11 +224,14 @@ class Page(base.ObservedPanel):
             if len(self.seen) >= 256:
                 self.halt("event_limit")
                 return dict(result="rejected", reason="interlock")
-            before = time.monotonic_ns()
-            result = super().command(obj)
-            if result.get("id"):
-                self.note("command", received_ns=before, command=dict(obj, point=result.get("point")), reply=result)
-            return result
+            return super().command(obj)
+
+    def _end(self, result, reason):
+        row = super()._end(result, reason)
+        attempt = self.queued.pop(row["id"], None)
+        if attempt is not None:
+            self.note("outcome", attempt=attempt, id=row["id"], receipt_seq=row["seq"], result=result, reason=reason)
+        return row
 
     def freeze(self, status):
         with self.lock:
@@ -147,7 +250,24 @@ def gateway(page):
     server = nero_panel.gateway(page)
 
     class SingleRoot(server.RequestHandlerClass):
+        def setup(self):
+            self.accepted = time.monotonic_ns()
+            self.started = None
+            self.poll = None
+            super().setup()
+            with page.lock:
+                page.note("connection", accepted_ns=self.accepted)
+
+        def do_POST(self):
+            self.started = time.monotonic_ns()
+            super().do_POST()
+
         def do_GET(self):
+            self.started = time.monotonic_ns()
+            if self.path == "/state" and self.allowed():
+                self.poll = nero_panel.poll_sample(self.headers.get("X-Nero-Poll"))
+                with page.lock:
+                    page.note("poll", accepted_ns=self.accepted, started_ns=self.started, poll=self.poll)
             if closed.is_set():
                 return self.respond(410)
             with page.lock:
@@ -159,7 +279,21 @@ def gateway(page):
             super().do_GET()
 
         def respond(self, status, body=None, mime="application/json"):
-            super().respond(status, body, mime)
+            if status != 200:
+                with page.lock:
+                    page.note(
+                        "http_rejected",
+                        accepted_ns=self.accepted,
+                        started_ns=self.started,
+                        method=self.command,
+                        status=status,
+                    )
+            try:
+                super().respond(status, body, mime)
+            except OSError:
+                with page.lock:
+                    page.note("write_error", accepted_ns=self.accepted, status=status)
+                raise
             if status != 200 or self.command != "GET":
                 return
             with page.lock:
@@ -167,7 +301,14 @@ def gateway(page):
                     page.root = True
                     page.note("root")
                 elif self.path == "/state":
-                    page.note("state", served_frame=body["frame"], ack=body.get("ack"))
+                    page.note(
+                        "state",
+                        served_frame=body["frame"],
+                        ack=body.get("ack"),
+                        accepted_ns=self.accepted,
+                        started_ns=self.started,
+                        served_step=body["step"],
+                    )
                     page.online.set()
                 elif mime == "application/octet-stream":
                     _, frame, channel = self.path.split("/")
@@ -228,6 +369,15 @@ class Interactive(base.Cell):
         self.panel.check()
         super().step(phase, control)
         self.panel.step = self.gate.step
+        if control is not None and self.report["first_control"] == self.gate.step - 1:
+            self.report["execution"] = dict(
+                id=control[0],
+                attempt=self.report["request_attempt"],
+                point=self.report["review"]["click"].copy(),
+                frame=self.panel.frame,
+                step=self.report["first_control"],
+                ns=self.report["first_control_ns"],
+            )
 
     def serve(self):
         raise RuntimeError("interactive station requires a page session")
@@ -250,6 +400,8 @@ class Interactive(base.Cell):
             self.report.update(
                 request=cmd, received=issued, dequeue_step=self.gate.step, dequeue_ns=time.monotonic_ns()
             )
+            with page.lock:
+                self.report["request_attempt"] = page.queued.get(cmd["id"])
             reason = "execution"
             try:
                 if cmd["action"] != "pick_place" or page.clock() - issued >= 2:
@@ -322,9 +474,17 @@ def run(cell, args, port_fd):
                     page.halt("http_timeout")
                 cell.report.update(
                     session=page.session,
+                    clock_domains=dict(
+                        ns="time.monotonic_ns",
+                        uptime_ns="CLOCK_UPTIME_RAW",
+                        at_ms="event.timeStamp",
+                        poll="performance.now",
+                    ),
+                    attempts=page.attempt,
                     terminal=page.terminal,
                     status=page.failure or page.terminal,
                     timeline=page.timeline,
+                    transport=page.transport,
                     closed_ns=time.monotonic_ns(),
                     close_reason=page.failure,
                 )
