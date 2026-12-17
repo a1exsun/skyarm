@@ -99,6 +99,24 @@ def blocked(target, center, q, size):
     return bool(low <= high)
 
 
+def cell_extent(geoms, body):
+    """Verify that all boxes tile one centered cuboid before probing its outer edges."""
+    cells = {k: v for k, v in geoms.items() if k.startswith("cell_")}
+    check(set(cells) == {f"cell_{i}_{j}" for i in range(6) for j in range(4)}, "cell grid")
+    half = cells["cell_0_0"][2]
+    for name, (owner, kind, size, offset) in cells.items():
+        _, i, j = name.split("_")
+        expected = half * [2 * int(i) - 5, 2 * int(j) - 3, 0]
+        check(
+            owner == body
+            and kind == "box"
+            and np.array_equal(half, size)
+            and np.allclose(offset, expected, atol=1e-10, rtol=0),
+            "cell layout",
+        )
+    return half * [6, 4, 1]
+
+
 class Record:
     def __init__(self, case, hashes, xml, z):
         self.case, self.hashes, self.z = case, hashes, z
@@ -148,6 +166,9 @@ class Record:
             sl = slice(start, start + 256)
             expect = z["xpos"][sl, ids] + rot(z["xquat"][sl, ids], rest)
             check(np.max(abs(nodes[sl] - expect)) < 1e-8, "skin pose")
+            triangles = nodes[sl][:, self.faces]
+            a, b, d = triangles.transpose(2, 0, 1, 3)
+            check(np.all(np.linalg.norm(np.cross(b - a, d - a), axis=-1) > 1e-12), "collapsed triangle")
         self.uv = rest_uv(nodes[0], self.faces)
         c = z["contacts"]
         check(c.ndim == 2 and c.shape[1] == 10 and len(c) > 0, "contact shape")
@@ -187,6 +208,15 @@ class Record:
             self.queue()
 
     def queue(self):
+        if any(k.startswith("cell_") for k in self.geoms):
+            self.metrics["cargo_half_m"] = cell_extent(self.geoms, self.bodies.index("cargo")).tolist()
+            self.metrics["belt_width_m"] = float(2 * self.geoms["belt"][2][1])
+            ids = list(self.geoms)
+            c = self.z["contacts"]
+            for rail in ("rail_l", "rail_r"):
+                pair = [ids.index("drum"), ids.index(rail)]
+                hits = c[np.all(np.sort(c[:, 1:3], axis=1) == sorted(pair), axis=1) & (c[:, 6] > 0)]
+                self.metrics[rail + "_first"] = hits[0].tolist() if len(hits) else None
         body, _, (radius, half), _ = self.geoms["drum"]
         q = self.z["xquat"][:, body]
         x, y, a = (rot(q, v) for v in np.eye(3))
@@ -204,6 +234,16 @@ class Record:
             peak_overhang_mm=float(max(0, self.over.max())),
             peak_frame=int(self.over.argmax()),
         )
+
+    def crossings(self, i):
+        if "cargo_half_m" in self.metrics:
+            body = self.bodies.index("cargo")
+            center, q = self.z["xpos"][i, body], self.z["xquat"][i, body]
+            half = np.array(self.metrics["cargo_half_m"])
+        else:
+            center, q = self.pose(i, "cargo")
+            half = self.geoms["cargo"][2]
+        return edge_crossings(self.z["nodes"][i], self.faces, center, q, half)
 
     def pose(self, i, name):
         body, _, _, offset = self.geoms[name]
@@ -306,5 +346,5 @@ if __name__ == "__main__":
         if args.crossings is not None:
             i = r.frame(args.crossings)["frame"]
             r.metrics["probe_frame"] = i
-            r.metrics["crossings"] = edge_crossings(r.z["nodes"][i], r.faces, *r.pose(i, "cargo"), r.geoms["cargo"][2])
+            r.metrics["crossings"] = r.crossings(i)
         print(json.dumps({"case": case, "hashes": r.hashes, "dt": r.dt, **r.metrics}, allow_nan=False))

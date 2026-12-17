@@ -44,6 +44,19 @@ def record(z):
 
 
 class TestFeed(unittest.TestCase):
+    def test_cells(self):
+        half = np.array([0.0085, 0.009, 0.02])
+        cells = {
+            f"cell_{i}_{j}": (7, "box", half, half * [2 * i - 5, 2 * j - 3, 0]) for i in range(6) for j in range(4)
+        }
+        np.testing.assert_allclose(feed.cell_extent(cells, 7), [0.051, 0.036, 0.02])
+        cells["cell_1_0"][3][0] += 1e-6
+        with self.assertRaisesRegex(ValueError, "cell layout"):
+            feed.cell_extent(cells, 7)
+        del cells["cell_1_0"]
+        with self.assertRaisesRegex(ValueError, "cell grid"):
+            feed.cell_extent(cells, 7)
+
     def test_edges(self):
         # A triangle normal to +x cuts the four axial edges, but misses a displaced box.
         tri = np.array([[0.0, -3, -3], [0, 3, -3], [0, 0, 4]])
