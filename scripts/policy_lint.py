@@ -110,6 +110,7 @@ ROLES = [
     ("evaluation/test_evaluation.py", "audit"),  # read: grading rules on fixtures, no simulation
     ("evaluation/test_integration.py", "audit"),  # read: runs cockpit run_batch, then grades it against truth
     ("cockpit/test_station.py", "audit"),  # read: runs the real bridge and checks it against truth
+    ("render/feed_scene.py", "audit"),  # recorded geometry only
     ("render/feed.py", "audit"),  # numeric reconstruction only
     ("render/test_feed.py", "audit"),  # synthetic arrays, no Blender
     ("render/test_render.py", "audit"),  # synthetic bundle tampering and interpolation tests
@@ -150,7 +151,9 @@ FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.p
 FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
 MESH = "render/feed.py"
 MESH_TEST = "render/test_feed.py"
-MESH_IMPORTS = {MESH: set(), MESH_TEST: {MESH}}
+MESH_SCENE = "render/feed_scene.py"
+MESH_IMPORTS = {MESH: set(), MESH_TEST: {MESH}, MESH_SCENE: {MESH, "render/scene.py"}}
+FILE_ENVS[MESH_SCENE] = ("blender", {"bpy", "numpy", "mathutils"})
 FILE_ENVS[MESH] = FILE_ENVS[MESH_TEST] = ("blender", {"numpy"})
 FEED = "sim/mixed_feed.py"
 FEED_TEST = "sim/test_mixed_feed.py"
@@ -402,7 +405,22 @@ class Visitor(ast.NodeVisitor):
             "reset",
             "reset_state",
         }:
-            self.hit(node, "B2", "offline mesh reconstruction must not modify recordings or start physics")
+            if not (
+                self.path == MESH_SCENE
+                and self.funcs == ["main"]
+                and ast.unparse(node) == "(out / 'index.json').open('x', encoding='utf-8')"
+            ):
+                self.hit(node, "B2", "offline mesh reconstruction must not modify recordings or start physics")
+        if (
+            self.path in MESH_IMPORTS
+            and ast.unparse(f).startswith("bpy.ops.")
+            and ast.unparse(node)
+            not in {
+                "bpy.ops.wm.read_factory_settings(use_empty=True)",
+                "bpy.ops.render.render(write_still=True)",
+            }
+        ):
+            self.hit(node, "B2", "unexpected Blender operator")
         if (
             self.path in MESH_IMPORTS
             and name == "mkdir"
@@ -720,6 +738,20 @@ def check_source(path, src):
     v.visit(tree)
     if path in {FEED, FEED_TEST}:
         feed_checks(v, tree)
+    if path == MESH_SCENE:
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Assign)
+                and any(ast.unparse(t) in {"out", "path", "scene.render.filepath"} for t in node.targets)
+                and ast.unparse(node)
+                not in {
+                    "out = feed.output(a.tag)",
+                    "path = out / (stem + '.png')",
+                    "scene.render.filepath = str(path)",
+                    "scene.render.filepath = str(path.with_suffix('.jpg'))",
+                }
+            ):
+                v.hit(node, "B2", "unexpected mesh output path")
     fk = nero_private_lines(v, tree) if path == NERO else set()
     pragmas, used, out = _pragmas(src), set(), set()
     for line, rule, msg, func in v.hits:

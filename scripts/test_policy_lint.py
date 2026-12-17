@@ -321,6 +321,24 @@ class RenderEnvironments(unittest.TestCase):
                 with self.subTest(path=path, src=src):
                     self.assertTrue(rules(path, src))
 
+    def test_recorded_scene(self):
+        path = pl.MESH_SCENE
+        self.assertFalse(rules(path, "import bpy, mathutils, numpy; from render import scene, feed"))
+        for src in (
+            "import mujoco",
+            "from render import mjref",
+            "import subprocess",
+            "out = feed.SOURCE",
+            "path = out / user_input",
+            "scene.render.filepath = str(source)",
+            "bpy.ops.wm.save_as_mainfile(filepath=path)",
+            "np.save(path, nodes)",
+            "(out / 'index.json').open('w')",
+            "m.mj_resetData(m, d)",
+        ):
+            with self.subTest(src=src):
+                self.assertTrue(rules(path, src))
+
     def test_exact_file_environments(self):
         blender = "import bpy\nimport bpy_extras\nimport mathutils\nimport numpy\n"
         for n in ("bundle.py", "scene.py", "calib.py", "test_render.py"):
