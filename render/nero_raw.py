@@ -485,10 +485,84 @@ def diagram(report):
     print("</g></svg>")
 
 
+def raster(vertices, faces, n):
+    """Orthographic triangle depth at integer sample centres; positive z is toward camera."""
+    tri = vertices[faces]
+    left = np.ceil(tri[:, :, :2].min(1)).astype(int).clip(0, n)
+    right = (np.floor(tri[:, :, :2].max(1)).astype(int) + 1).clip(0, n)
+    span = right - left
+    counts = span[:, 0] * span[:, 1]
+    idx = np.repeat(np.arange(len(tri)), counts)
+    offset = np.arange(len(idx)) - np.repeat(np.cumsum(counts) - counts, counts)
+    x = left[idx, 0] + offset % span[idx, 0]
+    y = left[idx, 1] + offset // span[idx, 0]
+    a, b, c = tri.transpose(1, 0, 2)
+    u, v = b - a, c - a
+    det = u[:, 0] * v[:, 1] - v[:, 0] * u[:, 1]
+    valid = abs(det) > 1e-12
+    det[~valid] = 1
+    dx, dy = x - a[idx, 0], y - a[idx, 1]
+    r = (dx * v[idx, 1] - dy * v[idx, 0]) / det[idx]
+    t = (dy * u[idx, 0] - dx * u[idx, 1]) / det[idx]
+    ok = valid[idx] & (r >= -1e-9) & (t >= -1e-9) & (r + t <= 1 + 1e-9)
+    depth = np.full((n, n), -np.inf)
+    np.maximum.at(depth, (y[ok], x[ok]), (a[idx, 2] + r * u[idx, 2] + t * v[idx, 2])[ok])
+    return depth
+
+
+def blockage(data, i, eye, n=128):
+    poses, _, m, meshes, visuals, _ = data
+    box = poses[i, 1]
+    _, xy = sensor(((0, 0, 0), eye, 0.16 * 1600 / n))
+    basis = np.column_stack([xy, np.array(eye) / np.linalg.norm(eye)])
+    origin = np.array([(n - 1) / 2, (n - 1) / 2, 0])
+    corners = box_vertices(m["geom_size"][4]) @ box[:3, :3].T @ basis + origin
+    faces = []
+    for a, b, c, d in ((0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)):
+        faces.extend(((a, b, c), (a, c, d)))
+    surface = raster(corners, faces, n)
+    nearest = surface.copy()
+    owner = np.zeros((n, n), int)
+    for g, key in visuals.items():
+        body = m["geom_bodyid"][g]
+        pose = poses[i, body]
+        verts, tri, _ = meshes[key]
+        offset = (pose[:3, 3] - box[:3, 3]) @ basis + origin
+        pts = verts @ (pose[:3, :3].T @ basis) + offset
+        if (pts[:, :2].min(0) >= n).any() or (pts[:, :2].max(0) < 0).any() or pts[:, 2].max() < -0.08:
+            continue
+        depth = raster(pts, tri, n)
+        mask = (depth > nearest) & np.isfinite(surface)
+        nearest[mask] = depth[mask]
+        owner[mask] = body
+    denominator = np.isfinite(surface).sum()
+    right = [
+        j
+        for j, name in enumerate(m["name_body"])
+        if name in ("right_link7", "right_gripper_link1", "right_gripper_link2")
+    ]
+    return dict(
+        step=i,
+        samples=int(denominator),
+        hidden=float(np.count_nonzero(owner) / denominator),
+        wrist_and_fingers=float(np.isin(owner, right).sum() / denominator),
+    )
+
+
+def comparison():
+    data = load_run(handover=True)
+    return {
+        label: [blockage(data, i, eye) for i in [*range(11500, 13000, 125), 12263, 12999]]
+        for label, eye in (("old", H03_DETAIL[1]), ("reverse", (0.69, 1, 0.31)), ("oblique", (1, 0.53, 0.4)))
+    }
+
+
 if __name__ == "__main__":
     import sys
 
-    if sys.argv[1:] == ["diagram"]:
+    if sys.argv[1:] == ["occlusion"]:
+        print(json.dumps(comparison(), allow_nan=False, indent=1))
+    elif sys.argv[1:] == ["diagram"]:
         diagram(handover_plan())
     elif sys.argv[1:] == ["h03"]:
         print(json.dumps(handover_plan(), allow_nan=False, indent=1))

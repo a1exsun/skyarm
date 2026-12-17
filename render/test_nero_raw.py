@@ -24,6 +24,13 @@ class TestNeroRaw(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "camera"):
             nr.sensor(((0, 0, 0), (0, 0, 1), 1))
 
+    def test_depth(self):
+        pts = np.array([[0.0, 0, 1], [4, 0, 1], [0, 4, 1], [0, 0, 2], [4, 0, 2], [0, 4, 2]])
+        z = nr.raster(pts, [[0, 1, 2], [5, 4, 3], [0, 0, 0]], 5)
+        self.assertEqual(z[1, 1], 2)
+        self.assertEqual(z[4, 4], -np.inf)
+        np.testing.assert_equal(nr.raster(pts - 9, [[0, 1, 2]], 5), np.full((5, 5), -np.inf))
+
     def test_clock(self):
         t = np.arange(12750) * 0.002
         nr.clock(t, 25.5)
