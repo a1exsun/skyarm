@@ -144,6 +144,7 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "cockpit/native/Backdrop.swift": "52e1554e7b091de1c0472c991b0e1bf80fe2fa3a1a1b87c6321018d256e562b4",
     "validation/test_soft.py": "0bf2f3220a5b2dae0f50a8a6855efae5492d52b09bddb17be2b795ce470c0a38",
     "validation/soft.py": "c756fe540f1f639f23fc4c3e42af7cae252c52feda17797e8714ac6b6caef8bf",
     "telemetry/test_handover_replay.py": "5aa5d6b1404ecf564e7dc714f870be1ca1a5b6f5ed2ecf5af4737955a9122a2e",

@@ -97,7 +97,7 @@ sh() {
 }
 
 swift() {
-  local reviewed=(cockpit/native/Audit.swift cockpit/native/Checks.swift cockpit/native/Host.swift cockpit/native/Offscreen.swift cockpit/window.swift)
+  local reviewed=(cockpit/native/Audit.swift cockpit/native/Backdrop.swift cockpit/native/Checks.swift cockpit/native/Host.swift cockpit/native/Offscreen.swift cockpit/window.swift)
   local path
   [ "$(files '*.swift' | LC_ALL=C sort)" = "$(printf '%s\n' "${reviewed[@]}")" ] ||
     { echo "unexpected Swift inventory" >&2 && return 1; }
@@ -107,6 +107,8 @@ swift() {
   xcrun swift-format lint --strict "${reviewed[@]}"
   local checker=(xcrun swiftc -j 1 -warnings-as-errors -typecheck -module-cache-path "$cache/swift")
   "${checker[@]}" cockpit/window.swift
+  "${checker[@]}" -parse-as-library cockpit/native/Backdrop.swift
+  "${checker[@]}" -parse-as-library -D BACKDROP_CHECKS cockpit/native/Backdrop.swift
   "${checker[@]}" cockpit/native/Audit.swift cockpit/native/Host.swift
   "${checker[@]}" cockpit/native/Audit.swift cockpit/native/Checks.swift
   "${checker[@]}" -D OFFSCREEN cockpit/native/Audit.swift cockpit/native/Host.swift cockpit/native/Offscreen.swift
