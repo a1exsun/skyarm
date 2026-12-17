@@ -134,6 +134,17 @@ class StockProbe(unittest.TestCase):
                 self.assertIn("B2", [r for r, _ in rules(pl.NERO, src)])
 
 
+class OfflineExperiments(unittest.TestCase):
+    def test_enclosure_is_independent(self):
+        self.assertFalse(rules(pl.ENCLOSURE_TEST, "from validation.enclosure import intrusion"))
+        for path in (pl.ENCLOSURE_TEST, pl.ENCLOSURE):
+            self.assertEqual(pl.role(path), "audit")
+            for src in ("import sim.mixed_feed", "import validation.mixed", "import render.feed", "import mujoco"):
+                self.assertTrue(rules(path, src))
+        self.assertTrue(rules("cockpit/station.py", "import validation.enclosure"))
+        self.assertTrue(rules(pl.ENCLOSURE, "np.load(path, allow_pickle=True)"))
+
+
 class ReplayIsolation(unittest.TestCase):
     def test_cannot_restore_intermediate_states(self):
         self.assertFalse(rules(pl.REPLAY, "import numpy, mujoco; d.ctrl[0] = z['stroke'][k]"))

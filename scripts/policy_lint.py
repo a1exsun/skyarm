@@ -67,7 +67,11 @@ NERO = "research/nero_probe.py"
 STOCK = {NERO, "research/openarm_probe.py", "research/omy_probe.py"}
 REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
+ENCLOSURE = "validation/enclosure.py"
+ENCLOSURE_TEST = "validation/test_enclosure.py"
 ROLES = [
+    (ENCLOSURE, "audit"),
+    (ENCLOSURE_TEST, "audit"),
     (REPLAY, "audit"),
     (REPLAY_TEST, "audit"),
     *((path, "plant") for path in STOCK),  # isolated stock models only
@@ -163,7 +167,9 @@ FEED = "sim/mixed_feed.py"
 FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
 MIXED_TEST = "validation/test_mixed.py"
+OFFLINE_IMPORTS = {ENCLOSURE: set(), ENCLOSURE_TEST: {ENCLOSURE}}
 SIM_LIMITS = {
+    **{path: {"numpy"} for path in OFFLINE_IMPORTS},
     **{path: {"mujoco", "numpy"} for path in STOCK},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
@@ -383,11 +389,7 @@ class Visitor(ast.NodeVisitor):
             self._private_key(node, node.args[0])
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
-        if (
-            self.path in {MIXED, MIXED_TEST, FEED, MESH, MESH_TEST, REPLAY, REPLAY_TEST}
-            and name == "load"
-            and ast.unparse(f) != "json.load"
-        ):
+        if self.path in (SIM_LIMITS.keys() | MESH_IMPORTS.keys()) and name == "load" and ast.unparse(f) != "json.load":
             if not any(kw.arg == "allow_pickle" and ast.unparse(kw.value) == "False" for kw in node.keywords):
                 self.hit(node, "D2", "experiment archives must explicitly disable pickle")
         if self.path in MESH_IMPORTS and name in {
@@ -565,6 +567,9 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
+        elif self.path in OFFLINE_IMPORTS or target in OFFLINE_IMPORTS:
+            if target not in OFFLINE_IMPORTS.get(self.path, set()):
+                self.hit(node, "D2", "isolated experiment cannot exchange project code")
         elif self.path == REPLAY_TEST and target == REPLAY:
             return
         elif self.path in {REPLAY, REPLAY_TEST} or target in {REPLAY, REPLAY_TEST}:
