@@ -103,18 +103,47 @@ def handle_item(c, mode, log):
     obs = c.state()
     seq = obs["item_seq"]
     c.active_seq = seq
-    uv = find_parcel(c.frame(obs["frame_id"]))
-    if uv is None:
-        log({"item_seq": seq, "step": "find", "ok": False})
-        return c.send("estop")
-    r = c.send("pick_aligned", {"cam": "top", "u": uv[0], "v": uv[1]}, obs=obs)
-    log({"item_seq": seq, "step": "pick", "receipt": r})
-    if r["status"] != "done":
-        return c.send("estop")
+    after = None
+    for attempt in range(2):
+        if attempt:
+            # The bridge has checked vertical retreat and home. A frame taken
+            # during retreat must not authorize the second approach.
+            deadline = time.monotonic() + 2.0
+            while time.monotonic() < deadline:
+                obs = c.state()
+                if (
+                    obs["item_seq"] != seq
+                    or not obs["item_open"]
+                    or obs["alarms"]
+                    or obs["estop"]
+                    or not obs["proximity"]["eye_stop"]
+                    or obs["belt"]["state"] != "stopped"
+                    or max(obs["vacuum_kpa"]) >= 1.0
+                ):
+                    return c.send("estop")
+                if not obs["busy"] and obs["frame_id"] and obs["frame_t_sim"] > after:
+                    break
+                time.sleep(0.05)
+            else:
+                return c.send("estop")
+        uv = find_parcel(c.frame(obs["frame_id"]))
+        if uv is None:
+            log({"item_seq": seq, "step": "find", "ok": False})
+            return c.send("estop")
+        r = c.send("pick_aligned", {"cam": "top", "u": uv[0], "v": uv[1]}, obs=obs)
+        log({"item_seq": seq, "step": "pick_retry" if attempt else "pick", "receipt": r})
+        if r["status"] == "done":
+            break
+        if attempt or r["status"] != "failed" or not r["reason"].startswith("no_seal_retry_ready "):
+            return c.send("estop")
+        after = r["t_sim"]
     quarantine = r["reason"].startswith("quarantine_required")
     outlet = "Q"
 
+    grip_lost = False
+
     def scan(yaw):
+        nonlocal grip_lost
         before = len(c.state()["scans"])
         receipt = c.send("scan", {"yaw_deg": yaw})
         log({"item_seq": seq, "step": "scan", "yaw": yaw, "receipt": receipt})
@@ -122,6 +151,7 @@ def handle_item(c, mode, log):
             receipt = c.send("scan", {"yaw_deg": yaw})
             log({"item_seq": seq, "step": "scan_retry", "yaw": yaw, "receipt": receipt})
         if receipt["status"] != "done":
+            grip_lost = receipt["reason"] == "left_not_holding"
             return False
         until = time.monotonic() + 15
         while time.monotonic() < until:
@@ -137,7 +167,7 @@ def handle_item(c, mode, log):
         # A second label can contradict the first on another side. Never route on a partial scan.
         complete = all(scan(yaw) for yaw in (0, 90, 180, -90))
         obs = c.state()
-        if not complete and (obs["estop"] or obs["alarms"] or min(obs["vacuum_kpa"]) < 30):
+        if grip_lost or not complete and (obs["estop"] or obs["alarms"] or min(obs["vacuum_kpa"]) < 30):
             return c.send("estop")
         if complete and all(s["status"] == "none" for s in obs["scans"]):
             for skill in ("handover", "flip"):
@@ -153,7 +183,7 @@ def handle_item(c, mode, log):
             obs = c.state()
         if complete:
             outlet = route(obs["scans"], obs["routes"]["table"])
-        if obs["estop"] or obs["alarms"]:
+        if grip_lost or obs["estop"] or obs["alarms"]:
             return c.send("estop")
     if mode.startswith("fixed:") and not quarantine:
         outlet = mode.split(":")[1]
@@ -184,12 +214,15 @@ def main(argv=None):
         while time.monotonic() - t0 < a.wait:
             obs = c.state()
             if obs["estop"] or obs["alarms"]:
+                if not obs["estop"]:
+                    c.send("estop")
                 return 1
             if obs["item_open"] and obs["frame_id"] and obs["item_seq"] > last:
                 break
             time.sleep(0.2)
         else:
             print(json.dumps({"timeout_waiting_item": done}), flush=True)
+            c.send("estop")
             return 1
         last = obs["item_seq"]
         result = handle_item(c, a.mode, lambda x: print(json.dumps(x, ensure_ascii=False), flush=True))

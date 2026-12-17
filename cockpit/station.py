@@ -39,6 +39,7 @@ for _p in (ROOT, ROOT / "sim", ROOT / "telemetry", ROOT / "cockpit"):
         sys.path.insert(0, str(_p))
 
 import mujoco  # noqa: E402
+import picking  # noqa: E402
 import protocol  # noqa: E402
 import scene  # noqa: E402
 import skills  # noqa: E402
@@ -226,6 +227,8 @@ class Station:
         self._stop_armed = True
         self._placed = False
         self._terminal = None
+        self._retry = None
+        self._cup_sample = None
         self._gauge = None  # (length, height) from the infeed gauge for the open item
         self.held: dict = {"left": None, "right": None}  # sensor-side estimates of what each arm carries
         self.alarms: list[str] = []  # per item, from sensor-only drop events and vacuum
@@ -265,9 +268,14 @@ class Station:
             self._tev.append((kind, fields))
 
     def _sink(self, step, t_sim, kind, fields):
+        if kind == "safe_stop":
+            self.estops += 1  # count actual plant stops, including skills that stop before returning
+        if kind == "vacuum" and fields.get("arm") == "left":
+            data = fields.get("data") or {}
+            if "kpa" in data:
+                self._cup_sample = tuple(data["kpa"])  # before venting, not the post-retreat receipt
         if kind == "drop" and fields.get("arm"):
-            self.alarms.append(f"drop_{fields['arm']}")
-            self._abort = True
+            self._fault_stop(f"drop_{fields['arm']}")
         if self.rec is None:
             return
         if threading.current_thread().name == "physics":
@@ -445,7 +453,6 @@ class Station:
             with self._lock:
                 while self._q:
                     self._receipt(self._q.popleft(), "dropped", "estop")
-            self.estops += 1
             self._skill_abort = self.busy
         if self._waiters:
             with self._cv:
@@ -506,6 +513,7 @@ class Station:
             with self._lock:
                 self._stop_armed = False
                 self._placed = False
+                self._retry = None
                 self.item_seq += 1
                 self.item_open, self.item_t0, self.item_token = True, sim.t, os.urandom(16).hex()
                 self._gauge = sim.lengths.pop(0) if sim.lengths else None
@@ -676,14 +684,40 @@ class Station:
 
     # ---- skills (skill thread) ---------------------------------------------------------------------------
     def _sk_pick_aligned(self, cmd, cam, u, v):
-        if not self._gauge:
-            return False, "no_gauge_length"
         return self._sk_pick(cmd, cam, u, v, 0, align=True)
 
+    def _pick_stationary(self):
+        s = self.sim.sensors()
+        return (
+            not self._terminal
+            and not self._abort
+            and not self.sim.estop
+            and not self.alarms
+            and not s.get("gauge_fault")
+            and not self._stop_armed
+            and self.item_open
+            and 0 <= s["eye_stop"] < scene.EYE_STOP_IN + 0.004
+            and all(0 <= s[k] < 2 * scene.BEAM_Y for k in ("gap_l", "gap_r"))
+            and s["belt_speed"][2] == 0
+            and self.sim.belt_cmd[2] == 0
+            and not any(self.sim.holding.values())
+            and not self.sim.moving("left")
+        )
+
     def _sk_pick(self, cmd, cam, u, v, yaw_deg, align=False):
+        if not self._pick_stationary() or not self._gauge or self._placed:
+            self._fault_stop("pick_interlock")
+            return False, "pick_interlock"
+        retry = self._retry
+        if retry is not None and (not align or self._frames.get(cmd["frame_id"], (0, 0))[1] <= retry[0]):
+            return False, "retry_requires_new_aligned_frame"
         depth = self._depth.get(cmd["frame_id"])
         if depth is None:
             return False, "frame_evicted"
+        # One reproducible range sample per pixel/frame. Assumed 0.5 mm RMS,
+        # applied on demand so idle frames do not consume simulation time.
+        rng = np.random.default_rng(cmd["frame_id"])
+        depth = depth + rng.standard_normal(depth.shape, dtype=np.float32) * 0.0005
         H, W = depth.shape
         px, py = u * (W - 1), v * (H - 1)
         r0, c0 = int(round(py)), int(round(px))
@@ -694,33 +728,63 @@ class Station:
         pc = np.array([(px + 0.5 - W / 2) / f * z, -(py + 0.5 - H / 2) / f * z, -z])
         p = pos + R @ pc
         h = float(p[2] - scene.BELT_Z)
-        if h < 0.01:
-            return False, f"surface {h * 1000:.0f} mm above belt"
-        yaw, off = np.deg2rad(yaw_deg), 0.0
-        if self._gauge and yaw_deg == 0:
-            # sensors only: stop rangefinder and infeed gauge give the parcel's x centre and length, the side gaps
-            # its width. The chosen point becomes an offset along x, so the handover clearance check is real.
-            sens = self.cell.estimate_at_stop(self._gauge[0], h)
-            off = float(p[0] - sens.centre[0])
-            est = skills.Estimate(np.array([sens.centre[0], p[1], p[2] - h / 2]), sens.size, "operator_point")
-            est.size[2] = h
-            if align:
-                length, width, _ = sens.size
-                if abs(off) > length / 2 or abs(p[1] - sens.centre[1]) > width / 2:
-                    return False, "point_outside_gauge"
-                if length < 0.12 or width < 0.10:
-                    return False, "cup_footprint_too_large"
-                est = sens
-                # Keep the cups fully supported. Reserve extra finger clearance on short boxes.
-                off = max(0.065 - length / 2, min(-0.025, length / 2 - 0.13))
-                if length < 0.20:
-                    off = 0.0
+        # Zero length gives the measured leading edge, independent of the infeed pulse.
+        front = self.cell.estimate_at_stop(0.0, h)
+        try:
+            extent = picking.top_extent(depth, self._top_pose, scene.BELT_Z, *front.centre[:2], front.size[1])
+            picking.confirm_extent(self._gauge, extent)
+        except ValueError as exc:
+            self._fault_stop(str(exc))
+            return False, str(exc)
+        length, height = extent
+        sens = self.cell.estimate_at_stop(length, height)
+        width = sens.size[1]
+        off = float(p[0] - sens.centre[0])
+        if not (abs(off) <= length / 2 and abs(p[1] - sens.centre[1]) <= width / 2 and abs(h - height) <= 0.004):
+            return False, "point_outside_gauge"
+        yaw = np.deg2rad(yaw_deg)
+        if align:
+            if length < 0.12 or width < 0.10:
+                return False, "cup_footprint_too_large"
+            est = sens
+            off = min(-0.025, length / 2 - 0.13) if length >= 0.20 else 0.0
+            if retry is not None:
+                _, first, sample = retry
+                off = picking.retry_offset(length, first, sample, P_SUPPLY)
+                if off is None:
+                    self._fault_stop("retry_clearance")
+                    return False, "retry_clearance"
+        elif yaw_deg == 0:
+            est = skills.Estimate(np.array([sens.centre[0], p[1], sens.centre[2]]), sens.size, "operator_point")
         else:
-            est = skills.Estimate(np.array([p[0], p[1], p[2] - h / 2]), np.array([0.0, 0.0, h]), "operator_point")
+            off = 0.0
+            est = skills.Estimate(
+                np.array([p[0], p[1], sens.centre[2]]), np.array([0.0, 0.0, height]), "operator_point"
+            )
+        if not self._pick_stationary():
+            self._fault_stop("pick_interlock")
+            return False, "pick_interlock"
+        self._retry = self._cup_sample = None
         ok, why = self.cell.suction_pick(est, off, yaw)
         self.held["left"] = est if ok else None
         self.offset = off
-        return ok, why + (f" offset_x={off * 1000:.0f} mm" if ok else "")
+        if ok:
+            return True, why + f" offset_x={off * 1000:.0f} mm"
+        if align and retry is None and why.startswith("no_seal kPa=") and self._pick_stationary():
+            sample = self._cup_sample
+            tcp, _ = self.cell.tcp("left")
+            retracted = tcp[2] >= scene.BELT_Z + height + 0.070
+            if (
+                retracted
+                and max(self.sim.p) < 1.0
+                and picking.retry_offset(length, off, sample, P_SUPPLY) is not None
+                and self._sk_home(cmd, "left")[0]
+                and self._pick_stationary()
+            ):
+                self._retry = (self.sim.t, off, sample)
+                return False, f"no_seal_retry_ready pre_vent_kPa={sample}"
+        self._fault_stop("pick_interlock")
+        return False, why
 
     def _sk_release(self, cmd):
         self.cell.suction_release()
@@ -850,7 +914,8 @@ class Station:
     def _sk_home(self, cmd, arm):
         p, R = self.cell.tcp_cmd(arm)
         if p[2] < 1.05:
-            self.cell.move_l(arm, [p[0], p[1], 1.05], R)
+            if not self.cell.move_l(arm, [p[0], p[1], 1.05], R):
+                return False, "vertical_retreat_failed"
         ph, Rh = self.cell.ik[arm].fk(np.array(scene.HOME[arm]))
         ok = self.cell.move_j(arm, ph, Rh)  # swept-clearance checked, unlike a raw joint trajectory
         return ok, "home" if ok else "rejected_or_interrupted"
@@ -1120,7 +1185,7 @@ def run_batch(
             on_ready(url)
         while True:
             time.sleep(0.1)
-            if st.sim.estop and source == "script" and not st._terminal:
+            if st.sim.estop and not st.busy and source == "script" and not st._terminal:
                 st._terminal = "script_estop"
             if st._terminal and st.sim.estop:
                 reason = st._terminal

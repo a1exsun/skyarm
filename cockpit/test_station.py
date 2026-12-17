@@ -29,6 +29,7 @@ from PIL import Image
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import baseline  # noqa: E402
+import picking  # noqa: E402
 
 import station  # noqa: E402
 
@@ -131,6 +132,131 @@ def outlet_of(st, name):
 class Interlocks(unittest.TestCase):
     """No simulator construction, only command responses and public sensor transitions."""
 
+    def test_stop_connected_depth_cross_check(self):
+        # Numerical range samples only. Camera reads 1.05 m at the belt.
+        camera = (np.array([-0.10, 0.0, 1.80]), np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]]), 45)
+        focal = 240 / np.tan(np.deg2rad(22.5))
+        z = 1.05 - 0.14
+        profile = np.full((480, 640), 1.05)
+        front = round(240 - 0.20 * focal / z)
+        back = round(240 + 0.06 * focal / z)
+        profile[front:back] = z
+        profile[back + 8 :] = z  # same height farther upstream, separated by a visible gap
+        profile[front:back:3] += 0.0008
+        extent = picking.top_extent(profile, camera, 0.75, 0.10, 0.0, 0.16)
+        np.testing.assert_allclose(extent, (0.26, 0.14), atol=0.002)
+        picking.confirm_extent((0.26, 0.14), extent)
+        for invalid in (None, (0.49, 0.14), (0.056, 0.0), (0.26, 0.15), (0.31, 0.14)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                picking.confirm_extent(invalid, extent)
+        profile[back:] = z
+        with self.assertRaisesRegex(ValueError, "top_no_edge"):
+            picking.top_extent(profile, camera, 0.75, 0.10, 0.0, 0.16)
+        profile[back : back + 5] = np.nan
+        with self.assertRaisesRegex(ValueError, "top_ambiguous"):
+            picking.top_extent(profile, camera, 0.75, 0.10, 0.0, 0.16)
+
+    def test_pick_checks_depth_before_descent_and_bounds_retry(self):
+        lead = scene.STOP_X
+        st = Mock(_placed=False, _retry=None, held={}, _frames={1: (1, 1.0), 2: (1, 3.0)})
+        st._pick_stationary.return_value = True
+        st._top_pose = (
+            np.array([lead - 0.2, 0, scene.BELT_Z + 1.05]),
+            np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]]),
+            45,
+        )
+        depth = np.full((480, 640), 1.05)
+        depth[113:278] = 0.91
+        st._depth = {1: depth, 2: depth}
+        st.cell.estimate_at_stop.side_effect = lambda length, h: SimpleNamespace(
+            centre=np.array([lead - length / 2, 0, scene.BELT_Z + h / 2]), size=(length, 0.16, h)
+        )
+        st.sim.t = 2.0
+        st.sim.p = [0] * 4
+        st.cell.tcp.return_value = ([0, 0, scene.BELT_Z + 0.22], None)
+        st._sk_home.return_value = (True, "home")
+
+        def miss(*args):
+            st._cup_sample = (52, 52, 7, 7)
+            return False, "no_seal kPa=[52,52,7,7]"
+
+        st.cell.suction_pick.side_effect = miss
+
+        def pick(frame, aligned=True):
+            return station.Station._sk_pick(st, {"frame_id": frame}, "top", 0.5, 0.4, 0, align=aligned)
+
+        for gauge in ((0.49, 0.14), (0.30, 0.14), (0.26, 0.18)):
+            st._gauge = gauge
+            self.assertFalse(pick(1)[0])
+            self.assertFalse(pick(1, False)[0])
+            st.cell.suction_pick.assert_not_called()
+        st._fault_stop.reset_mock()
+        st._gauge = (0.26, 0.14)
+        self.assertTrue(pick(1)[1].startswith("no_seal_retry_ready"))
+        st._sk_home.assert_called_once()
+        self.assertEqual(pick(1)[1], "retry_requires_new_aligned_frame")
+        st.cell.suction_pick.assert_called_once()
+        st._fault_stop.assert_not_called()
+        self.assertTrue(pick(2)[1].startswith("no_seal kPa="))
+        st._fault_stop.assert_called_once_with("pick_interlock")
+        self.assertIsNone(st._retry)
+        a, b = st.cell.suction_pick.call_args_list
+        self.assertAlmostEqual(abs(a.args[1] - b.args[1]), 0.008)
+
+    def test_only_partial_seal_with_clearance_can_retry(self):
+        partial = (52, 52, 52, 7)
+        offset = picking.retry_offset(0.21, -0.025, partial, 55)
+        self.assertAlmostEqual(abs(offset + 0.025), 0.008)
+        self.assertIsNone(picking.retry_offset(0.13, 0, partial, 55))
+        for p in (None, (), (0, 0, 0, 0), (3, 3, 3, 3), (53, 52, 52, 39), (54, 54, 54, 54)):
+            self.assertIsNone(picking.retry_offset(0.21, -0.025, p, 55))
+
+    def test_one_retry_requires_fresh_clear_observation(self):
+        first = {"item_seq": 8, "frame_id": 17}
+        fresh = dict(
+            first,
+            item_open=True,
+            frame_id=19,
+            frame_t_sim=6.0,
+            alarms=[],
+            estop=False,
+            proximity={"eye_stop": True},
+            belt={"state": "stopped"},
+            vacuum_kpa=[0] * 4,
+            busy=False,
+        )
+        fail = {"status": "failed", "reason": "no_seal_retry_ready pre_vent_kPa=(52,52,52,7)", "t_sim": 5.5}
+        for change in (
+            {},
+            {"alarms": ["drop_left"]},
+            {"estop": True},
+            {"item_seq": 9},
+            {"proximity": {"eye_stop": False}},
+            {"belt": {"state": "run"}},
+            {"vacuum_kpa": [40] * 4},
+        ):
+            with self.subTest(change=change), patch.object(baseline, "find_parcel", return_value=(0.5, 0.4)):
+                client = Mock()
+                client.state.side_effect = [first, dict(fresh, frame_t_sim=5.4), fresh | change]
+                client.send.side_effect = [fail, fail, {"skill": "estop"}]
+                baseline.handle_item(client, "route", Mock())
+                expected = ["pick_aligned"] * (1 if change else 2) + ["estop"]
+                self.assertEqual([c.args[0] for c in client.send.call_args_list], expected)
+                self.assertEqual([c.args[0] for c in client.frame.call_args_list], [17] if change else [17, 19])
+
+    def test_count_plant_stop_not_request(self):
+        st = SimpleNamespace(estops=0, rec=None)
+        station.Station._sink(st, 1, 0.002, "safe_stop", {"data": {"cut_air": False}})
+        self.assertEqual(st.estops, 1)
+
+    def test_drop_latches_stop(self):
+        st = SimpleNamespace(_terminal=None, alarms=[], ops=Mock(), sim=Mock(), rec=None)
+        st._fault_stop = station.Station._fault_stop.__get__(st)
+        station.Station._sink(st, 1, 0.002, "drop", {"arm": "left"})
+        self.assertTrue(st._abort)
+        self.assertEqual(st._terminal, "drop_left")
+        self.assertEqual(station.Station._sk_item_done(st, {}), (False, "item_interlocked"))
+
     def test_completion_requires_clearance_and_placement_independently(self):
         for cleared, placed, held, expected in (
             (False, False, False, "placement_required"),
@@ -173,6 +299,25 @@ class Interlocks(unittest.TestCase):
                 client.send.side_effect = [{"status": "failed", "reason": reason}, {"skill": "estop"}]
                 self.assertEqual(baseline.handle_item(client, "route", Mock())["skill"], "estop")
                 self.assertEqual([c.args[0] for c in client.send.call_args_list], ["pick_aligned", "estop"])
+
+    def test_loss_receipt_overrides_stale_pressure(self):
+        client = Mock()
+        client.state.return_value = {
+            "item_seq": 3,
+            "frame_id": 9,
+            "scans": [],
+            "estop": False,
+            "alarms": [],
+            "vacuum_kpa": [55] * 4,
+        }
+        client.send.side_effect = [
+            {"status": "done", "reason": "held"},
+            {"status": "failed", "reason": "left_not_holding"},
+            {"skill": "estop"},
+        ]
+        with patch.object(baseline, "find_parcel", return_value=(0.5, 0.4)):
+            baseline.handle_item(client, "route", Mock())
+        self.assertEqual([c.args[0] for c in client.send.call_args_list], ["pick_aligned", "scan", "estop"])
 
     def test_verified_recovery_goes_directly_to_quarantine(self):
         for mode in ("route", "fixed:A"):
