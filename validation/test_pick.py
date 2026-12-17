@@ -9,6 +9,7 @@ from validation.pick import (
     delivered,
     inactive,
     layer_points,
+    owned_touch,
     paired_pose,
     paper_index,
     public,
@@ -23,6 +24,12 @@ from validation.pick import (
 
 
 class Pick(unittest.TestCase):
+    def test_isolated_stands(self):
+        center = np.array([[[0, 0, 0], [0, 0, 0.38]]])
+        args = (np.zeros((1, 3)), np.array([[0, 0, 1]]), center, np.full_like(center, 0.02), np.array([1]))
+        self.assertEqual(owned_touch(*args, np.array([[1, 1]])).tolist(), [[[True, True]]])
+        self.assertEqual(owned_touch(*args, np.array([[1, 2]])).tolist(), [[[True, False]]])
+
     def test_touch_extension(self):
         pos = np.zeros((1, 3))
         axis = np.array([[0, 0, 1]])

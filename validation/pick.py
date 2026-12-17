@@ -2169,3 +2169,94 @@ def paired_outlet():
 
 if __name__ == "__main__":
     print(json.dumps(dict(p01=pick(), live02=live()), indent=2, allow_nan=False))
+
+
+def owned_touch(pos, axis, center, half, body, owner):
+    return touches(pos, axis, center, half) & (body[:, None, None] == owner)
+
+
+def sealed(root, sha):
+    require(digest(root / "report.json") == sha)
+    report = json.loads((root / "report.json").read_text())
+
+    def packet(file):
+        path = root / file
+        require(not path.is_symlink() and digest(path) == report["sha256"][file])
+        with np.load(path, allow_pickle=False) as z:
+            return dict(z)
+
+    return report, packet
+
+
+def strip_matrix():
+    sha = "c1967b6a0daf47e56311783b41a4bd2fd42386a76b63f8df7c53e46db4c2ad3c"
+    report, packet = sealed(OUT / "feed_strip/k03", sha)
+    cases = ["", "A", "B", "C", "D", "Q", "AB", "BC", "CD", "DQ", "C", "C"]
+    out = {}
+    for i, lanes in enumerate(cases):
+        dist = ([0.05] * 10 + [0.5, 1.1])[i]
+        base = []
+        for layout in range(2):
+            key = f"{layout}_{i:02d}.npz"
+            require(report["cases"][12 * layout + i] == [key, [lanes, dist], 500])
+            d = packet(key)
+            same(d["t"], np.arange(500) * DT, "clock")
+            same(d["final_t"], 1, "end")
+            require(
+                not d["warnings"].any() and d["niter"].max() < d["iterations"] and not np.diff(d["ctrl"], axis=0).any()
+            )
+            site = d["sensor_objid"][30:].reshape(5, 5)
+            owner = d["site_bodyid"][site]
+            center = d["site_pos"][site]
+            half = d["site_size"][site]
+            ids = [d["geom_name"].tolist().index("fixed_" + lane) for lane in "ABCDQ"]
+            bodies = d["geom_bodyid"][ids]
+            require((owner[:, 2:] == bodies[:, None]).all() and (len(set(bodies)) == 5 if layout else not bodies.any()))
+            raw = d["sensordata"][:, 30:].reshape(500, 5, 5)
+            require(np.isfinite(raw).all() and raw.min() >= 0)
+            predicted = np.zeros_like(raw)
+            support = np.zeros((500, len(lanes)))
+            mask = np.zeros((5, 5), bool)
+            g = d["contact_geom"]
+            count = 0
+            for j, lane in enumerate(lanes):
+                idx = "ABCDQ".index(lane)
+                mask[idx, 2:] = dist < np.array([0.1, 0.86, 2])
+                probe = d["geom_name"].tolist().index(f"probe_{j}")
+                same(d["xpos"][0, d["geom_bodyid"][probe]], [6.916 + dist, 0, (idx - 2) * 0.38 + 0.0302], "probe")
+                rows = (g == probe).any(1)
+                count += int(rows.sum())
+                require((g[rows] == ids[idx]).any(1).all())
+                t = d["contact_step"][rows]
+                frame = d["contact_frame"][rows].reshape(-1, 3, 3) * np.where(g[rows, 1] == probe, 1, -1)[:, None, None]
+                f = d["contact_force"][rows, :3]
+                np.add.at(support[:, j], t, (frame[:, :, 2] * f).sum(1))
+                hit = owned_touch(
+                    d["contact_pos"][rows], frame[:, 0], center, half, np.full(len(t), bodies[idx]), owner
+                )
+                np.add.at(predicted, t, hit * f[:, 0, None, None])
+                require((support[np.flatnonzero(support[:, j] > 0)[0] :, j] > 0).all())
+            require(count == len(g))
+            same(predicted, raw, "touch")
+            ref = [d[k] for k in ("qpos", "qvel", "ctrl", "final_qpos", "final_qvel")] + [
+                center,
+                half,
+                d["geom_pos"][ids],
+                d["geom_size"][ids],
+                support,
+            ]
+            if layout:
+                for a, b in zip(base, ref, strict=True):
+                    same(a, b, "pair")
+            else:
+                base = ref
+            bad = (raw * (~mask) > 0.01) | ((np.arange(500) >= 250)[:, None, None] & mask & (abs(raw - 1.7658) > 0.05))
+            out[key] = dict(
+                first=int(np.where(bad)[0][0]) if bad.any() else None,
+                stray_N=raw[:, ~mask].max(),
+                error_N=abs(raw[250:, mask] - 1.7658).max(initial=0),
+                last_N=raw[-1, :, 4].tolist(),
+                depth_mm=-1000 * d["contact_dist"].min(initial=0),
+                actual_error_N=abs(support[250:] - 1.7658).max(initial=0),
+            )
+    return dict(report=sha, cases=out)
