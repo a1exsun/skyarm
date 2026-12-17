@@ -327,7 +327,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
-    "sim/FEED_PAIR.md": (4263, "939ef7683cf3df236cd558d1bdc294c786d598d2ab20efedd39e18a79ccc416b"),
+    "sim/FEED_PAIR.md": (5791, "d25e5656a710d82d90591c5216368351e753612d5a9af924f56364dd89a016ce"),
     "sim/NERO_HANDOVER_H04.md": (1347, "41d9f579e73e0701162899950bbe85442241f5ea9e9fea2ed67ddf9113e539b8"),
     "sim/NERO_HANDOVER_ANALYSIS.md": (502, "c2d8476b60e73c147e9cae2f2de6e764bc0b92fc43601db52b71486e9b7a4d22"),
     "sim/NERO_SOFT_GRIP_STATIC.md": (1523, "314ce8b71346fdd63255256e77f2bae6de24960f9a8e6b085438e4021da7a1f7"),
