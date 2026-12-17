@@ -17,6 +17,8 @@ class Background(fixtures.Child):
 
 class Marker:
     def __truediv__(self, name):
+        if name == fg.base.HOST_V3:
+            return name
         if name != "online":
             raise AssertionError(name)
         return self
@@ -40,6 +42,9 @@ class Memory(fg.Foreground):
         self.confirm = False
         self.allow = True
         self.visible = True
+        self.chunks = [b"prepared\nactivating\nready\n"]
+        self.reg = fg.base.registration(10)
+        self.response = b"yielded\n"
 
     def now(self):
         return self.t
@@ -54,8 +59,18 @@ class Memory(fg.Foreground):
     def start_background(self):
         self.background = Background()
 
-    def ready(self):
-        return self.visible
+    def background_bytes(self):
+        if not self.visible:
+            return None
+        if self.chunks:
+            return self.chunks.pop(0)
+        if self.background.lines and self.response is not None:
+            line, self.response = self.response, None
+            return line
+        return None
+
+    def host_prepared(self):
+        return True
 
     def incoming(self):
         return self.inputs.pop(0) if self.inputs else None
@@ -82,12 +97,145 @@ class Memory(fg.Foreground):
     def start_host(self, port):
         self.host = fixtures.Child()
         self.host.pid = 110
+        self.host.args = [fg.base.HOST_V3]
+        self.notify_host(self.host)
 
     def closed(self):
         return False
 
 
 class ForegroundTests(unittest.TestCase):
+    def test_fragmented_ready_and_distinct_deadlines(self):
+        for data, reason, elapsed in (
+            ([], "prepared", 15),
+            ([b"prepared\n"], "activating", 180),
+            ([b"prepared\nactivating\n"], "background", 15),
+        ):
+            driver = Memory()
+            driver.chunks = data
+            with self.assertRaisesRegex(TimeoutError, reason):
+                driver.prepare()
+            self.assertAlmostEqual(driver.t, elapsed, delta=0.06)
+            self.assertFalse(driver.enabled)
+            self.assertFalse(any(driver.enable_token in line for line in driver.outputs))
+        driver = Memory()
+        driver.chunks = [b"pre", b"pared\nactiva", b"ting\nready\n"]
+        driver.prepare()
+        self.assertTrue(driver.enabled)
+        self.assertEqual([e["phase"] for e in driver.events], ["background", "enable"])
+
+    def test_inactive_before_consent_is_final(self):
+        driver = Memory()
+        driver.chunks.extend([None, b"inactive\n"])
+        with self.assertRaisesRegex(InterruptedError, "background_inactive"):
+            driver.prepare()
+        self.assertFalse(driver.enabled)
+        self.assertIsNone(driver.station)
+        self.assertIn("background_inactive_ns", driver.diagnostics)
+        driver.confirm = True
+        driver.inputs.clear()
+        self.assertEqual(driver.hold(False), "confirmed")
+        self.assertEqual(driver.background.lines, [b"stopped\n"])
+
+    def test_non_ready_messages_never_issue_token(self):
+        for data in (b"ready\n", b"prepared\nready\n", b"prepared\nactivating\nready\nready\n", b"", b"X" * 129):
+            driver = Memory()
+            driver.chunks = [data]
+            with self.assertRaises(ValueError):
+                driver.prepare()
+            self.assertFalse(driver.enabled)
+            self.assertFalse(any(driver.enable_token in line for line in driver.outputs))
+
+    def test_takeover_between_handoff_and_registration(self):
+        driver = Memory()
+        driver.prepare()
+        driver.inputs = [None, None, b"takeover\n"]
+        self.assertEqual(driver.supervise(), "takeover")
+        self.assertEqual(driver.background.lines, [b"yield 110\n"])
+        self.assertEqual(driver.host.lines, [b"takeover\n"])
+
+    def test_handoff_checks_child_and_is_single_use(self):
+        driver = Memory()
+        driver.prepare()
+        driver.start_host(18080)
+        with self.assertRaises(ValueError):
+            driver.handoff(driver.host)
+        driver.stamp("host_prepared_ns")
+        with self.assertRaises(ValueError):
+            driver.handoff(fixtures.Child())
+        driver.host.pid = 111
+        with self.assertRaises(ValueError):
+            driver.handoff(driver.host)
+        driver.host.pid = 110
+        driver.host.args = [fg.base.HOST]
+        with self.assertRaises(ValueError):
+            driver.handoff(driver.host)
+        self.assertEqual(driver.background.lines, [])
+        driver.host.args = [fg.base.HOST_V3]
+        driver.handoff(driver.host)
+        with self.assertRaises(ValueError):
+            driver.handoff(driver.host)
+        self.assertEqual(driver.background.lines, [b"yield 110\n"])
+        self.assertEqual(driver.host.lines, [])
+
+    def test_host_prepare_is_exact_and_cannot_be_skipped(self):
+        for raw in (b"", b"pre", b"prepared"):
+            self.assertFalse(fg.Foreground.prepared_line(raw))
+        self.assertTrue(fg.Foreground.prepared_line(b"prepared\n"))
+        for raw in (b"ready\n", b"prepared\r\n", b" prepared\n"):
+            with self.assertRaises(ValueError):
+                fg.Foreground.prepared_line(raw)
+        driver = Memory()
+        driver.prepare()
+        driver.host_prepared = lambda: False
+        self.assertEqual(driver.supervise(), "online")
+        self.assertEqual(driver.background.lines, [])
+        self.assertEqual(driver.host.lines, [b"takeover\n"])
+        self.assertAlmostEqual(driver.t, 30, delta=0.06)
+
+    def test_reject_legacy_bytes_even_at_right_path(self):
+        class WrongVersion:
+            def resolve(self):
+                return self
+
+            def is_file(self):
+                return True
+
+            def read_bytes(self):
+                return b"wrong version"
+
+        with self.assertRaisesRegex(ValueError, "unreviewed"):
+            fg.base.read(WrongVersion(), fg.base.HOST_V3_SHA)
+
+    def test_inactive_duplicate_or_timeout_never_registers(self):
+        for reply in (b"inactive\n", b"yielded\nyielded\n", b"lost\n", None):
+            driver = Memory()
+            driver.prepare()
+            driver.response = reply
+            self.assertNotEqual(driver.supervise(), "sealed")
+            self.assertEqual(driver.host.lines, [b"takeover\n"])
+            self.assertEqual(driver.station.lines, [b"takeover\n"])
+            self.assertEqual(driver.background.lines, [b"yield 110\n"])
+            self.assertFalse(any(line.startswith("HOST_ONLINE") for line in driver.outputs))
+
+    def test_focus_loss_after_registration(self):
+        driver = Memory()
+        driver.prepare()
+        driver.start_host(18080)
+        self.assertFalse(driver.online())
+        self.assertFalse(driver.online())
+        self.assertEqual(driver.host.lines, [fg.base.handshake(driver.reg)])
+        driver.host.code = 13
+        with self.assertRaisesRegex(ValueError, "premature_exit"):
+            driver.online()
+
+    def test_host_mode_is_not_a_path(self):
+        self.assertEqual(fg.base.host_artifact(), (fg.base.HOST, fg.base.HOST_SHA))
+        self.assertEqual(fg.base.host_artifact(True), (fg.base.HOST_V3, fg.base.HOST_V3_SHA))
+        for value in (1, "Host-v3", None, fg.base.HOST):
+            with self.assertRaises(ValueError):
+                fg.base.host_artifact(value)
+
     def test_no_ready_can_still_confirm_release(self):
         driver = Memory()
         driver.visible = False
@@ -180,7 +328,9 @@ class ForegroundTests(unittest.TestCase):
         for command in (b"enable " + b"a" * 32 + b"\n", b"stop\n", b"takeover\n", b""):
             driver = Memory()
             driver.prepare()
-            self.assertEqual(driver.outputs, ["READY 109 " + "a" * 32])
+            self.assertEqual(
+                driver.outputs, ["BACKGROUND 109 awaiting_activation", "PREPARED 109", "READY 109 " + "a" * 32]
+            )
             driver.inputs.append(command)
             with self.assertRaises(InterruptedError):
                 driver.watch()
@@ -191,7 +341,7 @@ class ForegroundTests(unittest.TestCase):
             driver = Memory()
             driver.visible = visible
             driver.allow = False
-            with self.assertRaisesRegex(TimeoutError, "enable" if visible else "background"):
+            with self.assertRaisesRegex(TimeoutError, "enable" if visible else "prepared"):
                 driver.prepare()
             self.assertIsNone(driver.station)
             self.assertEqual(driver.background.lines, [])
@@ -199,11 +349,11 @@ class ForegroundTests(unittest.TestCase):
     def test_manual_close_stops_both(self):
         driver = Memory()
         driver.prepare()
-        driver.close_at = 0.1
+        driver.close_at = 0.2
         self.assertEqual(driver.supervise(), "background_closed")
         self.assertEqual(driver.outputs[-1], "HOST_ONLINE 110 " + "d" * 64)
         for child in (driver.station, driver.host):
-            self.assertEqual(child.lines, [b"takeover\n"])
+            self.assertEqual(child.lines[-1], b"takeover\n")
             self.assertTrue(child.reaped)
         self.assertEqual(driver.hold(False), "manual_close")
         self.assertEqual(driver.outputs[-1], "BACKGROUND_CLOSED")
@@ -218,7 +368,7 @@ class ForegroundTests(unittest.TestCase):
         self.assertIsNone(driver.background.poll())
         driver.close_at = 0.2
         self.assertEqual(driver.hold(False), "manual_close")
-        self.assertEqual(driver.background.lines, [])
+        self.assertEqual(driver.background.lines, [b"yield 110\n"])
 
     def test_confirmation_only_after_seal(self):
         for complete in (False, True):
