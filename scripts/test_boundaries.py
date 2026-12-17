@@ -194,6 +194,28 @@ class PublicPacket(unittest.TestCase):
             ],
         )
 
+    def test_unreadable_cylinder_counterexamples(self):
+        import csv
+
+        def rows(name):
+            with (checks.ROOT / "perception" / name).open(newline="") as stream:
+                return list(csv.DictReader(stream))
+
+        fits = [r for r in rows("unwrap_fits.csv") if r["reason"] == "accepted"]
+        self.assertEqual([r["packet"] for r in fits], ["02", "05", "06", "07", "21", "22", "23"])
+        samples = rows("visibility_sources.csv")
+        self.assertEqual(len(samples), 2 * len(fits))
+        for fit in fits:
+            self.assertEqual(
+                (fit["entity"], fit["status"], fit["raw_texts"], fit["complete_texts"]), ("drum", "none", "", "")
+            )
+            pair = [r for r in samples if (r["packet"], r["group"]) == (fit["packet"], fit["group"])]
+            self.assertEqual([r["view"] for r in pair], ["top", "side"])
+            for r in pair:
+                self.assertEqual(r["samples"], fit[r["view"]])
+                self.assertEqual((r["core"], r["finder"], r["other"]), ("0", "0", "0"))
+                self.assertEqual(int(r["samples"]), sum(int(r[k]) for k in ("bare", "paper_margin", "quiet")))
+
     def test_changed_manifest_is_rejected(self):
         from unittest.mock import patch
 
