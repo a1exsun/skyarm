@@ -144,6 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_feed_dock.py": "1b0718253a83e76d5d534aaa27b7e155de8b1c5747fd109866ae8e9e71a16a83",
+    "sim/feed_dock_score.py": "2fd531fddf93cb5b0d78614befd7221daed4c7ccd807edc1fb19d3b5b98b2502",
+    "sim/feed_dock_trial.py": "a648de188c250d038235685c2afadb50439bc720ea06dfe703ad4b309775c17e",
+    "sim/feed_dock.py": "baeb4947ceb84267233c1cd8fb1d6ab8b7abe859da3823e3db46c5634cf67a65",
     "sim/test_nero_printed.py": "b75450e21ab7f04a9cf5211172e18cfe5ab50759ec4897d6bdbbc6bcfc83f280",
     "sim/nero_printed_trial.py": "d6c5faeca0eb09e35d49314010594d8b75277329234f8267d672610bf64c4f15",
     "sim/nero_printed_score.py": "647efa8e08fc1ea9a8dfa1a381680bf73284d8106ec586421e047f47e870c254",
@@ -303,6 +307,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/FEED_DOCK.md": (4100, "11d3bade15c1f21e979d786cfff10b3cec4915f179885b32c671c2388c85653e"),
     "sim/NERO_PRINTED_REFERENCE.md": (916, "fcb7e4b1fafe6105ab3a79e45f747b2132bd4919ad183dae7c81fd37f9a5e20c"),
     "sim/NERO_PRINTED.md": (1900, "a0e6c8fce82c248c870e0712ab6e8ad00dc195d838810c95c8b63abda32837c1"),
     "validation/nero/J01.md": (1486, "ccac4b9fdb24bd823c6a865441997b3d1c54d51f97e89d04764c93e18bcf8f50"),

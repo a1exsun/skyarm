@@ -295,6 +295,18 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_seam_isolation(self):
+        for code in (
+            "data.ctrl[:] = other",
+            "model.geom_surfacevel[all_ids, 0] = speed",
+            "parcel.pos = initial",
+            "m.mj_ray(model, data, p, ray, group, True, -1, None)",
+        ):
+            self.assertTrue(rules(pl.DOCK_RUN, "def run():\n    " + code))
+        self.assertTrue(rules(pl.DOCK, "from sim import feed_dock_score"))
+        self.assertTrue(rules(pl.DOCK_RUN, "from sim import feed_dock_score"))
+        self.assertTrue(rules(pl.DOCK_SCORE, "import mujoco"))
+
     def test_paired_read_isolation(self):
         self.assertFalse(rules(pl.PRINT_RUN, "def build():\n    mesh.uservert = vertices.ravel()"))
         for path, code in (

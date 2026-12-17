@@ -149,6 +149,10 @@ PRINT_PLAN = "sim/nero_printed.py"
 PRINT_RUN = "sim/nero_printed_trial.py"
 PRINT_CASE = "sim/test_nero_printed.py"
 PRINT_SCORE = "sim/nero_printed_score.py"
+DOCK = "sim/feed_dock.py"
+DOCK_RUN = "sim/feed_dock_trial.py"
+DOCK_SCORE = "sim/feed_dock_score.py"
+DOCK_TEST = "sim/test_feed_dock.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -305,6 +309,10 @@ ROLES = [
     (PRINT_RUN, "plant"),
     (PRINT_CASE, "audit"),
     (PRINT_SCORE, "audit"),
+    (DOCK, "policy"),
+    (DOCK_RUN, "plant"),
+    (DOCK_SCORE, "audit"),
+    (DOCK_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -495,6 +503,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    DOCK_RUN: {"json", "math", "sys", "pathlib", "mujoco", "numpy", "sim"},
     PRINT_CASE: {"unittest", "numpy", "sim"},
     PRINT_RUN: {"json", "pathlib", "time", "xml", "mujoco", "numpy", "sim", "perception"},
     HANDOVER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay", "transfer_replay"},
@@ -551,6 +560,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    DOCK_TEST: {"unittest", "numpy", "sim"},
+    DOCK_SCORE: {"json", "pathlib", "hashlib", "numpy"},
+    DOCK: {"math", "numpy", "sim"},
     PRINT_SCORE: {"json", "pathlib", "numpy", "sim"},
     PRINT_PLAN: {"hashlib", "time", "perception", "sim"},
     J_GATE_TEST: {"json", "unittest", "cockpit"},
@@ -641,7 +653,7 @@ CELL_LIBS = {
     STATION_TEST: {"runner", "cockpit", "math", "threading", "unittest", "numpy"},
     CLIENT: {"PIL", "numpy", "http", "hashlib", "io", "json", "re", "secrets", "sys", "time"},
     PICK_AUDIT_TEST: {"validation", "unittest", "numpy"},
-    PICK_AUDIT: {"validation", "json", "pathlib", "numpy"},
+    PICK_AUDIT: {"validation", "json", "pathlib", "numpy", "zxingcpp"},
     LIVE_TEST: {"unittest", "cockpit", "numpy", "math", "hashlib", "secrets", "http", "threading", "json"},
     LIVE: {"cockpit", "math", "json", "hashlib", "time", "numpy"},
     PRINT_TEST: {"unittest", "numpy", "perception"},
@@ -691,6 +703,10 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    DOCK_TEST: {DOCK},
+    DOCK_SCORE: set(),
+    DOCK_RUN: {DOCK, TAIL, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
+    DOCK: {TAIL},
     PRINT_SCORE: {TRANSFER},
     PRINT_CASE: {PRINT_PLAN, PRINT_RUN},
     PRINT_RUN: {INLET, INLET_RUN, ARRIVAL, ARM, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER, PAPER, FEED_READ, PRINT_PLAN},
@@ -839,6 +855,7 @@ OFFLINE_IMPORTS = {
 }
 SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
+    PICK_AUDIT: {"numpy", "zxingcpp"},
     CLICK: set(),
     CLICK_TEST: set(),
     CELL_FEED: set(),
@@ -2174,7 +2191,19 @@ def arm_checks(v, tree):
             for call in ast.walk(fn):
                 if isinstance(call, ast.Call) and ast.unparse(call.func) in {"analyze", "measure", "np.load"}:
                     v.hit(call, "B1", "transfer commands cannot consume offline measurements")
-        if v.path in {JOIN_RUN, JOIN_TEST, PRINT_RUN, PRINT_CASE}:
+        if v.path == DOCK_RUN:
+            for op in ast.walk(fn):
+                if (
+                    isinstance(op, ast.Call)
+                    and _attr(op.func) == "mj_ray"
+                    and (
+                        fn.name != "sample" or ast.unparse(op) != "m.mj_ray(model, data, p, ray, None, True, -1, None)"
+                    )
+                ):
+                    v.hit(op, "B1", "dock distances must include all geometry")
+                if fn.name == "sample" and isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
+                    v.hit(op, "B1", "dock observer only receives distances")
+        if v.path in {JOIN_RUN, JOIN_TEST, PRINT_RUN, PRINT_CASE, DOCK_RUN}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
                     targets = op.targets
@@ -2204,6 +2233,13 @@ def arm_checks(v, tree):
                         and fn.name == "build"
                         and ast.unparse(op) == "mesh.uservert = vertices.ravel()"
                     ):
+                        continue
+                    if v.path == DOCK_RUN and (fn.name, ast.unparse(op)) in {
+                        ("build", "parcel.pos = [6.7, 0, 0.0302]"),
+                        ("run", "model.flg_surfacevel = 1"),
+                        ("run", "data.ctrl[:] = np.r_[arm, position]"),
+                        ("run", "model.geom_surfacevel[receivers, 0] = speed"),
+                    }:
                         continue
                     if v.path not in {JOIN_RUN, PRINT_RUN} or (fn.name, ast.unparse(op)) not in {
                         ("run", "data.ctrl[:] = command"),
@@ -2671,6 +2707,8 @@ def check_source(path, src):
                 J_GATE_TEST,
                 TAIL,
                 TAIL_TEST,
+                DOCK,
+                DOCK_TEST,
             } and name in {
                 "load",
                 "save",
