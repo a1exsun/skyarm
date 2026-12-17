@@ -204,6 +204,10 @@ PRIVATE_FIXTURE = "perception/private_fixture.py"
 PRIVATE_CASE = "perception/test_private_fixture.py"
 H06_RUN = "sim/nero_handover_h06_run.py"
 H06_PREFIX = "sim/test_nero_handover_h06_run.py"
+P01 = "perception/paper_read.py"
+P01_CAPTURE = "perception/paper_capture.py"
+P01_SCORE = "perception/paper_score.py"
+P01_TEST = "perception/test_paper_read.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -416,6 +420,10 @@ ROLES = [
     (PRIVATE_CASE, "audit"),
     (H06_RUN, "plant"),
     (H06_PREFIX, "audit"),
+    (P01, "policy"),
+    (P01_CAPTURE, "plant"),
+    (P01_SCORE, "audit"),
+    (P01_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -608,6 +616,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    P01_CAPTURE: {"hashlib", "json", "pathlib", "time", "numpy", "perception", "sim"},
     H06_RUN: {"numpy", "mujoco", "sim", "io", "json", "pathlib", "hashlib"},
     PRIVATE_FIXTURE: {"hashlib", "json", "math", "re", "xml", "mujoco", "numpy", "zxingcpp", "perception", "sim"},
     H06_STATIC: {"numpy", "mujoco", "sim"},
@@ -679,6 +688,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    P01_TEST: {"numpy", "unittest", "perception"},
+    P01_SCORE: {"numpy", "hashlib", "json", "pathlib"},
+    P01: {"numpy", "math", "perception"},
     H06_PREFIX: {"numpy", "unittest", "sim"},
     PRIVATE_CASE: {"numpy", "unittest", "perception"},
     H06_TEST: {"unittest", "numpy", "sim"},
@@ -859,6 +871,10 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    P01_TEST: {P01, P01_SCORE},
+    P01_SCORE: set(),
+    P01_CAPTURE: {PRIVATE_FIXTURE, FEED_READ, P01, INLET, INLET_RUN, ARRIVAL, JOIN_PLAN, JOIN_RUN},
+    P01: {FEED_READ, "perception/decoder.py"},
     H06_PREFIX: {H06_RUN},
     H06_RUN: {H06_STATIC, TRIAL},
     PRIVATE_CASE: {PRIVATE_FIXTURE},
@@ -1073,6 +1089,10 @@ OFFLINE_IMPORTS = {
     ENCLOSURE_TEST: {ENCLOSURE},
 }
 SIM_LIMITS = {
+    P01: {"numpy"},
+    P01_CAPTURE: {"numpy"},
+    P01_SCORE: {"numpy"},
+    P01_TEST: {"numpy"},
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
     PICK_AUDIT: {"numpy", "zxingcpp"},
     CLICK: set(),
@@ -2684,6 +2704,49 @@ def arm_checks(v, tree):
                     and ast.unparse(op) != "getattr(model, key)"
                 ):
                     v.hit(op, "B1", "only registered trace fields")
+        if v.path == P01_CAPTURE:
+            approved = set()
+            for op in ast.walk(fn):
+                if (
+                    fn.name == "run"
+                    and isinstance(op, ast.Assign)
+                    and ast.unparse(op)
+                    in {
+                        "command = np.r_[nero_integrated.home(nero_integrated.press.Arm()), 0.0]",
+                        "station.data.ctrl[:] = command",
+                        "reply = feed_transfer_trial.advance(station, gate)",
+                    }
+                ):
+                    approved.update(ast.walk(op))
+                if (
+                    fn.name == "run"
+                    and isinstance(op, ast.For)
+                    and ast.unparse(op.iter) == "(d.qpos, d.qvel, d.ctrl, d.qacc_warmstart, d.sensordata)"
+                    and len(op.body) == 1
+                    and ast.unparse(op.body[0]) == "states.update(a.tobytes())"
+                ):
+                    approved.update(ast.walk(op))
+                if (
+                    fn.name == "frame"
+                    and isinstance(op, ast.Assign)
+                    and ast.unparse(op) == "shot = station.trigger(name, width, height)"
+                ):
+                    approved.update(ast.walk(op))
+                if (
+                    fn.name == "run"
+                    and isinstance(op, ast.keyword)
+                    and ast.unparse(op) in {"center=body.xpos.tolist()", "rotation=body.xmat.tolist()"}
+                ):
+                    approved.update(ast.walk(op))
+            for op in ast.walk(fn):
+                if op not in approved and (
+                    isinstance(op, ast.Attribute)
+                    and op.attr
+                    in TRUTH | {"ctrl", "step", "advance", "trigger", "command", "belt", "mj_step", "geom_surfacevel"}
+                    or isinstance(op, ast.Name)
+                    and op.id == "command"
+                ):
+                    v.hit(op, "B1", "only fixed home and recorded camera observations")
         if v.path == STRIP_RUN:
             allowed = set()
             final = {
@@ -3062,6 +3125,7 @@ def check_source(path, src):
             DOCK_SCORE,
             PAIR_SCORE,
             ISOLATED_SCORE,
+            P01_SCORE,
             STRIP_SCORE,
         }:
             for item in ast.walk(tree):
@@ -3411,6 +3475,7 @@ def check_source(path, src):
                 LAYERS,
                 TOP_READ,
                 FEED_READ,
+                P01,
                 JOIN_PLAN,
                 PRINT_PLAN,
                 J_GATE,

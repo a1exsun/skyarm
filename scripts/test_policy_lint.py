@@ -295,6 +295,18 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_fixed_paper_home(self):
+        for code in (
+            "command = d.qpos",
+            "station.data.ctrl[:] = chosen",
+            "command[0] = 1",
+            "station.step()",
+            "decide(d.sensordata)",
+        ):
+            self.assertTrue(rules(pl.P01_CAPTURE, "def run():\n    " + code))
+        self.assertTrue(rules(pl.P01, "from perception import private_fixture"))
+        self.assertTrue(rules(pl.P01_SCORE, "from perception import paper_read"))
+
     def test_film_decode_only(self):
         self.assertFalse(rules(pl.FILM, "def batch_frames():\n    Image.open(io.BytesIO(raw))"))
         for expr in ("Image.open(path)", "open(path)", "Image.open(io.BytesIO(other))", "import subprocess"):
