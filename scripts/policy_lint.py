@@ -175,6 +175,8 @@ V4 = "runner/nero_v4.py"
 V4_TEST = "runner/test_nero_v4.py"
 H05 = "sim/nero_handover_h05.py"
 H05_CASE = "sim/test_nero_handover_h05.py"
+WAIT_RUN = "sim/nero_wait.py"
+WAIT_CASE = "sim/test_nero_wait.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -357,6 +359,8 @@ ROLES = [
     (V4_TEST, "audit"),
     (H05, "policy"),
     (H05_CASE, "audit"),
+    (WAIT_RUN, "plant"),
+    (WAIT_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -547,6 +551,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    WAIT_RUN: {"json", "time", "pathlib", "numpy", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     H04_CASE: {"unittest", "numpy", "sim"},
@@ -609,6 +614,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    WAIT_CASE: {"numpy", "unittest", "sim"},
     H05_CASE: {"unittest", "numpy", "sim"},
     H05: {"numpy", "sim"},
     V4_TEST: {"unittest", "runner"},
@@ -769,6 +775,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    WAIT_CASE: {WAIT_RUN},
+    WAIT_RUN: {OPERATOR, PRINT_RUN, PRINT_PLAN, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER, ARRIVAL, INLET, INLET_RUN},
     H05_CASE: {H05},
     H05: {H04},
     V4_TEST: {V4},
@@ -2311,6 +2319,59 @@ def arm_checks(v, tree):
                     for a in ast.walk(op.target)
                 ):
                     v.hit(op, "B4", "no indirect handover control")
+        if v.path == WAIT_RUN:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Attribute) and (
+                    op.attr
+                    in {
+                        "Operator",
+                        "Station",
+                        "gateway",
+                        "command",
+                        "step",
+                        "mj_step",
+                        "belt",
+                        "select",
+                        "confirm",
+                        "run",
+                        "take",
+                        "allowed",
+                    }
+                    or (ast.unparse(op.value) == "operator" and op.attr not in {"Trace", "unchanged"})
+                ):
+                    v.hit(op, "B2", "passive waiting cannot issue requests or operate the station")
+                if (
+                    isinstance(op, ast.Call)
+                    and _attr(op.func) in {"advance", "expose", "build"}
+                    and (
+                        fn.name != "run"
+                        or ast.unparse(op)
+                        not in {
+                            "trial.build(1)",
+                            "feed_transfer_trial.advance(station, gate)",
+                            "printed.expose(station.trigger, receipt, k)",
+                        }
+                    )
+                ):
+                    v.hit(op, "B2", "only the turn fixture and original exposure path")
+                targets = (
+                    op.targets
+                    if isinstance(op, ast.Assign)
+                    else [op.target]
+                    if isinstance(op, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr))
+                    else []
+                )
+                if any(
+                    (isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"})
+                    or (isinstance(a, ast.Name) and a.id == "command")
+                    for t in targets
+                    for a in ast.walk(t)
+                ):
+                    if fn.name != "run" or ast.unparse(op) not in {
+                        "command = np.r_[planner.home(planner.press.Arm()), 0.0]",
+                        "data.ctrl[:] = command",
+                    }:
+                        v.hit(op, "B4", "only the fixed home command may be applied")
         if v.path == OPERATOR:
             for op in ast.walk(fn):
                 if (

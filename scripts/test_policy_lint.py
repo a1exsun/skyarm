@@ -295,6 +295,17 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_wait_is_passive(self):
+        for code in (
+            "command[0] = v",
+            "data.ctrl[:] = other",
+            "model.geom_surfacevel[:] = v",
+            "trial.build(0)",
+            "operator.Operator()",
+            "station.step()",
+        ):
+            self.assertTrue(rules(pl.WAIT_RUN, "def run():\n    " + code))
+
     def test_h05_plan_only(self):
         for code in ("h04.run()", "h04.trial.path()", "import mujoco", "np.load(path, allow_pickle=False)"):
             self.assertTrue(rules(pl.H05, code), code)
