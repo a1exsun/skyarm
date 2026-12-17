@@ -144,11 +144,16 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "cockpit/test_nero_panel.py": "fbfbe471ce36b7fd0361691bce391f5f8f90f4b7c156040528c860526d88adce",
+    "cockpit/nero_panel.py": "9f4f18bd6f53380dcc9f006fa7c5a4c28d9a3ad33ba3d8e087e739fc9e309e9b",
+    "cockpit/nero.css": "a9f7efa1b556a599514a589619c33613551b77ae4d2facb510eb326bc1cc9d1d",
+    "cockpit/nero.js": "983e87c33c18ca1214b4d11826bd191594a909fb18279fc108dabff9e0ace3ec",
+    "cockpit/nero.html": "d1699d704221704e8973918d0874cfeb496b5def1e01ad10820e9484b6cf65af",
     "perception/arrival_score.py": "087f1d07cc2a3ed54fb76e1cd66b8705106822260ff2a81765ea00bfea6a9dd9",
     "perception/arrival_predict.py": "a07f2d3c14b8ea992dd464b20bcd690434c304934ee5d605370a97c62ec3c1b5",
     "perception/arrival_capture.py": "398b0059de87fed0499b2fc6ec9b28872488075c57b080c98a68c61b29047137",
-    "perception/test_belt_select.py": "f97051ad6d94d4a2f088b0727e2f124ed8119b2b4cc2a7494a56986d9f15c453",
-    "perception/belt_select.py": "17eee49494aa660d222165d8809ae7feb8be1cb0cab28c69cafc6f09f7009c32",
+    "perception/test_belt_select.py": "22b361ba0795eb14a26511ef31fbe8c598896aa540bc8e99d5b42f9798465a21",
+    "perception/belt_select.py": "ead1b66cfbc090785e077031bc46619a9a0901a187f1627ea3450c945458e804",
     "sim/nero_press.py": "82ab8aca2d0dee77c9fa4f4e7f8f3a4556b9fc4d0479686600fea97d43d84a2c",
     "validation/test_nero.py": "82eff8085a515a1c9aa9d8357c289e3f7aa86578112678cb18fe9f7390340284",
     "validation/nero.py": "7398e6f2de7c2610684478ec3bde028519c24e76ea98bb37be3353017c1b2cdf",

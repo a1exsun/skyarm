@@ -47,6 +47,8 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_belt_select.SelectTest.test_flush_pair_is_not_proof_of_identity",
+        "test_belt_select.SelectTest.test_ramp",
         "test_belt_select.SelectTest.test_timestamp",
         "test_belt_select.SelectTest.test_long_curtain",
         "test_belt_select.SelectTest.test_touching",
@@ -176,6 +178,12 @@ REQUIRED = {
         "test_physbench.Strict.test_full_final_segment_keeps_off_period_checkpoint",
     ),
     "cockpit": (
+        "test_nero_panel.Review.test_archive_and_gateway",
+        "test_nero_panel.Review.test_pairing",
+        "test_nero_panel.Review.test_ramp_needs_registered_target_speed_and_clock",
+        "test_nero_panel.Review.test_neighbor_uncertainty_and_unregistered_curtain",
+        "test_nero_panel.Review.test_loss_and_expiry",
+        "test_nero_panel.Review.test_binding",
         "test_station.Interlocks.test_continuous_line_requires_fresh_single_clock",
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),

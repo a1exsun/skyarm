@@ -2,12 +2,12 @@
 
 `scripts/check.sh` 是门禁，不需要 git hook，不改全局配置，也不执行 `research/clones` 下的任何代码。工具都钉版本；工具缓存、MVP 虚拟环境和临时文件只放在项目根目录内（默认 `.cache/`，被 git 忽略）。它要 bash。
 
-旧吸盘、托叉和旧机械臂的既有报告只保留为历史证据。独立包裹与进料实验只评估实验场景，不计作新机械臂或机械夹爪的验收。新方案需用选定厂商的官方仿真另行核验。
+旧吸盘、托叉和旧机械臂的既有报告只保留为历史证据。独立包裹与进料实验只评估实验场景，不计作新机械臂或机械夹爪的验收。当前选用松灵 NERO 官方仿真和原装机械双指夹爪，沿用整面平带。
 
 两个入口分开：
 
 - **`static`（默认）**：`py web sh swift text boundaries policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
-- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner、validation 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。此外 `tests` 单独在隔离 Python 中发现 `render/test_feed.py` 的合成用例，不设置仿真开关。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
+- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner、validation 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。此外 `tests` 单独在隔离 Python 中分别发现 `render/test_feed.py` 和 `render/test_nero_raw.py` 的合成用例，不设置仿真开关。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
 - **缺运行环境不能算过**：没有 `sim/.venv`、没有 `BLENDER`、仍有 skipped 的测试，或本平台没有 `trace.json` 基线，都列为 `UNTESTED`，门禁以“incomplete”结束，退出码 3。
 
 ```sh
@@ -37,6 +37,16 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 | `tests`（仅 full） | 各模块自己的单测。scripts/check_discovery.py 静态核对台架、连续评分、流式验证与封存等关键方法，运行后逐项比对测试源码与详细日志，缺项或跳过均失败。 |
 
 `scripts/check_html.py` 只用于旧版回放：`results/index.html`，以及 `demo.py` 和 `benchmark.replay` 的生成页。它不会套用到 `cockpit/` 等新网页上，新网页只走 `web` 分区。它只读：页面只能有一个内联脚本，不能留模板占位符，不能引用网络，每步三视图都要解析成完整 PNG（逐块 CRC 和 IEND），嵌入数据要等于给定 trace 或与归档指标一致。
+
+## NERO 装配与观测隔离
+
+`static` 逐文件查角色、导入、受限写入、源码摘要、预登记和关键测试名。它不导入工位或调用摄像头。改动锁定文件时先复审差异，再更新 `scripts/check_boundaries.py`，不得自动重签。旧报告按当次来源核对，当前源码摘要不能代替样包的来源摘要。
+
+- 原厂提交 `10eb262`。快照核 `research/nero.sha256`，本机另用 `nice -n 19 python3 -IB scripts/check_stock.py --assets` 核对 13 项原件和 `nero_arm.xml` 的网格引用。未带原件的快照无法证明本机资产完整。装配只做路径核验、左右前缀、基座外参和外部场景，继承原厂积分器、摩擦锥和阻抗比。关节、惯量、力限、排碰和爪耦合不可改。独立审计另比编译值与实际接触参数。
+- `sim/nero.py` 的重力计算和 `nero_press.py` 的规划各用私有单臂副本。测试仅在独立数据摆静态姿态。动态提箱在创建工位前生成整段原厂控制指令，不能从记录段回馈物位或接触。已知规格试位不证明随机件闭环成功。按[指端预登记](../validation/nero/PRESS.md)分开报告四指、双腕、卸压和仅撤爪对照，保留失败与缺测。
+- `feed_cell.py` 只能引用被动双层袋生成函数。`feed_sense.py` 每 10 ms 读取对向距离。161 列停带与 231 列减速分开核验，后一种还需公开停位和速度回执。停带、轮廓吻合均不能证明单件身份、持续支撑或允许起抓。
+- 单帧定位只收原生 RGB、深度和焦距。点选另收像素坐标与同步光幕回执。采集、预测、独立评分分进程，封存物位不得回流。操作台仅供复看，未实现的技能禁用。`evaluation/click_audit.py` 只比较内存中的合成事件，操作者始终未证实。
+- `validation/nero.py` 只读归档。五包重积分从原厂初态逐行写控制，禁止从记录恢复中间状态。`render/nero_raw.py` 只对补测归档做离线运动学和网格检查，Blender 仅写独占输出目录。重建一致、重积分一致都不能证明抓取通过。详见[机械双爪草案](architecture/0002-mechanical-grippers.md)。
 
 ## 窗口和取证边界
 
