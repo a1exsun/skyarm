@@ -52,7 +52,7 @@ def fixture(span=0.45):
     return nero.build(f"<mujoco><worldbody>{blocks}</worldbody></mujoco>", mounts).compile()
 
 
-def clearance(model, joints, center, half):
+def clearance(model, joints, center, half, neighbor=None, faces=None):
     """Check static fixture, nonadjacent arm pairs and a nominal parcel via mesh separating planes."""
     data = m.MjData(model)
     data.qpos[:] = joints  # policy: allow B2 private -- private empty arms for static distance queries
@@ -82,9 +82,27 @@ def clearance(model, joints, center, half):
         start = model.mesh_vertadr[mesh]
         vertices = model.mesh_vert[start : start + model.mesh_vertnum[mesh]]
         xyz = vertices @ data.geom_xmat[g].reshape(3, 3).T + data.geom_xpos[g] - center
+        if faces is not None and "gripper_link" in name and name.startswith("left" if joints[7] else "right"):
+            rot = data.xmat[body].reshape(3, 3)
+            if abs(rot[0, 2]) < 0.99999:
+                raise ValueError("finger normal")
+            local = (xyz + center - data.xpos[body]) @ rot
+            plane = np.unique(np.round(xyz[np.abs(local[:, 2]) < 1e-6] * 1000, 5), axis=0)
+            yz = plane[:, 1:]
+            y, z = (yz - yz.mean(0)).T
+            order = np.argsort(np.arctan2(z, y))
+            area = abs(np.dot(y[order], np.roll(z[order], 1)) - np.dot(z[order], np.roll(y[order], 1))) / 2
+            if np.max(abs(yz)) > 30 or area < 200 or np.max(abs(abs(plane[:, 0]) - 30)) > 0.002:
+                raise ValueError("pad spill or wrong gap")
+            faces.append((plane.min(0), plane.max(0), float(area)))
         if "overhead" in gaps:
             gaps["overhead"] = min(gaps["overhead"], float(1.30 - center[2] - xyz[:, 2].max()))
         gap = np.max(np.maximum(xyz.min(0), -xyz.max(0)) - half)
+        if neighbor is not None:
+            delta = xyz + center - neighbor
+            gaps["vertex"] = min(gaps.get("vertex", 1.0), float(abs(delta).max(axis=1).min() - 0.03))
+            separation = np.max(np.maximum(delta.min(0), -delta.max(0)) - 0.03)
+            gaps["neighbor"] = min(gaps.get("neighbor", 1.0), float(separation))
         key = "finger" if "gripper_link" in name else "parcel"
         gaps[key] = min(gaps[key], float(gap))
     return gaps
@@ -255,7 +273,139 @@ def verify(kind, model):
         raise ValueError("infeasible transfer")
 
 
+def cube(span, side, offset, tilt, height=0.041, reverse=False):
+    """Move a nominal cube with a fixed horizontal closing axis. Offset is towards the working arm."""
+    sign = 1 if side == "left" else -1
+    arm = nero_press.Arm()
+    s, c = np.sin(np.deg2rad(tilt)), np.cos(np.deg2rad(tilt))
+    turn = np.array([[-s, c, 0], [0, 0, -1], [-c, -s, 0]])
+    seed = np.array([0.0, 1.5, 0, 0.8, 0, 0, 0])
+    if reverse:
+        turn = turn @ np.diag([1, -1, -1])
+        seed[[2, 4]] = 1.6
+    q = seed
+    end = min(offset, 0.18)
+    # x, distance towards arm, bottom, hover above grasp, half opening.
+    knots = [
+        (0, offset, 0, 0.08, 0.05),
+        (0, offset, 0, 0, 0.05),
+        (0, offset, 0, 0, 0.03),
+        (0, offset, 0.08, 0, 0.03),
+        (0.20, end, 0.08, 0, 0.03),
+        (0.20, end, 0, 0, 0.03),
+        (0.20, end, 0, 0, 0.05),
+        (0.20, end, 0, 0.08, 0.05),
+    ]
+    rows = []
+    margins = []
+    for start, stop in zip(knots[:-1], knots[1:], strict=True):
+        for x, y, z, hover, width in ([start] if not rows else []) + list(segment(start, stop)):
+            goal = np.array([y - span - 0.005 * s, -sign * x, z + height - 0.005 * c + hover - 0.15])
+            q = arm.follow(q, goal, turn, q)
+            tip, axes, jac, load = arm.pose(q)
+            if np.linalg.norm(axes - turn) > 1e-6 or np.linalg.norm(tip - goal) > 1e-6:
+                raise ValueError("wrong cube frame")
+            if width == 0.03:
+                weight = np.array([0, 0, 0.18 * nero_press.G])
+                load += jac.T @ np.r_[weight, np.cross([0.005 * s, 0, 0.03 - height + 0.005 * c], weight)]
+            ctrl = q + load / arm.gain
+            margins.append(
+                min(np.minimum(q - arm.low, arm.high - q).min(), np.minimum(ctrl - arm.low, arm.high - ctrl).min())
+            )
+            rows.append((q, [x, sign * y, z + 0.03], width))
+    first, last = rows[0], rows[-1]
+    rows = (
+        [(first[0] * u, first[1], 0.05) for u in np.linspace(0, 1, 61)[:-1]]
+        + rows
+        + [(last[0] * u, last[1], 0.05) for u in np.linspace(1, 0, 61)[1:]]
+    )
+    samples = []
+    for q, center, width in rows:
+        moving = [*q, width, -width]
+        joints = moving + [0.0] * 9 if sign == 1 else [0.0] * 9 + moving
+        samples.append((joints, center, np.full(3, 0.03)))
+    return samples, min(margins), np.max(abs(np.diff([r[0] for r in rows], axis=0)))
+
+
+def inspect_cube(model, span, side, offset, tilt, height=0.041, distance=0.15):
+    samples, margin, jump = cube(span, side, offset, tilt, height)
+    neighbor = np.array([-distance, offset if side == "left" else -offset, 0.03])
+    rows = [clearance(model, *row, neighbor) for row in samples]
+    gaps = {k: round(1000 * min(row[k] for row in rows), 4) for k in rows[0]}
+    gaps["open"] = round(
+        1000
+        * min(
+            row["finger"] for row, sample in zip(rows, samples, strict=True) if max(sample[0][7], sample[0][16]) == 0.05
+        ),
+        4,
+    )
+    print(span, side, offset, tilt, len(samples), margin, jump, gaps)
+    return gaps, margin, jump
+
+
+def pad(model, span, tilt, height, side):
+    """Recover the two opposed inner mesh faces with the tool at the pick point."""
+    samples, _, _ = cube(span, side, 0 if tilt else 0.30, tilt, height)
+    index = 7 if side == "left" else 16
+    joints, center, half = next(sample for sample in samples if sample[0][index] == 0.03)
+    faces = []
+    clearance(model, joints, center, half, faces=faces)
+    if len(faces) != 2:
+        raise ValueError("expected both pads")
+    print("faces mm", faces)
+
+
+def tails():
+    """Five equal-offset cosine bends, with independent fixed discharge centers."""
+    length = 8.0
+    for lane in LANES:
+        shift = centers(lane)[2]
+        slope = np.pi * shift / (2 * length)
+        stretch = length * np.mean(np.hypot(1, slope * np.sin(np.pi * (np.arange(1000) + 0.5) / 1000)) - 1)
+        spacing = PITCH / np.hypot(1, slope)
+        if spacing < WIDTH + 0.04:
+            raise ValueError("insufficient lateral room")
+        print(lane, shift, spacing, stretch)
+
+
+def shared():
+    tails()
+    for span, height in ((0.64, 0.041), (0.63, 0.030)):
+        model = fixture(span)
+        pad(model, span, 60, height, "left")
+        for side in nero.SIDES:
+            for offset, tilt in [(0, 60), (0.30, 0)] if span == 0.64 else [(0, 60)]:
+                gaps, margin, jump = inspect_cube(model, span, side, offset, tilt, height)
+                if gaps.pop("finger") < -0.002 or min(gaps.values()) < 10 or jump > 0.04 or margin <= 0:
+                    raise ValueError("cube clearance or limit")
+        if span == 0.63:
+            for kind in nero_press.BOXES:
+                samples, margins, jump = transfer(kind, span)
+                print("alternate", kind, margins.min(0), jump, check(model, samples))
+        else:
+            pad(model, span, 0, height, "right")
+            samples, _, _ = cube(span, "left", 0, 60, height)
+            low = next(s for s in samples if s[0][7] == 0.03)
+            opened = ([*low[0][:7], 0.05, -0.05] + [0.0] * 9, low[1], low[2])
+            close = clearance(model, *opened, neighbor=np.array([-0.082, 0, 0.03]))
+            print("near neighbor", close)
+            if close["vertex"] >= 0:
+                raise ValueError("missed upstream collision")
+            for side in nero.SIDES:
+                try:
+                    alternative, _, _ = cube(span, side, 0, 60, reverse=True)
+                except ValueError as exc:
+                    print("reversed", side, exc)
+                else:
+                    print("reversed", side, check(model, alternative[::10]))
+            for angle in (45, 60):
+                test, _, _ = cube(span, "left", 0, angle, 0.030)
+                place = next(s for s in reversed(test) if s[0][7] == 0.03)
+                print("centered", angle, check(model, [place]))
+
+
 if __name__ == "__main__":
+    shared()
     model = fixture()
     for side in nero.SIDES:
         print(side, check(model, probe(side)))
