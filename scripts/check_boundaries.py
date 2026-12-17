@@ -144,6 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/test_paper_read.py": "de73f760a2ef0572130f2d8c656cbbd7fb1dc11b246947192e1d989dd8947ed0",
+    "perception/paper_score.py": "212c1cbd2120c25ab29994af2f0cce4c882faaccf1c74239bce8a352a6fa03bc",
+    "perception/paper_read.py": "5090733f0b54cfffead42525d7baa9b1b204460fc49a8d4f323cee0d88e9c3ae",
+    "perception/paper_capture.py": "791370fe0cafa9a4553b41005c8cb7415ba7e0debadc8342d35889d905207f1e",
     "evaluation/test_nero_custody.py": "35bc2d3e47e45c6a1a27992ac2f2dcbb1ce756de8c5c83483ebe355d135f8ecc",
     "evaluation/nero_custody.py": "5ab968e66c2d26ec1c3e2f13805ae4629e94c739899ce93ba90fa612c4baa49e",
     "render/j02_film.py": "0c2f75a1bb0aea7606739efef37939d67243e601aeb3c18b7a27fb23c03d66c2",
@@ -369,6 +373,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "perception/PAPER_PAIR.md": (2512, "44aac2087dadb185c87c624bcd9363b1504bcb1ae13d0be350389ecc2d2137f4"),
     "perception/PRIVATE_FIXTURE.md": (4882, "61feb5bdb5acb9df30eed00f432cb78f7b682033976fe1b244aa8e870b18860a"),
     "sim/NERO_HANDOVER_H06.md": (3822, "2bc4a26b89ffb9729653cabaafec497b0cbb889d719f3fcdc2c3df20cd406bfd"),
     "sim/FEED_ISOLATED.md": (1878, "5ac5507ff72a47f5db2c9a2cc0ce59928654b5ff79f5651dccaa5199634119c0"),

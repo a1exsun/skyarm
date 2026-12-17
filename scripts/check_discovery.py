@@ -165,6 +165,9 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_paper_read.PairTest.test_high_grid",
+        "test_paper_read.PairTest.test_projection",
+        "test_paper_read.PairTest.test_missing_second_fails",
         "test_private_fixture.FixtureTest.test_static",
         "test_private_fixture.FixtureTest.test_balance",
         "test_private_fixture.FixtureTest.test_repeat",
