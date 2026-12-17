@@ -181,8 +181,11 @@ class SensorBoundaries(unittest.TestCase):
         for file in ("__init__", "reach", "bench", "test_validation"):
             self.assertEqual(pl.role(f"validation/{file}.py"), "audit")
         self.assertEqual(pl.role("validation/sub/bench.py"), "policy")
-        for module in ("validation.reach", "validation.bench", "perception.station_projection"):
+        for module in ("validation.reach", "validation.bench", "perception.optics", "perception.station_projection"):
             self.assertIn("D2", dict(rules("cockpit/station.py", f"import {module}")))
+        self.assertEqual(
+            rules("perception/optics.py", "from perception.station_projection import SIGNS, report, rotation"), []
+        )
         self.assertEqual(rules("validation/bench.py", "import runtime, scene, mujoco"), [])
         for path in ("sim/line.py", "sim/test_line.py"):
             self.assertEqual(pl.role(path), "policy")

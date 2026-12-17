@@ -69,6 +69,7 @@ ROLES = [
     ("validation/reach.py", "audit"),  # private forward kinematics, no station commands
     ("validation/bench.py", "audit"),  # stand-alone instrumented mechanical fixtures
     ("validation/test_validation.py", "audit"),  # synthetic tolerances
+    ("perception/optics.py", "audit"),  # offline optics measurements against rendered synthetic labels
     ("perception/station_projection.py", "audit"),  # offline face projections, not a camera input
     ("perception/test_projection.py", "audit"),
     ("evaluation/line_audit.py", "audit"),  # streaming reductions over strictly verified line contacts
@@ -445,8 +446,13 @@ class Visitor(ast.NodeVisitor):
             ("sim/", "cockpit/", "runner/")
         ):
             self.hit(node, "D2", "physical assessment must not import control or station code")
-        elif target == "perception/station_projection.py" and self.path != "perception/test_projection.py":
+        elif target == "perception/station_projection.py" and self.path not in {
+            "perception/test_projection.py",
+            "perception/optics.py",
+        }:
             self.hit(node, "D2", "offline projection bounds cannot inform station decisions")
+        elif target == "perception/optics.py":
+            self.hit(node, "D2", "offline optics must not inform station decisions")
         elif target == "runner/segment.py":
             self.hit(node, "D2", "plant segment must run in a separate process")
         elif any(target.startswith(d) and not self.path.startswith(d) for d in ISOLATED):
