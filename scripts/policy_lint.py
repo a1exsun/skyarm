@@ -68,6 +68,11 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+UNDER_SCORE = "perception/under_score.py"
+UNDER_SCAN = "perception/under_scan.py"
+OPTICS_TEST = "perception/test_under_optics.py"
+OPTICS = "perception/under_optics.py"
+UNDER = "perception/under_capture.py"
 STATION_TEST = "runner/test_nero_station.py"
 CLIENT = "runner/nero_client.py"
 STATION = "runner/nero_station.py"
@@ -148,6 +153,11 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (UNDER_SCORE, "audit"),
+    (UNDER_SCAN, "policy"),
+    (OPTICS_TEST, "audit"),
+    (OPTICS, "audit"),
+    (UNDER, "plant"),
     (STATION_TEST, "audit"),
     (CLIENT, "policy"),
     (STATION, "plant"),
@@ -343,6 +353,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    UNDER: {"hashlib", "json", "pathlib", "mujoco", "numpy", "PIL", "perception", "sim"},
     STATION: {
         "sim",
         "perception",
@@ -377,6 +388,10 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    UNDER_SCORE: {"hashlib", "json", "pathlib"},
+    UNDER_SCAN: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
+    OPTICS_TEST: {"numpy", "unittest", "perception"},
+    OPTICS: {"numpy"},
     STATION_TEST: {"runner", "cockpit", "math", "threading", "unittest", "numpy"},
     CLIENT: {"PIL", "numpy", "http", "hashlib", "io", "json", "re", "secrets", "sys", "time"},
     PICK_AUDIT_TEST: {"validation", "unittest", "numpy"},
@@ -426,6 +441,11 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    UNDER_SCORE: set(),
+    UNDER_SCAN: {"perception/decoder.py"},
+    OPTICS_TEST: {OPTICS},
+    OPTICS: set(),
+    UNDER: {ARM, PAPER, OPTICS},
     STATION_TEST: {CLIENT, STATION, LIVE, PANEL},
     CLIENT: set(),
     STATION: {ARM, PICK, SENSE, ARRIVAL, LIVE, PANEL, POSE, SELECT},
@@ -441,7 +461,7 @@ OFFLINE_IMPORTS = {
     SCAN_CAM: {ARM, PAPER},
     PAPER: {"perception/labels.py"},
     OUTFEED: {ARM, PICK, PRESS},
-    PICK_RUN: {ARM, PICK, ARRIVAL, SENSE, CELL_FEED},
+    PICK_RUN: {TRIAL, ARM, PICK, ARRIVAL, SENSE, CELL_FEED},
     PICK_TEST: {PICK, POSE},
     PICK: {ARM, PRESS, SELECT},
     PB_TEST: {PB_LIVE},
@@ -513,6 +533,8 @@ SIM_LIMITS = {
     PAPER: {"numpy", "mujoco", "PIL"},
     SCAN_CAM: {"numpy", "mujoco", "PIL"},
     SCAN: {"numpy", "PIL"},
+    UNDER_SCAN: {"numpy", "PIL"},
+    UNDER: {"numpy", "mujoco", "PIL"},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
     DELTA: {"numpy", "mujoco"},
@@ -1724,7 +1746,7 @@ def arm_checks(v, tree):
                     and (ast.unparse(op.iter) != "enumerate(planned['ctrl'])")
                 ):
                     v.hit(op, "B1", "press must use the fixed plan")
-        if v.path in {REINTEGRATE, PRESS_VERIFY}:
+        if v.path in {REINTEGRATE, PRESS_VERIFY, UNDER}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign) and any("ctrl" in ast.unparse(t) for t in op.targets):
                     if fn.name != "integrate" or ast.unparse(op) != "d.ctrl[:] = z['ctrl'][k]":

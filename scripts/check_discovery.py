@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # Required modules, classes and critical methods. A green sibling cannot replace a removed stream case.
 REQUIRED = {
     "sim": (
+        "test_feed_sense.Reobserve.test_fault_latch",
+        "test_feed_sense.Reobserve.test_stale_or_ambiguous",
+        "test_feed_sense.Reobserve.test_return",
+        "test_feed_sense.Adaptive.test_deadline",
         "test_pb_live.Live.test_witness",
         "test_pb_live.Live.test_inputs",
         "test_nero_outfeed.Outfeed.test_probe",
@@ -57,6 +61,8 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_under_optics.UnderTest.test_blocked",
+        "test_under_optics.UnderTest.test_plane",
         "test_nero_print.ArtworkTest.test_visual_only",
         "test_nero_print.ArtworkTest.test_sight",
         "test_nero_print.ArtworkTest.test_surface",
@@ -198,6 +204,16 @@ REQUIRED = {
         "test_physbench.Strict.test_full_final_segment_keeps_off_period_checkpoint",
     ),
     "cockpit": (
+        "test_nero_live.Live.test_loopback_refresh",
+        "test_nero_live.Live.test_confirm_binding_and_repeated_id",
+        "test_nero_live.Live.test_loss_latches",
+        "test_nero_live.Live.test_stop_during_capture_discards_late_verification",
+        "test_nero_live.Live.test_preemption",
+        "test_nero_live.Live.test_plan_timeout",
+        "test_nero_live.Live.test_expired_recheck_and_old_trigger",
+        "test_nero_live.Live.test_only_matching_finish_can_complete",
+        "test_nero_live.Live.test_reselect",
+        "test_nero_live.Live.test_long_thought_fresh_execution_and_lost_return",
         "test_nero_panel.Review.test_single_review_never_enables_grip",
         "test_nero_panel.Review.test_archived_click_must_match_exactly",
         "test_nero_panel.Review.test_archive_and_gateway",
