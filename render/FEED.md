@@ -119,3 +119,53 @@ skyarm_blender render/feed_scene.py -- cells101_studio v2/cells/101_soft_1000us 
 ```sh
 skyarm_blender render/feed_scene.py -- cells47_detail v2/cells/47_soft_1000us bag:0.631 --studio --samples 20
 ```
+
+## 进料开发短片 mix24
+
+两组独立记录，切到 101 组时仿真时钟归零。24 fps，按记录原步取样，
+不插值、不倒放、不补动作。带面按累计位移着色，袋面按逐步节点和初态 UV 重建。
+全景提高俯角以减轻近侧护栏遮挡。分镜跟随物体，不能用屏幕平移量代替实际速度。
+
+| 成片帧（含两端） | 组 | 实录毫秒 | 倍率 | 取景 |
+|---|---|---|---|---|
+| 0–29 | 47 | 0–290 | 0.240 | 随机排布与起步 |
+| 30–59 | 47 | 318–782 | 0.384 | 筒身滚转，510 ms 首触右栏 |
+| 60–83 | 101 | 0–184 | 0.192 | 软皮落带形变 |
+| 84–107 | 101 | 200–752 | 0.576 | 第二种排布与邻件 |
+| 108–137 | 101 | 821–1981 | 0.960 | 1701 ms 首触左栏 |
+| 138–161 | 101 | 2021–2941 | 0.960 | 队列随带行进 |
+
+按 README 设置函数后在独占窗口串行运行。每镜独占新目录，保留无字 PNG、
+带字 JPG 及 index.json。重跑需改用新前缀。编码仅用两位帧号的 JPG。
+
+```sh
+for j in 0 1 2 3 4 5; do
+  seed=101
+  if (( j < 2 )); then seed=47; fi
+  skyarm_blender render/feed_scene.py -- "mix24_$j" "v2/cells/${seed}_soft_1000us" \
+    --cut "$j" --samples 12 || break
+done
+nice -n 18 ffmpeg -v error -n -threads 1 -filter_threads 1 -framerate 24 -pattern_type glob \
+  -i 'render/out/mix24_[0-5]/[0-9][0-9]_*[emg].jpg' -an -c:v libx264 -preset slow -threads 2 \
+  -crf 15 -pix_fmt yuv420p -movflags +faststart render/out/mix24_verified.mp4
+```
+
+### 成片核验
+
+[唯一验收版](out/mix24_verified.mp4) · [解码拼图](out/mix24_review.jpg)。
+SHA-256 为 `dabafad339f48f1a78ea7997c63606fc25e437eecd406a0f5b647b7a2fb08e8f`。
+两次时长检查失败的试编码保留为 mix24_rejected_*，分别混入缩略图和漏选 bag。
+上方命令限定 queue、drum、bag 的末字母，排除临时缩略图。使用干净的独占目录。
+
+- 本机 Blender 5.3.1，Metal，双线程，12 采样，nice 18 串行。每帧保留原画。
+  逐镜索引在 render/out/mix24_0 至 mix24_5。以独立 enclosure 摘要复读 XML 和 NPZ，
+  逐帧比对组别、时间、帧号、倍率文案、姿态、节点哈希、接触行和带位移。
+  162 帧棱面抽查均无交点。袋特写 24 帧所有节点投影距离画边至少为对应尺寸的 13%。
+- H.264，1920×1080，24 fps，6.75 s。verify_film.media 全量解码和逐帧 PTS 校验通过。
+  162 个无字 PNG 的 SHA-256 各异，解码后 162 个帧摘要也各异。JPG 与视频逐帧缩至
+  320×180 灰度，平均绝对误差均值 0.142，最高 0.204（8 位）。去掉顶部 22 行后，
+  相邻帧亮度差最大的五处为 30、60、84、108、138，最小帧间平均差 0.0129。
+  末镜跟拍随带稳定段，画面变化很小。
+- 拼图每行一镜，含首尾帧和中间抽帧。触栏帧和袋体接触阴影可辨。
+  第二镜以圆筒为主体，邻袋局部入画。末镜真实近栏部分遮筒。
+  本片不包含扫码、机械臂或感知结果，不能证明实物材料响应或生产表现。
