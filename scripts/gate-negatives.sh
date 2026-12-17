@@ -12,4 +12,13 @@ printf 'x = {  "a":1 }\n' >"$tmp/bad_format.py"
 expect_fail uvx ruff@0.17.7 format --check --config ruff.toml "$tmp/bad_format.py"
 printf 'import os\n' >"$tmp/bad_lint.py"
 expect_fail uvx ruff@0.17.7 check --config ruff.toml "$tmp/bad_lint.py"
+# A legacy exclusion must stay anchored at the root: a bad file with the same name one directory down is rejected.
+sub=$(mktemp -d ./gate_neg_tmp.XXXXXX)
+trap 'rm -rf "$tmp" "$sub"' EXIT
+# Names come from the MVP tree, not from ruff.toml, so a bare entry there cannot hide itself.
+for name in $(git ls-tree --name-only 55b6d55 | grep '\.py$'); do
+  printf 'import os\nx = {  "a":1 }\n' >"$sub/$name"
+  expect_fail uvx ruff@0.17.7 format --check --force-exclude "$sub/$name"
+  expect_fail uvx ruff@0.17.7 check --force-exclude "$sub/$name"
+done
 exit "$fail"
