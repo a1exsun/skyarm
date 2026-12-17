@@ -43,6 +43,7 @@ import picking  # noqa: E402
 import protocol  # noqa: E402
 import scene  # noqa: E402
 import skills  # noqa: E402
+import support as fork_model  # noqa: E402
 from PIL import Image  # noqa: E402
 from recorder import Recorder  # noqa: E402
 from runtime import P_SUPPLY, Sim, Traj  # noqa: E402
@@ -200,6 +201,7 @@ class Station:
         if type(support) is not bool:
             raise ValueError("support must be boolean")
         self.support = support
+        self._bearing = None
         if source not in SOURCES:
             raise ValueError(f"source must be one of {SOURCES}, got {source!r}")
         self.reads = PublicReads(prior_codes)
@@ -312,8 +314,16 @@ class Station:
     def _sink(self, step, t_sim, kind, fields):
         if kind == "safe_stop":
             self.estops += 1  # count actual plant stops, including skills that stop before returning
+        if kind == "recheck" and self._bearing is not None:
+            data = fields.get("data") or {}
+            if data.get("support") in ("loaded", "transfer"):
+                self._bearing.bearing(data["support"], data.get("loads"), data.get("weight_n"))
+                if self._bearing.stage == "failed":
+                    self._fault_stop("support_unconfirmed")
         if kind == "vacuum" and fields.get("arm") == "left":
             data = fields.get("data") or {}
+            if self._bearing is not None:
+                self._bearing.vacuum(data.get("valve"), data.get("kpa"))
             if "kpa" in data:
                 self._cup_sample = tuple(data["kpa"])  # before venting, not the post-retreat receipt
         if kind == "drop" and fields.get("arm"):
@@ -558,7 +568,7 @@ class Station:
             with self._lock:
                 self._stop_armed = False
                 self._placed = False
-                self._retry = None
+                self._retry = self._bearing = None
                 self.item_seq += 1
                 self.item_open, self.item_t0, self.item_token = True, sim.t, os.urandom(16).hex()
                 self._gauge = sim.lengths.pop(0) if sim.lengths else None
@@ -782,13 +792,30 @@ class Station:
             self._fault_stop(str(exc))
             return False, str(exc)
         length, height = extent
+        thin = self.support and height < 0.026
+        if thin:
+            # The narrow vertical column uses the gauge centre. Its validity
+            # still depends on the independent depth check above.
+            if abs(height - self._gauge[1]) > 0.0015:
+                self._fault_stop("thin_height_mismatch")
+                return False, "thin_height_mismatch"
+            length = self._gauge[0]
         sens = self.cell.estimate_at_stop(length, height)
         width = sens.size[1]
         off = float(p[0] - sens.centre[0])
         if not (abs(off) <= length / 2 and abs(p[1] - sens.centre[1]) <= width / 2 and abs(h - height) <= 0.004):
             return False, "point_outside_gauge"
         yaw = np.deg2rad(yaw_deg)
-        if align:
+        if thin:
+            if not align or yaw_deg != 0 or retry is not None:
+                return False, "thin_requires_aligned_center 薄件请用量规纠偏吸取，中心偏置 0 mm，偏航 0°"
+            est, off, yaw = sens, 0.0, 0.0
+            if fork_model.spacing(est.size, off, yaw) is None:
+                self._fault_stop("support_clearance")
+                return False, "support_clearance 薄件两侧无法容纳外展叉，禁止下降"
+        elif self.support and yaw_deg != 0:
+            return False, "support_requires_zero_yaw 承托取件请用偏航 0°"
+        elif align:
             if length < 0.12 or width < 0.10:
                 return False, "cup_footprint_too_large"
             est = sens
@@ -810,12 +837,35 @@ class Station:
             self._fault_stop("pick_interlock")
             return False, "pick_interlock"
         self._retry = self._cup_sample = None
-        ok, why = self.cell.suction_pick(est, off, yaw)
+        if self.support:
+            if not self._forks_clear():
+                self._fault_stop("support_not_parked")
+                return False, "support_not_parked"
+            self._bearing = picking.SupportCheck()
+        ok, why = self.cell.suction_pick(est, offset_x=off, yaw=yaw)
+        if self.support and ok:
+            forks = self.sim.forks
+            if (
+                self.sim.estop
+                or self._abort
+                or self.alarms
+                or not self._bearing.finish(why, self.sim.holding["left"], self.sim.p, forks.position(), forks.loads())
+            ):
+                ok, why = False, "support_unconfirmed"
+            else:
+                why += f" support={self._bearing.stage}"
         self.held["left"] = est if ok else None
         self.offset = off
         if ok:
             return True, why + f" offset_x={off * 1000:.0f} mm"
-        if align and retry is None and why.startswith("no_seal kPa=") and self._pick_stationary():
+        if (
+            align
+            and not thin
+            and retry is None
+            and why.startswith("no_seal kPa=")
+            and self._pick_stationary()
+            and (not self.support or (self._bearing.stage == "waiting" and self._forks_clear()))
+        ):
             sample = self._cup_sample
             tcp, _ = self.cell.tcp("left")
             retracted = tcp[2] >= scene.BELT_Z + height + 0.070
@@ -828,7 +878,9 @@ class Station:
             ):
                 self._retry = (self.sim.t, off, sample)
                 return False, f"no_seal_retry_ready pre_vent_kPa={sample}"
-        self._fault_stop("pick_interlock")
+        if self.support:
+            self._bearing.stage = "failed"
+        self._fault_stop("support_unconfirmed" if why == "support_unconfirmed" else "pick_interlock")
         return False, why
 
     def _sk_release(self, cmd):
@@ -836,7 +888,14 @@ class Station:
         self.held["left"] = None
         return True, "valve_off"
 
+    def _forks_clear(self):
+        forks = self.sim.forks
+        return picking.forks_clear(forks.position(), forks.loads())
+
     def _sk_scan(self, cmd, yaw_deg):
+        if self.support and not self._forks_clear():
+            self._fault_stop("support_not_parked")
+            return False, "support_not_parked"
         est = self.held["left"]
         if est is None or not self.sim.holding["left"] or min(self.sim.p) < 0.6 * P_SUPPLY:
             return False, "left_not_holding"

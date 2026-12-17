@@ -137,7 +137,14 @@ def handle_item(c, mode, log):
         if attempt or r["status"] != "failed" or not r["reason"].startswith("no_seal_retry_ready "):
             return c.send("estop")
         after = r["t_sim"]
-    quarantine = r["reason"].startswith("quarantine_required")
+    result = r["reason"].split()
+    if not result or result[0] not in ("held", "quarantine_required"):
+        return c.send("estop")
+    quarantine = result[0] == "quarantine_required"
+    if obs.get("support", {}).get("enabled"):
+        expected = "support=recovered" if quarantine else "support=clear"
+        if [part for part in result if part.startswith("support=")] != [expected]:
+            return c.send("estop")
     outlet = "Q"
 
     grip_lost = False

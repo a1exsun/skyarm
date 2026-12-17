@@ -82,3 +82,63 @@ def retry_offset(length, first, pressures, supply):
         if low <= first + delta <= high:
             return first + delta
     return None
+
+
+def forks_clear(position, loads):
+    """Three stage and two spread encoders in metres, two force probes in N."""
+    return (
+        len(position) == 5
+        and all(abs(x) < 0.0004 for x in position)
+        and len(loads) == 2
+        and all(x >= 0 for x in loads)
+        and sum(loads) <= 0.1
+    )
+
+
+def sealed(pressures):
+    return len(pressures) == 4 and all(44 <= p <= 55 for p in pressures)
+
+
+class SupportCheck:
+    """One attempt only. The physical controller verifies continuous bearing."""
+
+    def __init__(self):
+        self.stage = "waiting"
+        self.weight = 0.0
+
+    def bearing(self, event, loads, weight):
+        if event == "loaded" and self.stage == "waiting":
+            self.weight = weight
+        elif event != "transfer" or self.stage != "loaded":
+            self.stage = "failed"
+            return
+        valid = (
+            type(self.weight) in (int, float)
+            and 0.15 <= self.weight <= 30
+            and isinstance(loads, (list, tuple))
+            and len(loads) == 2
+            and all(type(x) in (int, float) and 0.08 * self.weight <= x <= 60 for x in loads)
+            and sum(loads) >= 0.65 * self.weight
+        )
+        self.stage = event if valid else "failed"
+
+    def vacuum(self, valve, pressures):
+        if self.stage == "transfer" and valve == "off":
+            self.stage = "venting"
+        elif self.stage == "venting" and valve == "on":
+            self.stage = "regrasp"
+        elif self.stage == "regrasp" and pressures is not None:
+            self.stage = "resealed" if sealed(pressures) else "failed"
+
+    def finish(self, reason, holding, pressures, position, loads):
+        expected = {"held": "loaded", "quarantine_required": "resealed"}
+        if (
+            self.stage != expected.get(reason)
+            or not holding
+            or not sealed(pressures)
+            or not forks_clear(position, loads)
+        ):
+            self.stage = "failed"
+            return False
+        self.stage = "recovered" if reason == "quarantine_required" else "clear"
+        return True

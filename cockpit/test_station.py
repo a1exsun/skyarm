@@ -259,9 +259,9 @@ class Interlocks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "top_ambiguous"):
             picking.top_extent(profile, camera, 0.75, 0.10, 0.0, 0.16)
 
-    def test_pick_checks_depth_before_descent_and_bounds_retry(self):
+    def pick_fixture(self):
         lead = scene.STOP_X
-        st = Mock(_placed=False, _retry=None, held={}, _frames={1: (1, 1.0), 2: (1, 3.0)})
+        st = Mock(support=False, _placed=False, _retry=None, held={}, _frames={1: (1, 1.0), 2: (1, 3.0)})
         st._pick_stationary.return_value = True
         st._top_pose = (
             np.array([lead - 0.2, 0, scene.BELT_Z + 1.05]),
@@ -279,7 +279,102 @@ class Interlocks(unittest.TestCase):
         st.cell.tcp.return_value = ([0, 0, scene.BELT_Z + 0.22], None)
         st._sk_home.return_value = (True, "home")
 
-        def miss(*args):
+        return st
+
+    def test_support_requires_bearing_reseal_and_clearance(self):
+        def check(skip=None):
+            proof = picking.SupportCheck()
+            st = SimpleNamespace(_bearing=proof, rec=None, _fault_stop=Mock())
+            events = [
+                ("recheck", {"support": "loaded", "loads": [4, 4], "weight_n": 10}),
+                ("recheck", {"support": "transfer", "loads": [5, 5]}),
+                ("vacuum", {"valve": "off"}),
+                ("vacuum", {"valve": "on"}),
+                ("vacuum", {"kpa": [52] * 4}),
+            ]
+            for index, (kind, data) in enumerate(events):
+                if index != skip:
+                    station.Station._sink(st, index, 0, kind, {"arm": "left", "data": data})
+            return proof
+
+        good = ("quarantine_required", True, [52] * 4, [0] * 5, [0, 0])
+        self.assertTrue(check().finish(*good))
+        for i in range(5):
+            self.assertFalse(check(i).finish(*good))
+            self.assertFalse(check().finish(*good[:3], [0.001 if n == i else 0 for n in range(5)], good[4]))
+        for index, value in ((0, "held"), (1, False), (2, [52, 52, 52, 0]), (3, [0] * 3), (4, [0.06, 0.06])):
+            args = list(good)
+            args[index] = value
+            self.assertFalse(check().finish(*args))
+        for loads in ([0, 10], [2, 2], [float("nan"), 4], None):
+            proof = picking.SupportCheck()
+            proof.bearing("loaded", loads, 10)
+            self.assertEqual(proof.stage, "failed")
+
+    def test_support_baseline_requires_matching_receipt(self):
+        for reason, expected in (
+            ("quarantine_required support=recovered", "place"),
+            ("quarantine_required", "estop"),
+            ("quarantine_required support=clear", "estop"),
+            ("held support=recovered", "estop"),
+            ("held support=clear", "scan"),
+        ):
+            with self.subTest(reason=reason), patch.object(baseline, "find_parcel", return_value=(0.5, 0.4)):
+                c = Mock()
+                c.state.return_value = {"item_seq": 1, "frame_id": 1, "support": {"enabled": True}, "scans": []}
+                c.send.side_effect = [{"status": "done", "reason": reason}, InterruptedError]
+                with self.assertRaises(InterruptedError):
+                    baseline.handle_item(c, "route", Mock())
+                self.assertEqual(c.send.call_args.args[0], expected)
+                if expected == "place":
+                    self.assertEqual(c.send.call_args.args[1], {"arm": "left", "outlet": "Q"})
+
+    def test_scan_requires_parked_blades(self):
+        st = Mock(support=True)
+        st._forks_clear.return_value = False
+        self.assertEqual(station.Station._sk_scan(st, {}, 0), (False, "support_not_parked"))
+        st._fault_stop.assert_called_once_with("support_not_parked")
+        st.cell.move_j.assert_not_called()
+
+    def test_thin_support_center(self):
+        st = self.pick_fixture()
+        st.support = True
+        st._gauge = (0.26, 0.021)
+        st._depth[1][113:278] = 1.029
+        st.sim.estop = st._abort = False
+        st.alarms = []
+        st.sim.p = [52] * 4
+        st.sim.holding = {"left": True}
+        st.sim.forks.position.return_value = [0] * 5
+        st.sim.forks.loads.return_value = [0, 0]
+
+        def pick(align, yaw):
+            with patch.object(picking, "top_extent", return_value=st._gauge):
+                return station.Station._sk_pick(st, {"frame_id": 1}, "top", 0.5, 0.4, yaw, align=align)
+
+        for align, yaw in ((False, 0), (True, 90)):
+            self.assertIn("thin_requires_aligned_center", pick(align, yaw)[1])
+        st.cell.suction_pick.assert_not_called()
+
+        def normal(*args, **kwargs):
+            st._bearing.bearing("loaded", [3, 4], 10)
+            return True, "held"
+
+        st.cell.suction_pick.side_effect = normal
+        self.assertTrue(pick(True, 0)[0])
+        self.assertEqual(st.cell.suction_pick.call_args.kwargs, {"offset_x": 0.0, "yaw": 0.0})
+        self.assertEqual(st.offset, 0)
+        self.assertEqual(st._bearing.stage, "clear")
+        st.cell.suction_pick.side_effect = None
+        st.cell.suction_pick.return_value = True, "held"
+        self.assertEqual(pick(True, 0), (False, "support_unconfirmed"))
+        st._fault_stop.assert_called_once_with("support_unconfirmed")
+        self.assertIsNone(st.held["left"])
+
+    def test_pick_checks_depth_before_descent_and_bounds_retry(self):
+        st = self.pick_fixture()
+
+        def miss(*args, **kwargs):
             st._cup_sample = (52, 52, 7, 7)
             return False, "no_seal kPa=[52,52,7,7]"
 
@@ -304,7 +399,7 @@ class Interlocks(unittest.TestCase):
         st._fault_stop.assert_called_once_with("pick_interlock")
         self.assertIsNone(st._retry)
         a, b = st.cell.suction_pick.call_args_list
-        self.assertAlmostEqual(abs(a.args[1] - b.args[1]), 0.008)
+        self.assertAlmostEqual(abs(a.kwargs["offset_x"] - b.kwargs["offset_x"]), 0.008)
 
     def test_only_partial_seal_with_clearance_can_retry(self):
         partial = (52, 52, 52, 7)
