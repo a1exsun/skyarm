@@ -32,6 +32,14 @@ class StockAssets(unittest.TestCase):
             for bad in (lines[:1], lines[1:], lines * 2, lines + ["a  ../pad.stl"], lines + ["a  extra.stl"]):
                 with self.assertRaises(ValueError):
                     check_stock.verify_meshes(root, xml, bad)
+            with self.assertRaises(ValueError):
+                check_stock.verify_meshes(root, "mjcf/other.xml", lines)
+            original = (root / xml).read_bytes()
+            (root / xml).write_bytes(original.replace(b"<asset>", b'<include file="extra.xml"/><asset>'))
+            changed = hashlib.sha256((root / xml).read_bytes()).hexdigest()
+            with self.assertRaisesRegex(ValueError, "unexpected external resource"):
+                check_stock.verify_meshes(root, xml, [f"{changed}  {xml}", lines[1]])
+            (root / xml).write_bytes(original)
             mesh.write_bytes(b"changed")
             with self.assertRaises(ValueError):
                 check_stock.verify_meshes(root, xml, lines)

@@ -115,9 +115,12 @@ def check(assets):
         verify(path, manifest)
         if assets:
             lines = path.read_text().splitlines()
-            for line in lines:
-                digest, rel = line.split(maxsplit=1)
-                verify(ROOT / directory / rel, digest)
+            if name == "nero":
+                verify_meshes(ROOT / directory, "nero_arm.xml", lines)
+            else:
+                for line in lines:
+                    digest, rel = line.split(maxsplit=1)
+                    verify(ROOT / directory / rel, digest)
             print(f"{name}: {len(lines)} stock files verified")
 
 
