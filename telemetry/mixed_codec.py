@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-MODES = ("plain", "shuffle", "xor", "sorted", "dedup")
+MODES = ("plain", "shuffle", "xor", "sorted", "dedup", "plain_dedup")
 SOURCES = ("dev/47_soft_1000us", "dev/101_soft_1000us", "flat/press_soft_1000us", "flat/press_rigid_1000us")
 STATIC = ("body_names", "geom_names")
 LIMIT = 256 * 1024**2
@@ -34,7 +34,7 @@ def raw_hash(rows, contacts):
 
 
 def encode_words(a, mode):
-    if mode == "plain":
+    if mode in ("plain", "plain_dedup"):
         return a.tobytes()
     words = a.T.copy(order="C")
     if mode != "shuffle":
@@ -43,7 +43,7 @@ def encode_words(a, mode):
 
 
 def decode_words(data, n, width, mode):
-    if mode == "plain":
+    if mode in ("plain", "plain_dedup"):
         return np.frombuffer(data, "<u8").reshape(n, width)
     b = np.frombuffer(data, "u1").reshape(width, 8, n)
     words = b.transpose(0, 2, 1).copy(order="C").view("<u8").reshape(width, n)
@@ -54,7 +54,7 @@ def decode_words(data, n, width, mode):
 
 def encode_block(rows, c, mode):
     parts = []
-    if mode == "dedup":
+    if mode in ("dedup", "plain_dedup"):
         # Compare whole column bytes, including NaN payloads and signed zero.
         unique = {}
         ids = np.array([unique.setdefault(col.tobytes(), len(unique)) for col in rows.T], "<u4")
@@ -75,7 +75,7 @@ def decode_block(data, n, width, count, mode):
     stream = zlib.decompressobj()
     buf = memoryview(stream.decompress(data, bound + 1))
     check(stream.eof and not stream.unused_data and len(buf) <= bound)
-    if mode == "dedup":
+    if mode in ("dedup", "plain_dedup"):
         ids = np.frombuffer(buf, "<u4", width)
         buf = buf[4 * width :]
         check(ids.max() < width)
@@ -88,7 +88,7 @@ def decode_block(data, n, width, count, mode):
     check(len(buf) == cut + count * 80)
     rows = decode_words(buf[:cut], n, width, mode)
     contacts = decode_words(buf[cut:], count, 10, mode)
-    if mode == "dedup":
+    if mode in ("dedup", "plain_dedup"):
         rows = rows[:, ids]
     if mode in ("sorted", "dedup"):
         original = np.empty_like(contacts)
