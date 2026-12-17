@@ -6,17 +6,25 @@
   @main @MainActor
   struct Offscreen {
     static func main() {
-      guard #available(macOS 27.0, *), CommandLine.arguments.count == 2,
-        let panel = Panel(CommandLine.arguments[1]),
-        NSApplication.shared.setActivationPolicy(.prohibited)
+      guard #available(macOS 27.0, *) else { exit(10) }
+      guard CommandLine.arguments.count == 2, let panel = Panel(CommandLine.arguments[1])
       else { exit(2) }
+      let app = NSApplication.shared
+      let initial = app.activationPolicy()
+      let setter = initial == .prohibited ? "skipped" : String(app.setActivationPolicy(.prohibited))
+      let effective = app.activationPolicy()
+      print("policy initial=\(initial.rawValue) setter=\(setter) effective=\(effective.rawValue)")
+      guard effective == .prohibited else { exit(11) }
       let browser = PanelBrowser(panel)
       let frame = CGRect(x: 0, y: 0, width: 1440, height: 900)
       browser.invalidated = { exit(4) }
       browser.open(frame: frame) { view in
+        guard app.activationPolicy() == .prohibited, view.window == nil else { exit(5) }
         browser.finished = {
           DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            guard view.window == nil, view.bounds.size == frame.size else { exit(5) }
+            guard app.activationPolicy() == .prohibited, view.window == nil,
+              view.bounds.size == frame.size
+            else { exit(5) }
             let options = WKSnapshotConfiguration()
             options.afterScreenUpdates = false
             view.takeSnapshot(with: options) { image, error in
