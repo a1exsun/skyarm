@@ -261,6 +261,9 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_pick.Pick.test_stop_tail",
+        "test_pick.Pick.test_local_only",
+        "test_pick.Pick.test_wrong_paper",
         "test_pick.Pick.test_isolated_stands",
         "test_pick.Pick.test_half_column",
         "test_pick.Pick.test_reserved_outlet",
