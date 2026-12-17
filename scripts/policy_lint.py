@@ -229,6 +229,7 @@ PANEL = "cockpit/nero_panel.py"
 PANEL_TEST = "cockpit/test_nero_panel.py"
 PRESS = "sim/nero_press.py"
 PRESS_TEST = "sim/test_nero_press.py"
+FILM = "render/j02_film.py"
 RAW = "render/nero_raw.py"
 NERO_SCENE = "render/nero_scene.py"
 RAW_TEST = "render/test_nero_raw.py"
@@ -442,6 +443,7 @@ ROLES = [
     (PRESS, "plant"),
     (PRESS_TEST, "plant"),
     (NERO_SCENE, "audit"),
+    (FILM, "audit"),
     (RAW, "audit"),
     (RAW_TEST, "audit"),
     (REINTEGRATE, "audit"),
@@ -573,7 +575,8 @@ MESH_SCENE = "render/feed_scene.py"
 MESH_IMPORTS = {MESH: set(), MESH_TEST: {MESH}, MESH_SCENE: {MESH, "render/scene.py"}}
 FILE_ENVS[MESH_SCENE] = ("blender", {"bpy", "numpy", "mathutils"})
 FILE_ENVS[MESH] = FILE_ENVS[MESH_TEST] = ("blender", {"numpy"})
-MESH_IMPORTS.update({RAW: set(), RAW_TEST: {RAW}})
+FILE_ENVS[FILM] = ("sim", {"numpy", "PIL"})
+MESH_IMPORTS.update({FILM: {RAW}, RAW: set(), RAW_TEST: {RAW}})
 FILE_ENVS[RAW] = FILE_ENVS[RAW_TEST] = FILE_ENVS[MESH]
 MESH_IMPORTS[NERO_SCENE] = {RAW, MESH, MESH_SCENE, "render/scene.py"}
 FILE_ENVS[NERO_SCENE] = FILE_ENVS[MESH_SCENE]
@@ -1446,7 +1449,10 @@ class Visitor(ast.NodeVisitor):
             "reset_state",
         }:
             if not (
-                self.path in {MESH_SCENE, NERO_SCENE}
+                self.path == FILM
+                and self.funcs == ["batch_frames"]
+                and ast.unparse(node) == "Image.open(io.BytesIO(raw))"
+                or self.path in {MESH_SCENE, NERO_SCENE}
                 and self.funcs == ["main"]
                 and ast.unparse(node) == "(out / 'index.json').open('x', encoding='utf-8')"
             ):
@@ -1642,6 +1648,18 @@ class Visitor(ast.NodeVisitor):
         if self.path in CODEC_LIBS and top not in CODEC_LIBS[self.path]:
             self.hit(node, "D2", "codec may only use reviewed local byte-processing libraries")
             return
+        if self.path == FILM and top not in {
+            "functools",
+            "hashlib",
+            "io",
+            "json",
+            "sys",
+            "pathlib",
+            "numpy",
+            "PIL",
+            "nero_raw",
+        }:
+            self.hit(node, "D2", "only reviewed frame and font dependencies")
         if self.path in MESH_IMPORTS and top in {"subprocess", "ctypes", "os", "shutil", "pickle", "runpy", "socket"}:
             self.hit(node, "D2", "offline mesh reader may not launch programs or alter inputs")
             return
@@ -1671,6 +1689,8 @@ class Visitor(ast.NodeVisitor):
                 self.hit(node, "D3", f"{top} is not declared for the {self.env} environment")
             elif self.role == "policy" and top not in POLICY_THIRD_PARTY:
                 self.hit(node, "D2", f"policy-role module imports {top}")
+            return
+        if self.path == FILM and target == RAW and ast.unparse(node) == "import nero_raw as nr":
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")

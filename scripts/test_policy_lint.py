@@ -295,6 +295,11 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_film_decode_only(self):
+        self.assertFalse(rules(pl.FILM, "def batch_frames():\n    Image.open(io.BytesIO(raw))"))
+        for expr in ("Image.open(path)", "open(path)", "Image.open(io.BytesIO(other))", "import subprocess"):
+            self.assertTrue(rules(pl.FILM, "def batch_frames():\n    " + expr))
+
     def test_h06_previous_packet(self):
         for code in (
             "packet = data.qpos",
