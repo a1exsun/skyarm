@@ -152,8 +152,8 @@ EXPERIMENTS = {
     "sim/nero_soft_grip.py": "10c0983decc5aa1b80d5ccec90b02fc6c7ec74bcce59d3557daa481f3253f0ac",
     "runner/test_nero_interactive.py": "fa29fbde0d1616f631f09a9e469858d90cdd3d49c9e52d3dc3dec10c71f9cf97",
     "runner/nero_interactive.py": "5351e407026120749662dda6f3b3d07e6e93ce151860e51083859610d7672814",
-    "sim/test_nero_transfer.py": "d6cfe2d6bc58875e3854645cd708300cfbc876f0f200358fe3afbf80a23c71f5",
-    "sim/nero_transfer.py": "985659d3d34e454e85ea65bd0e4a3a1017ae0e3c746df018c76fd5da38836dcf",
+    "sim/test_nero_transfer.py": "5ee4d22c7f6503a6bc9a94cf5def8e040a20f266fddf2cccd58b0449c6312646",
+    "sim/nero_transfer.py": "54d8f55c00475bd95965c1bc31429046898c65e0174a6af032ce277cc27cec4e",
     "telemetry/test_realtime_replay.py": "a136aeeca699953d927ef1857a14fc31d284ffbf30c09622220369b0d3eff0f6",
     "telemetry/realtime_replay.py": "8c18edaccdfda4939653a49e3c78624dfdac3f7c4f9f69f5825e2e976d093615",
     "sim/feed_rail_score.py": "0b93d9b760782e559148851c55aeefb815fee4a4dfd7694de0b5e1416bc70f42",
@@ -223,7 +223,7 @@ EXPERIMENTS = {
     "validation/test_nero.py": "82eff8085a515a1c9aa9d8357c289e3f7aa86578112678cb18fe9f7390340284",
     "validation/nero.py": "3591ad21aae419d19caa8d888a4c28aa40c65642b063ba026b1e71b2ed0a1af9",
     "sim/test_nero_press.py": "b7354455036f0d79d6dac527a99302b046ef32247a0489681cc3f26b3d84a1ce",
-    "render/nero_scene.py": "674074391f985e29e58b92c0f2844500e9ae04a95da9f3be48c29a5f3bdf9834",
+    "render/nero_scene.py": "05b57c343eaaacccfdb1de7ba83e3d000f36ddb12a3a12919e2eede3138bea40",
     "render/test_nero_raw.py": "09150f55c237f6f58e4a242e8839099722a4192867dd20a4a72856f900b7d4c8",
     "render/nero_raw.py": "b032fb7d69b3c4060a5d422650c02225dad330629774fd2a8b76f3a737b8ab3f",
     "perception/belt_predict.py": "ddd085a7d96e3b96acd87dfb58f3df02e5bfc0aeaa3281312edc0d62fd454ecc",
@@ -257,7 +257,9 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
-    "sim/NERO_TRANSFER.md": (2776, "0c36124621c1bd57ded977a3e5debb9d55a8c1ec4427fd4bec2fd19b28d20382"),
+    "cockpit/native/OBSERVE.md": (1640, "373c07bd58e2e1f8ed20dcad021bea190a0348ab01a465c6399ea4d74e7b3781"),
+    "validation/nero/H03.md": (1764, "a72671464fc9453ff34b87af6fd9ecf912a7d61a384d989bcfc85425494380ac"),
+    "sim/NERO_TRANSFER.md": (9908, "4fb08f3d9afb79708509d1964df4cbfd0700b4520900eadf9b76de3b76ac34e9"),
     "sim/NERO_HANDOVER.md": (10968, "7da189715f597da1384b908522798481e2a76cff5662e618bf9bf85fbc93136e"),
     "sim/FEED_RAIL.md": (1596, "174fc98b19f1c5208df56bfe40dfbb7fbeb44af242539c48ec51b96ae45e2ad8"),
     "sim/NERO_PICK_P03.md": (2905, "37ef9fa2c7a54d69230cb0ffbfc65f9d7341de0dfa4422d30a2a382877fabeb6"),

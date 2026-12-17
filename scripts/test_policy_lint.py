@@ -252,6 +252,8 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.TRANSFER_VERIFY_TEST, "import mujoco"))
 
     def test_receiver_drive(self):
+        for call in ("measure(name)", "analyze(batch, name)", "np.load(trace)"):
+            self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + call))
         for code in ("data.ctrl[:] = data.xpos", "model.geom_surfacevel[item, 0] = speed", "model.flg_surfacevel = 0"):
             self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + code))
         self.assertTrue(rules(pl.TRANSFER, "def plan():\n    return data.xpos"))

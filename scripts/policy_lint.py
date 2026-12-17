@@ -1834,6 +1834,10 @@ def arm_checks(v, tree):
             and not any(isinstance(op, ast.Call) and ast.unparse(op.func) == "m.MjData" for op in ast.walk(fn))
         ):
             v.hit(fn, "B2", "static poses must allocate private data in this function")
+        if v.path == TRANSFER and fn.name in {"plan", "program", "run"}:
+            for call in ast.walk(fn):
+                if isinstance(call, ast.Call) and ast.unparse(call.func) in {"analyze", "measure", "np.load"}:
+                    v.hit(call, "B1", "transfer commands cannot consume offline measurements")
         if v.path in {TRANSFER, HANDOVER_RUN}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
