@@ -258,6 +258,8 @@ P03_READ = "perception/outline_read.py"
 P03_CAPTURE = "perception/outline_capture.py"
 P03_SCORE = "perception/outline_score.py"
 P03_TEST = "perception/test_outline_trial.py"
+IMPULSE = "sim/nero_soft_grip_impulse.py"
+IMPULSE_TEST = "sim/test_nero_soft_grip_impulse.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -524,6 +526,8 @@ ROLES = [
     (P03_CAPTURE, "plant"),
     (P03_SCORE, "audit"),
     (P03_TEST, "audit"),
+    (IMPULSE, "plant"),
+    (IMPULSE_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -716,6 +720,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    IMPULSE: {"hashlib", "json", "io", "time", "pathlib", "xml", "shutil", "mujoco", "numpy", "sim"},
     P03_CAPTURE: {"hashlib", "json", "time", "pathlib", "mujoco", "numpy", "perception", "sim"},
     ROLL_QUERY: {"numpy", "mujoco", "xml", "sim"},
     OFFSET_MOUNT: {"numpy", "perception", "sim"},
@@ -798,6 +803,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    IMPULSE_TEST: {"unittest", "numpy", "sim"},
     P03_TEST: {"unittest", "numpy", "perception"},
     P03_SCORE: {"hashlib", "json", "pathlib", "numpy", "perception"},
     P03_READ: {"numpy", "perception"},
@@ -1021,6 +1027,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    IMPULSE_TEST: {IMPULSE},
+    IMPULSE: {ROLL_QUERY},
     P03_TEST: {P03_READ, P03_CAPTURE, P03_SCORE},
     P03_SCORE: {P01_SCORE},
     P03_CAPTURE: {
@@ -3617,6 +3625,7 @@ def check_source(path, src):
         PARALLAX_TEST,
         H08,
         H08_TEST,
+        IMPULSE_TEST,
         THREE_VERIFY_TEST,
         BINDING,
         BINDING_TEST,
@@ -4263,7 +4272,19 @@ def check_source(path, src):
     if path in STATIC_FK:
         fk = face_private_lines(v, tree)
     pragmas, used, out = _pragmas(src), set(), set()
+    # Only the three film vertices on the isolated actuator-free coupon at t=0.
+    film_initial = None
+    if path == IMPULSE and hashlib.sha256(src.encode()).hexdigest() == (
+        "60ef0ae52aab3d3c984837df49a38fcc12847b1644e4b7d9e66459d6b1423bfc"
+    ):
+        for fn in tree.body:
+            if isinstance(fn, ast.FunctionDef) and fn.name == "initial":
+                for op in fn.body:
+                    if isinstance(op, ast.Assign) and ast.unparse(op) == "data.qvel[:9] = np.tile(velocity, 3)":
+                        film_initial = op.lineno
     for line, rule, msg, func in v.hits:
+        if film_initial is not None and (line, rule, msg, func) == (film_initial, "B2", "write to qvel", "initial"):
+            continue
         p = pragmas.get(line)
         if path in {NERO, *STATIC_FK} and not (
             line in fk

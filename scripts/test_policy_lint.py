@@ -216,6 +216,18 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_local_film_velocity_only(self):
+        src = (pl.ROOT / pl.IMPULSE).read_text()
+        self.assertFalse(rules(pl.IMPULSE, src))
+        for before, after in (
+            ("qvel[:9]", "qvel[:10]"),
+            ("data.time != 0", "False"),
+            ("range(100)", "range(101)"),
+            ("film{i}", "roll{i}"),
+        ):
+            self.assertIn(("B2", "write to qvel"), rules(pl.IMPULSE, src.replace(before, after)))
+        self.assertTrue(rules(pl.IMPULSE_TEST, "m.mj_step(model,data)"))
+
     def test_outline_isolation(self):
         for src in (
             "from perception import private_fixture",
