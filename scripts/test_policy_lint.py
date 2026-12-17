@@ -81,6 +81,29 @@ class StaticRules(unittest.TestCase):
 
 
 class PixelIsolation(unittest.TestCase):
+    def test_instance_assignment(self):
+        self.assertFalse(rules(pl.INSTANCES_TEST, "from perception import instances"))
+        self.assertFalse(rules(pl.INSTANCES, "from perception import decoder"))
+        for src in (
+            "from perception import mixed_sensor",
+            "from perception.decoder import decode",
+            "from render import feed",
+            "import sim.mixed_feed",
+            "import subprocess",
+            "import cv2",
+            "import urllib.request",
+            "def assign(top, top_depth, side, side_depth, expected): pass",
+            "read = decoder.decode(side, expected, None)",
+            "expected = 'SA12345678'",
+            "x = packet['owner']",
+            "video = 'shot.mp4'",
+            "np.load(private, allow_pickle=False)",
+            "p.read_text()",
+        ):
+            self.assertTrue(rules(pl.INSTANCES, src), src)
+        for path in (pl.SENSOR, "perception/decoder.py", "cockpit/station.py", pl.MESH_SCENE):
+            self.assertTrue(rules(path, "from perception import instances"))
+
     def test_image_only(self):
         sample = """from perception import decoder, labels
 def decode_pixels(rgb):
@@ -95,6 +118,8 @@ for step in frames:
             sample.replace("pixels(rgb)", "pixels(rgb, expected)"),
             sample.replace("read = ", "rgb = truth\n    read = "),
             "decoder.decode(rgb, None, None)",
+            "Image.open(video_frame)",
+            "np.savez_compressed(stream, top=top, top_depth=entities, side=side, side_depth=side_depth)",
             "from perception import decoder as d",
             "from perception.decoder import decode",
             "import sim.runtime",

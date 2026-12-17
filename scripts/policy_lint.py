@@ -70,11 +70,15 @@ REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
 ENCLOSURE_TEST = "validation/test_enclosure.py"
+INSTANCES = "perception/instances.py"
+INSTANCES_TEST = "perception/test_instances.py"
 SENSOR = "perception/mixed_sensor.py"
 SENSOR_TEST = "perception/test_mixed_sensor.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (INSTANCES, "policy"),
+    (INSTANCES_TEST, "policy"),
     (SENSOR, "audit"),
     (SENSOR_TEST, "audit"),
     (CODEC, "audit"),
@@ -176,11 +180,17 @@ FEED = "sim/mixed_feed.py"
 FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
 MIXED_TEST = "validation/test_mixed.py"
+INSTANCE_LIBS = {
+    INSTANCES: {"numpy", "pathlib", "json", "perception"},
+    INSTANCES_TEST: {"unittest", "numpy", "perception"},
+}
 CODEC_LIBS = {
     CODEC: {"argparse", "hashlib", "json", "math", "resource", "tempfile", "time", "zlib", "pathlib", "numpy"},
     CODEC_TEST: {"json", "tempfile", "unittest", "pathlib", "numpy", "mixed_codec", "telemetry"},
 }
 OFFLINE_IMPORTS = {
+    INSTANCES: {"perception/decoder.py"},
+    INSTANCES_TEST: {INSTANCES},
     SENSOR: {"perception/decoder.py", "perception/labels.py"},
     SENSOR_TEST: {SENSOR},
     CODEC: set(),
@@ -593,6 +603,9 @@ class Visitor(ast.NodeVisitor):
     def _module(self, node, dotted):
         parts = dotted.split(".")
         top = parts[0]
+        if self.path in INSTANCE_LIBS and top not in INSTANCE_LIBS[self.path]:
+            self.hit(node, "D2", "instance attribution reads local pixel packets only")
+            return
         if self.path in CODEC_LIBS and top not in CODEC_LIBS[self.path]:
             self.hit(node, "D2", "codec may only use reviewed local byte-processing libraries")
             return
@@ -720,12 +733,77 @@ FEED_DRIVE = {
 FEED_PRIVATE = PRIVATE_LABELS | {"truth", "route", "routes", "faults", "destination"}
 
 
+def instance_checks(visitor, tree):
+    """Keep assignment independent of geometry owners, labels, frame numbers and presentation media."""
+    allowed = set()
+    for fn in tree.body:
+        if not isinstance(fn, ast.FunctionDef) or fn.name != "assign":
+            continue
+        if ast.unparse(fn.args) != "top, top_depth, side, side_depth":
+            visitor.hit(fn, "B1", "assignment takes two image/depth pairs only")
+        for stmt in fn.body:
+            if ast.unparse(stmt) == "reads = [decoder.decode(top, None, None), decoder.decode(side, None, None)]":
+                allowed.update(ast.walk(stmt))
+    for n in ast.walk(tree):
+        if n in allowed:
+            continue
+        if isinstance(n, ast.Name) and n.id in {"decoder", "CODES", "owner", "truth", "labels", "projected", "visible"}:
+            visitor.hit(n, "B1", "no scene ownership or alternate decoder input")
+        if isinstance(n, ast.alias) and "decoder" in n.name.split(".") and (n.name != "decoder" or n.asname):
+            visitor.hit(n, "B1", "do not alias the pixel decoder")
+        if isinstance(n, ast.ImportFrom) and "decoder" in (n.module or "").split("."):
+            visitor.hit(n, "B1", "do not bypass the pixel decoder interface")
+        if isinstance(n, ast.Attribute) and n.attr in {"decoder", "decode", "owner", "projected", "visible"}:
+            visitor.hit(n, "B1", "assignment requires registered pixel measurements")
+        if (
+            isinstance(n, ast.Constant)
+            and isinstance(n.value, str)
+            and re.search(
+                r"SA[0-9]{8}|render/|mixed_feed|\.(?:mp4|mov|avi|png|jpe?g)\b|^(?:owner|visible|truth|projected|labels)$",
+                n.value,
+                re.I,
+            )
+        ):
+            visitor.hit(n, "B1", "no expected codes, material truth or video frames")
+        if (
+            isinstance(n, ast.Call)
+            and _attr(n.func) == "load"
+            and ast.unparse(n) != "np.load(path, allow_pickle=False)"
+        ):
+            visitor.hit(n, "D2", "no alternate archive source")
+        if isinstance(n, ast.Call) and ast.unparse(n.func).split(".")[-1] in {
+            "open",
+            "read_bytes",
+            "read_text",
+            "fromfile",
+            "loadtxt",
+            "genfromtxt",
+            "__import__",
+            "exec",
+            "eval",
+        }:
+            visitor.hit(n, "D2", "only the four-array archive may be read")
+
+
 def sensor_checks(visitor, tree):
     """Only a detached image goes from the offline scene to the shared reader."""
     allowed = set()
     wrapper = ast.parse("def decode_pixels(rgb): return decoder.decode(rgb, None, None)").body[0]
     capture = "rgb, visible, projected = capture(xml, faces, data, step, paper, control)"
     for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _attr(node.func) in {"savez", "savez_compressed"}:
+            if (
+                ast.unparse(node)
+                != "np.savez_compressed(stream, top=top, top_depth=top_depth, side=side, side_depth=side_depth)"
+            ):
+                visitor.hit(node, "B1", "dual camera packets must exclude owner maps and scene data")
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "Image.open":
+            if (
+                len(node.args) != 1
+                or not isinstance(node.args[0], ast.Call)
+                or ast.unparse(node.args[0].func) != "labels.make_label"
+            ):
+                visitor.hit(node, "B1", "offline image sources are limited to generated labels")
         if isinstance(node, ast.FunctionDef) and node.name == "decode_pixels":
             if ast.dump(node) != ast.dump(wrapper):
                 visitor.hit(node, "B1", "decoder must receive only image pixels and empty metadata")
@@ -879,6 +957,8 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
+    if path == INSTANCES:
+        instance_checks(v, tree)
     if path == SENSOR:
         sensor_checks(v, tree)
     if path == BENCH:
