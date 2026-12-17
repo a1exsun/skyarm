@@ -108,6 +108,30 @@ def seed_record(t, truth_sha, ledger):
     return matched[0]
 
 
+LINE = "continuous30_v1"
+
+
+def line_fields(t, line, prompt_sha256):
+    import dataset
+
+    order = [x["name"] for x in t["items"]]
+    if (
+        line != LINE
+        or len(order) != 30
+        or len(set(order)) != 30
+        or t["n_normal"] != 20
+        or t["n_abnormal"] != 10
+        or sum(it["category"] == "normal" for it in t["items"]) != 20
+        or not re.fullmatch("[0-9a-f]{64}", prompt_sha256 or "")
+    ):
+        raise ValueError("expected a complete continuous30_v1 batch and prompt commitment")
+    if t["split"] != "dev":
+        raise ValueError("continuous unseen requires a sealed in-memory registration")
+    seeds = [sha256_bytes(dataset.dev_seed(i)) for i in range(5)]
+    replicate = seeds.index(t["seed_sha256"])
+    return dict(line=line, order=order, replicate=replicate, prompt_sha256=prompt_sha256)
+
+
 def register(
     truth_path,
     source,
@@ -119,6 +143,8 @@ def register(
     segment=None,
     seed_ledger=None,
     support=False,
+    line=None,
+    prompt_sha256=None,
 ) -> tuple[str, pathlib.Path]:
     """Pre-register one batch. Post-run evidence (who operated it) is never asserted here: it is checked after the
     run by grade(..., evidence=...). With plan/segment the batch is one segment of a pre-registered plan."""
@@ -131,6 +157,13 @@ def register(
     frozen = seed_record(t, sha256_bytes(truth_b), seed_ledger)
     if type(support) is not bool or (support and not re.fullmatch("[0-9a-f]{64}", reference_digest or "")):
         raise ValueError("support requires a frozen reference digest")
+    if line is not None and (
+        plan is not None
+        or segment is not None
+        or clock != "continuous"
+        or not re.fullmatch("[0-9a-f]{64}", reference_digest or "")
+    ):
+        raise ValueError("line requires one frozen reference and no segment plan")
     seg = None
     if plan is not None:
         pl = find_plan(registry, plan)
@@ -177,6 +210,8 @@ def register(
         "prompt_sha256": pl.get("prompt_sha256") if seg is not None else None,
         "items": None if seg is None else seg["names"],  # None: the whole truth set
     }
+    if line is not None:
+        rec.update(line_fields(t, line, prompt_sha256))
     if support:
         rec.update(
             support=True,
@@ -338,7 +373,7 @@ def fault_spec(truth, names) -> dict:
     return {it["name"]: it["fault"] for it in truth["items"] if it["name"] in set(names) and "fault" in it}
 
 
-def build_reference(station_dir, names, out, support=False) -> str:
+def build_reference(station_dir, names, out, support=False, line=None) -> str:
     """Frozen-physics reference for one batch: a clean Sim of the same parcels as the station gets, before its first
     step, in this process (not the station's). Returns the digest to register."""
     sys.path[:0] = [str(ROOT / "sim")]
@@ -346,7 +381,12 @@ def build_reference(station_dir, names, out, support=False) -> str:
     import physbench
     from runtime import Sim
 
-    sim = Sim(dataset.to_parcels(station_dir, names=names), clock="continuous", support=support)
+    sim = Sim(
+        dataset.to_parcels(station_dir, names=names, line=line),
+        clock="continuous",
+        support=support,
+        **({"line": line} if line else {}),
+    )
     if errors := support_audit.model_errors(sim.model, support):
         raise ValueError(errors)
     ref = physbench.Reference.from_live(sim.model, sim.data, sim.spec.to_xml(), sim.meta()["belts"])
@@ -1840,9 +1880,9 @@ def summarize(paths, registry, seed_ledger=None) -> dict:
     variants = set()
     for r in reps:
         entry = _json(pathlib.Path(registry) / (r["batch_id"] + ".json"))
-        variants.add(entry.get("support", False))
+        variants.add((entry.get("support", False), entry.get("line")))
         if len(variants) > 1:
-            raise ValueError("mixed support variants")
+            raise ValueError("mixed support or line variants")
         field = "plan_sha256" if "plan_id" in entry else "register_sha256"
         digest = sha256_bytes((pathlib.Path(registry) / (r["batch_id"] + ".json")).read_bytes())
         if r.get(field) != digest or r.get("seed_sha256") != entry["seed_sha256"]:
@@ -1927,8 +1967,11 @@ def main(argv=None) -> int:
     rg.add_argument("--plan")
     rg.add_argument("--segment", type=int)
     rg.add_argument("--reference-digest")
+    rg.add_argument("--line", choices=[LINE])
+    rg.add_argument("--prompt-sha256")
     rg.add_argument("--support", action="store_true")
     rf = sub.add_parser("reference")
+    rf.add_argument("--line", choices=[LINE])
     rf.add_argument("--support", action="store_true")
     rf.add_argument("--station", required=True)
     rf.add_argument("--names", nargs="*")
@@ -1985,8 +2028,19 @@ def main(argv=None) -> int:
         print(json.dumps(r, ensure_ascii=False))
         return int(r["level"] != "window_consistent")
     if a.cmd == "register":
-        h, p = register(a.truth, a.source, a.clock, a.registry, reference_digest=a.reference_digest, plan=a.plan,
-                        segment=a.segment, seed_ledger=a.seed_ledger, support=a.support)  # fmt: skip
+        h, p = register(
+            a.truth,
+            a.source,
+            a.clock,
+            a.registry,
+            reference_digest=a.reference_digest,
+            plan=a.plan,
+            segment=a.segment,
+            seed_ledger=a.seed_ledger,
+            support=a.support,
+            line=a.line,
+            prompt_sha256=a.prompt_sha256,
+        )
         print(json.dumps({"register_sha256": h, "path": str(p), "seed_sha256": _json(p)["seed_sha256"],
                           "batch_id": _json(p)["batch_id"]}))  # fmt: skip
         return 0
@@ -2017,7 +2071,10 @@ def main(argv=None) -> int:
     if a.cmd == "reference":
         print(
             json.dumps(
-                {"reference_digest": build_reference(a.station, a.names, a.out, support=a.support), "path": a.out}
+                {
+                    "reference_digest": build_reference(a.station, a.names, a.out, support=a.support, line=a.line),
+                    "path": a.out,
+                }
             )
         )
         return 0

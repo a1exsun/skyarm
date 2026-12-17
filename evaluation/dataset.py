@@ -69,6 +69,12 @@ def sha256_bytes(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
+def dev_seed(replicate):
+    if type(replicate) is not int or replicate not in range(5):
+        raise ValueError("development replicate must be 0..4")
+    return DEV_SEED if not replicate else DEV_SEED + f"/replicate/{replicate}".encode()
+
+
 def _rng(seed: bytes) -> np.random.Generator:
     return np.random.default_rng(int.from_bytes(hashlib.sha256(GENERATOR.encode() + seed).digest()[:8], "big"))
 
@@ -313,27 +319,35 @@ def build(seed: bytes, out: pathlib.Path, split: str, seed_sha256: str) -> dict:
     return truth
 
 
-def to_parcels(station_dir, names=None, x_lead=scene.EYES["eye_z2"] - 0.05, gap=0.10):
+def to_parcels(station_dir, names=None, x_lead=scene.EYES["eye_z2"] - 0.05, gap=0.10, line=None):
     """scene.Parcel list for the named parcels (default all, in infeed order), leading edge at x_lead (upstream of
     the zone-2 eye, so the infeed gauge measures every parcel) and the rest further upstream.
     shortcut: only as many parcels as fit on the 2 m belt; a 30-item batch needs the cockpit's infeed."""
     d = pathlib.Path(station_dir)
     inp = json.loads((d / "station_input.json").read_text())
     out, x = [], x_lead
+    if line is not None:
+        if line != "continuous30_v1" or (names is not None and names != [p["name"] for p in inp["parcels"]]):
+            raise ValueError("continuous line requires original full order")
+        positions = scene.line_positions([p["size"] for p in inp["parcels"]], [p["yaw"] for p in inp["parcels"]])
     for p in inp["parcels"]:
         if names is not None and p["name"] not in names:
             continue
         L = p["size"][0]
         x -= L / 2
-        if x - L / 2 < scene.ZONES[0][1] + 0.02:
+        if line is None and x - L / 2 < scene.ZONES[0][1] + 0.02:
             raise ValueError(f"{p['name']} does not fit on the belt; feed fewer parcels per run")
         labs = [
             scene.Label(lab["face"], str(d / lab["png"]), tuple(lab["size"]), tuple(lab["offset"]))
             for lab in p["labels"]
         ]
         pos = (x, 0.0, scene.BELT_Z + p["size"][2] / 2 + 1e-4)
+        if line:
+            pos = tuple(positions[len(out)])
         out.append(scene.Parcel(p["name"], tuple(p["size"]), p["mass"], pos, p["yaw"], labs, friction=p["friction"]))
         x -= L / 2 + gap
+    if line:
+        scene.check_line_layout(out, line)
     return out
 
 
@@ -374,6 +388,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("dev")
+    d.add_argument("--replicate", type=int, choices=range(5), default=0)
     d.add_argument("--out", default=str(ROOT / "evaluation" / "out" / "dev"))
     u = sub.add_parser("unseen")
     u.add_argument("--freeze-tag", required=True)
@@ -381,7 +396,8 @@ def main(argv=None) -> int:
     u.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "dev":
-        t = build(DEV_SEED, pathlib.Path(a.out), "dev", sha256_bytes(DEV_SEED))
+        seed = dev_seed(a.replicate)
+        t = build(seed, pathlib.Path(a.out), "dev", sha256_bytes(seed))
     else:
         git = ["git", "-C", str(ROOT)]
         commit = subprocess.check_output([*git, "rev-parse", f"{a.freeze_tag}^{{commit}}"], text=True).strip()

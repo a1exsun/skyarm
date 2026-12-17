@@ -15,7 +15,9 @@ def write(path, data):
     path.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
 
 
-def prepare(dataset_dir, registry, out, source, prompt_sha256, seed_ledger=None, layout_only=False, support=False):
+def prepare(
+    dataset_dir, registry, out, source, prompt_sha256, seed_ledger=None, layout_only=False, support=False, line=None
+):
     root = pathlib.Path(dataset_dir).resolve()
     truth_path = root / "truth" / "truth.json"
     truth = json.loads(truth_path.read_bytes())
@@ -39,6 +41,58 @@ def prepare(dataset_dir, registry, out, source, prompt_sha256, seed_ledger=None,
             raise ValueError("label hash mismatch")
     out = pathlib.Path(out)
     out.mkdir(parents=True, mode=0o700)
+    if line is not None:
+        fields = grade.line_fields(truth, line, prompt_sha256)
+        order = fields["order"]
+        if (
+            grade.sha256_bytes((station / "station_input.json").read_bytes()) != truth["station_input_sha256"]
+            or [p["name"] for p in raw] != order
+            or source not in grade.SCORED
+        ):
+            raise ValueError("line station order, input digest or source mismatch")
+        grade.seed_record(truth, grade.sha256_bytes(truth_path.read_bytes()), seed_ledger)
+        parcels = dataset.to_parcels(station, order, line=line)
+        write(out / "input.json", {"parcels": [dict(specs[p.name], pos=p.pos) for p in parcels]})
+        write(out / "faults.json", grade.fault_spec(truth, order))
+        if layout_only:
+            plan = dict(
+                fields,
+                source=source,
+                clock="continuous",
+                split="dev",
+                seed_sha256=truth["seed_sha256"],
+                station_input_sha256=truth["station_input_sha256"],
+                routes_sha256=truth["routes_sha256"],
+                truth_sha256=grade.sha256_bytes(truth_path.read_bytes()),
+                reference_digest=None,
+                register_sha256=None,
+                items=None,
+                segment=None,
+                plan_sha256=None,
+                batch_id=None,
+            )
+            if support:
+                plan.update(
+                    support=True,
+                    support_rules=grade.support_audit.RULES,
+                    support_audit_sha256=grade.sha256_bytes(pathlib.Path(grade.support_audit.__file__).read_bytes()),
+                )
+        else:
+            digest = grade.build_reference(station, order, out / "reference", support=support, line=line)
+            sha, path = grade.register(
+                truth_path,
+                source,
+                "continuous",
+                registry,
+                reference_digest=digest,
+                seed_ledger=seed_ledger,
+                support=support,
+                line=line,
+                prompt_sha256=prompt_sha256,
+            )
+            plan = dict(json.loads(path.read_bytes()), register_sha256=sha)
+        write(out / "plan.json", plan)
+        return plan
     plan_hash, rec = grade.plan(
         truth_path,
         station,
@@ -85,7 +139,11 @@ if __name__ == "__main__":
     parser.add_argument("--source", required=True, choices=grade.SCORED)
     parser.add_argument("--prompt-sha256", required=True)
     parser.add_argument("--seed-ledger")
+    parser.add_argument("--line", choices=[grade.LINE])
     parser.add_argument("--support", action="store_true")
     parser.add_argument("--layout-only", action="store_true")
     result = prepare(**vars(parser.parse_args()))
-    print(json.dumps({"plan_sha256": result["plan_sha256"], "segments": len(result["segments"])}))
+    if result.get("line"):
+        print(json.dumps({"register_sha256": result["register_sha256"], "line": result["line"]}))
+    else:
+        print(json.dumps({"plan_sha256": result["plan_sha256"], "segments": len(result["segments"])}))
