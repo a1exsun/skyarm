@@ -38,8 +38,8 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
-            ("runner/nero_supervisor.py", 'report["identity"] == "unverified"', 'True'),
-            ("runner/nero_supervisor.py", 'native["stopped"] is False', 'True'),
+            ("runner/nero_supervisor.py", 'report["identity"] == "unverified"', "True"),
+            ("runner/nero_supervisor.py", 'native["stopped"] is False', "True"),
             ("runner/nero_session.py", 'source="unverified"', 'source="human"'),
             ("cockpit/native/Host.swift", "output.st_nlink == 1", "true"),
             ("cockpit/native/Audit.swift", "current.edges.last?.down != true", "true"),
