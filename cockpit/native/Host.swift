@@ -1,0 +1,183 @@
+import AppKit
+import WebKit
+
+private func now() -> Int64 {
+  Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
+}
+
+private final class Station: NSWindow {
+  var audit: Audit?
+  var ready = false
+  private var sealed = false
+
+  func endCapture() {
+    sealed = true
+    audit?.stop()
+  }
+
+  func control(_ line: String) {
+    guard !sealed else { return }
+    if audit != nil {
+      audit?.advance(line)
+    } else if !ready, let reg = Registration.pinned(line, now: now()) {
+      audit = Audit(reg)
+    } else {
+      endCapture()
+    }
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    defer { super.sendEvent(event) }
+    guard event.type == .leftMouseDown || event.type == .leftMouseUp, event.window === self,
+      let view = contentView as? WKWebView
+    else { return }
+    let p = view.convert(event.locationInWindow, from: nil)
+    let b = view.bounds
+    guard ready, isKeyWindow, audit?.stopped == false else { return }
+    guard view.visibleRect.contains(p),
+      let point = Audit.point(
+        p.x - b.minX, view.isFlipped ? p.y - b.minY : b.maxY - p.y, b.width, b.height)
+    else {
+      if audit?.edges.last?.down == true { endCapture() }
+      return
+    }
+    audit?.receive(down: event.type == .leftMouseDown, ns: now(), point: point)
+  }
+}
+
+@main @MainActor
+private final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate,
+  WKNavigationDelegate
+{
+  private let panel: Panel
+  private let station = Station(
+    contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
+    styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+  private var initial = true
+
+  init(_ panel: Panel) { self.panel = panel }
+
+  static func main() {
+    guard #available(macOS 27.0, *) else { exit(2) }
+    let args = CommandLine.arguments
+    guard args.count == 2 || (args.count == 3 && args[2] == "--audit"),
+      let panel = Panel(args[1])
+    else { exit(2) }
+    let app = NSApplication.shared
+    let host = Host(panel)
+    app.delegate = host
+    app.setActivationPolicy(.regular)
+    if args.count == 3 { host.listen() }
+    withExtendedLifetime(host) { app.run() }
+  }
+
+  private func listen() {
+    var info = stat()
+    guard fstat(STDIN_FILENO, &info) == 0, info.st_mode & S_IFMT == S_IFIFO else { return }
+    DispatchQueue.global(qos: .utility).async { [station] in
+      var line = [UInt8]()
+      var byte: UInt8 = 0
+      var remaining = 31
+      while remaining > 0 && read(STDIN_FILENO, &byte, 1) == 1 {
+        if byte == 10 {
+          let value = String(decoding: line, as: UTF8.self)
+          DispatchQueue.main.async { station.control(value) }
+          line.removeAll()
+          remaining -= 1
+        } else if line.count < 2304 && (32...126).contains(byte) {
+          line.append(byte)
+        } else {
+          break
+        }
+      }
+      DispatchQueue.main.async { station.endCapture() }
+    }
+  }
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    WKContentRuleListStore.default().compileContentRuleList(
+      forIdentifier: "SkyarmPanel", encodedContentRuleList: panel.rules
+    ) { [self] rules, error in
+      guard let rules, error == nil else {
+        NSApp.terminate(nil)
+        return
+      }
+      let config = WKWebViewConfiguration()
+      config.websiteDataStore = .nonPersistent()
+      config.preferences.javaScriptCanOpenWindowsAutomatically = false
+      config.allowsAirPlayForMediaPlayback = false
+      config.userContentController.add(rules)
+      let view = WKWebView(frame: .zero, configuration: config)
+      view.uiDelegate = self
+      view.navigationDelegate = self
+      view.allowsLinkPreview = false
+      station.isReleasedWhenClosed = false
+      station.delegate = self
+      station.title = "NERO · 合成复看 · unverified"
+      station.contentView = view
+      station.center()
+      station.makeKeyAndOrderFront(nil)
+      view.load(URLRequest(url: URL(string: panel.root)!))
+    }
+  }
+
+  func windowDidResignKey(_ notification: Notification) { station.endCapture() }
+  func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
+  func applicationWillTerminate(_ notification: Notification) {
+    if let audit = station.audit, let data = try? JSONEncoder().encode(audit) {
+      print(String(decoding: data, as: UTF8.self))
+    }
+  }
+
+  func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction) async
+    -> WKNavigationActionPolicy
+  {
+    guard initial, action.targetFrame?.isMainFrame == true, !action.shouldPerformDownload,
+      action.request.httpMethod == "GET", action.request.url?.absoluteString == panel.root
+    else { return .cancel }
+    initial = false
+    return .allow
+  }
+
+  func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse) async
+    -> WKNavigationResponsePolicy
+  {
+    guard response.isForMainFrame, response.canShowMIMEType,
+      let http = response.response as? HTTPURLResponse, panel.accepts(http)
+    else { return .cancel }
+    return .allow
+  }
+
+  func webView(
+    _ view: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!
+  ) {
+    view.stopLoading()
+    station.endCapture()
+  }
+  func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+    station.ready = view.url?.absoluteString == panel.root
+  }
+  func webViewWebContentProcessDidTerminate(_ view: WKWebView) { station.endCapture() }
+  func webView(_ view: WKWebView, didReceive challenge: URLAuthenticationChallenge) async -> (
+    URLSession.AuthChallengeDisposition, URLCredential?
+  ) {
+    (.cancelAuthenticationChallenge, nil)
+  }
+  func webView(
+    _ view: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+    for action: WKNavigationAction, windowFeatures: WKWindowFeatures
+  ) -> WKWebView? { nil }
+  func webView(
+    _ view: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+    initiatedByFrame frame: WKFrameInfo
+  ) async -> [URL]? { nil }
+  func webView(
+    _ view: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+    initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType
+  ) async -> WKPermissionDecision { .deny }
+  @available(macOS 27.0, *)
+  func webView(
+    _ view: WKWebView, requestGeolocationPermissionFor origin: WKSecurityOrigin,
+    initiatedBy frame: WKFrameInfo
+  ) async -> WKPermissionDecision { .deny }
+}
