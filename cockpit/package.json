@@ -1,0 +1,12 @@
+{
+  "name": "skyarm-cockpit-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Headless browser run of one parcel through the cockpit page (no simulator inside; needs a running station)",
+  "scripts": {
+    "e2e": "node e2e.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
+  }
+}
