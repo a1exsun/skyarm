@@ -357,7 +357,17 @@ def unseen(seed: bytes, commit: str, ledger: pathlib.Path, out: pathlib.Path) ->
                 raise ValueError(f"a seed is already registered for frozen commit {commit}")
     commitment = sha256_bytes(commit.encode() + seed)
     ledger_line(ledger, {"kind": "unseen_seed", "frozen_commit": commit, "seed_commitment": commitment})
-    return build(seed, out, "unseen", commitment)
+    result = build(seed, out, "unseen", commitment)
+    ledger_line(
+        ledger,
+        {
+            "kind": "unseen_truth",
+            "frozen_commit": commit,
+            "seed_commitment": commitment,
+            "truth_sha256": sha256_bytes((out / "truth" / "truth.json").read_bytes()),
+        },
+    )
+    return result
 
 
 def main(argv=None) -> int:
@@ -375,6 +385,8 @@ def main(argv=None) -> int:
     else:
         git = ["git", "-C", str(ROOT)]
         commit = subprocess.check_output([*git, "rev-parse", f"{a.freeze_tag}^{{commit}}"], text=True).strip()
+        if commit != subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip():
+            raise SystemExit("freeze tag must point at HEAD")
         if subprocess.check_output([*git, "status", "--porcelain", "--", "evaluation"], text=True).strip():
             raise SystemExit("evaluation/ has uncommitted changes: freeze first")
         seed = bytes.fromhex(sys.stdin.readline().strip())
