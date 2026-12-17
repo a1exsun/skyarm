@@ -277,6 +277,26 @@ class ReplayIsolation(unittest.TestCase):
 
 
 class MixedFeed(unittest.TestCase):
+    def test_no_ordinary_ccd_override(self):
+        for path in (pl.FEED, "sim/runtime.py", pl.REPLAY):
+            for src in ("m.opt.ccd_tolerance = 1e-10", "m.opt.ccd_iterations += 1"):
+                self.assertTrue(rules(path, src))
+        self.assertTrue(rules(pl.FEED, "record(m, d, steps, speed, probe=settings)"))
+
+    def test_ccd_prefix_and_cleanup(self):
+        src = (pl.ROOT / pl.FEED).read_text()
+        for before, after in (
+            ("frame <= 1742", "frame < 1742"),
+            ("frame == 1742", "frame >= 1742"),
+            ('probe["qvel"][frame]', "d.qvel"),
+            ("m.opt.ccd_iterations = 140", "m.opt.ccd_iterations = 200"),
+            ("mj.set_mjcb_time(prior)", "pass"),
+            ("timing=stats, bare=True, probe=probe", "timing=stats, bare=False, probe=probe"),
+        ):
+            with self.subTest(before=before):
+                self.assertIn("B4", {rule for rule, _ in rules(pl.FEED, src.replace(before, after))})
+        self.assertTrue(rules(pl.FEED, "switch_ccd(m, choice)"))
+
     def test_no_interlayer_bindings(self):
         src = (pl.ROOT / pl.FEED).read_text()
         self.assertFalse(rules(pl.FEED, src))

@@ -22,6 +22,7 @@ Usage: python3 -I scripts/policy_lint.py FILE...      static rules on .py and MJ
 """
 
 import ast
+import hashlib
 import io
 import json
 import math
@@ -54,6 +55,7 @@ PRIVATE_FIELDS = {
 PLANT_HANDLES = {"sim", "parcels", "seal", "truth"}  # first-party objects that carry truth; policy never touches them
 # Runtime physics model parameters: changing them mid-run makes grasps or drops easier (gravity off, friction x10).
 MODEL_WRITES = {"gravity", "geom_friction", "pair_friction", "body_gravcomp", "geom_contype", "geom_conaffinity"}
+MODEL_WRITES |= {"ccd_tolerance", "ccd_iterations"}
 MODEL_WRITES |= {"geom_priority", "body_mass", "geom_solref", "geom_solimp", "geom_margin", "geom_gap", "eq_data"}
 MODEL_WRITES |= {"eq_obj1id", "eq_obj2id", "eq_type", "disableflags", "enableflags"}
 # Overwrite, reset or copy the whole integrator state: a teleport unless it is init, replay or a private copy.
@@ -394,6 +396,13 @@ class Visitor(ast.NodeVisitor):
                     self.hit(node, "D2", f"sys.path points into {top}/, outside the {self.env} environment")
 
     def visit_Assign(self, node):
+        if (
+            self.path == FEED
+            and self.funcs == ["switch_ccd"]
+            and ast.unparse(node) in {"m.opt.ccd_tolerance = 1e-10", "m.opt.ccd_iterations = 140"}
+        ):
+            # Only the two literal assignments, with their surrounding guards checked below.
+            return self.generic_visit(node)
         for target in node.targets:
             base = target.value if isinstance(target, ast.Subscript) else target
             if ast.unparse(base) == "sys.path":
@@ -876,6 +885,46 @@ def sensor_checks(visitor, tree):
             visitor.hit(node, "B1", "do not bypass the image-only wrapper")
 
 
+# Reviewed diagnostic boundaries, independent of edits to reports and unrelated feed cases.
+ENGINE = {
+    "tight_pb": "adae4793a12fe922d7ff3f760d1ff02ec5edf342eb45b90c3916fcdd4a350e57",
+    "micro": "bacfebf01f1d25bd21aa476c2c63656e03bd8f4459acce3d98ee3918999c7119",
+    "record": "4ccc3211f21ebe7e2bfab450c1be4070eefa19810114a89378e87839d9c7b1bc",
+    "switch_ccd": "d2fa71edd65f7cd3730fd05eb795ccc5ff1d3b60a5df5740b63d72ac9ba1e1ab",
+    "contact_window": "775cb0a369adf9ee93feffb18b18ea68c011018636dcebee3b0c7089f33081c0",
+    "engine_times": "75fcc7080cb766d346639b1cc8522d14e23b60f3047e97a357b68bde6772ed3b",
+    "engine_probe": "b3a2f9fcb8c925701074bf53d55087bb067aa8e382310244326a25d283cbcb37",
+}
+
+
+def engine_checks(visitor, tree, source):
+    reviewed = set()
+    for fn in tree.body:
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        if fn.name == "record" and not any(a.arg == "probe" for a in fn.args.kwonlyargs):
+            continue
+        if fn.name in ENGINE:
+            digest = hashlib.sha256(ast.get_source_segment(source, fn).encode()).hexdigest()
+            if fn.decorator_list or digest != ENGINE[fn.name]:
+                visitor.hit(fn, "B4", f"review diagnostic guards in {fn.name}")
+            else:
+                reviewed.update(ast.walk(fn))
+    for node in ast.walk(tree):
+        if node in reviewed:
+            continue
+        if isinstance(node, ast.Name) and node.id == "switch_ccd":
+            visitor.hit(node, "B4", "only the isolated prefix may switch CCD options")
+        if isinstance(node, ast.Attribute) and node.attr == "set_mjcb_time":
+            visitor.hit(node, "B4", "timer callback requires isolated installation and cleanup")
+        if (
+            isinstance(node, ast.Call)
+            and ast.unparse(node.func) == "record"
+            and any(kw.arg in {"probe", None} for kw in node.keywords)
+        ):
+            visitor.hit(node, "B4", "probe is restricted to the diagnostic entry point")
+
+
 def feed_checks(visitor, tree):
     allowed = set()
     for fn in tree.body:
@@ -1041,6 +1090,8 @@ def check_source(path, src):
                     v.hit(n, "B2", "stock trials may only write control targets")
             if isinstance(n, ast.Attribute) and n.attr in {"add_equality", "attach", "mj_applyFT", "add_joint"}:
                 v.hit(n, "B2", "fixed table and free piece only")
+    if path == FEED:
+        engine_checks(v, tree, src)
     if path in {FEED, FEED_TEST}:
         feed_checks(v, tree)
     if path == MESH_SCENE:
