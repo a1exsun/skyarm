@@ -96,13 +96,15 @@ def fixture(xml, m):
     return names
 
 
-def fk(m, q):
+def fk(m, q, *, free=1):
     n = len(q)
     poses = np.tile(np.eye(4), (n, len(m["name_body"]), 1, 1))
-    poses[:, 1, :3, 3] = q[:, :3]
-    poses[:, 1, :3, :3] = rot(q[:, 3:7])
+    poses[:, free, :3, 3] = q[:, :3]
+    poses[:, free, :3, :3] = rot(q[:, 3:7])
     check(not m["jnt_pos"].any(), "joint pivot")
-    for b in range(2, poses.shape[1]):
+    for b in range(1, poses.shape[1]):
+        if b == free:
+            continue
         j = m["body_jntadr"][b]
         local = np.tile(np.eye(4), (n, 1, 1))
         base = rot(m["body_quat"][b])
@@ -626,16 +628,37 @@ def raster(vertices, faces, n):
     return depth
 
 
-def blockage(data, i, eye, n=128):
-    poses, _, m, meshes, visuals, _ = data
-    box = poses[i, 1]
-    _, xy = sensor(((0, 0, 0), eye, 0.16 * 1600 / n))
-    basis = np.column_stack([xy, np.array(eye) / np.linalg.norm(eye)])
-    origin = np.array([(n - 1) / 2, (n - 1) / 2, 0])
-    corners = box_vertices(m["geom_size"][4]) @ box[:3, :3].T @ basis + origin
+def silhouette(kind, size):
+    if kind == 5:
+        radius, half, _ = size
+        count = 96
+        theta = np.arange(count) * (2 * np.pi / count)
+        ring = np.column_stack((radius * np.cos(theta), radius * np.sin(theta)))
+        points = np.vstack([np.c_[ring, np.full(count, z)] for z in (-half, half)])
+        faces = []
+        for j in range(count):
+            k = (j + 1) % count
+            faces.extend([(j, k, j + count), (k, k + count, j + count)])
+        for start in (0, count):
+            faces.extend((start, start + j, start + j + 1) for j in range(1, count - 1))
+        return points, faces
+    check(kind == 6, "parcel shape")
     faces = []
     for a, b, c, d in ((0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)):
         faces.extend(((a, b, c), (a, c, d)))
+    return box_vertices(size), faces
+
+
+def blockage(data, i, eye, n=128, *, parcel=4):
+    poses, _, m, meshes, visuals, _ = data
+    box = poses[i, m["geom_bodyid"][parcel]]
+    check(not m["geom_pos"][parcel].any() and np.array_equal(m["geom_quat"][parcel], [1, 0, 0, 0]), "parcel offset")
+    vertices, faces = silhouette(m["geom_type"][parcel], m["geom_size"][parcel])
+    span = max(0.16, 2.1 * np.linalg.norm(vertices, axis=1).max())
+    _, xy = sensor(((0, 0, 0), eye, span * 1600 / n))
+    basis = np.column_stack([xy, np.array(eye) / np.linalg.norm(eye)])
+    origin = np.array([(n - 1) / 2, (n - 1) / 2, 0])
+    corners = vertices @ box[:3, :3].T @ basis + origin
     surface = raster(corners, faces, n)
     nearest = surface.copy()
     owner = np.zeros((n, n), int)
@@ -645,7 +668,7 @@ def blockage(data, i, eye, n=128):
         verts, tri, _ = meshes[key]
         offset = (pose[:3, 3] - box[:3, 3]) @ basis + origin
         pts = verts @ (pose[:3, :3].T @ basis) + offset
-        if (pts[:, :2].min(0) >= n).any() or (pts[:, :2].max(0) < 0).any() or pts[:, 2].max() < -0.08:
+        if (pts[:, :2].min(0) >= n).any() or (pts[:, :2].max(0) < 0).any() or pts[:, 2].max() < -span / 2:
             continue
         depth = raster(pts, tri, n)
         mask = (depth > nearest) & np.isfinite(surface)
@@ -960,10 +983,109 @@ def j02_plan():
     )
 
 
+STATIC_RUNS = {
+    "trial": "c9cb3cb68349721021c9b1946181b1798c04fb92c6682ec68843f59320aec97a",
+    "normal": "16075e6f82c6599adde3c1d8b7e654822a559f8f69544a4665f27d011cd24ff0",
+    "late": "e78615c6570c3b4e37a0c2a41ed54055e21a15f29a79f94e1c092bed0bd3248c",
+    "brake": "9b4b3cf7ee000d524e78d175eac64886b88d3a6d24b859ea51de1160f731714f",
+}
+
+
+def static_run(case):
+    pin = STATIC_RUNS[case]
+    drum = case == "trial"
+    folder = ROOT / "sim/out" / ("nero_round/r01" if drum else "nero_handover/h07") / case
+    report = json.loads(read(folder / "report.json", pin))
+    hashes = report["sha256"]
+    with np.load(io.BytesIO(read(folder / "model.npz", hashes["model.npz"])), allow_pickle=False) as model:
+        m = dict(model)
+    meshes, visuals, error = stock_meshes(m, "127e4032d2743a9cae5b79f5de3b3f25ff024d5eaa429e086d38b2ae4670b979")
+    with np.load(io.BytesIO(read(folder / "trace.npz", hashes["trace.npz"])), allow_pickle=False) as trace:
+        z = {key: trace[key] for key in ("qpos", "qvel", "t", "final_qpos", "final_t", "xpos", "xquat")}
+    clock(z["t"], z["final_t"], report["steps"])
+    names = list(m["name_body"])
+    free = names.index("feed_000")
+    check(m["body_jntadr"][free] == 0 and m["jnt_type"][0] == 0 and m["geom_bodyid"][4] == free, "free joint")
+    check(
+        m["geom_type"][4] == (5 if drum else 6)
+        and np.array_equal(m["geom_size"][4], [0.03, 0.21, 0] if drum else [0.03, 0.05, 0.04]),
+        "scale",
+    )
+    poses = fk(m, z["qpos"], free=free)
+    ids = [names.index(name) for name in report.get("bodies", names)]
+    delta = max(abs(poses[:, :, :3, 3][:, ids] - z["xpos"]).max(), abs(poses[:, ids, :3, :3] - rot(z["xquat"])).max())
+    check(delta < 1e-9, "pose binding")
+    return poses, z, m, meshes, visuals, dict(fk_error=float(delta), mesh_error=float(error))
+
+
+def follow_view(pose, kind, size, eye):
+    vertices, _ = silhouette(kind, size)
+    _, basis = sensor(((0, 0, 0), eye, 1))
+    span = np.ptp(vertices @ pose[:3, :3].T @ basis, axis=0)
+    width = max(0.46, span[0] / 1240, span[1] / 650)
+    return pose[:3, 3], eye, width
+
+
+def follow_probe(case):
+    eye = (1, 0.30, 0.55)
+    g = 4
+    if case in J02_EDIT:
+        _, _, m, meshes, visuals, _, z, _ = next(printed(case))
+        poses = np.tile(np.eye(4), (*z["xpos"].shape[:2], 1, 1))
+        poses[:, :, :3, 3] = z["xpos"]
+        poses[:, :, :3, :3] = rot(z["xquat"])
+        g = 14
+        data = poses, z, m, meshes, visuals, {}
+        samples = [(k, name) for k, name, *_ in j02_samples(case) if name != "optical"][::6]
+    else:
+        data = static_run(case)
+        poses, z, m = data[:3]
+        if case == "trial":
+            steps = [0, 2826, 6076, 6701, 8086, 11701, 12101, 13060, 13375, 14310, 16876, 18126]
+            rotations = poses[:, 1, :3, :3]
+            relative = rotations[:-1].transpose(0, 2, 1) @ rotations[1:]
+            twist = np.arctan2(relative[:, 1, 0] - relative[:, 0, 1], relative[:, 0, 0] + relative[:, 1, 1])
+            data[-1]["roll_rad"] = [float(twist[a:b].sum()) for a, b in [(0, 2826), (16876, 18126)]]
+            check(np.max(abs(twist - z["qvel"][1:, 5] * 0.002)) < 1e-6, "roll clock")
+        else:
+            steps = [7541, 7800, 8000, 8151, 8468, 10499, 11500, 12263, 12999, 15870, 16863, len(poses) - 1]
+        samples = [(k, None) for k in steps]
+    body = m["geom_bodyid"][g]
+    args = m["geom_type"][g], m["geom_size"][g]
+    vertices, _ = silhouette(*args)
+    rows = []
+    for i, name in samples:
+        pose = poses[i, body]
+        previous = j02_view(name, pose[:3, 3]) if name else (pose[:3, 3], eye, 0.46)
+        direction = (1, -0.25, 2) if case in ("normal", "late", "brake") and i < 9550 else eye
+        follow = follow_view(pose, *args, direction)
+        row = {"step": i, "width": float(follow[2])}
+        for label, view in (("baseline", previous), ("follow", follow)):
+            target, basis = sensor(view)
+            px = (vertices @ pose[:3, :3].T + pose[:3, 3] - target) @ basis + [800, 450]
+            hidden = blockage(data, i, view[1], 96, parcel=g)["hidden"]
+            row[label] = [float(np.ptp(px, axis=0).min()), hidden, float(margins(px).min())]
+        tips = {}
+        target, basis = sensor(follow)
+        for gid, key in data[4].items():
+            joint = m["geom_bodyid"][gid]
+            link = str(m["name_body"][joint])
+            if "gripper_link" in link:
+                hand = poses[i, joint]
+                points = data[3][key][0] @ hand[:3, :3].T + hand[:3, 3]
+                tips[link] = float(margins((points - target) @ basis + [800, 450]).min())
+        check(len(tips) == 4, "finger binding")
+        row["finger_margin"] = tips
+        rows.append(row)
+    return dict(data[-1], rows=rows)
+
+
 if __name__ == "__main__":
     import sys
 
-    if sys.argv[1:] == ["j02_plan"]:
+    if sys.argv[1:] == ["follow"]:
+        print(json.dumps({case: follow_probe(case) for case in (*J02_EDIT, *STATIC_RUNS)}, allow_nan=False))
+    elif sys.argv[1:] == ["j02_plan"]:
         print(json.dumps(j02_plan(), allow_nan=False, ensure_ascii=False, indent=1))
     elif sys.argv[1:] == ["hfilm"]:
         print(json.dumps(h_timeline(load_run(handover=True)), allow_nan=False, indent=1))

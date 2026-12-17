@@ -24,6 +24,40 @@ class TestNeroRaw(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "camera"):
             nr.sensor(((0, 0, 0), (0, 0, 1), 1))
 
+    def test_follow(self):
+        drum = (5, [0.03, 0.21, 0])
+        points, faces = nr.silhouette(*drum)
+        self.assertEqual(len(faces), 380)
+        np.testing.assert_allclose(np.ptp(points, axis=0), [0.06, 0.06, 0.42])
+        pose = np.eye(4)
+        pose[:3, 3] = [0.2, -0.1, 0.5]
+        view = nr.follow_view(pose, *drum, (1, 0, 0))
+        np.testing.assert_equal(view[0], pose[:3, 3])
+        old = nr.sensor((view[0], view[1], 0.46))[1]
+        self.assertLess(nr.margins(points @ old + [800, 450]).min(), 0)
+        self.assertGreater(nr.margins(points @ nr.sensor(view)[1] + [800, 450]).min(), 120)
+        with self.assertRaisesRegex(ValueError, "parcel shape"):
+            nr.silhouette(3, [1, 1, 1])
+        with self.assertRaises(KeyError):
+            nr.static_run("../")
+        poses = np.tile(np.eye(4), (1, 3, 1, 1))
+        poses[0, 1, 0, 3] = 0.3
+        model = dict(
+            geom_bodyid=[2, 1],
+            geom_pos=np.zeros((2, 3)),
+            geom_quat=[[1, 0, 0, 0]] * 2,
+            geom_type=[6, 6],
+            geom_size=[[0.03] * 3] * 2,
+            name_body=["world", "right_link7", "feed_000"],
+        )
+        surface = nr.silhouette(6, [0.05] * 3)
+        data = poses, None, model, {"arm": (*surface, None)}, {1: "arm"}, None
+        self.assertEqual(nr.blockage(data, 0, (1, 0, 0), 32, parcel=0)["hidden"], 1)
+        self.assertEqual(nr.blockage(data, 0, (-1, 0, 0), 32, parcel=0)["hidden"], 0)
+        model["geom_pos"][0, 0] = 0.1
+        with self.assertRaisesRegex(ValueError, "parcel offset"):
+            nr.blockage(data, 0, (1, 0, 0), 32, parcel=0)
+
     def test_depth(self):
         pts = np.array([[0.0, 0, 1], [4, 0, 1], [0, 4, 1], [0, 0, 2], [4, 0, 2], [0, 4, 2]])
         z = nr.raster(pts, [[0, 1, 2], [5, 4, 3], [0, 0, 0]], 5)
