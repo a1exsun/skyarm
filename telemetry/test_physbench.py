@@ -18,6 +18,7 @@ import numpy as np
 
 import physbench
 import reader
+import recorder
 
 HERE = pathlib.Path(__file__).resolve().parent
 SIM = os.environ.get("SKYARM_SIM_TESTS") == "1"
@@ -151,6 +152,24 @@ class Pure(unittest.TestCase):
         rows["belt_travel"][0, -1] += 1e-5
         carry = before
         self.assertIn("belt_travel", str(reader.check_rows(pkg.static, man, rows, carry=carry)))
+
+    def test_failed_atomic_write_preserves_old_file_and_cleans_only_own_temp(self):
+        def fail(f):
+            f.write(b"partial")
+            raise OSError("out of space")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = pathlib.Path(tmp) / "manifest.json"
+            pending = path.with_name(path.name + ".tmp")
+            path.write_bytes(b"old")
+            with self.assertRaises(OSError):
+                recorder._atomic_write(path, fail)
+            self.assertFalse(pending.exists())
+            self.assertEqual(path.read_bytes(), b"old")
+            pending.write_bytes(b"untouched")
+            with self.assertRaises(FileExistsError):
+                recorder._atomic_write(path, fail)
+            self.assertEqual(pending.read_bytes(), b"untouched")
 
     def test_clock_guard_spans_segments(self):
         def stall(s):
@@ -289,7 +308,6 @@ class Strict(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         import minisim
-        import recorder
         import replay
 
         cls.minisim, cls.recorder, cls.replay = minisim, recorder, replay
@@ -386,6 +404,11 @@ class Strict(unittest.TestCase):
         self.assertFails(self.strict(hi, allow), "friction", "outside its randomization bounds")
         other = self.record("mu_other", before=set_friction(g + 1, 0.4))
         self.assertFails(self.strict(other, allow), "friction", "not on the randomization list")
+
+    def test_full_final_segment_keeps_off_period_checkpoint(self):
+        pkg = self.record("full_tail", steps=801, seg_steps=401)
+        self.assertEqual(reader.load_npz(pkg / "state.npz")["step"][-1], 801)
+        self.assertTrue(self.strict(pkg)["ok"])
 
     def test_stream_rejects_rehashed_contact_and_sensor_across_noncheckpoint_boundary(self):
         source = self.record("multi", seg_steps=401)

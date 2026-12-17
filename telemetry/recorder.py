@@ -18,6 +18,7 @@ import subprocess
 import threading
 import time
 import xml.etree.ElementTree as ET
+from array import array
 
 import mujoco
 import numpy as np
@@ -64,11 +65,15 @@ def sha256_file(p) -> str:
 
 def _atomic_write(path: pathlib.Path, write) -> None:
     tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as f:
-        write(f)
-        f.flush()
-        os.fsync(f.fileno())
-    os.replace(tmp, path)
+    f = open(tmp, "xb")
+    try:
+        with f:
+            write(f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _git(*args) -> str | None:
@@ -197,8 +202,11 @@ class Recorder:
         (self.out / "steps").mkdir(parents=True, exist_ok=True)
         self.m = m
         self.dt = float(m.opt.timestep)
+        belts = tuple(belts)
         self.belt_ids = [m.geom(b).id for b in belts]
         self.seg_steps = int(seg_steps)
+        if len(set(self.belt_ids)) != len(belts) or self.seg_steps < 1:
+            raise ValueError("expected unique belts and a positive segment length")
         self.ckpt_every = max(1, round(ckpt_every_s / self.dt))
         self.clock = clock
         self.belt = "run"
@@ -208,7 +216,7 @@ class Recorder:
         self._cq = np.empty(4)
         self._travel = np.zeros(len(self.belt_ids))
         self._seg = 0
-        self._hot_ns = []
+        self._hot_ns = array("Q")
         self._ckpts = []
 
         mujoco.mj_saveModel(m, str(self.out / "model.mjb"))
@@ -287,12 +295,14 @@ class Recorder:
         self._ev_prev = ZERO_HASH
         self._ev_seq = 0
         self._idx_prev = ZERO_HASH
-        self._q = queue.Queue()
+        # Bound uncompressed backlog. Backpressure counts against wall-clock validation like any other stall.
+        self._q = queue.Queue(maxsize=2)
         self._qmax = 0
         self._werr = None
         self._wbytes = 0
         self._wsec = 0.0
-        self._writer = threading.Thread(target=self._write_loop, name="telemetry-writer", daemon=True)
+        idx = open(self.out / "index.jsonl", "xb")
+        self._writer = threading.Thread(target=self._write_loop, args=(idx,), name="telemetry-writer", daemon=True)
         self._writer.start()
 
         self.step = round(d.time / self.dt)
@@ -309,6 +319,9 @@ class Recorder:
         if self._werr:
             raise RuntimeError(f"telemetry writer failed: {self._werr!r}")
         t0 = time.perf_counter_ns()
+        # Keep the last row available to close(), even if the final segment is exactly full.
+        if self._n == self.seg_steps:
+            self._flush()
         self.step += 1
         sv = m.geom_surfacevel[self.belt_ids] if m.flg_surfacevel else np.zeros((len(self.belt_ids), 6))
         self._travel = self._travel + sv[:, 0] * self.dt
@@ -360,8 +373,6 @@ class Recorder:
         if self.step % self.ckpt_every == 0:
             self._seg_ckpts.append((self.step, self._state.copy()))
         self._n += 1
-        if self._n == self.seg_steps:
-            self._flush()
 
     # ---- segments -------------------------------------------------------------------------------------------
     def _new_buffers(self) -> None:
@@ -394,8 +405,7 @@ class Recorder:
         self._seg += 1
         self._new_buffers()
 
-    def _write_loop(self) -> None:
-        idx = open(self.out / "index.jsonl", "wb")
+    def _write_loop(self, idx) -> None:
         while (item := self._q.get()) is not None:
             if self._werr:
                 continue
@@ -426,7 +436,10 @@ class Recorder:
                 self._wsec += time.perf_counter() - t
             except Exception as e:  # surfaced on the next on_step so the batch cannot continue unrecorded
                 self._werr = e
-        idx.close()
+        try:
+            idx.close()
+        except OSError as e:
+            self._werr = e
 
     # ---- events ---------------------------------------------------------------------------------------------
     def sink(self, step, t_sim, kind, fields) -> None:
@@ -487,7 +500,7 @@ class Recorder:
         _atomic_write(self.out / "manifest.json", lambda f: f.write(body))
 
     def close(self) -> dict:
-        if not self._ckpts + self._seg_ckpts or (self._ckpts + self._seg_ckpts)[-1][0] != self.step:
+        if not self._seg_ckpts or self._seg_ckpts[-1][0] != self.step:
             self._seg_ckpts.append((self.step, self._state.copy()))  # final checkpoint so replay covers the tail
         self._flush()
         self._q.put(None)
