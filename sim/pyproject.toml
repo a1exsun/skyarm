@@ -1,0 +1,15 @@
+[project]
+name = "skyarm-sim"
+version = "0.1.0"
+description = "SkyArm G1 physical simulation: dual UR5e, suction and parallel gripper, accumulating conveyor"
+requires-python = "==3.12.*"
+dependencies = [
+  "mujoco==4.1.0",
+  "mink==1.4.0",
+  "zxing-cpp==3.2.2",
+  "numpy",
+  "pillow",
+]
+
+[tool.uv]
+package = false
