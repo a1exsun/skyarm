@@ -12,12 +12,14 @@ stopped, reset voids every earlier frame, telemetry and ops log carry item and b
 and the observation never names a parcel. Other paced batches check short-box regrasp and the heartbeat safe stop.
 """
 
+import concurrent.futures
 import io
 import json
 import os
 import pathlib
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from types import SimpleNamespace
@@ -131,6 +133,47 @@ def outlet_of(st, name):
 
 class Interlocks(unittest.TestCase):
     """No simulator construction, only command responses and public sensor transitions."""
+
+    def test_reset_waits_for_step_boundary_and_yields_to_stop(self):
+        for state in ("ok", "cancelled", "abort"):
+            with self.subTest(state=state):
+                sim = Mock(estop=True, arm_act={"left": 0, "right": 1}, traj={}, p=np.zeros(4), holding={})
+                sim.data.ctrl = np.array([4, 5, 6])
+                sim.arm_q.side_effect = [1, 2]
+                st = SimpleNamespace(
+                    sim=sim,
+                    _frames={7: (1, 2)},
+                    _frame_epoch=0,
+                    _terminal=None,
+                    _lock=threading.Lock(),
+                    _abort=False,
+                    _skill_abort=False,
+                    _stop=threading.Event(),
+                    standby=False,
+                    ops=Mock(),
+                )
+                st._reset_at_boundary = station.Station._reset_at_boundary.__get__(st)
+                request = concurrent.futures.Future()
+
+                def boundary(timeout, st=st, request=request, sim=sim, state=state):
+                    self.assertIs(st._reset_request, request)
+                    np.testing.assert_array_equal(sim.data.ctrl, [4, 5, 6])
+                    self.assertTrue(sim.estop)
+                    if state == "cancelled":
+                        raise concurrent.futures.TimeoutError()
+                    st._abort = state == "abort"
+                    station.Station._consume_reset(st)
+                    return type(request).result(request, timeout)
+
+                request.result = boundary
+                with patch.object(concurrent.futures, "Future", return_value=request):
+                    ok, _ = station.Station._sk_reset(st, {})
+                if state == "cancelled":
+                    station.Station._consume_reset(st)
+                self.assertEqual(ok, state == "ok")
+                np.testing.assert_array_equal(sim.data.ctrl, [1, 2, 6] if ok else [4, 5, 6])
+                self.assertEqual(bool(st._frames), not ok)
+                self.assertEqual(sim.estop, not ok)
 
     def test_public_reads_across_items_and_segments(self):
         code, other = "SA00000123", "SA00000456"

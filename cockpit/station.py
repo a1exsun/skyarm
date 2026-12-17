@@ -225,6 +225,7 @@ class Station:
         self._cv = threading.Condition()
         self._waiters = 0
         self._skill_abort = False
+        self._reset_request = None
         self.identity = identity()
         self.ops.write(
             "session",
@@ -413,6 +414,8 @@ class Station:
                 self.paused_s += time.monotonic() - t
                 self._pace0 = (time.monotonic(), self.sim.step_count)
                 continue
+            if self._reset_request is not None:
+                self._consume_reset()
             self._real_step(1)
         with self._cv:
             self._cv.notify_all()
@@ -966,6 +969,33 @@ class Station:
         return True, "closed"
 
     def _sk_reset(self, cmd):
+        request = concurrent.futures.Future()
+        with self._lock:
+            self._reset_request = request  # one serialized skill thread
+        try:
+            return request.result(timeout=1.0)
+        except concurrent.futures.TimeoutError:
+            if request.cancel():
+                return False, "reset_timeout"
+            return request.result()  # already being consumed at a step boundary
+
+    def _consume_reset(self):
+        # Only the physics thread may change live actuator inputs. In particular
+        # a reset arriving during mj_step must leave the recorder's row intact.
+        with self._lock:
+            request, self._reset_request = self._reset_request, None
+            if not request.set_running_or_notify_cancel():
+                return
+            if self._terminal or self._abort or self._skill_abort or self._stop.is_set():
+                request.set_result((False, "estop"))
+                return
+            try:
+                request.set_result(self._reset_at_boundary())
+            except Exception as exc:
+                request.set_exception(exc)
+                raise
+
+    def _reset_at_boundary(self):
         sim = self.sim
         if not sim.estop:
             return True, "not_stopped"
@@ -974,9 +1004,8 @@ class Station:
             q = sim.arm_q(s)
             sim.traj[s] = None
             sim.data.ctrl[sim.arm_act[s]] = q
-        with self._lock:
-            self._frame_epoch += 1
-            self._frames.clear()  # every frame seen before the stop is void: re-check on new frames
+        self._frame_epoch += 1
+        self._frames.clear()  # every frame seen before the stop is void: re-check on new frames
         sim.event("recheck", data={"vacuum_kpa": sim.p.round(1).tolist(), "holding": dict(sim.holding)})
         self.ops.write("reset", step=sim.step_count)
         return True, "recheck_required"
