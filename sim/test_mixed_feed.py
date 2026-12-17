@@ -80,3 +80,31 @@ class MixedFeed(unittest.TestCase):
             wide = feed.boundary(xml, "overlap")
             self.assertNotEqual(narrow, wide)
             self.assertEqual(narrow.replace('size="3 .35 .02"', 'size="3 .36 .02"'), wide)
+
+    def test_partition_tiles(self):
+        from xml.etree import ElementTree as tree
+
+        for seed in (47, 101):
+            original, _, _ = feed.trial(seed, False, 1)
+            body = ".//body[@name='cargo']"
+            src = tree.fromstring(original).find(body)
+            half = list(map(float, src.find("geom").get("size").split()))
+            mass = float(src.find("geom").get("mass"))
+            for nx, ny in ((3, 2), (6, 4)):
+                target = tree.fromstring(feed.partition(original, nx, ny)).find(body)
+                self.assertEqual(src.attrib, target.attrib)
+                inertia = target.find("inertial")
+                self.assertEqual(float(inertia.get("mass")), mass)
+                self.assertEqual(inertia.get("pos"), "0 0 0")
+                for axis, value in enumerate(map(float, inertia.get("diaginertia").split())):
+                    self.assertAlmostEqual(value, mass * sum(v * v for i, v in enumerate(half) if i != axis) / 3, 12)
+                self.assertEqual(len(target.findall("geom")), nx * ny)
+                for i in range(nx):
+                    for j in range(ny):
+                        cell = target.find(f"geom[@name='cell_{i}_{j}']")
+                        size = list(map(float, cell.get("size").split()))
+                        pos = list(map(float, cell.get("pos").split()))
+                        for k, (index, n) in enumerate(((i, nx), (j, ny), (0, 1))):
+                            for edge in (-1, 1):
+                                expected = half[k] * ((2 * index + 1 + edge) / n - 1)
+                                self.assertAlmostEqual(pos[k] + edge * size[k], expected, 11)

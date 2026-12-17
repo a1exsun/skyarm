@@ -504,8 +504,9 @@ def main():
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--v2", action="store_true")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--split", choices=("screen", "full"))
     mode.add_argument("--press", choices=("flat", "balance"))
-    mode.add_argument("--boundary", choices=("floor", "rails", "overlap"))
+    mode.add_argument("--boundary", choices=("floor", "rails", "overlap", "cells"))
     args = parser.parse_args()
     if (args.press or args.boundary) and not args.v2:
         parser.error("v2 mode required")
@@ -515,6 +516,9 @@ def main():
     if args.v2:
         folder = ROOT / "v2" / args.tag
         if not args.audit:
+            if args.split:
+                split_trials(folder, args.split)
+                return
             development(folder, args.press or args.boundary)
             return
     if args.audit:
@@ -643,6 +647,11 @@ def sample(folder, stem, xml, rows, speed, substeps, occluded):
     path = folder / f"{stem}.npz"
     np.savez_compressed(path, **z)
     result = analyze(z, rows)
+    if "cell_0_0" in z["geom_names"]:
+        half = next(row for row in rows if row["name"] == "bag").get("cargo_half", (0.051, 0.036, 0.020))
+        result.update(crossing(z, half, skin()[1]))
+        if result["hit_frames"]:
+            result["failures"].append("skin_crossing")
     result.update(
         rows=rows, speed=speed, seconds=seconds, rtf=steps * m.opt.timestep / seconds, bytes=path.stat().st_size
     )
@@ -665,7 +674,7 @@ def boundary(xml, mode):
 def development(folder, press=None):
     folder.mkdir(parents=True, exist_ok=False)
     cases = [(None, rigid, n) for n in (1, 2, 4) for rigid in (False, True)]
-    if press in ("floor", "rails", "overlap"):
+    if press in ("floor", "rails", "overlap", "cells"):
         cases = [(seed, False, 1) for seed in (47, 101)]
     elif not press:
         cases.extend((42, False, n) for n in (1, 2, 4))
@@ -689,8 +698,10 @@ def development(folder, press=None):
     for seed, rigid, n in cases:
         stem = f"{seed or 'press'}_{'rigid' if rigid else 'soft'}_{1000 // n}us"
         xml, rows, speed = trial(seed, rigid, n)
-        if press in ("floor", "rails", "overlap"):
-            xml = boundary(xml, press)
+        if press in ("floor", "rails", "overlap", "cells"):
+            xml = boundary(xml, "overlap" if press == "cells" else press)
+            if press == "cells":
+                xml = partition(xml, 6, 4)
         if press == "flat":
             root = ET.fromstring(xml)
             root.find(".//body[@name='ram']").set("pos", "0 0 .09")
@@ -714,6 +725,128 @@ def development(folder, press=None):
     metrics = audit(folder, save=True)
     for stem, stats in metrics.items():
         ledger(folder, stem, "audit", **stats)
+
+
+def box_hits(triangles, half):
+    # Separating axes for an axis-aligned box and each skin triangle.
+    limit = np.asarray(half) - 1e-9
+    broad = ((triangles.min(1) < limit) & (triangles.max(1) > -limit)).all(1)
+    ids = np.flatnonzero(broad)
+    tri = triangles[ids]
+    edges = np.roll(tri, -1, axis=1) - tri
+    axes = [np.cross(edges[:, 0], edges[:, 1])]
+    for unit in np.eye(3):
+        axes.extend(np.cross(edges, unit).transpose(1, 0, 2))
+    for axis in axes:
+        projected = np.einsum("nij,nj->ni", tri, axis)
+        radius = np.abs(axis) @ limit
+        broad[ids] &= (projected.min(1) <= radius) & (projected.max(1) >= -radius)
+    return broad
+
+
+def crossing(z, half, faces):
+    body = list(z["body_names"]).index("cargo")
+    mat = np.empty((len(z["t"]), 9))
+    for q, a in zip(z["xquat"][:, body], mat, strict=True):
+        mj.mju_quat2Mat(a, q)
+    local = (z["nodes"] - z["xpos"][:, body, None]) @ mat.reshape(-1, 3, 3)
+    masks = []
+    for chunk in range(0, len(local), 128):
+        triangles = local[chunk : chunk + 128, faces].reshape(-1, 3, 3)
+        masks.append(box_hits(triangles, half).reshape(-1, len(faces)))
+    mask = np.concatenate(masks)
+    frames = np.flatnonzero(mask.any(1))
+    return dict(
+        hit_frames=len(frames),
+        first=int(frames[0]) if len(frames) else None,
+        faces631=np.flatnonzero(mask[round(0.631 / z["t"][1])]).tolist(),
+    )
+
+
+def partition(xml, nx, ny):
+    if nx == ny == 1:
+        return xml
+    root = ET.fromstring(xml)
+    cargo = root.find(".//body[@name='cargo']")
+    box = cargo.find("geom")
+    half = np.fromstring(box.get("size"), sep=" ")
+    mass = float(box.get("mass"))
+    inertia = mass * ((half**2).sum() - half**2) / 3
+    ET.SubElement(cargo, "inertial", pos="0 0 0", mass=str(mass), diaginertia=vec(inertia))
+    cargo.remove(box)
+    size = half / [nx, ny, 1]
+    for i, j in product(range(nx), range(ny)):
+        pos = size * [2 * i + 1 - nx, 2 * j + 1 - ny, 0]
+        ET.SubElement(
+            cargo, "geom", name=f"cell_{i}_{j}", type="box", size=vec(size), pos=vec(pos), friction=box.get("friction")
+        )
+    return ET.tostring(root, encoding="unicode")
+
+
+def micro(folder, stem, xml, speed, steps, measure):
+    path = folder / f"{stem}.xml"
+    path.write_text(xml)
+    ledger(folder, stem, "planned", xml_sha256=digest(path), steps=steps, speed=speed)
+    try:
+        m, d = start(xml)
+        now = time.perf_counter()
+        z = record(m, d, steps, speed)
+        elapsed = time.perf_counter() - now
+        used = sum(p.stat().st_size for p in ROOT.rglob("*") if p.is_file())
+        if used + 1.02 * sum(a.nbytes for a in z.values()) + 2**22 > 2**31:
+            raise ValueError("storage budget")
+        archive = path.with_suffix(".npz")
+        np.savez_compressed(archive, **z)
+        metrics = measure(z)
+        metrics.update(depth_mm=-1000 * z["contacts"][:, 5].min(), rtf=steps * m.opt.timestep / elapsed)
+        ledger(folder, stem, "done", npz_sha256=digest(archive), **metrics)
+        print(stem, metrics, flush=True)
+    except (ValueError, RuntimeError) as error:
+        ledger(folder, stem, "failed", error=str(error))
+        print(stem, error, flush=True)
+
+
+def split_trials(folder, mode):
+    folder.mkdir(parents=True, exist_ok=False)
+    cases = [(1, 1, 1), (1, 1, 2), (3, 2, 1), (6, 4, 1)] if mode == "screen" else [(6, 4, 1)]
+    ledger(folder, "split", "rules", cases=cases, source=digest(Path(__file__)), hit_frames=0, depth_mm=1)
+    for nx, ny, n in cases:
+        xml, _, speed = trial(47, False, n)
+        steps = 800 * n if mode == "screen" else math.ceil(3.05 / (speed * DT)) * n
+        micro(
+            folder,
+            f"47_{nx}x{ny}_{1000 // n}us",
+            partition(xml, nx, ny),
+            speed,
+            steps,
+            lambda z: crossing(z, [0.051, 0.036, 0.020], skin()[1]),
+        )
+
+
+def seam_audit(z, half, nx, ny):
+    names = list(z["geom_names"])
+    gids = [i for i, name in enumerate(names) if name == "cargo" or name.startswith("cell_")]
+    contact = z["contacts"]
+    selected = contact[np.isin(contact[:, 1:3], gids).any(axis=1)]
+    index = selected[:, 0].astype(int)
+    body = list(z["body_names"]).index("cargo")
+    matrices = np.empty((len(z["t"]), 9))
+    for q, a in zip(z["xquat"][:, body], matrices, strict=True):
+        mj.mju_quat2Mat(a, q)
+    local = np.einsum("ni,nij->nj", selected[:, 7:] - z["xpos"][index, body], matrices.reshape(-1, 3, 3)[index])
+    near = np.zeros(len(index), dtype=bool)
+    for axis, count in enumerate((nx, ny)):
+        for seam in np.linspace(-half[axis], half[axis], count + 1)[1:-1]:
+            near |= np.abs(local[:, axis] - seam) < 0.001
+    load = np.bincount(index, weights=selected[:, 6])
+    seam_load = np.bincount(index, weights=selected[:, 6] * near)
+    return dict(
+        total_peak_n=load.max(),
+        near_peak_n=seam_load.max(),
+        impulse_ns=load.sum() * z["t"][1],
+        near_impulse_ns=seam_load.sum() * z["t"][1],
+        peak_frame=int(load.argmax()),
+    )
 
 
 if __name__ == "__main__":
