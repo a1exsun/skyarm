@@ -73,6 +73,16 @@ def station_errors(source):
             or f"{var}['item_seq'] == self.item_seq" not in required
         ):
             errors.append(f"{key} must belong to the open item")
+    pick = {ast.unparse(n) for n in ast.walk(methods["_sk_pick"])}
+    for required in (
+        "thin = self.support and height < 0.026",
+        "not align or yaw_deg != 0 or retry is not None",
+        "est, off, yaw = (sens, 0.0, 0.0)",
+        "self.cell.suction_pick(est, offset_x=off, yaw=yaw)",
+        "self.offset = off",
+    ):
+        if required not in pick:
+            errors.append(f"thin item alignment missing: {required}")
     return errors
 
 
@@ -133,6 +143,10 @@ def support_errors(source):
     tree = ast.parse(source)
     # Keep the reviewer thresholds independent from plant code and generated manifests.
     frozen = {
+        "model": "support_stage/v2",
+        "thin_m": 0.026,
+        "spread_force_n": 40,
+        "spread_tolerance_m": 0.0004,
         "each_mg": 0.08,
         "both_mg": 0.65,
         "preload_s": 0.05,
@@ -154,6 +168,15 @@ def support_errors(source):
     errors = [f"support threshold changed: {k}" for k, v in frozen.items() if constants.get(k) != v]
     funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
     for name, critical in {
+        "model_errors": (
+            "m.body_parentid[slide] != stage",
+            "m.geom_bodyid[g] != slide",
+            "m.sensor_objid[sensor] != site",
+            "m.sensor_objid[s] != j",
+            "m.actuator_trnid[a, 0] != j",
+            "not np.array_equal(m.jnt_axis[j], axis)",
+            "not np.array_equal(m.jnt_range[j], travel)",
+        ),
         "loads": ("nz >= 0.95",),
         "evaluate": (
             "load.shape != (count, 2)",
@@ -204,6 +227,10 @@ class Contracts(unittest.TestCase):
         source = ast.unparse(ast.parse(read("evaluation/support_audit.py")))
         self.assertEqual(support_errors(source), [])
         for before, after in (
+            ("support_stage/v2", "support_stage/v1"),
+            ("m.body_parentid[slide] != stage", "False"),
+            ("m.sensor_objid[s] != j", "False"),
+            ("m.sensor_objid[sensor] != site", "False"),
             ("'each_mg': 0.08", "'each_mg': 0.0"),
             ("'both_mg': 0.65", "'both_mg': 0.1"),
             ("'detached_s': 0.5", "'detached_s': 0.0"),
@@ -220,6 +247,10 @@ class Contracts(unittest.TestCase):
         source = read("cockpit/station.py")
         self.assertEqual(station_errors(source), [])
         for before, after in (
+            ("height < 0.026", "height < 0.020"),
+            ("if not align or yaw_deg != 0", "if yaw_deg != 0"),
+            ("offset_x=off, yaw=yaw", "offset_x=0.025, yaw=yaw"),
+            ("self.offset = off", "self.offset = 0.025"),
             ("if not at_stop:", "if True:"),
             ("self._placed = False", "self._placed = True"),
             ("self._stop_armed = False", "self._stop_armed = True"),
