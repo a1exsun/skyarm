@@ -22,6 +22,8 @@ def wiring_errors(fn, targets, *, batch=False):
     ]
     if batch:
         # Only one assignment, before the loop. Never infer a configuration from a segment or its faults.
+        if any(isinstance(n, ast.keyword) and n.arg == "support" and ast.unparse(n.value) != "support" for n in nodes):
+            errors.append("request and summary must preserve the same switch")
         prefix = []
         for stmt in fn.body:
             if isinstance(stmt, ast.For):
@@ -49,8 +51,30 @@ def wiring_errors(fn, targets, *, batch=False):
                 for n in nodes
                 if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == target and n.value in calls
             ]
-        if len(calls) != 1 or [ast.unparse(k.value) for k in calls[0].keywords if k.arg == "support"] != [expected]:
+        variants = {None, "line"} if target in ("grade.build_reference", "grade.register") else {None}
+        if len(calls) != len(variants) or any(
+            [ast.unparse(k.value) for k in call.keywords if k.arg == "support"] != [expected] for call in calls
+        ):
             errors.append(f"unexpected support selection at {target}")
+        if len(variants) == 2:
+            lines = {next((ast.unparse(k.value) for k in call.keywords if k.arg == "line"), None) for call in calls}
+            if lines != variants:
+                errors.append(f"continuous and segmented configurations must be separate at {target}")
+        if batch and target == "req":
+            fields = {k.arg: ast.unparse(k.value) for k in calls[0].keywords} if len(calls) == 1 else {}
+            if fn.name == "continuous":
+                if any(
+                    fields.get(k) != v
+                    for k, v in {
+                        "seen": "[]",
+                        "prior_codes": "[]",
+                        "line": "plan['line']",
+                        "names": "plan['order']",
+                    }.items()
+                ):
+                    errors.append("continuous request must start fresh in registered order")
+            elif fields.get("line") != "None":
+                errors.append("segmented request may not claim continuity")
     return errors
 
 
@@ -58,6 +82,7 @@ class FixedVariant(unittest.TestCase):
     def test_forwarding(self):
         for path, name, calls in (
             ("runner/batch.py", "segments", {"req": "support", "row": "support"}),
+            ("runner/batch.py", "continuous", {"req": "support"}),
             ("runner/segment.py", "main", {"run_batch": "request['support']"}),
             ("cockpit/station.py", "run_batch", {"Station": "support"}),
             ("cockpit/station.py", "Station.__init__", {"Sim": "support"}),
@@ -70,16 +95,56 @@ class FixedVariant(unittest.TestCase):
         ):
             with self.subTest(path=path, name=name):
                 fn = function(path, name)
-                batch = name == "segments"
+                batch = name in ("segments", "continuous")
                 self.assertEqual(wiring_errors(fn, calls, batch=batch), [])
                 for node in ast.walk(fn):
-                    if isinstance(node, ast.keyword) and node.arg == "support":
+                    if (
+                        isinstance(node, ast.keyword)
+                        and node.arg == "support"
+                        and not isinstance(node.value, ast.Constant)
+                    ):
                         original = node.value
                         node.value = ast.parse("bool(faults) or truth['abnormal']", mode="eval").body
                         self.assertTrue(wiring_errors(fn, calls, batch=batch))
                         node.value = original
                 fn.body.append(ast.parse("support = bool(faults)").body[0])
                 self.assertTrue(wiring_errors(fn, calls, batch=batch))
+
+    def test_continuous_request(self):
+        fn = function("runner/batch.py", "continuous")
+        req = next(n.value for n in fn.body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "req")
+        for key in ("seen", "prior_codes", "line", "names"):
+            field = next(k for k in req.keywords if k.arg == key)
+            orig = field.value
+            field.value = ast.parse("history", mode="eval").body
+            self.assertTrue(wiring_errors(fn, {"req": "support"}, batch=True))
+            field.value = orig
+        for path, name, required in (
+            ("runner/segment.py", "main", {"line=request['line']", "len(parcels) == 30", "scene.DT != 0.002"}),
+            ("cockpit/station.py", "run_batch", {"line=line"}),
+            (
+                "cockpit/station.py",
+                "Station.__init__",
+                {"line_kwargs = {} if line is None else {'line': line}", "**line_kwargs"},
+            ),
+            ("sim/runtime.py", "Sim.__init__", {"scene.check_line_layout(parcels, line)", "line=line"}),
+            (
+                "runner/batch.py",
+                "continuous",
+                {
+                    "session['dt'] != 0.002",
+                    "session['clock'] != 'continuous'",
+                    "session['realtime'] != 1",
+                    "session['sim_kwargs'].get('line') != LINE",
+                },
+            ),
+        ):
+            found = {
+                ast.unparse(n)
+                for n in ast.walk(function(path, name))
+                if isinstance(n, (ast.keyword, ast.Assign, ast.Compare, ast.Call))
+            }
+            self.assertFalse(required - found, (path, required - found))
 
     def test_reference_binding(self):
         for path, name, required in (
@@ -103,7 +168,7 @@ class FixedVariant(unittest.TestCase):
                             for n in nodes
                             if isinstance(n, ast.Call) and ast.unparse(n.func) == "check_reference"
                         ],
-                        ["record['reference_digest']"],
+                        ["record['reference_digest']"] * 2,
                     )
 
 
