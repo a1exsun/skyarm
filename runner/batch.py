@@ -180,6 +180,13 @@ def check_reference(folder, expected):
         raise ValueError("reference differs from registration")
 
 
+def replicate_digest(rep):
+    if type(rep) is not int or rep not in range(5):
+        raise ValueError("unknown development replicate")
+    seed = "skyarm-dev-2026-12-17" + (f"/replicate/{rep}" if rep else "")
+    return hashlib.sha256(seed.encode()).hexdigest()
+
+
 def prepare(run, args, registry):
     data, prepared = run / "data", run / "prepared"
     generate = ["dev"]
@@ -236,11 +243,10 @@ def prepare(run, args, registry):
             raise ValueError("input hash mismatch")
     if args.line:
         rep = args.replicate
-        seed = "skyarm-dev-2026-12-17" + (f"/replicate/{rep}" if rep else "")
         if (
             type(plan["replicate"]) is not int
             or plan["replicate"] != rep
-            or plan["seed_sha256"] != hashlib.sha256(seed.encode()).hexdigest()
+            or plan["seed_sha256"] != replicate_digest(rep)
         ):
             raise ValueError("wrong development replicate")
         parcels = read(prepared / "input.json")["parcels"]
@@ -951,7 +957,16 @@ def execute(run, args):
 
 def series(root, args):
     """All five planned attempts stay in the record, including any never reached."""
+    if args.freeze is not None or args.source != "script" or args.line != LINE:
+        raise ValueError("only continuous development scripts may run a series")
     ids = list(range(5))
+    sources = {
+        p: digest(p)
+        for name in ("runner", "sim", "cockpit", "perception", "evaluation", "telemetry")
+        for p in (ROOT / name).glob("*.py")
+    }
+    if args.prompt:
+        sources[args.prompt] = digest(args.prompt)
     write(
         root / "schedule.json",
         dict(
@@ -960,19 +975,31 @@ def series(root, args):
             split="dev",
             support=args.support,
             replicates=ids,
+            seed_sha256=[replicate_digest(i) for i in ids],
+            source_sha256={str(p): v for p, v in sources.items()},
             normal=100,
             abnormal=50,
             total=150,
         ),
     )
+    sources[root / "schedule.json"] = digest(root / "schedule.json")
     records = [dict(replicate=i, state="not_started") for i in ids]
     try:
         for i in ids:
+            if any(digest(p) != v for p, v in sources.items()):
+                raise ValueError("series inputs changed before attempt")
             folder = root / f"dev-{i}"
             folder.mkdir()
             records[i]["state"] = "started"
             options = argparse.Namespace(**{**vars(args), "replicate": i})
-            code = execute(folder, options)
+            try:
+                code = execute(folder, options)
+                if any(digest(p) != v for p, v in sources.items()):
+                    raise ValueError("series inputs changed during attempt")
+            except BaseException as exc:
+                records[i].update(state="aborted", error=type(exc).__name__)
+                write(folder / "attempt.json", records[i])
+                raise
             report = folder / "grade/report.json"
             records[i].update(state="ended", exit=code, report_sha256=digest(report) if report.is_file() else None)
             write(folder / "attempt.json", records[i])

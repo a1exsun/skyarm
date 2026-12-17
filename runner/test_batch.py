@@ -240,7 +240,9 @@ class ContinuousConfig(unittest.TestCase):
             for i, name in enumerate(self.names)
         ]
         self.plan = dict(line=batch.LINE, order=self.names, split="dev", register_sha256="a" * 64, seed_sha256="b" * 64)
-        self.args = argparse.Namespace(line=batch.LINE, source="script", freeze=None, support=False, port=18791)
+        self.args = argparse.Namespace(
+            line=batch.LINE, source="script", freeze=None, support=False, port=18791, prompt=None
+        )
 
     def test_geometry_and_order(self):
         probe = batch.capacity(self.parcels, placed=True)
@@ -314,7 +316,21 @@ class ContinuousConfig(unittest.TestCase):
         with mock.patch.object(batch, "execute", side_effect=OSError), self.assertRaises(OSError):
             batch.series(self.root, self.args)
         rows = batch.read(self.root / "attempts.json")["attempts"]
-        self.assertEqual([r["state"] for r in rows], ["started"] + ["not_started"] * 4)
+        self.assertEqual([r["state"] for r in rows], ["aborted"] + ["not_started"] * 4)
+
+    def test_changed_series_prompt_stops_next_attempt(self):
+        self.args.prompt = self.root / "script-input"
+        self.args.prompt.write_text("original")
+
+        def change(folder, options):
+            options.prompt.write_text("changed")
+            return 0
+
+        with mock.patch.object(batch, "execute", side_effect=change) as call, self.assertRaises(ValueError):
+            batch.series(self.root, self.args)
+        call.assert_called_once()
+        self.assertEqual(len(set(batch.read(self.root / "schedule.json")["seed_sha256"])), 5)
+        self.assertEqual(batch.read(self.root / "dev-0/attempt.json")["state"], "aborted")
 
 
 class SupportConfig(unittest.TestCase):
