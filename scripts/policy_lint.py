@@ -63,7 +63,9 @@ INPLACE = {"fill", "put", "itemset", "setfield", "__setitem__"}
 INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 # First match wins. Anything unlisted is "policy", the strictest role, until it is classified here. A file is
 # listed by exact path only after its code was read; directory grants exist only for telemetry/ and tools.
+NERO = "research/nero_probe.py"
 ROLES = [
+    (NERO, "plant"),  # isolated stock model only
     ("cockpit/protocol.py", "policy"),  # pinned: the browser-facing gateway never sees truth
     ("cockpit/server.py", "policy"),
     ("cockpit/picking.py", "policy"),  # calibrated depth, public gauge and pressure only
@@ -142,7 +144,7 @@ FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.p
 FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
 FEED = "sim/mixed_feed.py"
 FEED_TEST = "sim/test_mixed_feed.py"
-FEED_DEPS = {FEED: {"mujoco", "numpy"}, FEED_TEST: set()}
+SIM_LIMITS = {NERO: {"mujoco", "numpy"}, FEED: {"mujoco", "numpy"}, FEED_TEST: set()}
 ISOLATED = ("evaluation/", "render/", "runner/", "validation/")  # never feed private data back to the operator
 PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
@@ -185,10 +187,10 @@ def env_of(path):
     if path in FILE_ENVS:
         return FILE_ENVS[path]
     top = path.split("/")[0] if "/" in path else ""
-    if top in SIM_ENV:
+    if top in SIM_ENV or path in SIM_LIMITS:
         deps = tomllib.loads((ROOT / "sim/pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
         declared = _declared(re.split(r"[=<>!~\[; ]", d)[0] for d in deps)
-        return "sim", declared & FEED_DEPS[path] if path in FEED_DEPS else declared
+        return "sim", declared & SIM_LIMITS[path] if path in SIM_LIMITS else declared
     if top in ("scripts", "research"):
         return "tools", set()  # python3 -I, stdlib only
     if top == "":
@@ -425,8 +427,11 @@ class Visitor(ast.NodeVisitor):
     def _module(self, node, dotted):
         parts = dotted.split(".")
         top = parts[0]
+        if self.path == NERO and top not in (sys.stdlib_module_names | self.deps):
+            self.hit(node, "D2", "stock model probe may not import project code")
+            return
         if top == "research" or "clones" in parts:
-            if not self.path.startswith("research/"):
+            if not self.path.startswith("research/") or parts[1:2] == ["nero_probe"]:
                 self.hit(node, "D1", f"imports {dotted}")
             return
         sibling = (ROOT / self.dir / (top + ".py")).exists() or (ROOT / self.dir / top / "__init__.py").exists()
@@ -448,6 +453,8 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
+        elif NERO in (self.path, target):
+            self.hit(node, "D2", "stock model probe must run in isolation")
         elif self.path == FEED_TEST and target == FEED:
             return
         elif self.path in {FEED, FEED_TEST} or target in {FEED, FEED_TEST}:
@@ -575,6 +582,24 @@ def feed_checks(visitor, tree):
             visitor.hit(node, "B2", "object binding or actuator access outside reviewed drive")
 
 
+def nero_private_lines(visitor, tree):
+    """Only static FK has a private pose sweep. Never let that state enter a step."""
+    allowed = set()
+    for fn in tree.body:
+        if not isinstance(fn, ast.FunctionDef) or fn.name not in {"static_fk", "empty_cycle"}:
+            continue
+        if ast.unparse(fn.body[0]) != "data = m.MjData(model)":
+            visitor.hit(fn, "B2", "stock probe requires fresh data")
+            continue
+        if fn.name == "static_fk":
+            for node in ast.walk(fn):
+                if isinstance(node, ast.Assign) and ast.unparse(node) == "data.qpos[-2:] = [q, -q]":
+                    allowed.add(node.lineno)
+                if isinstance(node, ast.Attribute) and node.attr.startswith("mj_step"):
+                    visitor.hit(node, "B2", "static FK cannot step the model")
+    return allowed
+
+
 def _pragmas(src):
     out = {}
     for tok in tokenize.generate_tokens(io.StringIO(src).readline):
@@ -597,9 +622,14 @@ def check_source(path, src):
     v.visit(tree)
     if path in {FEED, FEED_TEST}:
         feed_checks(v, tree)
+    fk = nero_private_lines(v, tree) if path == NERO else set()
     pragmas, used, out = _pragmas(src), set(), set()
     for line, rule, msg, func in v.hits:
         p = pragmas.get(line)
+        if path == NERO and not (
+            line in fk and func == "static_fk" and msg == "write to qpos" and p and p.group(2) == "private"
+        ):
+            p = None
         if path not in {FEED, FEED_TEST} and p and p.group(1) == rule:
             kind = p.group(2)
             if kind == "init" and not (rule != "B1" and v.role == "plant" and func and INIT_FUNC.fullmatch(func)):

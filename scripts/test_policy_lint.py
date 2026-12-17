@@ -65,6 +65,44 @@ class StaticRules(unittest.TestCase):
         self.assertEqual([r for r, _ in rules("sim/cell.xml", mjcf)], ["B2"])
 
 
+class StockProbe(unittest.TestCase):
+    def test_no_project_imports(self):
+        self.assertEqual(pl.role(pl.NERO), "plant")
+        self.assertFalse(rules(pl.NERO, "import numpy, mujoco"))
+        for path, src in (
+            ("research/other.py", "import mujoco"),
+            ("research/other.py", "import research.nero_probe"),
+            ("sim/scene.py", "from research import nero_probe"),
+            (pl.NERO, "import sim.runtime"),
+            (pl.NERO, "import research.check_clones"),
+            (pl.NERO, "import mink"),
+        ):
+            with self.subTest(path=path, src=src):
+                self.assertTrue(rules(path, src))
+
+    def test_no_dynamic_pose_override(self):
+        fk = """def static_fk(model):
+    data = m.MjData(model)
+    data.qpos[-2:] = [q, -q]  # policy: allow B2 private -- static FK only
+"""
+        cycle = """def empty_cycle(model):
+    data = m.MjData(model)
+    data.ctrl[-1] = target
+    m.mj_step(model, data)
+"""
+        self.assertFalse(rules(pl.NERO, fk + cycle))
+        for src in (
+            fk.replace("static_fk", "empty_cycle"),
+            fk.replace("m.MjData(model)", "active"),
+            fk + "    m.mj_step(model, data)",
+            cycle + "    data.qpos[:] = pose",
+            cycle + "    m.mj_resetDataKeyframe(model, data, 0)  # policy: allow B2 private -- fake",
+            cycle.replace("m.MjData(model)", "active"),
+        ):
+            with self.subTest(src=src):
+                self.assertIn("B2", [r for r, _ in rules(pl.NERO, src)])
+
+
 class MixedFeed(unittest.TestCase):
     def test_exact_import_boundary(self):
         self.assertEqual(pl.role(pl.FEED), "plant")

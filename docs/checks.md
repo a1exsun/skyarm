@@ -80,6 +80,7 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 - 只有 `telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
 - 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
 - `validation/__init__.py`、`reach.py`、`bench.py`、`test_validation.py` 是独立验收 audit。A2 仅在私有正解数据写入目标姿态。感知 `station_projection.py`、`test_projection.py` 为 audit，投影包络不能被工位当作输入。
+- `research/nero_probe.py` 单独登记为 sim 环境 plant，限标准库、MuJoCo 和 NumPy。禁止与其他项目模块互相导入。仅 `static_fk` 的独立数据可用逐行 private 注释设置末两关节，禁止在该函数中步进。动态空载循环须新建数据，禁止写关节状态和重置。静态门禁不运行探针，也不证明实物可抓取。
 - `sim/mixed_feed.py` 是独立 plant，只可导入标准库、MuJoCo 和 NumPy。`sim/test_mixed_feed.py` 保持 policy，只允许标准库和该实验模块。其他模块不得导入这两份文件。两者均禁用行级豁免。静态核查用 `nice -n 19 scripts/check.sh policy`，不加载实验模块。
 - `sim/line.py`、`sim/test_line.py` 是 policy，读取几何尺寸、占用与停车状态。`evaluation/line_audit.py`、`evaluation/test_line_audit.py` 是 audit，流式评分不许导入策略或工位。
 - `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。`cockpit/station.py` 是唯一持有 Sim 的桥接，为 plant；`cockpit/test_station.py` 为 audit。
