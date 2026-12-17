@@ -22,9 +22,11 @@
 | `grade.py` | audit | 登记批次（`register`）；独立评分（`grade`）；汇总（`summarize`，一次只收一个来源） |
 | `faults.py` | plant | 故障注入钩子（漏气、断气），只在受控仿真进程里运行，经 `run_batch(plant_hook=...)` 传入 |
 | `prepare.py` | audit | 核对开发或已登记的冻结数据，写入分段输入、故障、参考和登记 |
+| `line_audit.py`、`test_line_audit.py` | audit | 单时钟、逐片全程核验和合成反例 |
+| `sealed.py`、`test_sealed.py` | audit | 正式脚本封存协议和独立合成台账 |
 | `trial.py` | audit | 真值驱动的物理试判：用真实 `Sim`、技能和记录器产生已知意图的轨迹，再交给 `grade.py` 判分。来源标为 `oracle_truth`，不是成绩 |
 | `test_evaluation.py` | audit | 34 项不启动仿真的测试 |
-| `capture.py`、`test_capture.py` | audit | 单次双窗只读取证，5 个合成 AX 测试 |
+| `capture.py`、`test_capture.py` | audit | 单次双窗只读取证，合成 AX 测试 |
 | `test_integration.py` | audit | 与 cockpit 的集成测试，需设 `SKYARM_RUN_SIM=1`，会启动仿真 |
 
 本目录默认使用 Git 忽略的 `evaluation/out/`，由 runner 调用时按运行目录单独保存。
@@ -194,14 +196,20 @@ PY=sim/.venv/bin/python
 
 不满足的抽样连同原因写入 `truth.json` 的 `rejected_draws` 后重抽。开发集共重抽 14 次：其中 4 次是顶标件无法交接翻转，10 次是扁平件或小件的侧面放不下面单。圆筒（0001 中占 15%）在 `scene.Parcel` 里做不出来，这部分份额分给箱体类别，已写入 `truth.notes`。
 
-**未见集（本轮未生成）**
+**单时钟与正式脚本封存协议（实现已静态检查，未生成未见集）**
 
-1. 冻结 `evaluation/` 及代码、阈值，打标签。
-2. 由没有写生成器的进程执行 `python -c "import os;print(os.urandom(32).hex())" | "$PY" -I evaluation/dataset.py unseen --freeze-tag TAG --ledger LEDGER --out DIR`。
-   - 要求 `evaluation/` 没有未提交的改动。
-   - 种子只从标准输入读一次，不落盘。
-   - 台账先记 `SHA256(冻结提交 ‖ 种子)`，再绑定生成的真值摘要，登记和汇总都要传 `--seed-ledger LEDGER`；同一冻结提交第二次登记会被拒绝（有测试）。
-3. 在受控审计目录保存台账。登记、运行时必须仍处于干净的同一冻结提交，不能在两者之间提交台账改变 HEAD。
+旧工位已暂停。以下记录接口与验证边界，新的官方仿真模型仍待选型和独立校准。此前的参考模型、判据和成绩不能直接沿用。
+
+- 开发入口 `dataset.py dev --replicate 0..4` 固定五个开发种子，0 保留原开发种子。`prepare.py --line continuous30_v1` 登记一份完整的 20+10 顺序、一个参考模型和一个连续时钟。禁止传入分段计划、历史单号、缺件或重复开件记录。
+- 核验读取每片的已验证数据，跨片保留前一步姿态和重渲检查点，逐件只保留可判定的 180 秒窗口。时钟、接触异常和末端支撑跟踪到全批结束。按 5400 秒、2 ms 和每步 120 条接触估算，仅接触数据约 25.9 GB，另有姿态和图像。此为容量估计，尚无整批耗时或峰值内存实测。末片失败、行数不全或步数断链会丢弃临时得分，保留 30 件分母。
+- 正式入口只接受 runner 私有管道调用 `prepare.py --sealed-stdin --line continuous30_v1 --source script --freeze-tag COMMIT --prompt-sha256 HASH --registry runner/out/registry --out RUN/prepared`，路径由 runner 展开为绝对路径。禁止开发数据目录、外部种子台账和布局模式。旧的 `dataset.py unseen` 会写出真值，不适用于该协议。
+- 按冻结提交和来源在 `evaluation/out/sealed-ledger/SOURCE/COMMIT/` 独占创建名额，先记 running，再由评估进程内部抽取 32 字节。登记绑定种子承诺、提示、真值、路由、独立参考、输入文件和故障表摘要。种子承诺为 SHA256(提交号字节 ‖ 种子)。故障表摘要基于排序键且无额外空白的 JSON。工位输入和参考可落盘，故障表仅在管道票据中传给受控运行器，票据另含 batch_id 和 register_sha256。种子和真值留在评分端内存。
+- 工位退出后，回传同一批次和登记摘要，以及 batch_sha256、ops_sha256、manifest_sha256，单行 JSON 后必须关闭管道。评估端重查冻结提交、两份台账、输入摘要、会话挑战、30 次开闭件和结束记录，匹配后才在名额目录内写入 private/，报告写到 RUN/grade/report.json。异常退出、超时、EOF、错摘要和未完成登记均消耗名额。没有 graded 记录的名额须按失败或未完成披露，禁止换种或挑选批次。
+- 可用 `nice -n 15 sim/.venv/bin/python -I -m unittest discover -s evaluation -t evaluation -p test_sealed.py` 仅检查合成另册和匿名管道，不生成数据集。
+
+**可观察的异常**
+
+重复编号只标记已有正常来源件之后的第二件，生成器把两件相邻排列。操作端只有在前件的同码已公开、后件独立读到该码时才能判重。同件多帧同码不算重复，同件不同码即冲突，即便两码路由相同。前件没有成功公开读码、历史丢失、空白或破损导致无读数时，记录可观察性缺口，不用真值提示操作者，也不改判分分母。无读数本身不能证明标签缺失。
 
 **盲集保密边界**
 
@@ -281,22 +289,30 @@ SKYARM_RUN_SIM=1 nice -n 15 sim/.venv/bin/python -I -m unittest discover -s eval
 
 ## 8. 专窗取证与赛后核对
 
-以下命令供另行授权的专窗测试使用。本轮只用合成 AX 测试取证器，没有运行真实采集。须先确认桌面和这两个专窗只含本轮合成内容。禁止全屏采集、监听输入、切换焦点、读取其他窗口和回填历史证据。指令使用确切单行 UTF-8 字节，不能附加换行。由控制方预先冻结摘要，不能从运行日志反推。
+以下命令供另行授权的专窗测试使用。曾有单件现场取证中止，保留失败记录，未完成来源核验。须先确认桌面和这两个专窗只含本轮合成内容。禁止全屏采集、监听输入、切换焦点、读取其他窗口和回填历史证据。指令使用确切单行 UTF-8 字节，不能附加换行。由控制方预先冻结摘要，不能从运行日志反推。
 
 ```sh
 nice -n 15 sim/.venv/bin/python -I evaluation/capture.py \
   --browser-pid "$CHROME_PID" --window-id "$WINDOW_ID" --title 'SkyArm 合成分拣台' \
   --launcher-pid "$LAUNCHER_PID" --bundle com.openai.sky.dive \
-  --prompt-sha256 "$HASH" --seconds 180 --items 1 --out evaluation/out/00.json
+  --prompt-sha256 "$HASH" --reply-sha256 "$REPLY_HASH" --seconds 240 --items 1 --out evaluation/out/00.json
 
 sim/.venv/bin/python -I evaluation/grade.py evidence "$BATCH" \
-  --evidence evaluation/out/00.json --prompt-sha256 "$HASH"
+  --evidence evaluation/out/00.json --prompt-sha256 "$HASH" --reply-sha256 "$REPLY_HASH"
 ```
 
 - 先在专用 Launcher 填入完整指令，待采集器保存输入事件图后再提交。中间输入、摘要不符、窗口或挑战变化、未识别的 AX 内容、截断和尾码冲突均可能使本次中断。重试须换新文件名。真实窗口可能有尚未覆盖的 AX 行，不能假定合成测试证明了实机兼容。
 - 限一次一段 1–3 件、最多 240 秒、每秒至多一轮、最多 16 对事件图，每图至多 1 MiB。先无图检查两窗 AX，再按状态或回执变化请求单窗图。Launcher 是系统对话框，以 PID、bundle、标题和角色精确匹配，首图后锁定窗口号。Orca 可能在本地临时目录保留截图片段，采集器不清理外部文件。
 - 只写入 `evaluation/out/` 或 `runner/out/` 已有真实目录中的新 JSON 与同名 `.images/`。文件格式为 `skyarm-window-evidence-v1`。记录窗口标识、UTC 时间、完整挑战、输入 SHA-256、Working 状态、图像摘要和终态回执数组 `[seq, cmd_id末8位, skill, status]`。未取得最终文字时 `final_text=null`，不可用回执代写。输入摘要只在实际看到匹配的 Instructions 时记录。
 - 采集器不读工位日志或真值，核对命令在结束后读取日志，检查挑战、时段、输入、工作状态、图片和全部回执。退出 0 仅代表 `window_consistent`，不证明系统级来源或截图内容真实性。没有最终会话证据，不能作为 Skydive 成绩。按段核对时在 `segments.json` 每行设置 `evidence` 绝对路径，例如 `RUN/evidence/00.json`，然后运行第 2 节的 `grade-plan`。不接受用日志补齐缺失回执。
+
+### 正式连续来源的独立验收要求
+
+- 当前封存入口仅支持脚本。未来 Skydive 必须以独立来源、独立种子和批次重新预登记，同时固定应用版本、会话标识、精确提示摘要和独立挑战。脚本登记、单件图片或跨段拼接都不能替代。
+- 完整证据须从提交前匹配 Launcher 的 Instructions 开始，覆盖 Working、专窗唯一挑战、30 件的公开读码和所有指令终态，直到最终封存与应用侧同一会话的实际最终答复。记录首尾时间、采样间隔和缺口，逐一对齐指令序号、无冲突标识、技能和结果。任务标题和 Working 消失均不能代替最终答复。
+- 时长按真实全程计算，最大批时 5400 秒另加提交前和封存后时段。现有单次 240 秒和 16 对事件图不能证明连续批。单件 180 秒操作加 45 秒保留页只余 15 秒用于提交准备，超时按缺证处理。
+- 缺失、矛盾、图片或摘要不符时保持 unverified。单件可事先承诺 8 位小写十六进制短码的 SHA-256，仅在 Launcher 指令中提供短码。封存后专页显示的本地答复须与短码承诺、实际公开单号和成功放件动作相符，物理落点另判。全部吻合最多为 window_consistent。连续来源当前禁用 app_consistent 升级，后续仍需独立可核验的应用会话原始记录。同账号窗口和本地回执不能证明系统级操作者身份。
+- `scan_top` 仅预留取证词表。工位触发、止挡归属、跨件负例与重渲尚未联验，不能作为已上线能力。
 
 ## 9. 边界
 
