@@ -216,6 +216,18 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_outline_isolation(self):
+        for src in (
+            "from perception import private_fixture",
+            "pose = d.geom_xpos",
+            "from perception import outline_score",
+        ):
+            self.assertTrue(rules(pl.P03_READ, src))
+        for line in ("command = d.qpos", "station.data.ctrl[:] = d.ctrl", "lens = d.geom_xmat"):
+            self.assertTrue(rules(pl.P03_CAPTURE, "def run():\n    " + line))
+        self.assertTrue(rules(pl.P03_TEST, "outline_capture.batch(0)"))
+        self.assertTrue(rules(pl.P03_SCORE, "(ROOT / 'audit.json').open('w')"))
+
     def test_h08_no_plant(self):
         for src in (
             "data.ctrl[:] = command",

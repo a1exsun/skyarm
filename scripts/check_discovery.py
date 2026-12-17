@@ -209,6 +209,11 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_outline_trial.TestOutlineTrial.test_unproven",
+        "test_outline_trial.TestOutlineTrial.test_flag_depth",
+        "test_outline_trial.TestOutlineTrial.test_clearance",
+        "test_outline_trial.TestOutlineTrial.test_pair",
+        "test_outline_trial.TestOutlineTrial.test_stop_required",
         "test_paper_outline.OutlineTest.test_touch_and_notch",
         "test_paper_outline.OutlineTest.test_occlusion",
         "test_paper_outline.OutlineTest.test_unseen_strip",

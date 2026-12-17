@@ -254,6 +254,10 @@ PARALLAX = "sim/feed_parallax.py"
 PARALLAX_TEST = "sim/test_feed_parallax.py"
 H08 = "sim/nero_handover_h08.py"
 H08_TEST = "sim/test_nero_handover_h08.py"
+P03_READ = "perception/outline_read.py"
+P03_CAPTURE = "perception/outline_capture.py"
+P03_SCORE = "perception/outline_score.py"
+P03_TEST = "perception/test_outline_trial.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -516,6 +520,10 @@ ROLES = [
     (PARALLAX_TEST, "audit"),
     (H08, "audit"),
     (H08_TEST, "audit"),
+    (P03_READ, "policy"),
+    (P03_CAPTURE, "plant"),
+    (P03_SCORE, "audit"),
+    (P03_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -708,6 +716,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    P03_CAPTURE: {"hashlib", "json", "time", "pathlib", "mujoco", "numpy", "perception", "sim"},
     ROLL_QUERY: {"numpy", "mujoco", "xml", "sim"},
     OFFSET_MOUNT: {"numpy", "perception", "sim"},
     ROUND_RUN: {"json", "pathlib", "xml", "numpy", "perception", "sim"},
@@ -789,6 +798,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    P03_TEST: {"unittest", "numpy", "perception"},
+    P03_SCORE: {"hashlib", "json", "pathlib", "numpy", "perception"},
+    P03_READ: {"numpy", "perception"},
     H08_TEST: {"numpy", "unittest", "sim"},
     H08: {"numpy"},
     PARALLAX_TEST: {"numpy", "unittest", "sim"},
@@ -1009,6 +1021,22 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    P03_TEST: {P03_READ, P03_CAPTURE, P03_SCORE},
+    P03_SCORE: {P01_SCORE},
+    P03_CAPTURE: {
+        P03_READ,
+        P01_CAPTURE,
+        OFFSET_MOUNT,
+        PRIVATE_FIXTURE,
+        INLET,
+        INLET_RUN,
+        ARRIVAL,
+        RACK,
+        JOIN_PLAN,
+        JOIN_RUN,
+        TRIAL,
+    },
+    P03_READ: {OUTLINE, FEED_READ, "perception/decoder.py"},
     H08_TEST: {H08},
     H08: set(),
     PARALLAX_TEST: {PARALLAX},
@@ -3008,7 +3036,7 @@ def arm_checks(v, tree):
                     and ast.unparse(op) != "getattr(model, key)"
                 ):
                     v.hit(op, "B1", "only registered trace fields")
-        if v.path == P01_CAPTURE:
+        if v.path in {P01_CAPTURE, P03_CAPTURE}:
             approved = set()
             for op in ast.walk(fn):
                 if (
@@ -3040,6 +3068,14 @@ def arm_checks(v, tree):
                     fn.name == "run"
                     and isinstance(op, ast.keyword)
                     and ast.unparse(op) in {"center=body.xpos.tolist()", "rotation=body.xmat.tolist()"}
+                ):
+                    approved.update(ast.walk(op))
+                if (
+                    v.path == P03_CAPTURE
+                    and fn.name == "run"
+                    and isinstance(op, ast.Expr)
+                    and ast.unparse(op)
+                    == "evidence.append(clearance(model.geom_aabb, d.geom_xpos, d.geom_xmat, i in SCREENS))"
                 ):
                     approved.update(ast.walk(op))
             for op in ast.walk(fn):
@@ -3627,6 +3663,20 @@ def check_source(path, src):
                 )
             ):
                 v.hit(op, "B1", "only public drum geometry and route")
+    if path in {P03_SCORE, P03_TEST}:
+        for item in ast.walk(tree):
+            if (
+                isinstance(item, ast.Call)
+                and _attr(item.func) == "open"
+                and (path != P03_SCORE or ast.unparse(item) != "(ROOT / 'audit.json').open('x')")
+            ):
+                v.hit(item, "D2", "only exclusive P03 audit output")
+            if (
+                path == P03_TEST
+                and isinstance(item, ast.Attribute)
+                and item.attr in {"run", "observe", "frame", "batch", "main", "audit", "trigger", "step", "assembly"}
+            ):
+                v.hit(item, "D2", "only synthetic optical checks")
     if path == P02_READ:
         for item in ast.walk(tree):
             if (
@@ -3667,6 +3717,7 @@ def check_source(path, src):
             SLOPE_SCORE,
             BRAKE_SCORE,
             P01_SCORE,
+            P03_SCORE,
             STRIP_SCORE,
         }:
             for item in ast.walk(tree):
@@ -4057,6 +4108,8 @@ def check_source(path, src):
                 PARALLAX_TEST,
                 H08,
                 H08_TEST,
+                P03_READ,
+                P03_TEST,
                 COVERAGE,
                 JOIN_PLAN,
                 PRINT_PLAN,

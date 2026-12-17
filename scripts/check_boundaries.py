@@ -144,6 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/test_outline_trial.py": "ee0389b55d6a62cbae73a0210cfbad3a55ece3430aa8adcb8a64c1bf6e211234",
+    "perception/outline_score.py": "fc01360e25be7496585a721750eeff3bcd472491ecf7af008d96e50e84cf0fae",
+    "perception/outline_read.py": "96a0e598da8b14821d3a730eb4fe13d72f869b920c78e45f89432b5cf2b73d5d",
+    "perception/outline_capture.py": "88f8e0e1191a2c79d4be03f573b9aa445010b868d943850e0753c7d0c9c638cf",
     "validation/nero/holds.json": "dc43726bfc6b9ebbd222d3d76adacb869dda91983dec76961f503f2e154237d4",
     "sim/test_nero_handover_h08.py": "6ba40b8ea1f66afc769e6ea1c1a8ddf4422e92c7ae839b0f884c38daff488c18",
     "sim/nero_handover_h08.py": "bded8f79b82ab0ca62f6ad7093ff96f2be20be9066c472280fb688ed8b768d3a",
@@ -423,6 +427,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_HANDOVER_H08.md": (7352, "36ac1a3bbdfa4f4350850c6b5f7b10355d9e50321b96c165db92241a8e818bcd"),
     "sim/FEED_PARALLAX.md": (5191, "de12d4dcebf44d40371186bd4767c162a21736d886c8f83dd00d138aef027360"),
     "sim/NERO_SOFT_GRIP_ROLL.md": (3364, "222c181355e1e7005ed8d40433e21362e8175178958e9de957ffe5d219f9b1d6"),
     "perception/PAPER_OUTLINE.md": (4206, "9c825516d9c6c8213d2d9e19d9c46bffad8e1ccdf1237f72a13315adefff8762"),
