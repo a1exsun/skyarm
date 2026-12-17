@@ -360,3 +360,31 @@ nice -n 15 python3 -I -m unittest discover -s evaluation -t evaluation -p test_c
 苹果的 [NSWindow.sendEvent(_:)](https://developer.apple.com/documentation/appkit/nswindow/sendevent%28_%3A%29) 负责向窗口分派事件，也会经过键盘事件。若日后另行授权原生专窗，可仅在自身合成按钮收到鼠标点击时核对，保留正常分派，不主动调用该方法。按钮动作与原始鼠标事件并非一一对应，不能由点击推定动作已执行。此方案不适用于从外部检查浏览器窗口。
 
 [CGEventField.eventSourceUnixProcessID](https://developer.apple.com/documentation/coregraphics/cgeventfield/eventsourceunixprocessid) 提供事件来源进程号。即便可取得，也最多与本次预期来源作内存比对，仅保留一致、不一致或未知。缺字段、来源不明确时记未知。进程号无法证明具体操作者、排除转发或区分人工接管。这里没有实现事件采集、系统监控、全局钩子、按键记录、跨窗检查、进程枚举或权限变更。
+
+### NERO 专窗与交互工位离线核对
+
+`click_audit.compare_nero(public, native=None, binding_sha256=None)` 只接收内存对象。返回值固定含 `operator=unverified` 和 `alignment=incomplete`。即使出现 `paired`，也只表示能逐条对应的工位内部事件数。没有独立应用动作和逐件挑战原始记录，不能给上面的三方接口填入推测值，不能据此证明操作者、识别 Skydive 或改动正式评分。同账号可重写两份记录，未发现接管也无法排除场外干预。
+
+- 旧版 runner 3c332df 和页面 245c689 可查空流水。原命令的 point 会被回执覆盖，部分拒绝没有命令行，页面会话与原生登记无绑定，也缺少视口换算。不得用最近时间、相似坐标、图片、脚本或命令流水补造点击。
+- 映射版按原生 ee0894f、页面 7dba29e、运行器 c3aa9ba 的单件结构。仅传本次专用合成窗口的原生 Audit 对象和工位 report.json 的必要投影。保留原顺序，拒绝重复 JSON 键。空档只需 timeline、receipts、heartbeat_ns、status、terminal、close_reason、closed_ns、first_control、score、certified、identity、source、source_consistent。命令核对另需 session、clock_domains、attempts、transport 的 kind 列。发生首控时另取 execution、first_control_ns 和 request。使用 report 内的命令 receipts，独立文件 receipts.json 是光幕记录。命令会话只在本地比对时使用，禁止输出、外传或作启动参数。
+- 监督方须在首击前独立固定 `digest({"registration_sha256": digest(registration), "page_session_sha256": page_hash})`。page_hash 是工位在开放端口前对 32 位小写十六进制页面会话的 ASCII 字节所算 SHA-256 小写摘要。核对时从报告重算它，严禁用事后重算结果充当先验。该接口不提供独立保管渠道，也无法验证该摘要的实际保存时间。未获独立登记就保留缺项。
+- 每对左键边缘的 order、click_seq、抬起时刻和原生 clicks 逐项对应。两端视口等大，左上为原点，visual 无偏移且缩放为 1。按 1024 格量化区间再容许 1 CSS px，图内点击另按绘制矩形向下取整到 1280 × 800。只对单件、完整一一对应的请求诊断，无请求点击、拖动歧义、丢边或停录均不能推作已配对。
+- 只比较 CLOCK_UPTIME_RAW 的抬起与请求采样，间隔限 0 至 2 秒。monotonic_ns 夹取跨度至多 1 ms，页面 event.timeStamp 只核先后。校验当前发布帧、双预览、状态 ack、完整六键命令、入队及异步终态、首控关联。预览摘要仅核同帧是否变化，无法证明显示内容或排除整体重写。页面轮询的末次绘制耗时也不能从后续缺失的请求反推。
+
+无输入实档 `cockpit/native/out/observe-5010d40f/public.json` 的 SHA-256 为 `5fae3298d57c87a72fb8cc9c7163f1a930817a8a825fe10f580a0c0fc76392f0`。13 个字段与原包 interactive-1797502840102301000 一致。单根页、一次发布、两路预览、10 次心跳，最大相邻间隔 1094.431750 ms。最后一次心跳至停止为 2001.193292 ms，终态 signal_lost，零条命令和回执，未记录首控。离屏模式未采原生边缘，不能由此证明无人操作或断连原因。
+
+在仓库根目录可复核这份已脱敏的投影和纯合成测试。无需打开页面或运行仿真。
+
+```sh
+nice -n 15 python3 -I -B -m unittest discover -s evaluation -p test_click_audit.py
+nice -n 15 python3 -I -B - <<'PY'
+import hashlib, json, sys
+from pathlib import Path
+sys.path.insert(0, "evaluation")
+import click_audit
+raw = Path("cockpit/native/out/observe-5010d40f/public.json").read_bytes()
+if hashlib.sha256(raw).hexdigest() != "5fae3298d57c87a72fb8cc9c7163f1a930817a8a825fe10f580a0c0fc76392f0":
+    raise SystemExit("archive changed")
+print(click_audit.compare_nero(json.loads(raw)))
+PY
+```
