@@ -18,8 +18,8 @@ ORCA = "/Applications/Orca.app/Contents/Resources/bin/orca"
 TITLE = "SkyArm 合成分拣台"
 BUNDLE = "com.openai.sky.dive"
 RECEIPT = re.compile(
-    r"#(\d+) ([a-f0-9]{8}) (start|pick_aligned|pick|scan|rotate|home|release|handover|flip|jog|grip|place|reset|"
-    r"estop|item_done) "
+    r"#(\d+) ([a-f0-9]{8}) (start|pick_aligned|pick|scan_top|scan|rotate|home|release|handover|flip|jog|grip|place|"
+    r"reset|estop|item_done) "
     r"(done|failed|dropped|rejected)\b"
 )
 MAX_BYTES = 1024 * 1024
@@ -152,11 +152,12 @@ def launcher_state(rows, digest):
 
 # Fail closed on unexpected AX vocabulary. No raw tree, routing table or instruction text is persisted.
 VOCAB = re.compile(
+    r"抓前顶扫|top_unverified|clear|decode_error|glare|outside|partial|"
     r"本批前件已读|与前件同码|无报警|无|承托|载荷|外展|预载|接管|泄压|复吸已退叉|复吸确认|复吸|已退叉|"
     r"held support=clear offset_x=|quarantine_required support=recovered offset_x=|"
     r"axlistmarker, Value: •|column header|settable|Value:|量规纠偏吸取|请先在顶视画面上选点|，|"
     r"infeed_started|held offset_x=|triggered|placed|closed|operator|start|"
-    r"pick_aligned|pick|scan_bottom|scan_side|scan|place"
+    r"pick_aligned|pick|scan_bottom|scan_side|scan_top|scan|place"
     r"|item_done|handover|flip|home|reset|release|jog|rotate|grip|estop|cam|top|yaw_deg|arm|outlet|left|right|u\b|v\b"
     r"|本件已结束|只读|已发指令|终态回执|扫码原文与结束记录|本件结束|已选点|执行中|作废|失败|完成|拒收"
     r"|code|list item|pop up|check box|generic|navigation|banner|main|region|figure|definition|term|toolbar"

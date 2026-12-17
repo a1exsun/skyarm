@@ -132,6 +132,19 @@ The focused UI element is 0 system dialog Skydive Launcher."""
             with self.assertRaises(ValueError):
                 c.station_state([*rows, extra])
 
+    def test_top_scan_receipt(self):
+        rows = [
+            "HTML content " + c.TITLE,
+            "heading 挑战码 " + "a" * 32,
+            "button 抓前顶扫",
+            "text #12 scan_top ok：SA12345678 clear",
+            "text #15 abcde123 scan_top done",
+        ]
+        self.assertIn((15, "abcde123", "scan_top", "done"), c.station_state(rows)[1])
+        for extra in ("button 抓前顶扫 private", "text #16 abcde124 scan_unknown done"):
+            with self.assertRaises(ValueError):
+                c.station_state(rows + [extra])
+
     def test_two_windows(self):
         self.collect()
         raw = self.out.read_text()
