@@ -5,13 +5,14 @@ import math
 BASE = 0.082  # top of stowed forks above belt
 THICK = 0.008
 PITCH = 0.074
-WIDTH = 0.026
+WIDTH = 0.010
+SPREAD = 0.051
 EXTEND = 0.46
 Y_HOME = -0.76
 REACH = 0.48
-LIMITS = ((-0.10, 0.06), (-0.005, 0.465), (-0.003, 0.105))
-FORCES = (110, 110, 150)
-AXES = ("support_x", "support_y", "support_z")
+LIMITS = ((-0.10, 0.06), (-0.005, 0.465), (-0.003, 0.105), (0.0, SPREAD), (0.0, SPREAD))
+FORCES = (110, 110, 150, 40, 40)
+AXES = ("support_x", "support_y", "support_z", "support_spread_a", "support_spread_b")
 
 
 def attach(spec, belt_z):
@@ -19,10 +20,11 @@ def attach(spec, belt_z):
 
     body = spec.worldbody.add_body(name="support_stage", pos=[0, Y_HOME, belt_z + BASE])
     for i, name in enumerate(AXES):
-        body.add_joint(
+        carrier = body if i < 3 else body.add_body(name="support_slide_" + name[-1])
+        carrier.add_joint(
             name=name,
             type=mj.mjtJoint.mjJNT_SLIDE,
-            axis=[int(i == j) for j in range(3)],
+            axis=[int(i == j) for j in range(3)] if i < 3 else [(-1 if i == 3 else 1), 0, 0],
             limited=1,
             range=list(LIMITS[i]),
             damping=15,
@@ -38,16 +40,17 @@ def attach(spec, belt_z):
             gaintype=mj.mjtGain.mjGAIN_FIXED,
             biastype=mj.mjtBias.mjBIAS_AFFINE,
         )
-        servo.gainprm[0] = 80000
+        stiffness = 80000 if i < 3 else 50000
+        servo.gainprm[0] = stiffness
         # Fixed upward motor bias carries only the known 3 kg carriage, inside the same force limit.
-        servo.biasprm[:3] = [29.43 if i == 2 else 0, -80000, -900]
+        servo.biasprm[:3] = [29.43 if i == 2 else 0, -stiffness, -900 if i < 3 else -300]
         spec.add_sensor(
             name=name + "_pos", type=mj.mjtSensor.mjSENS_JOINTPOS, objtype=mj.mjtObj.mjOBJ_JOINT, objname=name
         )
     body.add_geom(
         name="support_bar",
         type=mj.mjtGeom.mjGEOM_BOX,
-        size=[0.068, 0.012, 0.025],
+        size=[0.10, 0.012, 0.025],
         pos=[0, 0, -0.025],
         mass=1.5,
         rgba=[0.26, 0.31, 0.36, 1],
@@ -56,7 +59,8 @@ def attach(spec, belt_z):
         pos = [sign * PITCH / 2, (REACH + 0.012) / 2, -THICK / 2]
         size = [WIDTH / 2, (REACH - 0.012) / 2, THICK / 2]
         name = "support_fork_" + key
-        body.add_geom(
+        blade = spec.body("support_slide_" + key)
+        blade.add_geom(
             name=name,
             type=mj.mjtGeom.mjGEOM_BOX,
             pos=pos,
@@ -65,10 +69,12 @@ def attach(spec, belt_z):
             friction=[0.45, 0.005, 0.0001],
             rgba=[0.84, 0.58, 0.15, 1],
             # Compliant contact strip. Preserve the scene's minimum friction mixing.
-            solref=[0.024, 1.0],
-            solimp=[0.78, 0.885, 0.001, 0.5, 2.0],
+            solref=[0.012, 1.0],
+            solimp=[0.04, 0.30, 0.001, 0.5, 2.0],
         )
-        body.add_site(name=name, type=mj.mjtGeom.mjGEOM_BOX, pos=pos, size=[v + 0.001 for v in size], rgba=[0, 0, 0, 0])
+        blade.add_site(
+            name=name, type=mj.mjtGeom.mjGEOM_BOX, pos=pos, size=[v + 0.001 for v in size], rgba=[0, 0, 0, 0]
+        )
         spec.add_sensor(
             name="support_load_" + key, type=mj.mjtSensor.mjSENS_TOUCH, objtype=mj.mjtObj.mjOBJ_SITE, objname=name
         )
@@ -76,6 +82,18 @@ def attach(spec, belt_z):
 
 def clamp(value, limit):
     return max(-limit, min(value, limit))
+
+
+def spacing(size, offset, yaw):
+    length, width, height = size
+    if not all(math.isfinite(x) for x in (*size, offset, yaw)) or min(size) <= 0 or abs(yaw) > 1e-6:
+        return None
+    if height >= 0.026:
+        return 0.0
+    # Projection error at 0.05 rad yaw, 1 mm longitudinal error and 0.4 mm slide tolerance.
+    if abs(offset) > 1e-6 or length / 2 - width * 0.05 - 0.0014 < PITCH / 2 + SPREAD + WIDTH / 2:
+        return None
+    return SPREAD
 
 
 class Bearing:
@@ -112,7 +130,7 @@ class Forks:
         self.axes = [sim.model.actuator(n).id for n in AXES]
         self.mode = "parked"
         self.bearing = None
-        self.goal = [0.0, 0.0, 0.0]
+        self.goal = [0.0] * len(AXES)
         self.ready = False
 
     def position(self):
@@ -129,6 +147,12 @@ class Forks:
         loads = self.loads()
         total = sum(loads)
         if self.mode != "support" and (sim.pick_watch is None or (self.mode != "follow" and sim.pick_watch.reason)):
+            self.mode = "failed"
+            sim.trigger_estop()
+            return
+        if self.goal[1] > 0 and any(
+            abs(a - b) >= 0.0004 for a, b in zip(self.position()[3:], self.goal[3:], strict=True)
+        ):
             self.mode = "failed"
             sim.trigger_estop()
             return
@@ -163,11 +187,22 @@ class Forks:
         reached = sim.run_until(lambda: sim.estop or abs(self.position()[axis] - target) < 0.0004, 5.0)
         return reached and not sim.estop
 
-    def insert(self, x, weight):
+    def adjust(self, target):
+        if sum(self.loads()) > 0.1 or abs(self.position()[1]) >= 0.0004:
+            return False
+        self.goal[3:] = [target, target]
+        return (
+            self.sim.run_until(
+                lambda: self.sim.estop or max(abs(v - target) for v in self.position()[3:]) < 0.0004, 2.0
+            )
+            and not self.sim.estop
+        )
+
+    def insert(self, x, weight, spread):
         if self.mode != "parked" or not 0.15 <= weight <= 30:
             return False
         self.mode = "insert"
-        if not self.move(0, x) or not self.move(1, EXTEND):
+        if not self.move(0, x) or not self.adjust(spread) or not self.move(1, EXTEND):
             return False
         self.bearing = Bearing(weight)
         self.ready = False
@@ -185,7 +220,7 @@ class Forks:
         if not self.move(2, 0) or sum(self.loads()) > 0.1:
             return False
         self.mode = "insert"
-        if not self.move(1, 0) or not self.move(0, 0):
+        if not self.move(1, 0) or not self.adjust(0.0) or not self.move(0, 0):
             return False
         self.mode = "parked"
         return True

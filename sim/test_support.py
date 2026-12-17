@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from support import Bearing, Forks
+from support import Bearing, Forks, spacing
 
 
 class SupportTests(unittest.TestCase):
@@ -53,3 +53,13 @@ class SupportTests(unittest.TestCase):
         sim.trigger_estop.assert_called_once()
         sim.set_holding.assert_not_called()
         self.assertEqual(f.mode, "failed")
+
+    def test_spread(self):
+        for size in ((0.21, 0.205, 0.021), (0.308, 0.199, 0.012)):
+            self.assertEqual(spacing(size, 0.0, 0.0), 0.051)
+            self.assertIsNone(spacing(size, -0.025, 0.0))
+            self.assertIsNone(spacing(size, 0.0, 0.02))
+        self.assertIsNone(spacing((0.20, 0.205, 0.021), 0.0, 0.0))
+        self.assertIsNone(spacing((0.0, 0.0, 0.1), 0.0, 0.0))
+        self.assertEqual(spacing((0.13, 0.10, 0.062), 0.0, 0.0), 0.0)
+        self.assertEqual(spacing((0.264, 0.208, 0.194), -0.025, 0.0), 0.0)

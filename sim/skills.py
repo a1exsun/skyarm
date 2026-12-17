@@ -203,6 +203,8 @@ class Cell:
     # --- suction -------------------------------------------------------------------------------------------
     def suction_pick(self, est: Estimate, offset_x: float = 0.0, yaw: float = 0.0) -> tuple[bool, str]:
         sim = self.sim
+        if sim.forks is not None and support.spacing(est.size, offset_x, yaw) is None:
+            return False, "pick_interlock fork_clearance"
         R = ik.down(yaw)
         top = est.centre[2] + est.size[2] / 2
         xy = est.centre[:2] + np.array([np.cos(yaw), np.sin(yaw)]) * offset_x
@@ -347,7 +349,7 @@ class Cell:
         # Clear the blade by 12 mm before horizontal insertion.
         if not self.move_l("left", [*xy, top + support.BASE + 0.012], R, speed=0.10) or watch.reason:
             return False, "pick_interlock clearance"
-        if not forks.insert(float(est.centre[0]), payload):
+        if not forks.insert(float(est.centre[0]), payload, support.spacing(est.size, offset_x, 0.0)):
             return False, "pick_interlock preload"
         self.allow.append(("phantom_left", "support_fork_"))
         if not self.move_l("left", [*xy, top + 0.15], R, speed=0.01):
@@ -379,6 +381,9 @@ class Cell:
             self.hold("left", est.size, [-offset_x, 0.0, est.size[2] / 2])
             sim.set_holding("left", True, empty)
             forks.mode = "lower"
+            # Keep the wrist still while the support takes the bellows out of compression.
+            if not forks.move(2, max(0.0, forks.position()[2] - 0.01)) or sum(forks.loads()) > 0.1 or watch.reason:
+                return False, "pick_interlock unload"
             if not self.move_l("left", [*xy, z + 0.025], R, speed=0.06) or watch.reason:
                 return False, "vacuum_lost_on_lift regrasp"
             if not 0.15 <= sim.tool_load("left") - empty <= 30:
