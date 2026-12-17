@@ -337,3 +337,103 @@ for (const reason of ["signal_lost", "timeout", "no_selection", "interrupted", "
   assert.ok(get("outcome").textContent.includes(reason));
   assert.equal(get("stop").disabled, true);
 }
+
+// Mapping is negotiated only by the dedicated gateway. Do not alter frozen requests.
+assert.equal("click" in command, false);
+document.querySelector = (selector) => ({ content: selector.includes("nero-mapping") ? "1" : session });
+document.visibilityState = "visible";
+Object.assign(globalThis, {
+  innerWidth: 1280,
+  innerHeight: 800,
+  scrollX: 0,
+  scrollY: 40,
+  devicePixelRatio: 2,
+  visualViewport: { offsetLeft: 0, offsetTop: 0, width: 1280, height: 800, scale: 1 },
+});
+page = {
+  ...o,
+  source: "unverified",
+  step: 1406,
+  waiting: false,
+  terminal: null,
+  t_sim: 2.811999999999912,
+  frame: 1,
+  ack: 10,
+  selection: null,
+  confirmed: false,
+  recent: [],
+  fresh: true,
+  live: { enabled: ["select", "estop"], stopped: false, phase: "idle" },
+};
+const polls = [];
+const attempts = [];
+let failure = false;
+globalThis.fetch = async (path, options) => {
+  assert.equal(options.headers["X-Nero-Session"], session);
+  if (path === "/state") {
+    polls.push(JSON.parse(options.headers["X-Nero-Poll"]));
+    if (failure) throw new Error("lost");
+    return { ok: true, json: () => structuredClone(page) };
+  }
+  if (path === "/review") {
+    const cmd = JSON.parse(options.body);
+    attempts.push(cmd);
+    assert.ok(options.body.length <= 1024);
+    return {
+      ok: true,
+      json: () => ({ id: cmd.id, frame: cmd.frame, request_ack: cmd.ack, result: "rejected", reason: "interlock" }),
+    };
+  }
+  return response(path);
+};
+await import("./nero.js?diagnostics");
+await tick();
+assert.equal(polls.length, 1);
+assert.equal(polls[0].previous, null);
+assert.match(get("frame").textContent, /2\.812 s/);
+assert.doesNotMatch(get("status").textContent, /已确认/);
+function edge(id, timeStamp) {
+  const target = get(id);
+  target.id = id;
+  return { currentTarget: target, clientX: 170, clientY: 320, button: 0, detail: 1, timeStamp };
+}
+await get("depth").onclick(edge("depth", 10.5));
+assert.deepEqual(attempts[0].point, [320, 600]);
+assert.deepEqual(attempts[0].click, {
+  seq: 1,
+  target: "depth",
+  client: [170, 320],
+  rect: [10, 20, 640, 400],
+  viewport: [1280, 800],
+  visual: [0, 0, 1280, 800, 1],
+  scroll: [0, 40],
+  dpr: 2,
+  at_ms: 10.5,
+  visible_frame: 1,
+});
+assert.equal(polls[1].previous.stage, "ok");
+assert.ok(polls[1].previous.drawn_ms >= polls[1].previous.returned_ms);
+assert.equal(page.selection, null);
+page.live.enabled = ["estop", "confirm", "clear", "refresh", "pick_place"];
+page.selection = { point: [320, 600], xyz: [0, 0, 0.1], reasons: [], reviewable: true };
+await poll();
+for (const id of ["confirm", "clear", "refresh", "pick", "stop"]) {
+  await get(id).onclick(edge(id, 10 + attempts.length));
+  const request = attempts.at(-1);
+  assert.equal(request.click.target, id);
+  assert.equal(request.click.seq, attempts.length);
+  assert.deepEqual(request.point, id === "pick" ? [320, 600] : null);
+}
+assert.equal(new Set(attempts.map((a) => a.id)).size, attempts.length);
+document.visibilityState = "hidden";
+failure = true;
+await poll();
+assert.equal(polls.at(-1).visible, false);
+assert.match(get("link").textContent, /失联/);
+await get("stop").onclick(edge("stop", 20));
+assert.equal(attempts.at(-1).click.visible_frame, 0);
+assert.equal(polls.at(-1).previous.stage, "state");
+assert.equal(polls.at(-1).previous.returned_ms, null);
+await get("stop").onclick();
+assert.equal(attempts.at(-1).action, "estop");
+assert.equal(attempts.at(-1).click, null);

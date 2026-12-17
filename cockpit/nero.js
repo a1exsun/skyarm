@@ -1,5 +1,9 @@
 const el = (id) => document.getElementById(id);
 const session = document.querySelector('meta[name="nero-session"]').content;
+const mapping = document.querySelector('meta[name="nero-mapping"]')?.content === "1";
+let sequence = 0;
+let previousPoll = null;
+const nowMs = () => Math.round(performance.now());
 const headers = { "X-Nero-Session": session };
 let current;
 let images;
@@ -136,15 +140,15 @@ function draw(o) {
       g.stroke();
     }
   }
-  el("frame").textContent = `#${o.frame} · ${o.t_sim === null ? "存档，无原始时钟" : `${o.t_sim} s`}`;
+  el("frame").textContent = `#${o.frame} · ${o.t_sim === null ? "存档，无原始时钟" : `${o.t_sim.toFixed(3)} s`}`;
   el("link").textContent = o.fresh ? "已连接" : "帧已过期 · 重新采集";
   el("cal").textContent =
     `feed_top 1280 × 800 · 焦距 ${o.focal.toFixed(3)} px · 主点 (639.5, 399.5) · 高 1.4 m · 右 +X，上 +Y`;
   el("digest").textContent = `${o.sha256} / ${session}`;
   el("gate").textContent = {
     archive: "离线观测 · 无停带记录",
-    stopped: "已收到停止状态 · 待核光幕",
-    blocked: "停带未确认",
+    stopped: "光幕报停带 · 待核选点",
+    blocked: "光幕未确认停带",
   }[o.gate];
   if (o.archived && o.t_sim !== null) el("gate").textContent = `存档 · ${el("gate").textContent}`;
   if (o.selection?.reviewable && o.gate === "stopped")
@@ -181,7 +185,7 @@ function draw(o) {
 
 function drawControls(o) {
   const marked = o.selection?.point;
-  el("status").textContent = o.confirmed ? "已确认复看 · 未发机械指令" : `复看版本 ${o.ack}`;
+  el("status").textContent = o.confirmed ? "已确认复看 · 未发机械指令" : `状态版本 ${o.ack}`;
   el("log").replaceChildren(
     ...o.recent.map((r) => {
       const li = document.createElement("li");
@@ -280,18 +284,32 @@ function preview(bytes, channels) {
   return image;
 }
 
-async function refresh() {
+async function refresh(planned = nowMs()) {
   if (busy || pending || stopping) return;
   const version = revision;
   busy = true;
   let stage = "state";
+  const timing = { seq: (previousPoll?.seq ?? 0) + 1, returned_ms: null, drawn_ms: null, stage: "ok" };
+  const stateHeaders = { ...headers };
+  if (mapping)
+    stateHeaders["X-Nero-Poll"] = JSON.stringify({
+      seq: timing.seq,
+      planned_ms: planned,
+      start_ms: nowMs(),
+      visible: document.visibilityState === "visible",
+      previous: previousPoll,
+    });
   try {
-    const o = await (await request("/state")).json();
+    const o = await (await request("/state", { headers: stateHeaders })).json();
+    timing.returned_ms = nowMs();
     if (o.session !== session || !Number.isSafeInteger(o.frame) || o.frame < latestFrame) throw new Error("session");
     if (o.waiting !== undefined || o.terminal !== undefined || lastStep >= 0) station(o);
     else if (o.frame < 1) throw new Error("missing frame");
     receivedAt = performance.now();
-    if (o.waiting) return;
+    if (o.waiting) {
+      timing.drawn_ms = nowMs();
+      return;
+    }
     // Terminal evidence must survive a failed or interrupted last image transfer.
     if (terminal && current?.frame !== o.frame) drawControls(o);
     if (current?.frame !== o.frame) {
@@ -327,7 +345,10 @@ async function refresh() {
         stage = `${name}-pixels`;
         frame[name] = preview(bytes, channels);
       }
-      if (!terminal && (pending || version !== revision)) return;
+      if (!terminal && (pending || version !== revision)) {
+        timing.stage = "superseded";
+        return;
+      }
       if (o.live && !terminal && performance.now() - receivedAt >= 2000) throw new Error("stale");
       images = frame;
     }
@@ -343,11 +364,14 @@ async function refresh() {
       )
         draw(o);
       current = o;
-    }
+      timing.drawn_ms = nowMs();
+    } else timing.stage = "superseded";
   } catch {
+    timing.stage = stage;
     offline();
     el("link").textContent += ` · ${stage}`;
   } finally {
+    previousPoll = { ...timing, end_ms: nowMs() };
     busy = false;
   }
 }
@@ -372,7 +396,24 @@ function offline() {
     el("trajectory").textContent = "当前动作状态未知";
   }
 }
-async function send(action, point = null) {
+function clickData(e, rect, seq) {
+  if (e?.button !== 0 || !(e.detail > 0) || !visualViewport) return null;
+  const { left, top, width, height } = rect;
+  const v = visualViewport;
+  return {
+    seq,
+    target: e.currentTarget.id,
+    client: [e.clientX, e.clientY],
+    rect: [left, top, width, height],
+    viewport: [innerWidth, innerHeight],
+    visual: [v.offsetLeft, v.offsetTop, v.width, v.height, v.scale],
+    scroll: [scrollX, scrollY],
+    dpr: devicePixelRatio,
+    at_ms: e.timeStamp,
+    visible_frame: current?.frame ?? 0,
+  };
+}
+async function send(action, point = null, e, rect) {
   const emergency = action === "estop";
   const shown = emergency ? lastLive : current;
   if (!shown || stopping || (!emergency && pending)) return;
@@ -384,11 +425,22 @@ async function send(action, point = null) {
   const { frame, ack } = shown;
   const id = crypto.randomUUID().replaceAll("-", "");
   try {
+    const command = { session, frame, ack, id, action, point };
+    if (mapping) {
+      // Never delay a stop or manufacture coordinates for a non-pointer activation.
+      sequence++;
+      try {
+        command.click = clickData(e, rect ?? e?.currentTarget.getBoundingClientRect(), sequence);
+        if (JSON.stringify(command).length > 1024) command.click = null;
+      } catch {
+        command.click = null;
+      }
+    }
     const r = await (
       await request("/review", {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ session, frame, ack, id, action, point }),
+        body: JSON.stringify(command),
       })
     ).json();
     if (r.id !== id || r.frame !== frame || r.request_ack !== ack) throw new Error("stale");
@@ -403,19 +455,25 @@ async function send(action, point = null) {
 for (const name of ["rgb", "depth"]) {
   el(name).onclick = (e) => {
     const b = e.currentTarget.getBoundingClientRect();
-    send("select", [
-      Math.floor(((e.clientX - b.left) * 1280) / b.width),
-      Math.floor(((e.clientY - b.top) * 800) / b.height),
-    ]);
+    return send(
+      "select",
+      [Math.floor(((e.clientX - b.left) * 1280) / b.width), Math.floor(((e.clientY - b.top) * 800) / b.height)],
+      e,
+      b,
+    );
   };
 }
-el("stop").onclick = () => send("estop");
-el("refresh").onclick = () => send("refresh");
-el("pick").onclick = () => send("pick_place", current?.selection?.point);
-el("confirm").onclick = () => send("confirm");
-el("clear").onclick = () => send("clear");
+el("stop").onclick = (e) => send("estop", null, e);
+el("refresh").onclick = (e) => send("refresh", null, e);
+el("pick").onclick = (e) => send("pick_place", current?.selection?.point, e);
+el("confirm").onclick = (e) => send("confirm", null, e);
+el("clear").onclick = (e) => send("clear", null, e);
 refresh();
+let due = nowMs() + 500;
 setInterval(() => {
   if ((current?.live || lastStep >= 0) && !terminal && performance.now() - receivedAt >= 2000) offline();
-  return refresh();
+  const tick = nowMs();
+  const planned = Math.min(due, tick);
+  due = tick + 500;
+  return refresh(planned);
 }, 500);
