@@ -272,6 +272,8 @@ YAW_CASE = "sim/test_nero_round_yaw.py"
 YAW_DRIFT = "sim/nero_round_drift.py"
 ROLL_BRANCH = "sim/nero_soft_grip_branch.py"
 ROLL_BRANCH_TEST = "sim/test_nero_soft_grip_branch.py"
+BOUND_STATION = "runner/j02_bound.py"
+BOUND_CASE = "runner/test_j02_bound.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -552,6 +554,8 @@ ROLES = [
     (YAW_DRIFT, "audit"),
     (ROLL_BRANCH, "audit"),
     (ROLL_BRANCH_TEST, "audit"),
+    (BOUND_STATION, "plant"),
+    (BOUND_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -830,6 +834,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    BOUND_CASE: {"unittest", "numpy", "runner"},
+    BOUND_STATION: {"json", "time", "os", "stat", "pathlib", "numpy", "cockpit", "runner", "sim"},
     ROLL_BRANCH_TEST: {"unittest", "numpy", "sim"},
     YAW_DRIFT: {"json", "numpy", "sim"},
     YAW_CASE: {"numpy", "unittest", "sim"},
@@ -1063,6 +1069,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    BOUND_CASE: {BOUND_STATION},
+    BOUND_STATION: {J02, DUAL_CELL, J02_STATION, OPERATOR},
     ROLL_BRANCH_TEST: {ROLL_BRANCH},
     ROLL_BRANCH: {ROLL_QUERY},
     YAW_DRIFT: {ROUND_AUDIT, ROUND_MOTION, YAW_PLAN},
@@ -3769,6 +3777,42 @@ def check_source(path, src):
                 }
             ):
                 v.hit(item, "B1", "only public drum observations reach the planner")
+    if path in {BOUND_STATION, BOUND_CASE}:
+        launches = set()
+        if path == BOUND_STATION:
+            for method in ast.walk(tree):
+                if not isinstance(method, ast.FunctionDef) or method.name != "run":
+                    continue
+                for block in method.body:
+                    if (
+                        isinstance(block, ast.Try)
+                        and ast.unparse(block.body[0])
+                        == ("fields = self._binding.consume(trial.gateway, reply, trial.op.stamp())")
+                        and ast.unparse(block.body[-1]) == "return j02_cell.launch(trial, 'interact', assets, port_fd)"
+                    ):
+                        launches.add(block.body[-1].value)
+        for item in ast.walk(tree):
+            if isinstance(item, ast.Attribute) and item.attr in TRUTH | {
+                "ctrl",
+                "geom_surfacevel",
+                "trigger",
+                "mj_step",
+                "build",
+                "gateway_server",
+            }:
+                v.hit(item, "B1", "bound station inherits acquisition without fixture access")
+            if (
+                isinstance(item, ast.Call)
+                and _attr(item.func) in {"launch", "gateway", "drive", "system", "Popen", "start", "listen"}
+                and item not in launches
+            ):
+                v.hit(item, "D2", "launch only after one-shot release consumption")
+            if (
+                path == BOUND_CASE
+                and isinstance(item, ast.Call)
+                and _attr(item.func) in {"advance", "run", "seal", "umask"}
+            ):
+                v.hit(item, "D2", "in-memory binding tests only")
     if path == ROUND_MOTION:
         for op in ast.walk(tree):
             if (

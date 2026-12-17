@@ -244,6 +244,20 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.YAW_PLAN, "drum.photo()"))
         self.assertTrue(rules(pl.YAW_PLAN, "from sim import nero_round_drift"))
 
+    def test_station_release(self):
+        src = (pl.ROOT / pl.BOUND_STATION).read_text()
+        self.assertFalse(rules(pl.BOUND_STATION, src))
+        for change in (
+            "plant.trial.build(0)",
+            "from telemetry import three_binding",
+            "import evaluation.nero_three",
+            "j02_cell.launch(t,mode,a,f)",
+            "x = d.qpos",
+        ):
+            self.assertTrue(rules(pl.BOUND_STATION, change), change)
+        self.assertTrue(rules(pl.BOUND_STATION, src.replace("self._binding.consume", "unchecked")))
+        self.assertTrue(rules(pl.BOUND_CASE, "pending.run(reply,fd)"))
+
     def test_h08_normal_only(self):
         for line in (
             "program = prior.Delivery('late', phases, profile.plan(rows))",

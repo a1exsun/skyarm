@@ -534,6 +534,13 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_j02_bound.TestBound.test_reuses_three_captures_without_fixture_constructor",
+        "test_j02_bound.TestBound.test_same_model_different_session",
+        "test_j02_bound.TestBound.test_replay_substitution_cancel_and_early_poll",
+        "test_j02_bound.TestBound.test_invalid_reply_consumes_opening",
+        "test_j02_bound.TestBound.test_private_root",
+        "test_j02_bound.TestBound.test_bad_fields",
+        "test_j02_bound.TestBound.test_independent_pin",
         "test_j02_layout.Compact.test_explicit_invocation_only",
         "test_j02_layout.Compact.test_preregistrations_are_distinct",
         "test_j02_layout.Compact.test_wrong_assembly_and_forged_gateway",

@@ -144,6 +144,9 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "validation/nero/offset_drum.json": "ceac09c8fdb46536b08aa01a6a2b652041d9719ec21beea7352bd8c0c34c4f70",
+    "runner/test_j02_bound.py": "7c7ba3fcf2465ac7ddb0b9a28aafa8f401a00c7a2f787a047751c5637c93a591",
+    "runner/j02_bound.py": "d09a44fee1019682932c1cc6eaede759ae462b6e27d50e6568ea1ec548224ba1",
     "sim/test_nero_soft_grip_branch.py": "ac4163efb0779449230a2fff18d83ff8c69d84d986a893de8aa37ca7fbe5a0f3",
     "sim/nero_soft_grip_branch.py": "c148bddfc79b569691e960011852ac760e5ac06d760a3f65c412fbcbd0b26758",
     "sim/nero_round_drift.py": "61db6631e7f7986df83691ed7d85f4476d2bf20f46da483ce602c74dae1f5dc9",
