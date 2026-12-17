@@ -8,7 +8,7 @@ B8  a paused, non-continuous or invalid batch reports no throughput (data check 
 D1  no first-party code imports or puts on sys.path anything under research/ (third-party clones).
 D2  first-party imports stay inside one environment (root MVP vs sim/perception/telemetry vs stdlib-only tools);
     policy-role modules import only policy-role modules and no simulator package.
-    Nothing outside evaluation/ imports evaluation/.
+    Only runner/segment.py may import FaultHook from evaluation.faults outside evaluation/.
 D3  every third-party import is declared by the importing file's environment.
 
 Exemptions are one line each, on the reported line, with a reason after `--`:
@@ -61,6 +61,8 @@ ROLES = [
     ("perception/station_check.py", "audit"),  # grader: expected px and tilt from the station model
     ("perception/test_perception.py", "audit"),
     ("cockpit/station.py", "plant"),  # read: the one cockpit module that constructs and steps the Sim
+    ("runner/segment.py", "plant"),  # private station and fault injection, no operator
+    ("evaluation/prepare.py", "audit"),  # private references, registration and per-segment fault inputs
     ("evaluation/dataset.py", "audit"),  # read: offline sample generator, writes grader-only truth
     ("evaluation/grade.py", "audit"),  # read: separate grading process over a finished batch
     ("evaluation/faults.py", "plant"),  # read: in-process fault hook, writes only sim.leak_extra and sim.supply
@@ -83,12 +85,12 @@ ROLES = [
 ROOT_MVP = {"benchmark.py", "demo.py", "expected.py", "probe.py", "qwen_policy.py", "station.py", "vision.py"}
 ROOT_MVP |= {"test_benchmark.py", "test_station.py"}
 POLICY_THIRD_PARTY = {"numpy", "zxingcpp", "PIL"}  # pixels in, codes out; no simulator handle
-SIM_ENV = ("sim", "perception", "telemetry", "cockpit", "evaluation")  # all run with sim/.venv
+SIM_ENV = ("sim", "perception", "telemetry", "cockpit", "evaluation", "runner")  # all run with sim/.venv
 # Exact-path environments inside render/: Blender's bundled Python, and one MuJoCo reference renderer.
 BLENDER = {"bpy", "mathutils", "bpy_extras", "numpy"}
 FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.py", "calib.py", "test_render.py")}
 FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
-OFFLINE_ONLY = ("evaluation/", "render/")  # nothing outside these may import them: results must not feed back
+ISOLATED = ("evaluation/", "render/", "runner/")  # never feed private data back to the operator
 PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
 PRAGMA = re.compile(r"#\s*policy:(.*)")
@@ -229,7 +231,20 @@ class Visitor(ast.NodeVisitor):
         else:
             self.hit(node, "B2", f"{how} {field}")
 
+    def _search_path(self, node, value):
+        for a in ast.walk(value):
+            if isinstance(a, ast.Constant) and isinstance(a.value, str):
+                top = a.value.replace("\\", "/").strip("/").split("/")[-1]
+                if "research" in a.value:
+                    self.hit(node, "D1", "sys.path points into research/")
+                elif top in PACKAGES and self._foreign(top + "/"):
+                    self.hit(node, "D2", f"sys.path points into {top}/, outside the {self.env} environment")
+
     def visit_Assign(self, node):
+        for target in node.targets:
+            base = target.value if isinstance(target, ast.Subscript) else target
+            if ast.unparse(base) == "sys.path":
+                self._search_path(node, node.value)
         self._targets(node, node.targets)
 
     def visit_AugAssign(self, node):
@@ -270,14 +285,8 @@ class Visitor(ast.NodeVisitor):
                         self.write(node, a.value, "setattr")
                     elif name != "setattr" and a.value in TRUTH and self.role in ("policy", "skill"):
                         self.hit(node, "B1", f"{name} {a.value}")
-        if name in ("insert", "append") and _attr(f.value) == "path":
-            for a in ast.walk(node):
-                if isinstance(a, ast.Constant) and isinstance(a.value, str):
-                    top = a.value.strip("/").split("/")[-1]
-                    if "research" in a.value:
-                        self.hit(node, "D1", "sys.path points into research/")
-                    elif top in PACKAGES and self._foreign(top + "/"):
-                        self.hit(node, "D2", f"sys.path points into {top}/, outside the {self.env} environment")
+        if name in ("insert", "append", "extend") and isinstance(f, ast.Attribute) and _attr(f.value) == "path":
+            self._search_path(node, node)
         if name in ("import_module", "__import__"):
             arg = node.args[0] if node.args else None
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
@@ -332,14 +341,14 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
-        elif any(target.startswith(d) and not self.path.startswith(d) for d in OFFLINE_ONLY):
+        elif any(target.startswith(d) and not self.path.startswith(d) for d in ISOLATED):
             self.hit(node, "D2", f"only {target.split('/')[0]}/ may import {target}: offline output must not feed back")
         elif self.role == "policy" and role(target) != "policy":
             self.hit(node, "D2", f"policy-role module imports {role(target)}-role {target}")
 
     def _foreign(self, prefix):
         """A directory this file may not put on sys.path: another environment or an offline-only tree."""
-        if prefix in OFFLINE_ONLY:
+        if prefix in ISOLATED:
             return not self.path.startswith(prefix)
         return env_of(prefix + "x.py")[0] != self.env
 
@@ -349,7 +358,24 @@ class Visitor(ast.NodeVisitor):
 
     def visit_ImportFrom(self, node):
         if node.level:
-            return  # relative imports stay inside one package
+            if node.level > len(self.dir.parts):
+                self.hit(node, "D2", "relative import escapes the project package")
+                return
+            prefix = ".".join(self.dir.parts[: len(self.dir.parts) - node.level + 1])
+            if node.module:
+                self._module(node, f"{prefix}.{node.module}")
+            else:
+                for a in node.names:
+                    self._module(node, f"{prefix}.{a.name}")
+            return
+        if (
+            self.path == "runner/segment.py"
+            and node.module == "evaluation.faults"
+            and len(node.names) == 1
+            and node.names[0].name == "FaultHook"
+            and node.names[0].asname is None
+        ):
+            return
         if node.module in PACKAGES:
             for a in node.names:
                 self._module(node, f"{node.module}.{a.name}")

@@ -176,6 +176,41 @@ class RenderEnvironments(unittest.TestCase):
         self.assertEqual(rules("render/bundle.py", "from render import calib\n"), [])
 
 
+class RunnerRoles(unittest.TestCase):
+    def test_private_fault_hook_only(self):
+        segment = "runner/segment.py"
+        hook = "from evaluation.faults import FaultHook"
+        self.assertEqual(pl.role(segment), "plant")
+        self.assertEqual(pl.env_of(segment)[0], "sim")
+        self.assertEqual(pl.role("evaluation/prepare.py"), "audit")
+        self.assertEqual(rules(segment, hook), [])
+        for path in ("runner/sub/segment.py", "runner/batch.py", "runner/test_batch.py", "cockpit/station.py"):
+            with self.subTest(path=path):
+                self.assertIn("D2", dict(rules(path, hook)))
+        for src in (
+            "import evaluation.faults",
+            "from evaluation import faults",
+            "from evaluation.faults import *",
+            hook + " as hook",
+            hook + ", RESTORE_S",
+            "from evaluation.grade import FaultHook",
+            "from faults import FaultHook",
+            "from ..evaluation.faults import FaultHook",
+            "importlib.import_module('evaluation.faults')",
+            "sys.path[:0] = [str(ROOT / 'evaluation')]",
+            "sys.path.extend(['evaluation'])",
+        ):
+            with self.subTest(src=src):
+                self.assertIn("D2", dict(rules(segment, src)))
+
+    def test_runner_cannot_export_truth_to_policy(self):
+        self.assertEqual(pl.role("runner/sub/segment.py"), "policy")
+        for src in ("import runner.segment", "from runner import segment", "import segment"):
+            self.assertIn("D2", dict(rules("cockpit/baseline.py", src)))
+        self.assertIn("D2", dict(rules("runner/new.py", "from . import segment")))
+        self.assertIn("B1", dict(rules("runner/new.py", "x = d.xpos")))
+
+
 class RenderRoles(unittest.TestCase):
     def test_render_roles_are_not_granted_by_directory(self):
         self.assertEqual(pl.role("render/bundle.py"), "audit")  # listed by exact path after reading

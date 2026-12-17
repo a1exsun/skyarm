@@ -5,7 +5,7 @@
 两个入口分开：
 
 - **`static`（默认）**：`py web sh text policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
-- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。`tests` 含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation 各自的测试，设 `SKYARM_RUN_SIM=1`，所以需要仿真的测试也会真跑。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
+- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。`tests` 含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
 - **缺运行环境不能算过**：没有 `sim/.venv`、没有 `BLENDER`、仍有 skipped 的测试，或本平台没有 `trace.json` 基线，都列为 `UNTESTED`，门禁以“incomplete”结束，退出码 3。
 
 ```sh
@@ -45,7 +45,7 @@ nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
 | B4 | 运行期不得改物理模型参数：重力、摩擦、gravcomp、碰撞掩码、质量、solref/solimp、margin/gap、等式约束参数、`disableflags`/`enableflags` |
 | B8 | 正式批次的清单必须显式记录 `dt=0.002`（500 Hz），缺失或 4 ms 即使不报吞吐也拒绝。只有能核验为连续、未暂停、不落后且有效的批次才能报节拍或吞吐。以下都算不可核验或不合格：缺 `manifest.json` 或 `events.jsonl`、事件为空、事件时钟与清单不符、`t_sim ≠ step × dt`、墙钟比仿真快 0.5 s 以上却标未暂停。节拍按别名识别（`items_per_hour`、`cycle_time_s`、`UPH`、`takt` 等），在 JSON、清单、HTML、Markdown 中都查，只查批次目录和显式传入的报告文件，不扫普通网页和历史文档。任何计数都要有固定分母（`denominators.total` 或 `denominator`），列出了 `items` 时分母必须等于件数 |
 | D1 | 第一方代码不得导入 `research` 下的模块，也不得把它放进 `sys.path` |
-| D2 | 导入不跨环境，各环境见下文“环境”。`sys.path` 指向别的环境目录、`importlib.import_module`/`__import__` 的常量名都按导入检查，名字是计算出来的直接报错。policy 角色只能导入 policy 角色模块和 numpy、zxingcpp、PIL。`evaluation/`、`render/` 以外的文件不得导入这两个目录，离线结果不能回流到运行 |
+| D2 | 导入不跨环境，各环境见下文“环境”。`sys.path` 指向别的环境目录、`importlib.import_module`/`__import__` 的常量名都按导入检查，名字是计算出来的直接报错。policy 角色只能导入 policy 角色模块和 numpy、zxingcpp、PIL。`evaluation/`、`render/`、`runner/` 各自只允许本目录代码导入。唯一例外是 `runner/segment.py` 的 `from evaluation.faults import FaultHook`，用于私有物理进程的故障注入，不允许别名、通配符或附带其他符号 |
 | D3 | 每个第三方导入都必须在所属环境的依赖声明里 |
 
 **环境。**
@@ -53,7 +53,7 @@ nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
 | 环境 | 文件 | 允许的第三方包 |
 |---|---|---|
 | root | 根目录 MVP | `requirements*.txt` 中声明的 |
-| sim | `sim/`、`perception/`、`telemetry/`、`cockpit/`、`evaluation/` | `sim/pyproject.toml` 中声明的 |
+| sim | `sim/`、`perception/`、`telemetry/`、`cockpit/`、`evaluation/`、`runner/` | `sim/pyproject.toml` 中声明的 |
 | sim（收窄） | 仅 `render/mjref.py` | mujoco、numpy、PIL、zxingcpp |
 | blender | 仅 `render/bundle.py`、`scene.py`、`calib.py`、`test_render.py` | bpy、mathutils、bpy_extras、numpy |
 | tools | `scripts/`、`research/` | 只用标准库 |
@@ -65,7 +65,8 @@ nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
 - 只有 `sim/`、`telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
 - 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
 - `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。`cockpit/station.py` 是唯一持有 Sim 的桥接，为 plant；`cockpit/test_station.py` 为 audit。
-- `evaluation/dataset.py`、`grade.py`、`trial.py`、`test_evaluation.py`、`test_integration.py` 为 audit。`evaluation/faults.py` 是进程内故障钩子，为 plant。
+- `runner/segment.py` 持有工位并安装故障钩子，为 plant。
+- `evaluation/dataset.py`、`prepare.py`、`grade.py`、`trial.py`、`test_evaluation.py`、`test_integration.py` 为 audit。`evaluation/faults.py` 是进程内故障钩子，为 plant。
 - `render/bundle.py`、`scene.py`、`calib.py`、`mjref.py` 只读录制好的包，为 audit。`render/test_render.py` 只构造、篡改和核验合成包，为 audit。
 - `sim/skills.py` 是 skill 角色：可以导入仿真模块、驱动执行器，但和 policy 一样不得读真值。
 - 根目录只有 9 个 MVP 文件是 plant，新增的根目录文件按 policy 处理。
@@ -93,7 +94,7 @@ nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
 - `sys.path.insert(0, p)` 中 `p` 是变量时看不到，例如循环变量。
 - D3 只检查 Python。Node 脚本（如 `cockpit/e2e.mjs`）只过 Biome，npm 依赖的声明和安装位置不在这里检查。
 - B8 只检查 git 能看到的批次目录，以及手动传入的目录。批次通常写在被忽略的 `out/` 下，正式批次要手动跑 `python3 -I scripts/policy_lint.py --batch DIR [REPORT.json ...]`。报告还没有唯一的 schema，也没有由它唯一生成的展示页，字段名靠别名正则匹配，新别名会漏。`belt_travel` 一致性不在这里。
-- B3 到 B7 尚无可检查的代码或数据，未实现。
+- 策略检查器不验证 B3、B5、B6、B7。清单与事件的时间一致性不能证明模型步长或冻结来源，正式评分还需独立核查模型和物理基准。
 - MVP 回归中的 `trace.json` 哈希只在 macOS arm64 上成立，其他平台的 PNG 编码可能不同。其他平台用 `SKYARM_TRACE_SHA` 记录自己的基线，不设就是 UNTESTED。
 - `text` 只防 CR 换行，不检查文件编码；读写文本是否指定 `encoding="utf-8"` 也不在这里查。`scripts/` 已全部指定。
 

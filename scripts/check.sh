@@ -150,15 +150,18 @@ tests() {
   local sp d fail=0
   sp=$(vpy sim/.venv)
   if [ ! -x "$sp" ]; then
-    untested "sim perception telemetry cockpit evaluation suites: no sim/.venv (cd sim && uv sync)"
+    untested "sim perception telemetry cockpit evaluation runner suites: no sim/.venv (cd sim && uv sync)"
   else
-    for d in sim perception telemetry cockpit evaluation; do
+    for d in sim perception telemetry cockpit evaluation runner; do
       if [ -z "$(files "$d/test*.py")" ]; then untested "$d: no test*.py" && continue; fi
       echo "-- $d"
       # SKYARM_RUN_SIM=1 opts into suites that start physics; any test still skipped is reported, never passed.
-      SKYARM_RUN_SIM=1 "$sp" -E -m unittest discover -s "$d" -t "$d" 2>&1 | tee "$TMPDIR/tests.$$" || fail=1
+      SKYARM_RUN_SIM=1 SKYARM_SIM_TESTS=1 "$sp" -E -m unittest discover -s "$d" -t "$d" 2>&1 |
+        tee "$TMPDIR/tests.$$" || fail=1
+      if ! grep -Eq '^Ran [1-9][0-9]* tests? in ' "$TMPDIR/tests.$$"; then untested "$d: no completed tests"; fi
       if grep -q 'skipped=' "$TMPDIR/tests.$$"; then untested "$d: $(grep -o 'skipped=[0-9]*' "$TMPDIR/tests.$$")"; fi
     done
+    rm -f "$TMPDIR/tests.$$"
   fi
   return "$fail"
 }
