@@ -22,6 +22,9 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_instances.InstanceTests.test_depth_split_and_seam",
+        "test_instances.InstanceTests.test_oblique_registration_and_invalid_depth",
+        "test_instances.InstanceTests.test_packet_contract",
         "test_mixed_sensor.MixedSensor.test_rotating_drum_and_opposite_wall",
         "test_mixed_sensor.MixedSensor.test_cap_hides_side",
         "test_mixed_sensor.MixedSensor.test_barycentric_material_point_follows_skin",
@@ -55,6 +58,8 @@ REQUIRED = {
         "test_mixed.Audit.test_false_arrival",
     ),
     "render": (
+        "test_feed.TestFeed.test_cut_clock",
+        "test_feed.TestFeed.test_cells",
         "test_feed.TestFeed.test_edges",
         "test_feed.TestFeed.test_paths",
         "test_feed.TestFeed.test_ledger",
@@ -64,6 +69,9 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_mixed_replay.Checks.test_rehashed_ledger",
+        "test_mixed_replay.Checks.test_partition_inertia",
+        "test_mixed_replay.Checks.test_missing",
         "test_mixed_codec.Codec.test_roundtrip",
         "test_mixed_codec.Codec.test_damage",
         "test_mixed_codec.Codec.test_index",

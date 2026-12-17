@@ -65,7 +65,49 @@ class Replay(unittest.TestCase):
                 self.assertTrue(checks.replay_errors(src.replace(old, new)))
 
 
+class PublicPacket(unittest.TestCase):
+    def test_input_before_assignment(self):
+        tree = ast.parse((checks.ROOT / "perception/instances.py").read_text())
+        functions = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        inputs = [ast.unparse(n) for n in calls if ast.unparse(n.func) in {"read_packet", "np.load", "assign"}]
+        self.assertCountEqual(
+            inputs,
+            [
+                "np.load(path, allow_pickle=False)",
+                "read_packet(ROOT / 'input' / f'{index:02d}.npz')",
+                "assign(top, top_depth, side, side_depth)",
+            ],
+        )
+        self.assertEqual(
+            ast.unparse(functions["assign"].body[0]),
+            "reads = [decoder.decode(top, None, None), decoder.decode(side, None, None)]",
+        )
+        scene = ast.parse((checks.ROOT / "perception/mixed_sensor.py").read_text())
+        capture = next(n for n in scene.body if isinstance(n, ast.FunctionDef) and n.name == "dual_capture")
+        statements = {ast.unparse(n) for n in ast.walk(capture) if isinstance(n, ast.Assign)}
+        self.assertLessEqual(
+            {
+                "out = DUAL / 'input'",
+                "private = DUAL / 'audit'",
+                "top, top_depth, entities = observation(xml, faces, data, step, textures, j == 13, False)",
+                "side, side_depth, _ = observation(xml, faces, data, step, textures, j == 13, True)",
+            },
+            statements,
+        )
+
+
 class OfflineMesh(unittest.TestCase):
+    def test_cut_labels_and_recorded_clock(self):
+        tree = ast.parse((checks.ROOT / "render/feed_scene.py").read_text())
+        still = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "still")
+        checks_for_cut = [n for n in still.body if isinstance(n, ast.If) and ast.unparse(n.test) == "cut is not None"]
+        nodes = {ast.unparse(n) for block in checks_for_cut for n in ast.walk(block)}
+        self.assertIn("'离线仿真开发试验 · 材料未标定'", nodes)
+        self.assertIn("feed.caption(cut, frame['t'])", nodes)
+        self.assertIn("frame['frame'] == round(t * 1000) and abs(frame['t'] - t) < 1e-09", nodes)
+        self.assertEqual(ast.unparse(still.body[-2]), "compose(scene, path, lines)")
+
     def test_input_and_output_are_separate(self):
         tree = ast.parse((checks.ROOT / "render/feed.py").read_text())
         functions = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
