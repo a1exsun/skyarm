@@ -24,12 +24,18 @@ REQUIRED = {
         "test_batch.CodeHistory",
         "test_batch.SupportConfig",
         "test_batch.ContinuousConfig.test_changed_series_prompt_stops_next_attempt",
+        "test_batch.SealedConfig.test_wrong_registration_or_private_fields",
+        "test_batch.SealedConfig.test_seal_binds_files_and_registration",
         "test_batch.SealedConfig.test_synthetic_handshake_and_input_tamper",
     ),
     "evaluation": (
         "test_support_audit",
         "test_line_audit.Line.test_late_failure_discards_reduction",
         "test_line_audit.Line.test_session_boundaries",
+        "test_capture.Synthetic.test_top_scan_receipt",
+        "test_sealed.Seal.test_crash_consumes_slot",
+        "test_sealed.Seal.test_wrong_binding",
+        "test_sealed.Seal.test_seal_requires_same_chain_and_complete_recording",
         "test_sealed.Seal.test_slot_and_registry_chains",
     ),
 }

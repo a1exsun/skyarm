@@ -32,7 +32,7 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 | `commits` | commitlint（Conventional Commits），默认从 MVP 末端 `55b6d55` 之后开始 |
 | `negatives` | 每个外部工具都必须拒绝一个已知坏样本，CRLF 检查也一样 |
 | `render` | Blender 后台运行合成包验包、篡改反例、插值与投影测试，不渲染画面。测试未运行或跳过时记 UNTESTED |
-| `tests`（仅 full） | 各模块自己的单测，见上 |
+| `tests`（仅 full） | 各模块自己的单测。scripts/check_discovery.py 静态核对台架、连续评分、流式验证与封存等关键方法，运行后逐项比对测试源码与详细日志，缺项或跳过均失败。 |
 
 `scripts/check_html.py` 只用于旧版回放：`results/index.html`，以及 `demo.py` 和 `benchmark.replay` 的生成页。它不会套用到 `cockpit/` 等新网页上，新网页只走 `web` 分区。它只读：页面只能有一个内联脚本，不能留模板占位符，不能引用网络，每步三视图都要解析成完整 PNG（逐块 CRC 和 IEND），嵌入数据要等于给定 trace 或与归档指标一致。
 
@@ -233,3 +233,7 @@ F 需先满足 E、冻结、一次性台账及桌面前置条件。9211026 的 1
 | G3 | render/scene.py、verify_film.py | 两片已导出，19 镜首中末抽检及扫码切换有记录，正式片逐切点另核 |
 
 建议先补独立台架和版本对照，再以同一冻结构型完成 E。F 只取首次正式连续批。开发包、分段汇总、窗口证据和正式成绩分开归档。
+
+### D8 封存边界
+
+`scripts/test_sealed_gate.py` 静态核对 runner 启动参数和管道，固定经复审的 `evaluation/sealed.py` 源码。更新摘要前逐项检查登记唯一性、抽样次数、跨批绑定、账本与回执摘要，以及私有文件的释放顺序。封存前只允许经管道传批次号、登记摘要和受控故障表，原始种子和评分真值须在核验回执并写入封存记录后才落盘。合成测试只验证协议和失败路径，不能证明操作系统级隔离或正式未见集成绩。
