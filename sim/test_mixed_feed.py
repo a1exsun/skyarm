@@ -146,3 +146,18 @@ class MixedFeed(unittest.TestCase):
             self.assertEqual((m.opt.ccd_tolerance, m.opt.ccd_iterations), expected)
         with self.assertRaises(ValueError):
             feed.switch_ccd(m, "both")
+
+    def test_solver_xml(self):
+        from xml.etree import ElementTree as tree
+
+        xml = '<mujoco><option ccd_tolerance="1e-10" /><worldbody /></mujoco>'
+        self.assertEqual(feed.solver_xml(xml, "base"), xml)
+        for case, key, value in (("cg", "solver", "CG"), ("dense", "jacobian", "dense")):
+            alt = feed.solver_xml(xml, case)
+            root = tree.fromstring(alt)
+            self.assertEqual(root.find("option").attrib.pop(key), value)
+            self.assertEqual(tree.tostring(root, encoding="unicode"), xml)
+            with self.assertRaises(ValueError):
+                feed.solver_xml(alt, "cg")
+        with self.assertRaises(ValueError):
+            feed.solver_xml(xml, "both")

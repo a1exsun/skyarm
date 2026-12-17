@@ -304,6 +304,8 @@ def record(m, d, steps, speed, *, timing=None, bare=False, witness=False, probe=
             contact_ns += extraction
             contact_count += d.ncon
             snapshots.append((frame, d.time, elapsed, extraction, d.ncon, d.nefc, int(d.solver_niter.sum())))
+            if "convergence" in timing:
+                timing["convergence"].append(island_stats(d))
     if timing is not None:
         timing.update(step_ns=step_ns)
     if bare:
@@ -1518,6 +1520,36 @@ def tight_pb(folder):
         archive = folder / f"{stem}.npz"
         archive.write_bytes(buffer.getbuffer())
     ledger(folder, stem, "done", cpu_seconds=time.process_time() - start_cpu, npz_sha256=digest(archive), **stats)
+
+
+def island_stats(d):
+    if d.nisland > mj.mjNISLAND:
+        raise ValueError("unobservable island")
+    rows = []
+    for island in range(d.nisland):
+        count = int(d.solver_niter[island])
+        if count:
+            last = d.solver[island * mj.mjNSOLVER + count - 1]
+            rows.append((island, count, last.gradient, last.improvement, last.neval))
+        else:
+            rows.append((island, 0, 0.0, 0.0, 0))
+    return rows
+
+
+def solver_xml(xml, case):
+    root = ET.fromstring(xml)
+    option = root.find("option")
+    if "solver" in option.attrib or "jacobian" in option.attrib or option.get("ccd_tolerance") != "1e-10":
+        raise ValueError("requires unmodified PB reference options")
+    if case == "base":
+        return xml
+    if case == "cg":
+        option.set("solver", "CG")
+    elif case == "dense":
+        option.set("jacobian", "dense")
+    else:
+        raise ValueError("unknown solver case")
+    return ET.tostring(root, encoding="unicode")
 
 
 if __name__ == "__main__":
