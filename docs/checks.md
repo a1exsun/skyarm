@@ -57,6 +57,7 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 - 五路接收架的唯一例外在 `sim/nero_index.py`。只准在原厂装配完成后增加一根 `rack_y` 外部滑轴的限力伺服，目标行程 ±1.20 m，力限 ±600 N。检查独立被动装配的臂爪参数、传动目标和回零条件。换路前必须空架，光幕异常或未锁定时拒绝。原厂装配与其他试验的驱动限制保持不变。
 - `runner/nero_supervisor.py` 的 `--check` 仅读取并核对来源清单。门禁不执行 `--run`。专窗与页面通过预登记摘要配对，监督和对照均保持来源未证实。实际输出、回放记录和合成反例分列，保留丢失心跳、半次点击、接管与超时。
 - 前台入口 `runner/nero_foreground.py --check` 仅读取来源并核对独立背景程序。运行协议要求专用管道，背景就绪后由外部发出带令牌的 `enable`。关停须另用新令牌确认 `stopped`，断线不代替确认。会话摘要仅供对照，操作者仍未证实。
+- 首次前台尝试保留快照 `7514086`。归档 41 项输入摘要 `24d5c6489fdf175d1cf93edd9089d283fd070b3ee18facab5d3d127a2696026b`。背景在 15 秒内未就绪，工位与专窗均未启动。结果为 `background`，事件和证据为空。退场记录为 `release_error`。原版就绪前未读停止管道，未就绪的原因尚未证实。原始 result.json 与 release.json 的 SHA-256 分别为 `d33c8d1e679a560f35157a5f8612bb7ab4e68f3f6177bfcf5b0f021a8fc7691a` 和 `cfea1458b109b6cc55136cbd1b12a833f6b13528d7837f4678fd7a5b6666e1eb`。
 - `validation/nero.py` 只读归档。五包重积分从原厂初态逐行写控制，禁止从记录恢复中间状态。`render/nero_raw.py` 对补测及 t01 大箱封存包做离线运动学和网格检查，分批镜头沿用记录步号、接触力与带程，Blender 仅写独占输出目录。重建一致、重积分一致都不能证明抓取通过。详见[机械双爪草案](architecture/0002-mechanical-grippers.md)。
 
 ## 窗口和取证边界
