@@ -58,7 +58,8 @@ RULES = {
 }
 SOURCES = ("script", "skydive", "human", "oracle_truth", "fixture")
 TRACKS = ("script", "skydive", "human")  # Include diagnostic registrations in integrity checks.
-SCORED = ("script", "human")
+SCORED = ("script", "human")  # Independent physical scores and complete denominators.
+GATE_TRACKS = ("script",)  # A human registration does not identify the operator.
 DISABLED = "Skydive source acceptance disabled. Window checks are diagnostic only."
 OUTLET_RE = re.compile(r"^(?:outlet|bin)_([A-DQ])(?:_|$)")
 CONVEYOR = ("belt_", "guide_", "end_stop")
@@ -1100,6 +1101,7 @@ def unreadable(batch, truth, reg, problems) -> dict:
         "split": truth["split"],
         "track": reg.get("source", "unregistered"),
         "scored_track": False,
+        "gate_eligible": False,
         "partial": False,
         "valid": False,
         "problems": problems,
@@ -1387,7 +1389,7 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
     session = next((o for o in info["ops"] if o.get("kind") == "session"), {})
     ident = session.get("identity") or {}
     identity = {
-        **ident,
+        **{key: ident[key] for key in ("purpose", "git_commit", "dirty_paths", "sources_sha256") if key in ident},
         "blind_eligible": bool(
             valid
             and truth["split"] == "unseen"
@@ -1412,6 +1414,7 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
         "split": truth["split"],
         "track": source,
         "scored_track": source in SCORED,
+        "gate_eligible": source in GATE_TRACKS,
         "partial": partial,
         "valid": valid,
         "problems": problems,
@@ -1447,7 +1450,7 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
                 and continuous
                 and clock["realtime_ok"]
                 and not partial
-                and source in SCORED
+                and source in GATE_TRACKS
                 and truth["n_normal"] >= 20
                 and truth["n_abnormal"] >= 10
                 and nn >= g["normal_min"]
@@ -1664,7 +1667,10 @@ def check_evidence(path, info, pkg) -> dict:
 
 
 def provenance_text(reg, prov=None) -> str:
-    s, level = reg.get("source"), prov.get("level") if isinstance(prov, dict) else None
+    s = reg.get("source")
+    if s == "human":
+        return "登记为人工，未证实操作者。"
+    level = prov.get("level") if isinstance(prov, dict) else None
     if s == "skydive" and level == "window_consistent":
         return "专窗一致性仅供诊断，来源未证实，不得称为 Skydive 成绩。"
     if s == "skydive":
@@ -1673,7 +1679,7 @@ def provenance_text(reg, prov=None) -> str:
         return "真值驱动的物理调试批次（oracle_truth）：只用于检验评分器，不是任何策略或操作者的成绩。"
     if s == "fixture":
         return "评分夹具（fixture）：摆放式物理场景，不是操作结果，也不是物理实测成绩。"
-    return {"script": "脚本基线，单列，不与 Skydive 合并。", "human": "人工操作，单列。"}.get(s, "未登记：本批无效。")
+    return "脚本基线，单列，不与 Skydive 合并。" if s == "script" else "未登记：本批无效。"
 
 
 def grade_plan(segments_json, truth_path, registry) -> dict:
@@ -1819,6 +1825,7 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         "seed_sha256": truth["seed_sha256"],
         "track": pl.get("source"),
         "scored_track": pl.get("source") in SCORED,
+        "gate_eligible": pl.get("source") in GATE_TRACKS,
         "provenance_check": prov,
         "provenance": provenance_text(pl, prov),
         "physics_benchmark": {"accepted": accepted},
@@ -1839,7 +1846,7 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
             "misdelivery": f"{mis}/{n}",
             "pass": bool(
                 accepted
-                and pl.get("source") in SCORED
+                and pl.get("source") in GATE_TRACKS
                 and truth["n_normal"] >= 20
                 and truth["n_abnormal"] >= 10
                 and nn >= g["normal_min"]
@@ -1858,7 +1865,7 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
             str(k): {
                 "batch_id": r["batch_id"],
                 "valid": r["valid"],
-                "gate": {**r["gate"], "pass": False} if not valid else r["gate"],
+                "gate": {**r["gate"], "pass": False},  # An individual segment never passes the batch gate.
                 "physics_benchmark": r["physics_benchmark"],
                 "collisions": r["collisions"],
                 "clock": r["clock"],
@@ -1962,6 +1969,8 @@ def summarize(paths, registry, seed_ledger=None) -> dict:
             if r["valid"] and not r.get("physics_benchmark", {}).get("accepted"):
                 raise ValueError("unseen score lacks physical acceptance")
     out = {"track": track, "split": split, "batches": len(reps), "valid_batches": sum(r["valid"] for r in reps)}
+    out["gate_eligible"] = track in GATE_TRACKS
+    out["provenance"] = provenance_text({"source": track})
     out["modes"] = sorted({r.get("mode", "continuous") for r in reps})
     for k in ("normal_success", "abnormal_quarantined"):
         out[k] = sum(r["counts"][k] for r in reps if r["valid"] is True)
@@ -1971,12 +1980,28 @@ def summarize(paths, registry, seed_ledger=None) -> dict:
     return out
 
 
+def valid_score(r):
+    return r["valid"] is True and r["track"] in SCORED and diagnostic_only(r) and r.get("scored_track", True) is True
+
+
+def report_status(r):
+    """Render a fresh source decision even for reports predating the source policy."""
+    track = r["track"]
+    valid = valid_score(r)
+    eligible = track in GATE_TRACKS and r.get("gate_eligible", True) is True
+    return {
+        "provenance": provenance_text({"source": track}),
+        "gate_eligible": eligible,
+        "pass": valid and eligible and r["gate"]["pass"] is True,
+    }
+
+
 def markdown(r) -> str:
     c = r["counts"]
-    eligible = r["track"] in SCORED and diagnostic_only(r) and r.get("scored_track", True) is True
-    valid = r["valid"] is True and eligible
-    source = provenance_text({"source": r["track"]})
-    passed = valid and r["gate"]["pass"] is True
+    valid = valid_score(r)
+    status = report_status(r)
+    source = status["provenance"]
+    passed = status["pass"]
     clock = r.get("clock", {})
 
     lines = [
@@ -2136,7 +2161,12 @@ def main(argv=None) -> int:
         out = pathlib.Path(a.out or ROOT / "evaluation" / "out" / "grades" / str(r["batch_id"]))
         out.mkdir(parents=True, exist_ok=True)
         (out / "report.json").write_text(json.dumps(r, indent=1, ensure_ascii=False, default=float) + "\n")
-        print(json.dumps({"report": str(out / "report.json"), "valid": r["valid"], **r["gate"]}, ensure_ascii=False))
+        print(
+            json.dumps(
+                {"report": str(out / "report.json"), "valid": r["valid"], **r["gate"], **report_status(r)},
+                ensure_ascii=False,
+            )
+        )
         return 0 if r["valid"] else 1
     if a.cmd == "reference":
         print(
@@ -2156,7 +2186,12 @@ def main(argv=None) -> int:
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.json").write_text(json.dumps(r, indent=1, ensure_ascii=False, default=float) + "\n")
     (out / "report.md").write_text(markdown(r))
-    print(json.dumps({"report": str(out / "report.json"), "valid": r["valid"], **r["gate"]}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {"report": str(out / "report.json"), "valid": r["valid"], **r["gate"], **report_status(r)},
+            ensure_ascii=False,
+        )
+    )
     return 0 if r["valid"] else 1
 
 

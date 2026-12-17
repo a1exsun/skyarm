@@ -414,7 +414,7 @@ class Integrity(unittest.TestCase):
             return grade.summarize([path], reg)
 
         self.assertEqual(summary(report)["valid_batches"], 0)
-        report.update(valid=True, scored_track=True, provenance="obsolete claim")
+        report.update(valid=True, scored_track=True, gate_eligible=True, provenance="obsolete claim")
         report["gate"]["pass"] = True
         report["counts"].update(normal_success=20, abnormal_quarantined=10)
         self.assertEqual(summary(report)["normal_success"], 20)
@@ -459,6 +459,55 @@ class Integrity(unittest.TestCase):
                 self.assertIn("不得称为 Skydive", text)
                 self.assertNotIn("obsolete claim", text)
         self.assertNotIn("skydive", grade.SCORED)
+
+    def test_human_physics_only(self):
+        reg = self.tmp / "registry"
+        truth = dict(split="dev", items=[], n_normal=20, n_abnormal=10, seed_sha256="x")
+        record = dict(batch_id="one", source="human", split="dev", n_normal=20, n_abnormal=10, seed_sha256="x")
+        key = grade._ledgered(reg, reg / "one.json", record, "batch")
+        report = grade.unreadable("synthetic", truth, record, [])
+        report.update(
+            register_sha256=key,
+            seed_sha256="x",
+            valid=True,
+            scored_track=True,
+            gate_eligible=True,
+            provenance="stale operator claim",
+            physics_benchmark={"accepted": True},
+        )
+        report["gate"].update({"pass": True, "normal": "20/20", "abnormal": "10/10"})
+        report["counts"].update(normal_success=20, abnormal_quarantined=10)
+        path = self.tmp / "report.json"
+        warning = "登记为人工，未证实操作者。"
+        for level in ("none", "window_consistent", "app_consistent"):
+            self.assertEqual(grade.provenance_text(record, dict(level=level, system_verified=True)), warning)
+        for mode in ("continuous", "segmented"):
+            report["mode"] = mode
+            if mode == "segmented":
+                report["segments"] = {"0": dict(gate={"pass": True}, gate_eligible=True)}
+            path.write_text(json.dumps(report))
+            result = grade.summarize([path], reg)
+            self.assertFalse(grade.report_status(report)["pass"])
+            self.assertEqual(result["provenance"], warning)
+            self.assertFalse(result["gate_eligible"])
+            self.assertEqual(
+                (result["denominator"], result["normal_success"], result["abnormal_quarantined"]), (30, 20, 10)
+            )
+            text = grade.markdown(report)
+            self.assertIn(warning, text)
+            self.assertNotIn("stale operator claim", text)
+            self.assertIn("关卡 未通过", text)
+            self.assertIn("有效：是", text)
+            self.assertIn("20/20", text)
+            self.assertEqual(json.loads(path.read_bytes()), report)
+        info = dict(register=record, ops=[dict(source="human", kind="session")])
+        with patch.object(grade, "window_evidence", side_effect=AssertionError):
+            self.assertEqual(grade.check_evidence(path, info, None)["level"], "none")
+        for check in (dict(level="window_consistent"), dict(system_verified=True)):
+            path.write_text(json.dumps(dict(report, provenance_check=check)))
+            with self.assertRaises(ValueError):
+                grade.summarize([path], reg)
+        self.assertNotIn("human", grade.GATE_TRACKS)
 
     def test_plan_source_gate(self):
         # Use synthetic precomputed outcomes only. No model or trajectory is opened.
@@ -506,6 +555,7 @@ class Integrity(unittest.TestCase):
         index.write_text(json.dumps(dict(plan_sha256="p", segments=rows)))
         for source, level, passed in (
             ("script", "none", True),
+            ("human", "none", False),
             ("script", "app_consistent", False),
             ("skydive", "window_consistent", False),
             ("skydive", "app_consistent", False),
@@ -525,7 +575,15 @@ class Integrity(unittest.TestCase):
             ):
                 result = grade.grade_plan(index, truth, self.tmp)
             self.assertIs(result["gate"]["pass"], passed, result["problems"])
-            self.assertIs(result["valid"], passed)
+            self.assertIs(result["valid"], passed or source == "human")
+            if source == "human":
+                self.assertFalse(result["gate_eligible"])
+                self.assertTrue(result["scored_track"])
+                self.assertTrue(result["physics_benchmark"]["accepted"])
+                self.assertEqual(result["gate"]["normal"], "20/20")
+                self.assertEqual(result["gate"]["abnormal"], "10/10")
+                self.assertEqual(result["provenance"], "登记为人工，未证实操作者。")
+                self.assertTrue(all(not seg["gate"]["pass"] for seg in result["segments"].values()))
             self.assertNotIn("app_consistent", json.dumps(result))
 
     def test_local_reply_requires_matching_publication_and_place(self):
