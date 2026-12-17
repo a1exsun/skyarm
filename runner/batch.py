@@ -7,11 +7,13 @@ import json
 import math
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,10 +185,7 @@ def prepare(run, args, registry):
     generate = ["dev"]
     extra = []
     if args.freeze:
-        frozen(args.freeze)
-        ledger = OUT / "seeds.jsonl"
-        generate = ["unseen", "--ledger", ledger, "--freeze-tag", args.freeze]
-        extra = ["--seed-ledger", ledger]
+        raise ValueError("development preparation cannot accept a freeze")
     if args.mode == "layout":
         extra = ["--layout-only"]
     if args.support:
@@ -223,7 +222,7 @@ def prepare(run, args, registry):
     check_order(plan, [p["name"] for p in read(station)["parcels"]], args.line)
     if (plan["source"], plan["split"], plan["clock"]) != (
         args.source,
-        "unseen" if args.freeze else "dev",
+        "dev",
         "continuous",
     ):
         raise ValueError("registration mismatch")
@@ -326,7 +325,7 @@ class Window:
                 raise RuntimeError(f"window helper failed: {code}")
 
 
-def launch(folder, request, script, window=None):
+def launch(folder, request, script, window=None, *, assessor=None):
     folder.mkdir()
     operator = None
     end = time.monotonic() + request["timeout"]
@@ -358,7 +357,9 @@ def launch(folder, request, script, window=None):
             while plant.poll() is None:
                 if window:
                     window.check()
-                if request.get("line") and shutil.disk_usage(folder).free < 16 * 2**30:
+                if assessor is not None and assessor.poll() is not None:
+                    failure = "assessor_exit"
+                elif request.get("line") and shutil.disk_usage(folder).free < 16 * 2**30:
                     failure = "disk_reserve"
                 elif operator and operator.poll() not in (None, 0):
                     failure = "operator_exit"
@@ -563,12 +564,40 @@ def segments(run, plan, args, locked, private, rows, window):
                 break
 
 
-def continuous(run, plan, args, locked, private):
+def capture_size(plant, summary):
+    """Measure the actual line after close. Read ZIP directories only, never decompress trajectories."""
+    steps = plant / "telemetry/steps"
+    compressed = raw = 0
+    for file in steps.glob("*.npz"):
+        compressed += file.stat().st_size
+        with zipfile.ZipFile(file) as archive:
+            raw += sum(member.file_size for member in archive.infolist())
+    if not compressed or not raw:
+        raise ValueError("missing trajectory")
+    return dict(
+        steps=summary["steps"],
+        wall_s=summary["wall_s"],
+        simulation_s=summary["t_sim"],
+        compressed_npz_bytes=compressed,
+        uncompressed_npy_bytes=raw,
+        compression_ratio=raw / compressed,
+        frame_bytes=sum(p.stat().st_size for p in (plant / "frames").rglob("*") if p.is_file()),
+        capture_bytes=sum(p.stat().st_size for p in plant.rglob("*") if p.is_file()),
+    )
+
+
+def continuous(run, plan, args, locked, faults, *, assessor=None):
     """Exactly one process and one gateway session. No segment loop or previous history."""
     support = plan.get("support", False)
     check_support(plan, args.support)
-    if args.line != LINE or args.source != "script" or plan["split"] != "dev" or args.freeze:
-        raise ValueError("continuous development scripts only")
+    sealed = assessor is not None
+    if (
+        args.line != LINE
+        or args.source != "script"
+        or bool(args.freeze) != sealed
+        or plan["split"] != ("unseen" if sealed else "dev")
+    ):
+        raise ValueError("continuous source or split mismatch")
     src = run / "prepared"
     check_order(plan, [p["name"] for p in read(src / "input.json")["parcels"]], LINE)
     if any(digest(p) != h for p, h in locked.items()):
@@ -576,8 +605,8 @@ def continuous(run, plan, args, locked, private):
     req = dict(
         names=plan["order"],
         input=str(src / "input.json"),
-        routes=read(run / "data/routes.json"),
-        faults=json.loads(private[src / "faults.json"]),
+        routes=read(src / "routes.json" if sealed else run / "data/routes.json"),
+        faults=faults,
         port=args.port,
         source=args.source,
         register_sha256=plan["register_sha256"],
@@ -589,18 +618,27 @@ def continuous(run, plan, args, locked, private):
         timeout=5400,
     )
     folder = run / "line"
-    status = launch(folder, req, True)
+    status = launch(folder, req, True, assessor=assessor)
     plant = folder / "batch"
     summary = read(plant / "batch.json")
+    write(run / "capture-size.json", capture_size(plant, summary))
     ops = plant / "ops.jsonl"
-    events = [json.loads(x) for x in ops.read_bytes().splitlines()]
-    session = events[0]
+    with ops.open("rb") as stream:
+        session = json.loads(next(stream))
+        last = session
+        for line in stream:
+            event = json.loads(line)
+            if event["kind"] == "session" or last["kind"] == "end":
+                raise ValueError("multiple sessions in continuous recording")
+            last = event
     check_station_support(session, {"support": support}, support)
     if (
         digest(ops) != summary["ops_sha256"]
         or session["kind"] != "session"
-        or events[-1]["kind"] != "end"
-        or any(e["kind"] in ("session", "end") for e in events[1:-1])
+        or last["kind"] != "end"
+        or last["manifest_sha256"] != summary["telemetry_manifest_sha256"]
+        or last["step"] != summary["steps"]
+        or last["reason"] != summary["end_reason"]
         or session["sim_kwargs"].get("support") is not support
         or session.get("line") != LINE
         or session["sim_kwargs"].get("line") != LINE
@@ -623,6 +661,8 @@ def continuous(run, plan, args, locked, private):
             support=support,
             batch_id=plan["batch_id"],
             register_sha256=plan["register_sha256"],
+            source=args.source,
+            session_sha256=hashlib.sha256(session["challenge"].encode()).hexdigest(),
             ops_sha256=summary["ops_sha256"],
             operator_exit=status,
             opened=summary["items"],
@@ -632,12 +672,193 @@ def continuous(run, plan, args, locked, private):
     return status == 0 and summary["end_reason"] == "complete" and summary["items"] == 30 and summary["valid"]
 
 
+def receive_ticket(stream, timeout=300):
+    """Bound both time and length, including a sender stalled partway through a line."""
+    until = time.monotonic() + timeout
+    raw = bytearray()
+    while len(raw) < 65536:
+        remaining = until - time.monotonic()
+        if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
+            raise TimeoutError("assessment handshake timed out")
+        chunk = os.read(stream.fileno(), 65536 - len(raw))
+        if not chunk:
+            raise EOFError("assessment closed before registration")
+        raw.extend(chunk)
+        if b"\n" in chunk:
+            if raw.count(b"\n") != 1 or not raw.endswith(b"\n"):
+                break
+            try:
+                ticket = json.loads(raw)
+            except (ValueError, UnicodeError):
+                break
+            if isinstance(ticket, dict) and ticket.keys() == {"batch_id", "register_sha256", "faults"}:
+                return ticket
+            break
+    raise ValueError("invalid assessment envelope")
+
+
+def validate_ticket(plan, ticket, commit):
+    if (
+        plan["split"] != "unseen"
+        or plan["source"] != "script"
+        or plan["clock"] != "continuous"
+        or plan["line"] != LINE
+        or plan["replicate"] is not None
+        or plan["code"]["commit"] != commit
+        or plan["code"]["dirty"] is not False
+        or not re.fullmatch("[A-Za-z0-9_-]+", plan["batch_id"])
+        or any(plan[k] != ticket[k] for k in ("register_sha256", "batch_id"))
+        or not all(re.fullmatch("[0-9a-f]{64}", plan[k]) for k in ("register_sha256", "seed_sha256", "truth_sha256"))
+    ):
+        raise ValueError("sealed registration mismatch")
+    faults = ticket["faults"]
+    if (
+        not isinstance(faults, dict)
+        or not faults.keys() <= set(plan["order"])
+        or hashlib.sha256(json.dumps(faults, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        != plan["faults_sha256"]
+        or any(
+            f not in (dict(kind="air_cut", rise_m=0.1), dict(kind="leak", rise_m=0.1, leak_extra=400.0))
+            for f in faults.values()
+        )
+    ):
+        raise ValueError("invalid plant payload")
+
+
+def seal_receipt(run, plan):
+    plant = run / "line/batch"
+    batch_file = plant / "batch.json"
+    summary = read(batch_file)
+    session = read(run / "session.json")
+    ops = digest(plant / "ops.jsonl")
+    manifest = digest(plant / "telemetry/manifest.json")
+    if (
+        session["batch_id"] != plan["batch_id"]
+        or session["register_sha256"] != plan["register_sha256"]
+        or ops != session["ops_sha256"]
+        or ops != summary["ops_sha256"]
+        or manifest != summary["telemetry_manifest_sha256"]
+    ):
+        raise ValueError("unsealed recording")
+    return dict(
+        batch_id=plan["batch_id"],
+        register_sha256=plan["register_sha256"],
+        batch_sha256=digest(batch_file),
+        ops_sha256=ops,
+        manifest_sha256=manifest,
+    )
+
+
+def sealed_run(run, args):
+    if (
+        args.mode != "run"
+        or args.line != LINE
+        or args.source != "script"
+        or args.window
+        or args.prompt
+        or not re.fullmatch("[0-9a-f]{40}", args.freeze or "")
+    ):
+        raise ValueError("sealed mode requires one frozen continuous baseline")
+    frozen(args.freeze)
+    src = run / "prepared"
+    registry = OUT / "registry"
+    prompt = run / "prompt"
+    prompt.write_bytes(BASELINE.read_bytes())
+    cmd = command(
+        "evaluation/prepare.py",
+        "--sealed-stdin",
+        "--line",
+        LINE,
+        "--out",
+        src,
+        "--registry",
+        registry,
+        "--source",
+        args.source,
+        "--prompt-sha256",
+        digest(prompt),
+        "--freeze-tag",
+        args.freeze,
+    )
+    if args.support:
+        cmd.append("--support")
+    write(
+        run / "intent.json",
+        dict(
+            commit=args.freeze,
+            line=LINE,
+            source=args.source,
+            support=args.support,
+            prompt_sha256=digest(prompt),
+            total=30,
+        ),
+    )
+    proc = subprocess.Popen(
+        cmd, cwd=run, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0
+    )
+    try:
+        ticket = receive_ticket(proc.stdout)
+        plan = read(src / "plan.json")
+        validate_ticket(plan, ticket, args.freeze)
+        check_order(plan, [p["name"] for p in read(src / "input.json")["parcels"]], LINE)
+        capacity(read(src / "input.json")["parcels"], placed=True)
+        reg = registry / (plan["batch_id"] + ".json")
+        record = read(reg)
+        check_support(plan, args.support, record)
+        if (
+            digest(reg) != plan["register_sha256"]
+            or record != {k: v for k, v in plan.items() if k != "register_sha256"}
+            or digest(src / "input.json") != plan["input_sha256"]
+            or digest(src / "routes.json") != plan["routes_sha256"]
+            or digest(prompt) != plan["prompt_sha256"]
+            or digest(BASELINE) != digest(prompt)
+            or any(p.name in {"faults.json", "truth.json"} for p in src.rglob("*"))
+        ):
+            raise ValueError("inconsistent sealed inputs")
+        check_reference(src / "reference", record["reference_digest"])
+        locked = {p: digest(p) for p in [reg, prompt, BASELINE, run / "intent.json", *src.rglob("*")] if p.is_file()}
+        write(run / "lock.json", dict(register_sha256=digest(reg), sha256={str(p): v for p, v in locked.items()}))
+        locked[run / "lock.json"] = digest(run / "lock.json")
+        frozen(args.freeze)
+        if proc.poll() is not None:
+            raise EOFError("assessment ended before start")
+        complete = continuous(run, plan, args, locked, ticket["faults"], assessor=proc)
+        frozen(args.freeze)
+        if any(digest(p) != v for p, v in locked.items()):
+            raise ValueError("sealed run inputs changed")
+        receipt = seal_receipt(run, plan)
+        write(run / "seal.json", receipt)
+        proc.stdin.write(json.dumps(receipt).encode() + b"\n")
+        proc.stdin.close()
+        if (
+            proc.wait(timeout=7200)
+            or proc.stdout.read(1)
+            or read(run / "grade/report.json")["batch_id"] != plan["batch_id"]
+        ):
+            raise RuntimeError("sealed assessment failed")
+        return int(not complete)
+    except BaseException as exc:
+        write(run / "failure.json", dict(failed=True, stage=type(exc).__name__, total=30))
+        raise
+    finally:
+        proc.stdout.close()
+        if not proc.stdin.closed:
+            proc.stdin.close()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+
+
 def execute(run, args):
     if args.line and args.mode != "layout":
         preflight(run, 5 - args.replicate if args.mode == "series" else 1)
     if args.mode == "run" and shutil.disk_usage(run).free < 24 * 1024**3:
         raise OSError("need 24 GiB free before starting a run")
-    registry = OUT / "registry" if args.freeze else run / "registry"
+    if args.freeze is not None:
+        return sealed_run(run, args)
+    registry = run / "registry"
     plan = prepare(run, args, registry)
     if args.mode == "layout":
         return 0
@@ -653,8 +874,6 @@ def execute(run, args):
         files.append(ROOT / "cockpit/window.swift")
     for root in (run / "data", run / "prepared", registry):
         files.extend(p for p in root.rglob("*") if p.is_file())
-    if args.freeze:
-        files.append(OUT / "seeds.jsonl")
     locked = {p: digest(p) for p in files if p not in private}
     write(
         run / "lock.json",
@@ -681,7 +900,7 @@ def execute(run, args):
             p.unlink()
         try:
             if args.line:
-                completed = continuous(run, plan, args, locked, private)
+                completed = continuous(run, plan, args, locked, json.loads(private[run / "prepared/faults.json"]))
             else:
                 segments(run, plan, args, locked, private, rows, window)
         finally:
@@ -695,8 +914,6 @@ def execute(run, args):
         for p, body in private.items():
             if not p.exists():
                 p.write_bytes(body)
-    if args.freeze:
-        frozen(args.freeze)
     if any(digest(p) != h for p, h in locked.items()) or any(p.read_bytes() != body for p, body in private.items()):
         raise ValueError("sealed inputs changed")
     if args.line:
@@ -775,7 +992,7 @@ def main():
     parser.add_argument("--support", action="store_true", help="use support forks throughout this batch")
     parser.add_argument("--window", action="store_true", help="one local Chrome app for the whole segmented run")
     parser.add_argument("--result-hold", type=float, default=5, help="seconds to retain the final window before EOF")
-    parser.add_argument("--freeze", help="full clean HEAD commit, unseen seed hex on stdin")
+    parser.add_argument("--freeze", help="sealed continuous script only, full clean HEAD, assessor generates seed")
     args = parser.parse_args()
     if args.mode == "capacity":
         if not args.input or args.window or args.freeze:
@@ -784,8 +1001,8 @@ def main():
         return 0
     if args.input or (args.mode == "series" and args.line != LINE):
         parser.error("series requires --line continuous30_v1 and --input is for capacity only")
-    if args.line and (args.freeze or args.window or args.source != "script" or args.mode == "smoke"):
-        parser.error("continuous line is limited to development script layout, run or series")
+    if args.line and (args.window or args.source != "script" or args.mode == "smoke"):
+        parser.error("continuous line requires script layout, run or series")
     args.replicate = 0
     if not 0 <= args.result_hold <= 600:
         parser.error("--result-hold must be between 0 and 600 seconds")
@@ -796,7 +1013,11 @@ def main():
         or not Path("/Applications/Google Chrome.app").is_dir()
     ):
         parser.error("--window requires a non-script run and Chrome on macOS")
-    if args.freeze and args.mode != "run" or not 1024 <= args.port <= 65535:
+    if (
+        args.freeze is not None
+        and (args.mode != "run" or args.line != LINE or args.prompt)
+        or not 1024 <= args.port <= 65535
+    ):
         parser.error("invalid freeze mode or port")
     if args.source != "script" and not args.prompt or args.mode == "smoke" and args.source != "script":
         parser.error("non-script requires --prompt and cannot smoke test")

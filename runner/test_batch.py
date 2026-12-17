@@ -13,11 +13,123 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import batch  # noqa: E402
+
+
+class SealedConfig(unittest.TestCase):
+    """Synthetic envelopes only. Never call the assessor or generate a seed."""
+
+    def setUp(self):
+        self.commit = "a" * 40
+        self.plan = dict(
+            split="unseen",
+            source="script",
+            clock="continuous",
+            line=batch.LINE,
+            replicate=None,
+            code=dict(commit=self.commit, dirty=False),
+            order=["box"],
+            batch_id="synthetic",
+            register_sha256="b" * 64,
+            seed_sha256="c" * 64,
+            truth_sha256="d" * 64,
+            faults_sha256=hashlib.sha256(b'{"box":{"kind":"air_cut","rise_m":0.1}}').hexdigest(),
+        )
+        self.ticket = dict(
+            batch_id="synthetic", register_sha256="b" * 64, faults={"box": dict(kind="air_cut", rise_m=0.1)}
+        )
+
+    def test_one_line_only(self):
+        def receive(payload):
+            r, w = os.pipe()
+            with os.fdopen(r, "rb") as stream:
+                with os.fdopen(w, "wb") as sender:
+                    sender.write(payload)
+                return batch.receive_ticket(stream, timeout=1)
+
+        line = json.dumps(self.ticket).encode() + b"\n"
+        self.assertEqual(receive(line), self.ticket)
+        for bad in (line + line, b"{}", b"", b"{bad}\n", json.dumps(dict(self.ticket, truth={})).encode() + b"\n"):
+            with self.assertRaises((EOFError, ValueError)):
+                receive(bad)
+        r, w = os.pipe()
+        with os.fdopen(r, "rb") as stream, os.fdopen(w, "wb") as sender:
+            sender.write(b"{")
+            sender.flush()
+            with self.assertRaises(TimeoutError):
+                batch.receive_ticket(stream, timeout=0.01)
+
+    def test_wrong_registration_or_private_fields(self):
+        batch.validate_ticket(self.plan, self.ticket, self.commit)
+        for change in (
+            dict(split="dev"),
+            dict(source="human"),
+            dict(line=None),
+            dict(replicate=0),
+            dict(code=dict(commit=self.commit, dirty=True)),
+            dict(batch_id="other"),
+            dict(register_sha256="0" * 64),
+        ):
+            with self.assertRaises(ValueError):
+                batch.validate_ticket(dict(self.plan, **change), self.ticket, self.commit)
+        for faults in ({}, {"box": {"truth": {}}}, {"other": {"kind": "air_cut", "rise_m": 0.1}}, []):
+            with self.assertRaises(ValueError):
+                batch.validate_ticket(self.plan, dict(self.ticket, faults=faults), self.commit)
+
+    def test_split_cannot_fall_back(self):
+        args = argparse.Namespace(
+            mode="run", freeze=self.commit, line=batch.LINE, source="script", window=False, prompt=None
+        )
+        with mock.patch.object(batch.subprocess, "Popen", side_effect=AssertionError) as spawn:
+            with self.assertRaises(ValueError):
+                batch.prepare(Path("unused"), args, None)
+            for change in (
+                dict(mode="series"),
+                dict(line=None),
+                dict(window=True),
+                dict(freeze=None),
+                dict(source="skydive"),
+                dict(prompt=Path("unused")),
+            ):
+                with self.assertRaises(ValueError):
+                    batch.sealed_run(Path("unused"), argparse.Namespace(**{**vars(args), **change}))
+            spawn.assert_not_called()
+
+    def test_seal_binds_files_and_registration(self):
+        batch.OUT.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=batch.OUT) as folder:
+            root = Path(folder)
+            plant = root / "line/batch"
+            (plant / "telemetry").mkdir(parents=True)
+            manifest = plant / "telemetry/manifest.json"
+            ops = plant / "ops.jsonl"
+            manifest.write_bytes(b"{}")
+            ops.write_bytes(b"synthetic")
+            batch.write(
+                plant / "batch.json",
+                dict(ops_sha256=batch.digest(ops), telemetry_manifest_sha256=batch.digest(manifest)),
+            )
+            batch.write(
+                root / "session.json",
+                dict(batch_id="synthetic", register_sha256="b" * 64, ops_sha256=batch.digest(ops)),
+            )
+            seal = batch.seal_receipt(root, self.plan)
+            self.assertEqual(
+                set(seal), {"batch_id", "register_sha256", "batch_sha256", "ops_sha256", "manifest_sha256"}
+            )
+            with self.assertRaises(ValueError):
+                batch.seal_receipt(root, dict(self.plan, batch_id="other"))
+            for path in (manifest, ops):
+                original = path.read_bytes()
+                path.write_bytes(b"tampered")
+                with self.assertRaises(ValueError):
+                    batch.seal_receipt(root, self.plan)
+                path.write_bytes(original)
 
 
 class ContinuousConfig(unittest.TestCase):
@@ -58,7 +170,7 @@ class ContinuousConfig(unittest.TestCase):
         batch.write(self.root / "data/routes.json", {})
         with mock.patch.object(batch, "launch", side_effect=TimeoutError) as launch:
             with self.assertRaises(TimeoutError):
-                batch.continuous(self.root, self.plan, self.args, {}, {src / "faults.json": b"{}"})
+                batch.continuous(self.root, self.plan, self.args, {}, {})
             launch.assert_called_once()
             folder, req, script = launch.call_args.args
             self.assertTrue(script)
@@ -73,6 +185,21 @@ class ContinuousConfig(unittest.TestCase):
                 batch.preflight(self.root, 5)
         self.assertEqual(batch.read(self.root / "space.json")["required_gib"], 261)
         self.assertEqual(batch.storage(1)["required_gib"], 65)
+
+    def test_size_uses_zip_directory(self):
+        steps = self.root / "telemetry/steps"
+        steps.mkdir(parents=True)
+        summary = dict(steps=2, wall_s=0.004, t_sim=0.004)
+        with self.assertRaises(ValueError):
+            batch.capture_size(self.root, summary)
+        file = steps / "00000.npz"
+        with zipfile.ZipFile(file, "x", compression=zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("synthetic.npy", bytes(4096))
+        with mock.patch.object(zipfile.ZipFile, "read", side_effect=AssertionError):
+            result = batch.capture_size(self.root, summary)
+        self.assertEqual(result["uncompressed_npy_bytes"], 4096)
+        self.assertEqual(result["compressed_npz_bytes"], file.stat().st_size)
+        self.assertGreater(result["compression_ratio"], 1)
 
     def test_no_retry_or_missing_denominator(self):
         def attempt(folder, options):
