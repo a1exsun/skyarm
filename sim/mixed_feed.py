@@ -403,7 +403,26 @@ def audit(folder, save=False):
                 w, x, y, zz = quats[:, drum].T
                 axis_y = np.abs(2 * (y * zz - w * x))
                 extent = 0.21 * axis_y + 0.03 * np.sqrt(np.maximum(0, 1 - axis_y**2))
-                edge = np.abs(z["xpos"][:, drum, 1]) + extent - 0.35
+                root = ET.parse(folder / f"{stem}.xml")
+                belt = root.find(".//geom[@name='belt']")
+                half = float(belt.get("size").split()[1])
+                outside = np.abs(z["xpos"][:, drum, 1]) + extent
+                stats["belt_mm"] = 2000 * half
+                stats["reference_700_overhang_mm"] = max(0.0, outside.max() - 0.35) * 1000
+                edge = outside - half
+                if "rail_l" in names:
+                    size = np.fromstring(root.find(".//geom[@name='letter']").get("size"), sep=" ")
+                    stats["letter_clearance_mm"] = 1000 * (
+                        0.352 - (np.abs(xyz[:, 1]) + np.abs(rot[:, 1, :]) @ size).max()
+                    )
+                    stats["letter_thickness_mm"] = 2000 * size[2]
+                    stats["letter_rail_contacts"] = int(
+                        np.count_nonzero(
+                            (contacts[:, 1:3] == names.index("letter")).any(axis=1)
+                            & np.isin(contacts[:, 1:3], [names.index("rail_l"), names.index("rail_r")]).any(axis=1)
+                        )
+                    )
+                    stats["letter_min_travel_250ms_mm"] = 1000 * np.min(xyz[250 * scale :, 0] - xyz[: -250 * scale, 0])
                 stats["drum_overhang_mm"] = 1000 * max(0.0, edge.max())
                 stats["failures"] = case["failures"] + (["drum_overhang"] if edge.max() > 0 else [])
                 drum_xyz = z["xpos"][:, drum]
@@ -486,7 +505,7 @@ def main():
     parser.add_argument("--v2", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--press", choices=("flat", "balance"))
-    mode.add_argument("--boundary", choices=("floor", "rails"))
+    mode.add_argument("--boundary", choices=("floor", "rails", "overlap"))
     args = parser.parse_args()
     if (args.press or args.boundary) and not args.v2:
         parser.error("v2 mode required")
@@ -635,7 +654,9 @@ def boundary(xml, mode):
     root = ET.fromstring(xml)
     w = root.find("worldbody")
     ET.SubElement(w, "geom", name="floor", type="box", pos="0 0 -.825", size="4 2 .025")
-    if mode == "rails":
+    if mode == "overlap":
+        w.find("geom[@name='belt']").set("size", "3 .36 .02")
+    if mode in ("rails", "overlap"):
         for side, y in (("l", -0.362), ("r", 0.362)):
             ET.SubElement(w, "geom", name="rail_" + side, type="box", pos=vec([0, y, 0.063]), size="3 .010 .06")
     return ET.tostring(root, encoding="unicode")
@@ -644,7 +665,7 @@ def boundary(xml, mode):
 def development(folder, press=None):
     folder.mkdir(parents=True, exist_ok=False)
     cases = [(None, rigid, n) for n in (1, 2, 4) for rigid in (False, True)]
-    if press in ("floor", "rails"):
+    if press in ("floor", "rails", "overlap"):
         cases = [(seed, False, 1) for seed in (47, 101)]
     elif not press:
         cases.extend((42, False, n) for n in (1, 2, 4))
@@ -668,7 +689,7 @@ def development(folder, press=None):
     for seed, rigid, n in cases:
         stem = f"{seed or 'press'}_{'rigid' if rigid else 'soft'}_{1000 // n}us"
         xml, rows, speed = trial(seed, rigid, n)
-        if press in ("floor", "rails"):
+        if press in ("floor", "rails", "overlap"):
             xml = boundary(xml, press)
         if press == "flat":
             root = ET.fromstring(xml)

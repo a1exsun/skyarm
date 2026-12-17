@@ -72,3 +72,11 @@ class MixedFeed(unittest.TestCase):
                 self.assertEqual(
                     xml.split("<body", 1)[1].split("</body>")[:-1], scene.split("<body", 1)[1].split("</body>")[:-1]
                 )
+
+    def test_only_belt_width_changes(self):
+        for seed in (47, 101):
+            xml, _, _ = feed.trial(seed, False, 1)
+            narrow = feed.boundary(xml, "rails")
+            wide = feed.boundary(xml, "overlap")
+            self.assertNotEqual(narrow, wide)
+            self.assertEqual(narrow.replace('size="3 .35 .02"', 'size="3 .36 .02"'), wide)
