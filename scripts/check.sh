@@ -57,11 +57,13 @@ py() {
 }
 
 web() {
-  "${BIOME[@]}" ci --error-on-warnings .
-  on_files "${HTMLVALIDATE[@]}" -- '*.html' ':!results/' # results/ is pinned evidence, see html()
+  # Explicit lists, so every nested page, script or stylesheet (cockpit/ included) is covered by pattern.
+  # results/ is pinned evidence; its replay checks (html, mvp) are never applied to other pages.
+  on_files "${BIOME[@]}" ci --error-on-warnings -- '*.html' '*.css' '*.js' '*.mjs' '*.cjs' ':!results/'
+  on_files "${HTMLVALIDATE[@]}" -- '*.html' ':!results/'
   # No first-party language may fall outside a check.
   local ungated
-  ungated=$(files '*.ts' '*.tsx' '*.jsx' '*.vue' '*.scss' '*.go' '*.rs' '*.c' '*.cc' '*.cpp' '*.java' '*.rb' '*.lua')
+  ungated=$(files '*.ts' '*.tsx' '*.jsx' '*.vue' '*.svelte' '*.scss' '*.sass' '*.less' '*.go' '*.rs' '*.c' '*.cc' '*.cpp' '*.java' '*.rb' '*.lua')
   if [ -n "$ungated" ]; then echo "no gate for: $ungated" >&2 && return 1; fi
 }
 
@@ -126,7 +128,7 @@ commits() {
 # Each gate must reject a known-bad input. Policy, HTML and clone-manifest negatives are the unit tests above.
 negatives() {
   local tmp fail=0
-  tmp=$(mktemp -d)
+  tmp=$(mktemp -d "$TMPDIR/neg.XXXXXX") # BSD mktemp -d ignores TMPDIR without a template
   expect_fail() { if "$@" >/dev/null 2>&1; then echo "gate accepted bad input: $*" >&2 && fail=1; fi; }
   expect_fail "${COMMITLINT[@]}" <<<"Fixed stuff"
   printf 'x = {  "a":1 }\n' >"$tmp/bad_format.py"
@@ -143,6 +145,17 @@ negatives() {
   expect_fail "${BIOME[@]}" ci --vcs-enabled=false "$tmp/bad_lint.html"
   printf '<!doctype html>\n<html>\n  <body><img id="a"><img id="a"></body>\n</html>\n' >"$tmp/bad_lang.html"
   expect_fail "${HTMLVALIDATE[@]}" "$tmp/bad_lang.html"
+  # A new page nested like cockpit/static/ is held to the same rules; a clean one passes without replay checks.
+  mkdir -p "$tmp/cockpit/static"
+  printf 'body{color:red}\n' >"$tmp/cockpit/static/app.css"
+  expect_fail "${BIOME[@]}" ci --vcs-enabled=false "$tmp/cockpit/static/app.css"
+  printf 'var x = 1;\nexport { x };\n' >"$tmp/cockpit/static/app.js"
+  expect_fail "${BIOME[@]}" ci --vcs-enabled=false "$tmp/cockpit/static/app.js"
+  printf '<!doctype html>\n<html lang="zh">\n  <head>\n    <title>t</title>\n  </head>\n  <body>\n    <script>\n    const   x=1\n    </script>\n  </body>\n</html>\n' >"$tmp/cockpit/bad.html"
+  expect_fail "${BIOME[@]}" ci --vcs-enabled=false "$tmp/cockpit/bad.html"
+  printf '<!doctype html>\n<html lang="zh">\n  <head>\n    <title>t</title>\n  </head>\n  <body>\n    <p>ok</p>\n  </body>\n</html>\n' >"$tmp/cockpit/index.html"
+  "${BIOME[@]}" ci --vcs-enabled=false "$tmp/cockpit/index.html" >/dev/null 2>&1 || { echo "clean nested page rejected" >&2 && fail=1; }
+  "${HTMLVALIDATE[@]}" "$tmp/cockpit/index.html" >/dev/null 2>&1 || { echo "clean nested page rejected by html-validate" >&2 && fail=1; }
   # shellcheck disable=SC2016 # the bad sample needs a literal unquoted $1
   printf '#!/usr/bin/env bash\necho $1\n' >"$tmp/bad_lint.sh"
   expect_fail "${SHELLCHECK[@]}" "$tmp/bad_lint.sh"
