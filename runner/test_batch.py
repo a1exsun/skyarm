@@ -11,9 +11,47 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import batch  # noqa: E402
+
+
+class WindowTests(unittest.TestCase):
+    def test_single_pipe_and_hold(self):
+        with mock.patch.object(batch.subprocess, "Popen") as popen, mock.patch.object(batch.time, "sleep") as sleep:
+            child = popen.return_value
+            child.poll.return_value = None
+            child.wait.return_value = 0
+            window = batch.Window(18791, 7)
+            for _ in range(10):
+                window.ready()
+            popen.assert_called_once_with(
+                ["/usr/bin/swift", batch.ROOT / "cockpit/window.swift", "18791", "--segments"],
+                cwd=batch.ROOT,
+                stdin=subprocess.PIPE,
+                start_new_session=True,
+            )
+            child.stdin.close.assert_not_called()
+            window.close(True)
+            sleep.assert_called_once_with(7)
+            child.stdin.close.assert_called_once()
+            child.wait.assert_called_once_with(timeout=10)
+
+    def test_failed_window(self):
+        with mock.patch.object(batch.subprocess, "Popen") as popen, mock.patch.object(batch.time, "sleep") as sleep:
+            child = popen.return_value
+            child.poll.return_value = None
+            child.wait.side_effect = [subprocess.TimeoutExpired("swift", 10), subprocess.TimeoutExpired("swift", 3), -9]
+            window = batch.Window(18791, 7)
+            window.ready()
+            with self.assertRaisesRegex(RuntimeError, "cleanup timed out"):
+                window.close(False)
+            sleep.assert_not_called()
+            child.stdin.close.assert_called_once()
+            child.terminate.assert_called_once()
+            child.kill.assert_called_once()
+            self.assertEqual(child.wait.call_count, 3)
 
 
 class Schedule(unittest.TestCase):

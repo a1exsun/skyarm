@@ -5,6 +5,8 @@ import fcntl
 import hashlib
 import json
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -125,9 +127,54 @@ def prepare(run, args, registry):
     return plan
 
 
-def launch(folder, request, script):
+class Window:
+    """One pipe across all gateway restarts. Only the port goes to the helper."""
+
+    def __init__(self, port, hold):
+        self.port, self.hold = port, hold
+        self.child = None
+
+    def ready(self):
+        if self.child is None:
+            self.child = subprocess.Popen(
+                ["/usr/bin/swift", ROOT / "cockpit/window.swift", str(self.port), "--segments"],
+                cwd=ROOT,
+                stdin=subprocess.PIPE,
+                start_new_session=True,
+            )
+        self.check()
+
+    def check(self):
+        if self.child is not None and self.child.poll() is not None:
+            raise RuntimeError("window helper exited early")
+
+    def close(self, completed):
+        if self.child is None:
+            return
+        try:
+            if completed:
+                time.sleep(self.hold)
+                self.check()
+        finally:
+            self.child.stdin.close()
+            try:
+                code = self.child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self.child.terminate()
+                try:
+                    self.child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    self.child.kill()
+                    self.child.wait()
+                raise RuntimeError("window helper cleanup timed out") from None
+            if code:
+                raise RuntimeError(f"window helper failed: {code}")
+
+
+def launch(folder, request, script, window=None):
     folder.mkdir()
     operator = None
+    end = time.monotonic() + request["timeout"]
     with (folder / "plant.log").open("xb") as log, (folder / "operator.log").open("xb") as client:
         plant = subprocess.Popen(
             command("runner/segment.py"), cwd=folder, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT
@@ -135,22 +182,38 @@ def launch(folder, request, script):
         try:
             with plant.stdin:
                 plant.stdin.write(json.dumps(request).encode())
-            deadline = time.monotonic() + 60
+            deadline = min(end, time.monotonic() + 60)
             url = f"http://127.0.0.1:{request['port']}/"
             while not (folder / "ready").exists() or (folder / "ready").read_text() != url:
                 if plant.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError(f"gateway startup failed, see {log.name}")
                 time.sleep(0.05)
             print(url, flush=True)
+            if window:
+                window.ready()
             if script:
                 operator = subprocess.Popen(
-                    command(BASELINE, url, "--items", str(len(request["names"]))),
+                    command(BASELINE, url, "--items", str(len(request["names"])), "--wait", "45"),
                     cwd=OUT,
                     stdin=subprocess.DEVNULL,
                     stdout=client,
                     stderr=subprocess.STDOUT,
                 )
-            if plant.wait(timeout=request["timeout"] + 120):
+            failure = None
+            while plant.poll() is None:
+                if window:
+                    window.check()
+                if operator and operator.poll() not in (None, 0):
+                    failure = "operator_exit"
+                elif time.monotonic() > end + 5:
+                    failure = "deadline"
+                if failure:
+                    # run_batch handles SIGINT by flushing a closed, aborted recording.
+                    write(folder / "interrupt.json", {"reason": failure, "at_ns": time.monotonic_ns()})
+                    plant.send_signal(signal.SIGINT)
+                    break
+                time.sleep(0.1)
+            if plant.wait(timeout=35):
                 raise RuntimeError(f"plant failed, see {log.name}")
         finally:
             for child in (operator, plant):
@@ -160,10 +223,9 @@ def launch(folder, request, script):
     return operator.returncode if operator else None
 
 
-def segments(run, plan, args, locked, private):
+def segments(run, plan, args, locked, private, rows, window):
     start = time.monotonic()
     seen, sessions = set(), set()
-    rows = []
     for g in plan["segments"]:
         i = g["index"]
         smoke = args.mode == "smoke"
@@ -173,7 +235,10 @@ def segments(run, plan, args, locked, private):
             frozen(args.freeze)
         if any(digest(p) != h for p, h in locked.items()):
             raise ValueError("sealed inputs changed")
-        timeout = 5 if smoke else 5400 - (time.monotonic() - start)
+        if shutil.disk_usage(run).free < 8 * 1024**3:
+            raise OSError("less than 8 GiB free before next segment")
+        remaining = 5400 - (time.monotonic() - start)
+        timeout = 5 if smoke else remaining
         if timeout <= 0:
             break
         src = run / "prepared" / f"{i:02d}"
@@ -191,7 +256,7 @@ def segments(run, plan, args, locked, private):
             timeout=timeout,
         )
         begin = time.monotonic_ns()
-        status = launch(folder, req, args.source == "script" and not smoke)
+        status = launch(folder, req, args.source == "script" and not smoke, window)
         batch = folder / "batch"
         summary = read(batch / "batch.json")
         ops = batch / "ops.jsonl"
@@ -223,6 +288,9 @@ def segments(run, plan, args, locked, private):
             session_sha256=hashlib.sha256(session["challenge"].encode()).hexdigest(),
             ops_sha256=summary["ops_sha256"],
             operator_exit=status,
+            interrupt=read(folder / "interrupt.json") if (folder / "interrupt.json").exists() else None,
+            link_lost=any(e["kind"] == "estop" and e.get("reason") == "link_lost" for e in events),
+            opened=summary["items"],
             end_reason=summary["end_reason"],
         )
         rows.append(row)
@@ -230,11 +298,13 @@ def segments(run, plan, args, locked, private):
         # A stuck item cannot be removed by software. Preserve its failed segment and
         # continue the remaining independent loads. Never retry or renumber one.
         if not smoke and summary["end_reason"] not in ("complete", "idle"):
-            break
-    return rows
+            if not row["interrupt"] or row["interrupt"]["reason"] != "operator_exit":
+                break
 
 
 def execute(run, args):
+    if args.mode == "run" and shutil.disk_usage(run).free < 24 * 1024**3:
+        raise OSError("need 24 GiB free before starting a run")
     registry = OUT / "registry" if args.freeze else run / "registry"
     plan = prepare(run, args, registry)
     if args.mode == "layout":
@@ -242,6 +312,8 @@ def execute(run, args):
     truth = run / "data/truth/truth.json"
     private = {p: p.read_bytes() for p in [truth, *sorted((run / "prepared").glob("*/faults.json"))]}
     files = [run / "prompt", BASELINE]
+    if args.window:
+        files.append(ROOT / "cockpit/window.swift")
     for root in (run / "data", run / "prepared", registry):
         files.extend(p for p in root.rglob("*") if p.is_file())
     if args.freeze:
@@ -252,16 +324,28 @@ def execute(run, args):
         dict(
             mode=args.mode,
             port=args.port,
+            window=args.window,
+            result_hold=args.result_hold,
             plan_sha256=plan["plan_sha256"],
             sha256={str(p): digest(p) for p in files},
             start_ns=time.monotonic_ns(),
         ),
     )
     locked[run / "lock.json"] = digest(run / "lock.json")
+    rows = []
+    window = Window(args.port, args.result_hold) if args.window else None
     try:
         for p in private:
             p.unlink()
-        rows = segments(run, plan, args, locked, private)
+        try:
+            segments(run, plan, args, locked, private, rows, window)
+        finally:
+            if window:
+                window.close(len(rows) == len(plan["segments"]) and rows[-1]["end_reason"] == "complete")
+    except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+        write(run / "failure.json", {"failure": str(exc), "completed_handoffs": len(rows)})
+        if len(rows) == len(plan["segments"]):
+            raise
     finally:
         for p, body in private.items():
             if not p.exists():
@@ -291,8 +375,19 @@ def main():
     parser.add_argument("--source", choices=["script", "human", "skydive"], default="script")
     parser.add_argument("--port", type=int, default=18791)
     parser.add_argument("--prompt", type=Path)
+    parser.add_argument("--window", action="store_true", help="one local Chrome app for the whole segmented run")
+    parser.add_argument("--result-hold", type=float, default=5, help="seconds to retain the final window before EOF")
     parser.add_argument("--freeze", help="full clean HEAD commit, unseen seed hex on stdin")
     args = parser.parse_args()
+    if not 0 <= args.result_hold <= 600:
+        parser.error("--result-hold must be between 0 and 600 seconds")
+    if args.window and (
+        args.source == "script"
+        or args.mode != "run"
+        or sys.platform != "darwin"
+        or not Path("/Applications/Google Chrome.app").is_dir()
+    ):
+        parser.error("--window requires a non-script run and Chrome on macOS")
     if args.freeze and args.mode != "run" or not 1024 <= args.port <= 65535:
         parser.error("invalid freeze mode or port")
     if args.source != "script" and not args.prompt or args.mode == "smoke" and args.source != "script":
