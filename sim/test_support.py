@@ -1,0 +1,41 @@
+"""Twin load channel interlock tests, without a physics process."""
+
+import unittest
+
+from support import Bearing
+
+
+class SupportTests(unittest.TestCase):
+    def test_preload_and_loss(self):
+        b = Bearing(10.0)
+        for _ in range(29):
+            self.assertFalse(b.sample([4.0, 4.0], 0.002, False))
+        self.assertFalse(b.sample([7.0, 0.1], 0.002, False))
+        for _ in range(29):
+            self.assertFalse(b.sample([4.0, 4.0], 0.002, False))
+        self.assertTrue(b.sample([4.0, 4.0], 0.002, False))
+        self.assertFalse(b.sample([3.0, 3.0], 0.002, True))
+        self.assertTrue(b.failed)
+        self.assertFalse(b.sample([4.0, 4.0], 0.002, True))
+
+    def test_invalid_inputs(self):
+        for weight in (None, False, float("nan"), 0.0, 31.0):
+            with self.assertRaises(ValueError):
+                Bearing(weight)
+        for loads, dt in (
+            ([8.0], 0.002),
+            ([4.0, 4.0, 4.0], 0.002),
+            ([4.0, 4.0], 0.06),
+            ([4.0, 4.0], 0.001),
+            ([float("nan"), 4.0], 0.002),
+            ([4.0, -1.0], 0.002),
+            (None, 0.002),
+        ):
+            b = Bearing(10.0)
+            self.assertFalse(b.sample(loads, dt, False))
+            self.assertTrue(b.failed)
+
+    def test_speed_limit(self):
+        b = Bearing(10.0)
+        self.assertAlmostEqual(b.follow(0.05, 0.0, 0.002), 0.05006)
+        self.assertAlmostEqual(b.follow(0.05, 40.0, 0.002), 0.04994)
