@@ -119,6 +119,8 @@ for step in frames:
             sample.replace("read = ", "rgb = truth\n    read = "),
             "decoder.decode(rgb, None, None)",
             "Image.open(video_frame)",
+            "frame = Path('render/out/shot.png').read_bytes()",
+            "import subprocess",
             "np.savez_compressed(stream, top=top, top_depth=entities, side=side, side_depth=side_depth)",
             "from perception import decoder as d",
             "from perception.decoder import decode",

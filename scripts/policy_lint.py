@@ -181,6 +181,8 @@ FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
 MIXED_TEST = "validation/test_mixed.py"
 INSTANCE_LIBS = {
+    SENSOR: {"csv", "hashlib", "io", "json", "pathlib", "sys", "xml", "itertools", "numpy", "PIL", "perception"},
+    SENSOR_TEST: {"numpy", "unittest", "perception"},
     INSTANCES: {"numpy", "pathlib", "json", "perception"},
     INSTANCES_TEST: {"unittest", "numpy", "perception"},
 }
@@ -604,7 +606,7 @@ class Visitor(ast.NodeVisitor):
         parts = dotted.split(".")
         top = parts[0]
         if self.path in INSTANCE_LIBS and top not in INSTANCE_LIBS[self.path]:
-            self.hit(node, "D2", "instance attribution reads local pixel packets only")
+            self.hit(node, "D2", "unexpected camera experiment dependency")
             return
         if self.path in CODEC_LIBS and top not in CODEC_LIBS[self.path]:
             self.hit(node, "D2", "codec may only use reviewed local byte-processing libraries")
@@ -791,6 +793,12 @@ def sensor_checks(visitor, tree):
     wrapper = ast.parse("def decode_pixels(rgb): return decoder.decode(rgb, None, None)").body[0]
     capture = "rgb, visible, projected = capture(xml, faces, data, step, paper, control)"
     for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Constant)
+            and isinstance(node.value, str)
+            and re.search(r"render/|\.(?:mp4|mov|avi|webm)\b", node.value, re.I)
+        ):
+            visitor.hit(node, "B1", "presentation media cannot supply observations")
         if isinstance(node, ast.Call) and _attr(node.func) in {"savez", "savez_compressed"}:
             if (
                 ast.unparse(node)
