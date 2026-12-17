@@ -21,6 +21,7 @@ import json
 import shutil
 import sys
 import tempfile
+from fractions import Fraction
 from pathlib import Path
 
 import bpy
@@ -86,19 +87,67 @@ def pose_variant(stage, B, t, variant):
     return s
 
 
+def probe_time(B, t):
+    if B.t_end >= max(TIMES):
+        return t
+    # Compress only the calibration schedule, never the recorded motion.
+    return t * B.t_end / (max(TIMES) + B.dt)
+
+
 def check_world(stage, B, variant=None):
     pts, worst = probe_points(B), 0.0
     for t in TIMES:
+        t = probe_time(B, t)
         s = pose_variant(stage, B, t, variant)
         worst = max(worst, float(np.abs(blender_world(stage, pts) - expected_world(B, s, pts)).max()))
-    pose_variant(stage, B, TIMES[0], None)
+    pose_variant(stage, B, probe_time(B, TIMES[0]), None)
     return {"max_error_m": worst, "pass": worst <= CHECKS["world_m"]}
+
+
+def check_sampling(stage, B, reverse=False):
+    """Read actual shader translations at 30 fps against independent rational frame times."""
+    travel = B.rows["belt_travel"]
+    if set(stage.belts) != set(range(travel.shape[1])):
+        return {"pass": False, "reason": "missing belt shader"}
+    dt = Fraction(str(B.dt))
+    times = rb.frame_times(B.first * B.dt, B.t_end, 1, 30)
+    worst = clock = 0.0
+    for i, t in enumerate(times):
+        exact = B.first * dt + Fraction(i, 30)
+        clock = max(clock, abs(float(exact) - float(t)))
+        s = B.sample(float(t))
+        if reverse:
+            s["belt_travel"] *= -1
+        stage.pose(s)
+        k, a = divmod(exact / dt - B.first, 1)
+        want = (1 - float(a)) * travel[k] + float(a) * travel[min(k + 1, len(travel) - 1)]
+        got = np.array([-stage.belts[j].inputs[1].default_value[0] for j in range(len(want))])
+        worst = max(worst, float(np.abs(got - want).max()))
+    return {
+        "frames": len(times),
+        "belts": len(stage.belts),
+        "max_error_m": worst,
+        "max_time_error_s": clock,
+        "pass": worst <= 0.001 and clock <= 1e-6,
+    }
 
 
 def check_project(stage, B, variant=None):
     pts, out = probe_points(B), {}
     for cam, t in VIEWS:
+        t = probe_time(B, t)
         s = pose_variant(stage, B, t, None)
+        if cam == "scan_bottom":
+            decoded = next(
+                (
+                    e
+                    for e in B.events
+                    if e["kind"] == "decode" and e["data"].get("camera") == cam and e["data"].get("status") == "ok"
+                ),
+                None,
+            )
+            if decoded:
+                t = decoded["step"] * B.dt
         info = B.info["cameras"][cam]
         stage.view_record(s, cam, info["resolution"])
         if variant == "cam_plus_z":
@@ -116,12 +165,23 @@ def check_project(stage, B, variant=None):
         front = np.array(front) & (rb.quat_rot(rb_conj(s["cam_quat"][c]), world - s["cam_pos"][c])[:, 2] < 0)
         err = np.linalg.norm(np.array(got) - want, axis=1)
         out[cam] = {"t": t, "points": int(front.sum()), "max_px": float(err[front].max()) if front.any() else None}
+        visible = front & (want[:, 0] >= 0) & (want[:, 0] < w) & (want[:, 1] >= 0) & (want[:, 1] < h)
+        out[cam].update(
+            in_frame=int(visible.sum()), in_frame_max_px=float(err[visible].max()) if visible.any() else None
+        )
         if variant == "cam_plus_z" and not front.all():  # points behind the flipped camera are a failure too
             out[cam]["max_px"] = None
     if not out or any(v["max_px"] is None for v in out.values()):
         return {"views": out, "max_error_px": None, "pass": False}
     worst = max(v["max_px"] for v in out.values())
-    return {"views": out, "max_error_px": worst, "pass": worst <= CHECKS["project_px"]}
+    # Keep the 1 px G1 limit even outside the sensor. Use the stricter tolerance inside.
+    sensor = max((v["in_frame_max_px"] for v in out.values() if v["in_frame"]), default=None)
+    return {
+        "views": out,
+        "max_error_px": worst,
+        "sensor_max_px": sensor,
+        "pass": sensor is not None and worst <= 1 and sensor <= CHECKS["project_px"],
+    }
 
 
 def rb_conj(q):
@@ -185,7 +245,10 @@ def check_ids(B, ref_dir, out, variant=None):
     for r in res:
         focus = [v for k, v in r["iou"].items() if k in subject]
         r["subject_iou_min"] = min(focus) if focus else None
-    ok = bool(res) and all(r["agree"] >= CHECKS["agree"] and (r["subject_iou_min"] or 1) >= CHECKS["iou"] for r in res)
+    ok = bool(res) and all(
+        r["agree"] >= CHECKS["agree"] and (r["subject_iou_min"] is not None and r["subject_iou_min"] >= CHECKS["iou"])
+        for r in res
+    )
     seen = sorted({k for r in res for k in r["iou"]} & links)
     return {"frames": res, "asymmetric_links_seen": seen, "pass": ok and bool(seen)}
 
@@ -226,7 +289,11 @@ def ncc(a, b):
 
 
 def check_label(B, out, mirror=False):
-    ev = next(e for e in B.events if e["kind"] == "decode" and e["data"]["camera"] == "scan_bottom")
+    ev = next(
+        e
+        for e in B.events
+        if e["kind"] == "decode" and e["data"]["camera"] == "scan_bottom" and e["data"].get("status") == "ok"
+    )
     t = ev["step"] * B.dt
     stage = sc.Stage(B, "flat", label_mirror=mirror)
     sc.setup_render(stage.scene, "flat", "CYCLES", ARGS.device, 16, ARGS.threads, 0.0)
@@ -293,6 +360,8 @@ def main(argv):
     B = rb.Bundle(ARGS.bundle)
     stage = sc.Stage(B, "grey")
     rep = {"bundle": B.info["source"], "thresholds": CHECKS, "checks": {}, "negatives": {}}
+    rep["checks"]["sampling"] = check_sampling(stage, B)
+    rep["negatives"]["sampling/reversed"] = check_sampling(stage, B, True)
     rep["checks"]["world"] = check_world(stage, B)
     rep["checks"]["project"] = check_project(stage, B)
     for v in ("quat_xyzw", "no_geom_local", "floor_step"):
