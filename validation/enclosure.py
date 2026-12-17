@@ -776,11 +776,115 @@ def ccd_check(path, ref, prefix=None):
     return result
 
 
+def matrix_check(path, ref):
+    xml = path.with_suffix(".xml")
+    source = ref.with_suffix(".xml")
+    single_option(source.read_bytes(), xml.read_bytes(), path.stem)
+    tree = ET.parse(xml)
+    meshes = tree.findall(".//flex")
+    faces = [np.fromstring(m.get("element"), sep=" ", dtype=int).reshape(-1, 3) for m in meshes]
+    radii = [float(m.get("radius")) for m in meshes]
+    mass = np.array([float(b.find("inertial").get("mass")) for b in tree.findall("./worldbody/body")])
+    with np.load(path, allow_pickle=False) as z, np.load(ref, allow_pickle=False) as old:
+        if path.stem == "base":
+            match_trace(old, z)
+        match_trace({k: old[k] for k in ("speed", "t", "stroke", "body_names", "geom_names")}, z)
+        for key in ("qpos", "qvel", "xpos", "xquat", "nodes"):
+            if not np.array_equal(old[key][0], z[key][0]):
+                raise ValueError("matrix initial state")
+        for key, expected in dict(
+            flex_names=["outer", "inner"],
+            flex_elem=np.concatenate(faces),
+            flex_vertadr=[0, 70],
+            flex_radius=radii,
+            flex_vertbodyid=np.arange(1, 106),
+        ).items():
+            if not np.array_equal(z[key], expected):
+                raise ValueError(key)
+        faces[1] += 70
+        nodes = z["nodes"]
+        if not np.array_equal(nodes, z["xpos"][:, 1:]):
+            raise ValueError("node identity")
+        c = z["contacts"]
+        block = (c[:, 1] == -1) & (c[:, 2] == -1)
+        if not (z["contact_flex"][block] == [0, 1]).all() or not (z["contact_vert"][block] == -1).all():
+            raise ValueError("contact identity")
+        residual, suspects = point_audit(nodes, faces, c[block], radii)
+        offsets = np.searchsorted(c[:, 0], np.arange(len(nodes) + 1))
+        keep = []
+        index = z["contact_index"]
+        for k, (a, b) in enumerate(zip(offsets[:-1], offsets[1:], strict=True)):
+            if b > a:
+                if not np.array_equal(index[a:b], np.arange(b - a)) or not (c[a:b, 0] == k).all():
+                    raise ValueError("frame indices")
+                keep.extend([a + c[a:b, 5].argmin(), a + c[a:b, 6].argmax()])
+        full = np.arange(offsets[2411], offsets[2412])
+        ids = z["kept_rows"]
+        if not np.array_equal(np.union1d(keep, full), ids) or not np.array_equal(z["kept_force"][:, 0], c[ids, 6]):
+            raise ValueError("missing peak")
+        pick = np.isin(ids, full)
+        digest = hashlib.sha256(z["kept_frame"][pick].tobytes() + z["kept_force"][pick].tobytes()).hexdigest()
+        if digest != z["frame_sha256"][2411]:
+            raise ValueError("frame hash")
+
+        def metrics(data):
+            inner = data["nodes"][:, 70:]
+            rms = bend(inner, faces[1] - 70)["plane_rms_mm"]
+            arrival = np.flatnonzero(inner[:, :, 0].mean(1) >= 0.15)
+            contacts = data["contacts"]
+            totals = np.bincount(contacts[:, 0].astype(int), weights=contacts[:, 6], minlength=len(inner))
+            momentum = np.einsum("j,ijk->ik", mass, data["qvel"].reshape(-1, len(mass), 3))
+            return rms, arrival, totals, momentum
+
+        rms, a, n, p = metrics(z)
+        r0, a0, n0, p0 = metrics(old)
+        islands = z["islands"]
+        cap = islands[islands[:, 2] >= 100]
+        unknown = (
+            (islands[:, 2] > 0)
+            & (islands[:, 2] < 100)
+            & (islands[:, 3] >= 1e-8)
+            & ((islands[:, 4] <= 0) | (islands[:, 4] >= 1e-8))
+        )
+        rows = c[full]
+        target = rows[(rows[:, 3] == 58) & (rows[:, 4] == 19)]
+        deviations = 1000 * np.linalg.norm(nodes - old["nodes"], axis=2)
+        target_errors, _ = point_audit(nodes, faces, target, radii)
+        return dict(
+            target_errors_mm=[r["max_mm"] for r in target_errors],
+            target_overlap_mm=1000 * (sum(radii) - clearance(nodes[2411, faces[0][[58]]], nodes[2411, faces[1][[19]]])),
+            node_peak=np.unravel_index(deviations.argmax(), deviations.shape)[0].item(),
+            node_index=np.unravel_index(deviations.argmax(), deviations.shape)[1].item(),
+            sha256=fingerprints(path, xml, ref, source),
+            count=len(c),
+            pairs=int(block.sum()),
+            kept=len(ids),
+            peak_mm=-1000 * c[:, 5].min(),
+            caps=cap.tolist(),
+            unknown=int(unknown.sum()),
+            rms_mm=rms.max(),
+            bend_frame=int(rms.argmax()),
+            bend_delta_mm=abs(rms.max() - r0.max()),
+            crossing=int(a[0]) if len(a) else None,
+            crossing_delta_ms=abs(int(a[0] - a0[0])) * 0.5 if len(a) else None,
+            normal_peak_N=n.max(),
+            normal_frame=int(n.argmax()),
+            peak_fraction=abs(n.max() / n0.max() - 1),
+            momentum_delta_ns=np.linalg.norm(p - p0, axis=1).max(),
+            node_delta_mm=deviations.max(),
+            point_errors=residual,
+            suspect_count=len(suspects),
+            target=target.tolist(),
+            frame_sha256=digest,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--layers", action="store_true")
     mode.add_argument("--contact", action="store_true")
+    mode.add_argument("--matrix-ref", type=Path)
     mode.add_argument("--ccd-source", type=Path)
     parser.add_argument("--prefix-ledger", type=Path)
     parser.add_argument("--witness", type=Path)
@@ -791,7 +895,10 @@ def main():
     args.output.mkdir(exist_ok=True, parents=True)
     for path in args.paths:
         prefix = ""
-        if args.ccd_source:
+        if args.matrix_ref:
+            prefix = "matrix_"
+            r = matrix_check(path, args.matrix_ref)
+        elif args.ccd_source:
             prefix = "ccd_"
             r = ccd_check(path, args.ccd_source / path.name, args.prefix_ledger)
         elif args.contact:
