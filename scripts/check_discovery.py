@@ -75,6 +75,12 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_nero.Press.test_uneven_tips",
+        "test_nero.Press.test_release_penetration",
+        "test_nero.Press.test_missing_tip",
+        "test_nero.Press.test_common_drift",
+        "test_nero.Press.test_press_roll",
+        "test_nero.Press.test_tip_face",
         "test_nero.Nero.test_contact_roles",
         "test_nero.Nero.test_empty",
         "test_nero.Nero.test_stock_mutations",
@@ -121,6 +127,9 @@ REQUIRED = {
         "test_mixed.Audit.test_false_arrival",
     ),
     "render": (
+        "test_nero_raw.TestNeroRaw.test_mesh",
+        "test_nero_raw.TestNeroRaw.test_rotation",
+        "test_nero_raw.TestNeroRaw.test_clock",
         "test_feed.TestFeed.test_cut_clock",
         "test_feed.TestFeed.test_cells",
         "test_feed.TestFeed.test_edges",
@@ -193,8 +202,13 @@ REQUIRED = {
 def inventory(directory):
     methods = set()
     # Blender's test_render.py runs in the separate render section.
-    pattern = "test_feed.py" if directory == "render" else "test*.py"
-    for path in (ROOT / directory).glob(pattern):
+    folder = ROOT / directory
+    paths = (
+        [folder / name for name in ("test_feed.py", "test_nero_raw.py")]
+        if directory == "render"
+        else folder.glob("test*.py")
+    )
+    for path in paths:
         for cls in ast.parse(path.read_text(), filename=str(path)).body:
             if not isinstance(cls, ast.ClassDef):
                 continue

@@ -184,14 +184,15 @@ tests() {
   local sp d fail=0
   sp=$(vpy sim/.venv)
   if [ ! -x "$sp" ]; then
-    untested "sim perception telemetry cockpit evaluation runner validation render/feed suites: no sim/.venv (cd sim && uv sync)"
+    untested "sim perception telemetry cockpit evaluation runner validation render numeric suites: no sim/.venv (cd sim && uv sync)"
   else
     for d in sim perception telemetry cockpit evaluation runner validation render; do
       if [ -z "$(files "$d/test*.py")" ]; then untested "$d: no test*.py" && continue; fi
       echo "-- $d"
       # SKYARM_RUN_SIM=1 opts into suites that start physics; any test still skipped is reported, never passed.
       if [ "$d" = render ]; then
-        "$sp" -IB -m unittest discover -v -s render -t render -p test_feed.py
+        "$sp" -IB -m unittest discover -v -s render -t render -p test_feed.py &&
+          "$sp" -IB -m unittest discover -v -s render -t render -p test_nero_raw.py
       else
         SKYARM_RUN_SIM=1 SKYARM_SIM_TESTS=1 "$sp" -E -m unittest discover -v -s "$d" -t "$d"
       fi 2>&1 | tee "$TMPDIR/tests.$$" || fail=1

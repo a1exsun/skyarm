@@ -68,6 +68,9 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+RAW = "render/nero_raw.py"
+NERO_SCENE = "render/nero_scene.py"
+RAW_TEST = "render/test_nero_raw.py"
 REINTEGRATE = "telemetry/nero_replay.py"
 REINTEGRATE_TEST = "telemetry/test_nero_replay.py"
 SENSE = "sim/feed_sense.py"
@@ -114,6 +117,9 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (NERO_SCENE, "audit"),
+    (RAW, "audit"),
+    (RAW_TEST, "audit"),
     (REINTEGRATE, "audit"),
     (REINTEGRATE_TEST, "audit"),
     (CAMERA, "plant"),
@@ -243,6 +249,10 @@ MESH_SCENE = "render/feed_scene.py"
 MESH_IMPORTS = {MESH: set(), MESH_TEST: {MESH}, MESH_SCENE: {MESH, "render/scene.py"}}
 FILE_ENVS[MESH_SCENE] = ("blender", {"bpy", "numpy", "mathutils"})
 FILE_ENVS[MESH] = FILE_ENVS[MESH_TEST] = ("blender", {"numpy"})
+MESH_IMPORTS.update({RAW: set(), RAW_TEST: {RAW}})
+FILE_ENVS[RAW] = FILE_ENVS[RAW_TEST] = FILE_ENVS[MESH]
+MESH_IMPORTS[NERO_SCENE] = {RAW, MESH, MESH_SCENE, "render/scene.py"}
+FILE_ENVS[NERO_SCENE] = FILE_ENVS[MESH_SCENE]
 FEED = "sim/mixed_feed.py"
 FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
@@ -678,7 +688,7 @@ class Visitor(ast.NodeVisitor):
             "reset_state",
         }:
             if not (
-                self.path == MESH_SCENE
+                self.path in {MESH_SCENE, NERO_SCENE}
                 and self.funcs == ["main"]
                 and ast.unparse(node) == "(out / 'index.json').open('x', encoding='utf-8')"
             ):
@@ -1688,14 +1698,14 @@ def check_source(path, src):
         engine_checks(v, tree, src)
     if path in {FEED, FEED_TEST}:
         feed_checks(v, tree)
-    if path == MESH_SCENE:
+    if path in {MESH_SCENE, NERO_SCENE}:
         for node in ast.walk(tree):
             if (
                 isinstance(node, ast.Assign)
                 and any(ast.unparse(t) in {"out", "path", "scene.render.filepath"} for t in node.targets)
                 and ast.unparse(node)
                 not in {
-                    "out = feed.output(a.tag)",
+                    "out = feed.output(a.tag)" if path == MESH_SCENE else "out = feed.output(tag)",
                     "path = out / (stem + '.png')",
                     "scene.render.filepath = str(path)",
                     "scene.render.filepath = str(path.with_suffix('.jpg'))",
