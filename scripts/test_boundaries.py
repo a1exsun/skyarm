@@ -243,6 +243,26 @@ class PublicPacket(unittest.TestCase):
                 self.assertEqual((r["core"], r["finder"], r["other"]), ("0", "0", "0"))
                 self.assertEqual(int(r["samples"]), sum(int(r[k]) for k in ("bare", "paper_margin", "quiet")))
 
+    def test_pair_requires_complete_source_and_union(self):
+        import check_packets
+
+        old = dict(frame="0", kind="marked", focal="1600", angle="0", status="ok", texts="A")
+        new = dict(old, native="ok", native_texts="A", raw_texts="B", accepted="B", combined="A B")
+        native = dict(frame="0", text="A", method="native", missing="0")
+        strip = dict(native, method="strip", text="B")
+        check_packets.check_pairs([old], [new], [native, strip])
+        for altered, codes in (
+            (dict(new, frame="1"), [native, strip]),
+            (dict(new, combined="A"), [native, strip]),
+            (new, [native, dict(strip, missing="1")]),
+            (new, [native]),
+            (new, [native, strip, strip]),
+        ):
+            with self.assertRaises(ValueError):
+                check_packets.check_pairs([old], [altered], codes)
+        with self.assertRaises(ValueError):
+            check_packets.check_pairs([old], [], [])
+
     def test_single_frame_pairs_have_one_attempt(self):
         tree = ast.parse((checks.ROOT / "perception/drum_unwrap.py").read_text())
         main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")

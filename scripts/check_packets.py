@@ -35,6 +35,32 @@ CALIBRATION = "db07c1fe32bb3ee8bf52a2080ecb55d542ce525211e78e00fe80aa1104d074c3"
 READINGS = "c3e55cd78156e4a6138d821faaf58adae10e32493041d94da13799ffc1a0e1c5"
 
 
+def check_pairs(original, paired, candidates):
+    """Recompute inclusion from provenance without using the expected text."""
+    remaining = list(candidates)
+    for old, new in zip(original, paired, strict=True):
+        fields = ("frame", "kind", "angle", "focal")
+        if any(old[k] != new[k] for k in fields) or (old["status"], old["texts"]) != (
+            new["native"],
+            new["native_texts"],
+        ):
+            raise ValueError("changed native pair")
+        for method, key in (("native", "texts"), ("strip", "raw_texts")):
+            matches = [r for r in remaining if r["frame"] == old["frame"] and r["method"] == method]
+            remaining = [r for r in remaining if r not in matches]
+            texts = (old if method == "native" else new)[key].split()
+            if [r["text"] for r in matches] != texts:
+                raise ValueError("missing candidate evidence")
+            if method == "strip":
+                accepted = [r["text"] for r in matches if int(r["missing"]) == 0]
+                if new["accepted"].split() != accepted or new["combined"].split() != sorted(
+                    set(old["texts"].split() + accepted)
+                ):
+                    raise ValueError("unsupported or dropped candidate")
+    if remaining:
+        raise ValueError("unexpected candidate evidence")
+
+
 def check_drum(inputs):
     table = BASE / "drum_calibration.csv"
     check_file(table, CALIBRATION)
@@ -46,6 +72,13 @@ def check_drum(inputs):
         int(r["frame"]) for r in rows
     ] != list(range(26)):
         raise ValueError("changed calibration jobs")
+    table = BASE / "drum_pair.csv"
+    sources = BASE / "drum_sources.csv"
+    with table.open(newline="") as a, sources.open(newline="") as b:
+        paired = list(csv.DictReader(a))
+        check_pairs(rows, paired, list(csv.DictReader(b)))
+    check_file(table, "62a0aa10f6c6c62bea9f57a3399915ee153836365ba6d04baeb865b9d471d7c7")
+    check_file(sources, "4806a970a11cabaadafc747ab26c1255b76e273835965f47820ae4884aade83f")
     if inputs:
         root = BASE / "out/drum_calibration"
         check_file(root / "results.csv", CALIBRATION)
@@ -55,6 +88,7 @@ def check_drum(inputs):
         readings = hashlib.sha256()
         for i, row in enumerate(rows):
             check_file(root / f"{i:02d}.png", row["png_sha256"])
+            check_file(BASE / "out/drum_pair/input" / f"{i:02d}.npz", paired[i]["packet_sha256"])
             readings.update(file_digest(root / f"{i:02d}.json"))
         if readings.hexdigest() != READINGS:
             raise ValueError("changed calibration readings or corners")
