@@ -82,9 +82,9 @@ def freeze(commit, rules, candidates, quotas):
     )
 
 
-def _draw(plan, seed, candidates, rules):
+def _draw(plan, seed, candidates, rules, version=VERSION):
     check(type(seed) is bytes and len(seed) == 32)
-    check(plan == freeze(plan["commit"], rules, candidates, plan["quotas"]))
+    check(plan == dict(freeze(plan["commit"], rules, candidates, plan["quotas"]), version=version))
     groups = _domain(routes(rules), candidates, plan["quotas"])
 
     def rank(tag, c):
@@ -98,6 +98,8 @@ def _draw(plan, seed, candidates, rules):
 
 class Ledger:
     """Private custodian state. Persist each transition by exclusive compare-and-append before dispatch."""
+
+    version = VERSION
 
     def __init__(self, append_once=None):
         self.entries = {}
@@ -117,14 +119,14 @@ class Ledger:
 
     def reserve(self, plan):
         key = plan["commit"]
-        check(key not in self.entries and token(key, 40))
+        check(key not in self.entries and token(key, 40) and plan["version"] == self.version)
         return self._append(key, dict(freeze=digest(plan), total=plan["total"]))
 
     def start(self, plan, seed, candidates, rules):
         log = self.entries[plan["commit"]]
         check(len(log) == 1 and log[0]["freeze"] == digest(plan))
         self._append(plan["commit"], dict(running=True))
-        order = _draw(plan, seed, candidates, rules)
+        order = _draw(plan, seed, candidates, rules, self.version)
         return self._append(
             plan["commit"],
             dict(seed_sha256=sha(plan["commit"].encode() + seed), order_sha256=sha(seed + digest(order).encode())),
@@ -141,7 +143,7 @@ class Ledger:
         """Only the trusted scene builder may resolve this private key. No gateway access."""
         log = self.entries[plan["commit"]]
         check(digest(log) == head and "started" in log[-1] and log[0]["freeze"] == digest(plan))
-        order = _draw(plan, seed, candidates, rules)
+        order = _draw(plan, seed, candidates, rules, self.version)
         check(log[2]["order_sha256"] == sha(seed + digest(order).encode()))
         case, index = order[log[-1]["started"]]
         return case["fixtures"][index]
@@ -163,13 +165,13 @@ class Ledger:
             head = self.record(commit, head, "not_started")
         return self._append(commit, dict(previous=head, sealed=True))
 
-    def reveal(self, plan, seed, candidates, rules, records, pinned_head):
+    def _verified(self, plan, seed, candidates, rules, records, pinned_head):
         """Recompute the full draw and chain only after final seal. Never output seed or private cases."""
         log = self.entries[plan["commit"]]
         check(digest(log) == pinned_head and log[-1].get("sealed") is True)
         entries = [e for e in log if "status" in e]
         check(len(records) == plan["total"] == len(entries))
-        rebuilt = Ledger()
+        rebuilt = type(self)()
         rebuilt.reserve(plan)
         head = rebuilt.start(plan, seed, candidates, rules)
         for entry, row in zip(entries, records, strict=True):
@@ -177,10 +179,16 @@ class Ledger:
                 head = rebuilt.begin(plan["commit"], head)
             head = rebuilt.record(plan["commit"], head, entry["status"], row)
         check(rebuilt.close_batch(plan["commit"], head) == pinned_head)
+        return entries
+
+    def reveal(self, plan, seed, candidates, rules, records, pinned_head):
+        entries = self._verified(plan, seed, candidates, rules, records, pinned_head)
         table = routes(rules)
         rows = []
         prior = []
-        for (case, index), entry, row in zip(_draw(plan, seed, candidates, rules), entries, records, strict=True):
+        for (case, index), entry, row in zip(
+            _draw(plan, seed, candidates, rules, self.version), entries, records, strict=True
+        ):
             if index == 0:
                 prior = []
             if row is None:
