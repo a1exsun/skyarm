@@ -227,23 +227,122 @@ class Dependencies(unittest.TestCase):
         self.assertEqual(rules("sim/x.py", "import mink\nfrom PIL import Image\n"), [])
 
 
+class RuntimeTamper(unittest.TestCase):
+    """Counterexamples from the G1 audit (out/audit-g1/probe_lint.py) plus their legal neighbours."""
+
+    def codes(self, path, src):
+        return [r for r, _ in rules(path, src)]
+
+    def test_state_calls_and_implicit_writes(self):
+        for src in (
+            "mujoco.mj_resetData(m, d)\n",
+            "mujoco.mj_copyData(d, m, e)\n",
+            "mujoco.mj_copyData(sim.data, m, e)\n",
+            "mujoco.mju_copy(d.qpos, q)\n",
+            "mujoco.mj_applyFT(m, d, f, t, p, b, d.qfrc_applied)\n",
+            "mujoco.mj_integratePos(m, d.qpos, v, 1.0)\n",
+            "np.add(d.qpos, x, out=d.qpos)\n",
+            "d.time = 0\n",
+            "sim.data.time += 1\n",
+            "spec.add_equality(type=mujoco.mjtEq.mjEQ_CONNECT)\n",
+        ):
+            with self.subTest(src=src):
+                self.assertEqual(self.codes("sim/runtime.py", src), ["B2"])
+        self.assertEqual(self.codes("sim/cell.xml", "<equality>\n  <connect body1='a' anchor='0 0 0'/>\n"), ["B2"])
+        legal = "mujoco.mj_copyData(dst, m, sim.data)\nnp.add(a, b, out=c)\nself.time = 0\nmujoco.mj_step(m, d)\n"
+        self.assertEqual(rules("sim/runtime.py", legal), [])
+
+    def test_b4_runtime_model_changes(self):
+        for src in (
+            "m.opt.gravity[:] = 0\n",
+            "m.geom_friction[:, 0] = 10\n",
+            "m.body_gravcomp[5] = 1\n",
+            "m.geom_contype[:] = 0\n",
+            "def f(m):\n    g = m.geom_conaffinity\n    g[:] = 0\n",
+            "setattr(m, 'body_mass', w)\n",
+        ):
+            with self.subTest(src=src):
+                self.assertEqual(self.codes("sim/runtime.py", src), ["B4"])
+        self.assertEqual(rules("sim/scene.py", "tool.gravcomp = 1.0\nm.actuator_forcerange[0] = f\n"), [])
+
+    def test_exemption_kinds_separate_init_private_copy_and_truth(self):
+        init = (
+            "def __init__(self, m):\n    m.geom_friction[0] = 1  # policy: allow B4 init -- declared sample friction\n"
+        )
+        self.assertEqual(rules("sim/runtime.py", init), [])
+        private = "def plan(self):\n    self.d2.qpos[:] = q  # policy: allow B2 private -- planning copy\n"
+        self.assertEqual(rules("sim/sweep.py", private), [])
+        self.assertEqual(rules("telemetry/replay.py", private), [])
+        for path in ("cockpit/server.py", "sim/skills.py"):
+            with self.subTest(path):
+                self.assertEqual(sorted(self.codes(path, private)), ["B1", "B2", "EX"])  # a subscript write loads too
+        b1 = "x = d.xpos  # policy: allow B1 private -- no\n"
+        self.assertEqual(sorted(self.codes("sim/skills.py", b1)), ["B1", "EX"])
+
+    def test_truth_fields_and_skill_role(self):
+        for field in ("xipos", "cvel", "sensordata", "site_xpos", "subtree_com", "cfrc_ext"):
+            with self.subTest(field):
+                self.assertEqual(self.codes("cockpit/server.py", f"x = d.{field}[3]\n"), ["B1"])
+                self.assertEqual(self.codes("sim/skills.py", f"x = sim.data.{field}[3]\n"), ["B1"])
+        self.assertEqual(self.codes("cockpit/server.py", "x = sim.parcels[0].labels, st.seal\n"), ["B1", "B1"])
+        self.assertEqual(self.codes("sim/skills.py", 'x = sim.data.body("p").xpos\n'), ["B1"])
+        self.assertEqual(
+            rules("sim/skills.py", "import mujoco\nimport scene\nq = sim.arm_q\nsim.data.ctrl[0] = q\n"), []
+        )
+        self.assertEqual(rules("sim/runtime.py", "x = d.xpos[3]\n"), [])
+
+
 class Throughput(unittest.TestCase):
-    def batch(self, clock="continuous", paused=False, report=None):
+    def batch(self, clock="continuous", paused=False, files=None, manifest=None, rows=None, wall_gap=0.0):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         d = Path(tmp.name)
-        (d / "manifest.json").write_text(json.dumps({"clock": clock}))
-        rows = [{"seq": i, "clock": clock, "paused": paused and i == 1, "kind": "belt"} for i in range(3)]
+        (d / "manifest.json").write_text(json.dumps(manifest if manifest is not None else {"clock": clock}))
+        if rows is None:
+            rows = [
+                {"seq": i, "step": 500 * i, "t_sim": i * 1.0, "t_wall_ns": int((i + wall_gap * (i > 1)) * 1e9),
+                 "clock": clock, "paused": paused and i == 1, "kind": "belt"}
+                for i in range(3)
+            ]  # fmt: skip
         (d / "events.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
-        if report is not None:
-            (d / "report.json").write_text(json.dumps(report))
+        for name, content in (files or {}).items():
+            (d / name).write_text(content if isinstance(content, str) else json.dumps(content, ensure_ascii=False))
         return d
 
-    def test_b8_paused_batch_reports_no_throughput(self):
-        self.assertEqual(pl.batch_errors(self.batch(report={"throughput": 1.2})), [])
-        self.assertEqual(len(pl.batch_errors(self.batch(paused=True, report={"summary": {"throughput": 1.2}}))), 1)
-        self.assertEqual(len(pl.batch_errors(self.batch(clock="paused", report={"节拍": 3}))), 1)
-        self.assertEqual(pl.batch_errors(self.batch(paused=True, report={"throughput": None, "ok": 18})), [])
+    def bad(self, d, *reports):
+        self.assertNotEqual(pl.batch_errors(d, reports), [], d)
+
+    def test_continuous_batch_may_report_throughput(self):
+        report = {"throughput": 1.2, "success": 18, "denominators": {"total": 30}}
+        self.assertEqual(pl.batch_errors(self.batch(files={"report.json": report})), [])
+        self.assertEqual(pl.batch_errors(self.batch(paused=True, files={"report.json": {"throughput": None}})), [])
+
+    def test_paused_or_lagging_batch_reports_no_throughput_under_any_name(self):
+        self.bad(self.batch(paused=True, files={"report.json": {"summary": {"throughput": 1.2}}}))
+        self.bad(self.batch(clock="paused", files={"report.json": {"节拍": 3}}))
+        for key in ("items_per_hour", "cycle_time_s", "UPH", "parcels_per_min", "takt_s"):
+            with self.subTest(key):
+                self.bad(self.batch(paused=True, files={"report.json": {key: 9}}))
+        self.bad(self.batch(paused=True, files={"report.html": "<p>节拍 400 件/小时</p>"}))
+        self.bad(self.batch(paused=True, manifest={"clock": "continuous", "throughput": 100}))
+        self.bad(self.batch(wall_gap=100.0, files={"report.json": {"throughput": 100}}))  # flags say not paused
+
+    def test_unverifiable_batches_are_rejected(self):
+        self.bad(self.batch(rows=[], files={"report.json": {"throughput": 100}}))
+        broken = self.batch()
+        (broken / "manifest.json").unlink()
+        self.bad(broken)
+        drift = [{"seq": 0, "step": 10, "t_sim": 0.5, "t_wall_ns": 0, "clock": "continuous", "paused": False}]
+        self.bad(self.batch(rows=drift, files={"report.json": {"throughput": 1}}))  # t_sim != step * dt
+
+    def test_counts_need_their_fixed_denominator(self):
+        self.bad(self.batch(files={"report.json": {"success": 18, "total": 18}}))
+        self.bad(self.batch(files={"report.json": {"success": 18, "denominators": {"total": 18}, "items": [{}] * 30}}))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        outside = Path(tmp.name) / "REPORT.json"
+        outside.write_text(json.dumps({"normal_success": 18}))
+        self.bad(self.batch(), outside)
 
 
 if __name__ == "__main__":

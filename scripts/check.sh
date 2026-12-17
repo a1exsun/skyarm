@@ -76,12 +76,10 @@ policy() {
   python3 -I scripts/test_policy_lint.py
   on_files python3 -I scripts/policy_lint.py -- '*.py' '*.xml'
   # B8 on any batch directory visible to git; batches under ignored out/ dirs are checked with --batch by hand.
-  local batches
-  batches=$(files '*events.jsonl' | while IFS= read -r f; do d=$(dirname "$f") && [ -f "$d/manifest.json" ] && echo "$d"; done)
-  if [ -n "$batches" ]; then
-    # shellcheck disable=SC2086 # batch paths come from git and contain no spaces
-    python3 -I scripts/policy_lint.py --batch $batches
-  fi
+  local f
+  files '*events.jsonl' | while IFS= read -r f; do
+    python3 -I scripts/policy_lint.py --batch "$(dirname "$f")"
+  done
 }
 
 html() {

@@ -1,7 +1,9 @@
 """Executable policy from docs/architecture/0001-parcel-cell.md section 10, plus first-party dependency isolation.
 
-B1  policy-role modules (gateway, skill point picking, decoding) do not read simulator truth.
-B2  no module writes object state, overwrites the integrator state or welds.
+B1  policy-role modules (gateway, decoding) and sim/skills.py (skill role) do not read simulator truth; policy-role
+    modules also do not touch plant handles (.sim, .parcels, .seal, .truth).
+B2  no module writes object state or the sim clock, resets, copies or integrates into the state, or welds/connects.
+B4  no module changes physics model parameters at run time (gravity, friction, gravcomp, collision masks, ...).
 B8  a paused, non-continuous or invalid batch reports no throughput (data check on batch directories).
 D1  no first-party code imports or puts on sys.path anything under research/ (third-party clones).
 D2  first-party imports stay inside one environment (root MVP vs sim/perception/telemetry vs stdlib-only tools);
@@ -9,12 +11,14 @@ D2  first-party imports stay inside one environment (root MVP vs sim/perception/
     Nothing outside evaluation/ imports evaluation/.
 D3  every third-party import is declared by the importing file's environment.
 
-Exemptions are one line each, on the reported line: `# policy: allow B2 init -- <reason>` inside an init or reset
-function of a plant-role file, or `# policy: allow B1|B2 audit -- <reason>` in an audit-role file. A malformed,
-misplaced or unused exemption is itself an error. What these static rules cannot see is listed in docs/checks.md.
+Exemptions are one line each, on the reported line, with a reason after `--`:
+  `# policy: allow B2|B4 init -- ...`     inside an init or reset function of a plant-role file
+  `# policy: allow B2|B4 private -- ...`  private MjData/MjModel copy (IK, planning, rendering), plant or audit
+  `# policy: allow B1|B2|B4 audit -- ...` in an audit-role file
+A malformed, misplaced or unused exemption is itself an error. docs/checks.md lists what static rules cannot see.
 
 Usage: python3 -I scripts/policy_lint.py FILE...      static rules on .py and MJCF .xml files (repo-relative paths)
-       python3 -I scripts/policy_lint.py --batch DIR...  B8 on recorded batch directories
+       python3 -I scripts/policy_lint.py --batch DIR [REPORT...]  B8 on one batch directory and its reports
 """
 
 import ast
@@ -29,8 +33,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 WRITES = {"qpos", "qvel", "xfrc_applied", "qfrc_applied", "eq_active", "mocap_pos", "mocap_quat"}
-TRUTH = WRITES | {"xpos", "xquat", "xmat", "geom_xpos", "geom_xmat", "contact"}
-STATE_SETTERS = {"mj_setState"}  # overwrite the integrator state wholesale: a teleport unless it is init or replay
+TRUTH = WRITES | {"xpos", "xquat", "xmat", "xipos", "ximat", "xanchor", "xaxis", "geom_xpos", "geom_xmat"}
+TRUTH |= {"site_xpos", "site_xmat", "subtree_com", "cvel", "cacc", "cfrc_int", "cfrc_ext", "sensordata", "contact"}
+PLANT_HANDLES = {"sim", "parcels", "seal", "truth"}  # first-party objects that carry truth; policy never touches them
+# Runtime physics model parameters: changing them mid-run makes grasps or drops easier (gravity off, friction x10).
+MODEL_WRITES = {"gravity", "geom_friction", "pair_friction", "body_gravcomp", "geom_contype", "geom_conaffinity"}
+MODEL_WRITES |= {"geom_priority", "body_mass", "geom_solref", "geom_solimp", "geom_margin", "geom_gap", "eq_data"}
+MODEL_WRITES |= {"eq_obj1id", "eq_obj2id", "eq_type", "disableflags", "enableflags"}
+# Overwrite, reset or copy the whole integrator state: a teleport unless it is init, replay or a private copy.
+STATE_SETTERS = {"mj_setState", "mj_resetData", "mj_resetDataKeyframe", "mj_resetDataDebug", "mj_copyData"}
+ARG_WRITERS = {"mj_integratePos", "mj_applyFT", "mj_normalizeQuat"}  # write into an array passed as an argument
 INPLACE = {"fill", "put", "itemset", "setfield", "__setitem__"}
 INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 # First match wins. Anything unlisted is "policy", the strictest role, until it is classified here. A file is
@@ -51,6 +63,10 @@ ROLES = [
     ("evaluation/dataset.py", "audit"),  # read: offline sample generator, writes grader-only truth
     ("evaluation/grade.py", "audit"),  # read: separate grading process over a finished batch
     ("evaluation/faults.py", "plant"),  # read: in-process fault hook, writes only sim.leak_extra and sim.supply
+    ("evaluation/trial.py", "audit"),  # read: truth-driven oracle harness, registered oracle_truth, never scored
+    ("evaluation/test_evaluation.py", "audit"),  # read: grading rules on fixtures, no simulation
+    ("cockpit/test_station.py", "audit"),  # read: runs the real bridge and checks it against truth
+    ("sim/skills.py", "skill"),  # plant-side, but skill point picking reads no truth (0001 B1)
     ("sim/", "plant"),
     ("telemetry/", "audit"),
     ("scripts/", "audit"),
@@ -69,9 +85,14 @@ OFFLINE_ONLY = ("evaluation/", "render/")  # nothing outside these may import th
 PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
 PRAGMA = re.compile(r"#\s*policy:(.*)")
-PRAGMA_FULL = re.compile(r"\s*allow\s+(B1|B2)\s+(init|audit)\s+--\s+\S.*")
+PRAGMA_FULL = re.compile(r"\s*allow\s+(B1|B2|B4)\s+(init|private|audit)\s+--\s+\S.*")
 B2_WORD = re.compile("weld", re.I)  # policy: allow B2 audit -- the checker's own search pattern
-THROUGHPUT = re.compile(r"throughput|takt|tact|parcels?_per_(hour|min|s)|节拍", re.I)
+THROUGHPUT = re.compile(
+    r"throughput|takt|tact|cycle_?time|(items?|parcels?|units?|picks?)_?per_?(hour|h|min|s)|\b[up]p[hm]\b|节拍|吞吐|件/(小)?时",
+    re.I,
+)
+COUNTS = re.compile(r"success|passed|correct|delivered|quarantined|misdeliver", re.I)
+LAG_S = 0.5  # 0001 section 8: an instantaneous lag beyond this invalidates the batch
 
 
 def role(path):
@@ -131,11 +152,15 @@ def _attr(node):
 
 
 def _write_base(node, aliases):
-    """Name of the WRITES field a target expression lands in, through subscripts and one-step local aliases."""
+    """Name of the WRITES or MODEL_WRITES field a target lands in, through subscripts and one-step local aliases."""
     while isinstance(node, (ast.Subscript, ast.Starred)):
         node = node.value
-    if _attr(node) in WRITES:
+    if _attr(node) in WRITES | MODEL_WRITES:
         return node.attr
+    if _attr(node) == "time":  # shortcut: only d.time / data.time / x.data.time, the usual MjData names
+        base = node.value
+        if isinstance(base, ast.Name) and base.id in ("d", "data") or _attr(base) == "data":
+            return "time"
     if isinstance(node, ast.Name) and node.id in aliases:
         return aliases[node.id]
     return None
@@ -188,8 +213,14 @@ class Visitor(ast.NodeVisitor):
             for e in t.elts if isinstance(t, (ast.Tuple, ast.List)) else [t]:
                 base = None if isinstance(e, ast.Name) else _write_base(e, aliases)  # rebinding a name writes nothing
                 if base:
-                    self.hit(node, "B2", f"write to {base}")
+                    self.write(node, base)
         self.generic_visit(node)
+
+    def write(self, node, field, how="write to"):
+        if field in MODEL_WRITES:
+            self.hit(node, "B4", f"{how} model {field} at run time")
+        else:
+            self.hit(node, "B2", f"{how} {field}")
 
     def visit_Assign(self, node):
         self._targets(node, node.targets)
@@ -197,7 +228,7 @@ class Visitor(ast.NodeVisitor):
     def visit_AugAssign(self, node):
         aliased = isinstance(node.target, ast.Name) and node.target.id in self._aliases()
         if aliased:
-            self.hit(node, "B2", f"write to {self._aliases()[node.target.id]}")
+            self.write(node, self._aliases()[node.target.id])
             self.generic_visit(node)
         else:
             self._targets(node, [node.target])
@@ -209,18 +240,28 @@ class Visitor(ast.NodeVisitor):
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
         aliases = self._aliases()
-        if name in STATE_SETTERS:
+        live = node.args and (isinstance(node.args[0], ast.Name) and node.args[0].id in ("d", "data"))
+        live = live or node.args and _attr(node.args[0]) == "data"
+        # shortcut: a copy is judged by its destination's name; copies into dst/d2/self.d count as private
+        if name in STATE_SETTERS and (name != "mj_copyData" or live):
             self.hit(node, "B2", f"{name} overwrites the simulation state")
-        if name == "copyto" and node.args and _write_base(node.args[0], aliases):
-            self.hit(node, "B2", f"np.copyto into {_write_base(node.args[0], aliases)}")
+        first = _write_base(node.args[0], aliases) if node.args else None
+        if (name == "copyto" or name and name.startswith("mju_")) and first:
+            self.write(node, first, f"{name} into")
+        if name in ARG_WRITERS:
+            for field in filter(None, (_write_base(a, aliases) for a in node.args)):
+                self.write(node, field, f"{name} into")
+        for kw in node.keywords:
+            if kw.arg == "out" and (field := _write_base(kw.value, aliases)):
+                self.write(node, field, f"{name}(out=) into")
         if name in INPLACE and isinstance(f, ast.Attribute) and _write_base(f.value, aliases):
-            self.hit(node, "B2", f".{name}() on {_write_base(f.value, aliases)}")
+            self.write(node, _write_base(f.value, aliases), f".{name}() on")
         if name in ("setattr", "getattr", "attrgetter"):
             for a in node.args:
                 if isinstance(a, ast.Constant) and isinstance(a.value, str):
-                    if name == "setattr" and a.value in WRITES:
-                        self.hit(node, "B2", f"setattr {a.value}")
-                    elif name != "setattr" and a.value in TRUTH and self.role == "policy":
+                    if name == "setattr" and a.value in WRITES | MODEL_WRITES:
+                        self.write(node, a.value, "setattr")
+                    elif name != "setattr" and a.value in TRUTH and self.role in ("policy", "skill"):
                         self.hit(node, "B1", f"{name} {a.value}")
         if name in ("insert", "append") and _attr(f.value) == "path":
             for a in ast.walk(node):
@@ -239,8 +280,12 @@ class Visitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Attribute(self, node):
-        if self.role == "policy" and node.attr in TRUTH and isinstance(node.ctx, ast.Load):
+        if self.role in ("policy", "skill") and node.attr in TRUTH and isinstance(node.ctx, ast.Load):
             self.hit(node, "B1", f"reads {node.attr}")
+        if self.role == "policy" and node.attr in PLANT_HANDLES:
+            self.hit(node, "B1", f"touches plant handle .{node.attr}")
+        if node.attr.endswith("EQ_CONNECT"):
+            self.hit(node, "B2", f"connect equality ({node.attr})")
         if B2_WORD.search(node.attr):
             self.hit(node, "B2", f"{B2_WORD.pattern} ({node.attr})")
         self.generic_visit(node)
@@ -318,9 +363,9 @@ def check_source(path, src):
     path = posixpath.normpath(path)
     if path.endswith(".xml"):
         return [
-            (i, "B2", "MJCF " + B2_WORD.pattern)
+            (i, "B2", "MJCF equality constraint")
             for i, line in enumerate(src.splitlines(), 1)
-            if re.search(r"<\s*" + B2_WORD.pattern, line)
+            if re.search(r"<\s*(connect|" + B2_WORD.pattern + ")", line)
         ]
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
@@ -330,8 +375,10 @@ def check_source(path, src):
         p = pragmas.get(line)
         if p and p.group(1) == rule:
             kind = p.group(2)
-            if kind == "init" and not (rule == "B2" and v.role == "plant" and func and INIT_FUNC.fullmatch(func)):
-                out.add((line, "EX", "init exemption only covers B2 inside an init/reset function of a plant file"))
+            if kind == "init" and not (rule != "B1" and v.role == "plant" and func and INIT_FUNC.fullmatch(func)):
+                out.add((line, "EX", "init exemption only covers B2/B4 inside an init/reset function of a plant file"))
+            elif kind == "private" and not (rule != "B1" and v.role in ("plant", "audit")):
+                out.add((line, "EX", f"private exemption only covers B2/B4 in plant or audit files, this is {v.role}"))
             elif kind == "audit" and v.role != "audit":
                 out.add((line, "EX", f"audit exemption only applies to audit-role files, this is {v.role}"))
             else:
@@ -340,51 +387,87 @@ def check_source(path, src):
         out.add((line, rule, msg))
     for line, p in pragmas.items():
         if p is None:
-            out.add((line, "EX", "malformed exemption, expected `# policy: allow B1|B2 init|audit -- reason`"))
+            out.add(
+                (line, "EX", "malformed exemption, expected `# policy: allow B1|B2|B4 init|private|audit -- reason`")
+            )
         elif line not in used and not any(o[0] == line and o[1] == "EX" for o in out):
             out.add((line, "EX", f"unused exemption for {p.group(1)}"))
     return sorted(out)
 
 
-def batch_errors(batch):
-    """B8: throughput may only appear for a continuous, never-paused, valid batch."""
+def _keys(x, where, pattern):
+    if isinstance(x, dict):
+        for k, val in x.items():
+            if pattern.search(str(k)) and val is not None:
+                yield f"{where}:{k}"
+            yield from _keys(val, where, pattern)
+    elif isinstance(x, list):
+        for val in x:
+            yield from _keys(val, where, pattern)
+
+
+def _denominator(rep):
+    d = rep.get("denominators", rep.get("denominator"))
+    return d.get("total") if isinstance(d, dict) else d
+
+
+def batch_errors(batch, reports=()):
+    """B8 on one batch directory plus report files kept elsewhere. Throughput may only appear for a batch that is
+    verifiably continuous, never paused, never lagging and valid; any count needs its fixed denominator."""
     batch = Path(batch)
-    manifest = json.loads((batch / "manifest.json").read_text())
-    events = [json.loads(line) for line in (batch / "events.jsonl").read_text().splitlines() if line.strip()]
-    reasons = []
+    files = sorted(f for f in batch.rglob("*") if f.is_file()) + [Path(r) for r in reports]
+    try:
+        manifest = json.loads((batch / "manifest.json").read_text())
+        lines = (batch / "events.jsonl").read_text().splitlines()
+        events = [json.loads(line) for line in lines if line.strip()]
+    except (OSError, ValueError) as e:
+        return [f"B8 {batch}: unverifiable batch ({type(e).__name__}: {e})"]
+    reasons = [] if events else ["no events"]
     if manifest.get("clock") != "continuous":
         reasons.append(f"manifest clock {manifest.get('clock')!r}")
     if manifest.get("valid") is False:
         reasons.append("batch marked invalid")
+    dt = manifest.get("dt", 0.002)
+    prev = None
     for e in events:
-        if e.get("paused") is not False or e.get("clock") != "continuous":
+        if e.get("paused") is not False or e.get("clock") != manifest.get("clock"):
             reasons.append(f"event seq {e.get('seq')} paused={e.get('paused')!r} clock={e.get('clock')!r}")
             break
-    if not reasons:
-        return []
-
-    def keys(x, where):
-        if isinstance(x, dict):
-            for k, val in x.items():
-                if THROUGHPUT.search(str(k)) and val is not None:
-                    yield f"{where}:{k}"
-                yield from keys(val, where)
-        elif isinstance(x, list):
-            for val in x:
-                yield from keys(val, where)
-
-    found = []
-    for f in sorted(batch.rglob("*")):
-        if f.suffix == ".json" and f.name != "manifest.json":
-            found += keys(json.loads(f.read_text()), f.name)
-        elif f.suffix == ".md" and THROUGHPUT.search(f.read_text()):
+        try:
+            if abs(e["t_sim"] - e["step"] * dt) > 1e-9:
+                reasons.append(f"event seq {e['seq']} t_sim != step * dt")
+                break
+            if prev and (e["t_wall_ns"] - prev["t_wall_ns"]) / 1e9 - (e["t_sim"] - prev["t_sim"]) > LAG_S:
+                reasons.append(f"event seq {e['seq']}: wall clock ran {LAG_S}+ s ahead with paused=false")
+                break
+        except (KeyError, TypeError):
+            reasons.append(f"event seq {e.get('seq')} lacks step, t_sim or t_wall_ns")
+            break
+        prev = e
+    found, errors = [], []
+    for f in files:
+        if f.suffix == ".json":
+            data = json.loads(f.read_text())
+            keys = list(_keys({k: v for k, v in data.items() if k != "clock"} if f.name == "manifest.json" else data,
+                              f.name, THROUGHPUT))  # fmt: skip
+            found += keys
+            if f.name != "manifest.json" and isinstance(data, dict) and list(_keys(data, f.name, COUNTS)):
+                if not isinstance(_denominator(data), int):
+                    errors.append(f"B8 {batch}: {f.name} reports counts without a fixed denominator")
+                elif isinstance(data.get("items"), list) and _denominator(data) != len(data["items"]):
+                    errors.append(
+                        f"B8 {batch}: {f.name} denominator {_denominator(data)} != {len(data['items'])} items"
+                    )
+        elif f.suffix in (".md", ".html", ".txt") and THROUGHPUT.search(f.read_text(errors="replace")):
             found.append(f.name)
-    return [f"B8 {batch}: throughput reported ({', '.join(found)}) but {'; '.join(reasons)}"] if found else []
+    if found and reasons:
+        errors.append(f"B8 {batch}: throughput reported ({', '.join(found)}) but {'; '.join(reasons)}")
+    return errors
 
 
 def main(argv):
-    if argv[:1] == ["--batch"]:
-        errors = [e for d in argv[1:] for e in batch_errors(d)]
+    if argv[:1] == ["--batch"]:  # --batch DIR [REPORT.json ...]: reports kept outside the batch directory
+        errors = batch_errors(argv[1], argv[2:])
     else:
         errors = [
             f"{p}:{line}: {rule} {msg}"
