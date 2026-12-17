@@ -219,6 +219,8 @@ BRAKE_RUN = "sim/feed_brake_trial.py"
 BRAKE_SCORE = "sim/feed_brake_score.py"
 BEADS = "sim/nero_soft_grip_beads.py"
 BEAD_TEST = "sim/test_nero_soft_grip_beads.py"
+H07 = "sim/nero_handover_h07.py"
+H07_CASE = "sim/test_nero_handover_h07.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -446,6 +448,8 @@ ROLES = [
     (BRAKE_SCORE, "audit"),
     (BEADS, "policy"),
     (BEAD_TEST, "audit"),
+    (H07, "policy"),
+    (H07_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -711,6 +715,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    H07_CASE: {"unittest", "numpy", "sim"},
+    H07: {"numpy", "sim"},
     BEAD_TEST: {"numpy", "unittest", "sim"},
     BEADS: {"numpy"},
     BRAKE_SCORE: {"numpy", "json", "hashlib", "pathlib", "sim"},
@@ -904,6 +910,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H07_CASE: {H07},
+    H07: {H06},
     BEAD_TEST: {BEADS},
     BEADS: set(),
     BRAKE_SCORE: {BRAKE, ISOLATED_SCORE},
@@ -3194,7 +3202,7 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
-    if path in {H06, H06_STATIC, H06_TEST, H06_PREFIX, PRIVATE_FIXTURE, PRIVATE_CASE}:
+    if path in {H06, H06_STATIC, H06_TEST, H06_PREFIX, H07, H07_CASE, PRIVATE_FIXTURE, PRIVATE_CASE}:
         forbidden = TRUTH | {"MjData", "ctrl", "step", "trigger", "run", "Renderer", "geom_surfacevel"}
         for item in ast.walk(tree):
             if isinstance(item, ast.Attribute) and (item.attr in forbidden or item.attr.startswith("mj_")):

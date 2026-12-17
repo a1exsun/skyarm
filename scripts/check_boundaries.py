@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_handover_h07.py": "693dc917365d1d64944ef54534a95a91bbd19e17d840cb3cd914ae2a383c1a69",
+    "sim/nero_handover_h07.py": "3df9336bb8b7220677f1ccfc0a1e4f9fb91dce26093eafe532954d2b62026245",
     "sim/test_nero_soft_grip_beads.py": "2e408ce581fafd369103fcdc5e9322349c84d40db9606eb4ea6b8fbc3d128b14",
     "sim/nero_soft_grip_beads.py": "0c8e15ac443c761dd9471d44fc55a04edac7ec99000f7add4b50c65d2c3fc4dd",
     "sim/feed_brake_score.py": "627237b7f988556ffe645b676937be19163db72f86c9599a7a114c8bb4b653f6",
@@ -352,8 +354,8 @@ EXPERIMENTS = {
     "validation/nero.py": "3591ad21aae419d19caa8d888a4c28aa40c65642b063ba026b1e71b2ed0a1af9",
     "sim/test_nero_press.py": "b7354455036f0d79d6dac527a99302b046ef32247a0489681cc3f26b3d84a1ce",
     "render/nero_scene.py": "f976b31b1590c170f8844b65a8288b4f23ca6891bd5958a92231d8a5e971843a",
-    "render/test_nero_raw.py": "cfcb68098b2b53c1449e4ad1a8902ac2864a24686acbd1807aef4811bcb0f8bb",
-    "render/nero_raw.py": "f237d8bc86f00b79d8c618118778911b575e7c5abacdaacd01fcbdd59199da1e",
+    "render/test_nero_raw.py": "05bee020c7a2a0fed0eec61ce59e53adb6e23e6e621bf18c2509a2da71a7fb67",
+    "render/nero_raw.py": "7fc30092c7cebd8cf5d87a711b14fff8228104c3eccf7366caf670a126f11a09",
     "perception/belt_predict.py": "ddd085a7d96e3b96acd87dfb58f3df02e5bfc0aeaa3281312edc0d62fd454ecc",
     "perception/belt_score.py": "eea3228507e41897ce5f389415cfff9965b6a5033f4c8f7bf53c1c420a08e340",
     "perception/belt_capture.py": "c62cc8d6318d0d81d243cf30d5cbac486d50b0680ebe547b2198966f10ddea51",
@@ -385,6 +387,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_HANDOVER_H07.md": (3982, "328c7dfa5a8064b8031c3089d89b508f5237088de51aeff255698aeb8f6fbc35"),
     "sim/FEED_BRAKE.md": (3084, "58a520d310fc40647a96e65cf311db0c5ae5663ae76e95a9c1196677c7632d28"),
     "sim/NERO_SOFT_GRIP_BEADS.md": (1833, "11a7e0d57b322e7cb68ba67324263f34acc318f2e785f8d5ce8ca6667a91ed05"),
     "perception/PAPER_PAIR.md": (2512, "44aac2087dadb185c87c624bcd9363b1504bcb1ae13d0be350389ecc2d2137f4"),
