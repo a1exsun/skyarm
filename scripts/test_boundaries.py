@@ -1,6 +1,7 @@
 """Mutation tests use strings, never live apps, system logs or captures."""
 
 import ast
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -20,6 +21,32 @@ class Discovery(unittest.TestCase):
         skipped = log + f"{stream.split('.')[-1]} ({stream}) ... skipped 'disabled'\n"
         self.assertEqual(discovery.missing("telemetry", skipped), [stream])
         self.assertEqual(discovery.missing("telemetry", log + f"{stream.split('.')[-1]} ({stream}) ... ok\n"), [])
+
+
+class RecordedBreach(unittest.TestCase):
+    def test_inside_corners_do_not_clear_an_exposed_edge(self):
+        # Frozen observation, not a new tolerance or a rerun of the solver.
+        report = json.loads((checks.ROOT / "validation/enclosure/dev_47_soft_1000us.json").read_text())
+        self.assertEqual(
+            report["sha256"],
+            {
+                "47_soft_1000us.xml": "b75779445374d5bc37a202b2660570678fd34aee618af628329b694404caff7e",
+                "47_soft_1000us.npz": "c0be868c1b11595fe5eaab00f142ed26825210aa12a27959a8afcbfec6231625",
+            },
+        )
+        self.assertEqual(report["step_ms"], 1)
+        self.assertEqual(report["half_mm"], [51, 36, 20])
+        self.assertEqual([faces for a, b, faces in report["hits"] if a <= 631 <= b], [[88, 95]])
+        frame = report["at631ms"]
+        self.assertEqual(len(frame["corners"]), 8)
+        for winding in frame["corners"]:
+            self.assertAlmostEqual(winding, 1)
+        (outside,) = frame["outside"]
+        self.assertEqual(frame["cuts"], {"88": outside["start"], "95": outside["end"]})
+        self.assertAlmostEqual(outside["start"], 0.248709216, places=9)
+        self.assertAlmostEqual(outside["end"], 0.581958631, places=9)
+        self.assertAlmostEqual(outside["length_mm"], 102 * (outside["end"] - outside["start"]))
+        self.assertAlmostEqual(outside["length_mm"], 33.991, places=3)
 
 
 class OfflineMesh(unittest.TestCase):

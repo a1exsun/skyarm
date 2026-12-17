@@ -21,6 +21,9 @@ REQUIRED = {
     ),
     "perception": ("test_projection",),
     "validation": (
+        "test_enclosure.Enclosure.test_all_corners_inside_but_edge_out",
+        "test_enclosure.Enclosure.test_control_and_tangent",
+        "test_enclosure.Enclosure.test_no_corner_or_edge_in_face",
         "test_validation.Reach",
         "test_validation.Bench",
         "test_mixed.Audit.test_fake_soft",
@@ -38,6 +41,7 @@ REQUIRED = {
         "test_mixed.Audit.test_false_arrival",
     ),
     "render": (
+        "test_feed.TestFeed.test_edges",
         "test_feed.TestFeed.test_paths",
         "test_feed.TestFeed.test_ledger",
         "test_feed.TestFeed.test_tampered_states",
