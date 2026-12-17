@@ -1,0 +1,259 @@
+"""Local viewer for sealed compact public J02 trials. No station dependencies."""
+
+import base64
+import hashlib
+import io
+import json
+import os
+import re
+import stat
+import struct
+import zipfile
+import zlib
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+BASE = "j02-compact-observe-4f1009fbe3d1c89e46a9ec70759971d1"
+VERSION = "a37100f8a27810085d171b04cda454ce06fc5af8262cdbc95fd496ba8abfa51d"
+HOST = "127.0.0.1:18762"
+ORIGIN = "http://" + HOST
+ACTIONS = dict(select="点选", confirm="确认", route="选道", execute="执行", refresh="刷新", stop="停止")
+STAGES = dict(
+    publish="双镜头发布",
+    public_reads="公开读码",
+    dequeue="指令出队",
+    renew="重新采集",
+    index_permit="分度许可",
+    recheck="复核",
+    motion_permit="运动许可",
+    landing="落道记录",
+    invalid="无效输入",
+    post_rejected="请求拒绝",
+    terminal="结束",
+)
+REPLIES = dict(done="接受", queued="已排队", rejected="拒绝", duplicate="重复")
+REASONS = dict(no_selection="未选取", completed="流程完成", stopped="已停止", timeout="超时")
+
+
+def require(ok):
+    if not ok:
+        raise ValueError("invalid archive")
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def read(parts, pin=None):
+    fd = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        for part in parts:
+            require(re.fullmatch(r"[a-zA-Z0-9_.-]+", part) and part not in (".", ".."))
+            child = os.open(part, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        info = os.fstat(fd)
+        if stat.S_ISDIR(info.st_mode) and pin is None:
+            return os.listdir(fd)
+        require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and 0 < info.st_size <= 8_000_000)
+        blob = os.read(fd, info.st_size)
+        require(len(blob) == info.st_size and (pin is None or digest(blob) == pin))
+        return blob
+    finally:
+        os.close(fd)
+
+
+def chunk(tag, body):
+    return struct.pack(">I", len(body)) + tag + body + struct.pack(">I", zlib.crc32(tag + body))
+
+
+def picture(blob, pin):
+    with zipfile.ZipFile(io.BytesIO(blob)) as archive:
+        require(sorted(archive.namelist()) == sorted(k + ".npy" for k in "shot t camera rgb gray depth focal".split()))
+        require(archive.getinfo("rgb.npy").file_size == 3072128)
+        data = archive.read("rgb.npy")
+    header = b"\x93NUMPY\x01\x00v\x00{'descr': '|u1', 'fortran_order': False, 'shape': (800, 1280, 3), }"
+    rgb = data[128:]
+    require(data[:128] == header.ljust(127) + b"\n" and digest(rgb) == pin)
+    rows = b"".join(b"\0" + rgb[i : i + 3840] for i in range(0, len(rgb), 3840))
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1280, 800, 8, 2, 0, 0, 0))
+    return base64.b64encode(png + chunk(b"IDAT", zlib.compress(rows, 2)) + chunk(b"IEND", b"")).decode()
+
+
+def lane(value):
+    return value if value in ("A", "B", "C", "D", "Q") else "—"
+
+
+def timeline(events, epoch):
+    rows = []
+    for event in events:
+        kind = event["kind"]
+        if kind == "command":
+            cmd, reply = event["command"], event["reply"]
+            label = ACTIONS.get(cmd["action"], "其他输入")
+            point = cmd.get("point")
+            if point and len(point) == 2 and all(type(n) is int and 0 <= n < 1280 for n in point):
+                label += f" ({point[0]}, {point[1]})"
+            if cmd.get("lane"):
+                label += " · " + lane(cmd["lane"])
+            require(type(reply["ack"]) is int)
+            label += f" → {REPLIES.get(reply['result'], '未知')} · ACK {reply['ack']}"
+        elif kind in STAGES:
+            label = STAGES[kind]
+            if "accepted" in event:
+                label += " · " + ("通过" if event["accepted"] else "拒绝")
+        else:
+            continue
+        rows.append([round((event["ns"] - epoch) / 1e9, 3), label])
+    return rows
+
+
+def project(name):
+    mode = "observe" if name == BASE else "interact"
+    require(name == BASE or re.fullmatch("j02-compact-interact-[0-9a-f]{32}", name))
+    root = ("out", name)
+    control = json.loads(read((*root, "controller.json")))
+    result = json.loads(read((*root, "result.json"), control["sha256"]["result.json"]))
+    pins = result["evidence"]
+    pre = json.loads(read((*root, "preregistration.json"), pins["preregistration.json"]))
+    native = json.loads(read((*root, "native.json"), pins["native.json"]))
+    require(pre["layout"] == "compact" and pre["inputs"] == VERSION and pre["fixture"] == 0 and not pre["prior_reads"])
+    path = ("snapshot", "sim", "out", "nero_operator")
+    (session,) = read(root + path)
+    require(re.fullmatch("[0-9a-f]{32}", session))
+    trial = (*path, session, "trial")
+
+    def record(key):
+        return json.loads(read(root + trial + (key,), pins["/".join((*trial, key))]))
+
+    timing, report, events = map(record, ("runner.json", "report.json", "events.json"))
+    require(all(d["mode"] == mode and d["score"] is False for d in (result, pre, timing)))
+    require(
+        all(d["session"] == session and d["source"] == "unverified" and d["fixture"] == 0 for d in (report, timing))
+    )
+    require(events[0]["session"] == session and report["steps"] == timing["steps"])
+    terminal = report["terminal"]
+    require(result["status"] == terminal["reason"])
+    if mode == "observe":
+        background = json.loads(read((*root, "background.json"), control["sha256"]["background.json"]))
+        require(
+            background["no_input_observed"] is True
+            and result["complete"] is True
+            and not native["edges"]
+            and not native["clicks"]
+            and report["command"] is None
+            and terminal["reason"] == "no_selection"
+            and not any(e["kind"] == "command" for e in events)
+        )
+    shots = []
+    for event in events:
+        if event["kind"] not in ("publish", "renew", "recheck") or not event.get("narrow"):
+            continue
+        require(len(shots) < 12)
+        pair = []
+        for camera, pin in zip(("wide", "narrow"), event["hashes"], strict=True):
+            frame = event[camera]
+            n = frame["shot"]
+            require(type(n) is int and 1 <= n <= 99)
+            key = f"frame{n}.npz"
+            blob = read(root + trial + (key,), report["sha256"][key])
+            codes = [
+                c["text"]
+                for c in frame["codes"]
+                if re.fullmatch(r"SA[0-9]{8}", c["text"]) and c["text"] in report["public_reads"]
+            ]
+            pair.append(dict(image=picture(blob, pin), codes=codes))
+        shots.append(dict(pair=pair, step=int(event["step"]), stage=STAGES[event["kind"]]))
+    require(shots)
+    return dict(
+        observe=mode == "observe",
+        shots=shots,
+        clicks=len(native["clicks"]),
+        edges=len(native["edges"]),
+        selected=lane((report["command"] or {}).get("lane")),
+        actual=lane(terminal["actual_lane"]),
+        verified=terminal["verified"] is True,
+        status=REASONS.get(terminal["reason"], "其他终态"),
+        rows=timeline(events, timing["epoch_ns"]),
+        steps=int(report["steps"]),
+    )
+
+
+def payload():
+    runs = [project(BASE)]
+    for name in read(("out",)):
+        if re.fullmatch("j02-compact-interact-[0-9a-f]{32}", name):
+            try:
+                runs.append(project(name))
+            except Exception:
+                continue  # Incomplete or invalid archives never become public.
+    return json.dumps(runs, ensure_ascii=False).encode()
+
+
+def allowed(headers):
+    return (
+        headers.get_all("Host") == [HOST]
+        and headers.get_all("Origin", []) in ([], [ORIGIN])
+        and headers.get_all("Sec-Fetch-Site", []) in ([], ["none"], ["same-origin"])
+        and not headers.get_all("Referer")
+        and not headers.get_all("Transfer-Encoding")
+        and not headers.get_all("Content-Length")
+    )
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(3)
+
+    def log_message(self, *args):
+        pass
+
+    def send_error(self, code, *args):
+        self.close_connection = True
+        self.send_response_only(code)
+        self.end_headers()
+
+    def do_GET(self):
+        if not allowed(self.headers) or self.requestline != f"GET {self.path} HTTP/1.1":
+            return self.send_error(403)
+        if self.path == "/":
+            body, mime = self.server.page, "text/html"
+        elif self.path == "/data":
+            body, mime = self.server.data, "application/json"
+        else:
+            return self.send_error(404)
+        self.send_response_only(200)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+            "connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+        )
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def main():
+    page = read(("j02_preview.html",))
+    data = payload()
+    with HTTPServer(("127.0.0.1", 18762), Handler) as server:
+        server.page, server.data = page, data
+        server.timeout = 1
+        while True:
+            for _ in range(12):
+                server.handle_request()
+            try:
+                server.data = payload()
+            except Exception:
+                server.data = b"[]"
+
+
+if __name__ == "__main__":
+    main()
