@@ -65,6 +65,15 @@ ROLES = [
     ("cockpit/server.py", "policy"),
     ("cockpit/picking.py", "policy"),  # calibrated depth, public gauge and pressure only
     ("cockpit/baseline.py", "policy"),  # scripted operator: same inputs as Skydive
+    ("validation/__init__.py", "audit"),  # empty package for independent acceptance fixtures
+    ("validation/reach.py", "audit"),  # private forward kinematics, no station commands
+    ("validation/bench.py", "audit"),  # stand-alone instrumented mechanical fixtures
+    ("validation/test_validation.py", "audit"),  # synthetic tolerances
+    ("perception/station_projection.py", "audit"),  # offline face projections, not a camera input
+    ("perception/test_projection.py", "audit"),
+    ("evaluation/test_line_audit.py", "audit"),  # synthetic registration and order fixtures
+    ("sim/line.py", "policy"),  # projected layout and occupancy latch
+    ("sim/test_line.py", "policy"),
     ("perception/decoder.py", "policy"),
     ("perception/router.py", "policy"),
     ("perception/labels.py", "plant"),
@@ -118,12 +127,12 @@ ROLES = [
 ROOT_MVP = {"benchmark.py", "demo.py", "expected.py", "probe.py", "qwen_policy.py", "station.py", "vision.py"}
 ROOT_MVP |= {"test_benchmark.py", "test_station.py"}
 POLICY_THIRD_PARTY = {"numpy", "zxingcpp", "PIL"}  # pixels in, codes out; no simulator handle
-SIM_ENV = ("sim", "perception", "telemetry", "cockpit", "evaluation", "runner")  # all run with sim/.venv
+SIM_ENV = ("sim", "perception", "telemetry", "cockpit", "evaluation", "runner", "validation")  # all run with sim/.venv
 # Exact-path environments inside render/: Blender's bundled Python, and one MuJoCo reference renderer.
 BLENDER = {"bpy", "mathutils", "bpy_extras", "numpy"}
 FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.py", "calib.py", "test_render.py")}
 FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
-ISOLATED = ("evaluation/", "render/", "runner/")  # never feed private data back to the operator
+ISOLATED = ("evaluation/", "render/", "runner/", "validation/")  # never feed private data back to the operator
 PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
 PRAGMA = re.compile(r"#\s*policy:(.*)")
@@ -433,6 +442,8 @@ class Visitor(ast.NodeVisitor):
             self.hit(node, "D2", "only synthetic tests may import the independent witness")
         elif self.path == "evaluation/support_audit.py" and target.startswith(("sim/", "cockpit/", "runner/")):
             self.hit(node, "D2", "support assessment must not import control or station code")
+        elif target == "perception/station_projection.py" and self.path != "perception/test_projection.py":
+            self.hit(node, "D2", "offline projection bounds cannot inform station decisions")
         elif target == "runner/segment.py":
             self.hit(node, "D2", "plant segment must run in a separate process")
         elif any(target.startswith(d) and not self.path.startswith(d) for d in ISOLATED):

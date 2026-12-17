@@ -177,6 +177,17 @@ class RenderEnvironments(unittest.TestCase):
 
 
 class SensorBoundaries(unittest.TestCase):
+    def test_independent_benches(self):
+        for file in ("__init__", "reach", "bench", "test_validation"):
+            self.assertEqual(pl.role(f"validation/{file}.py"), "audit")
+        self.assertEqual(pl.role("validation/sub/bench.py"), "policy")
+        for module in ("validation.reach", "validation.bench", "perception.station_projection"):
+            self.assertIn("D2", dict(rules("cockpit/station.py", f"import {module}")))
+        self.assertEqual(rules("validation/bench.py", "import runtime, scene, mujoco"), [])
+        for path in ("sim/line.py", "sim/test_line.py"):
+            self.assertEqual(pl.role(path), "policy")
+            self.assertIn("B1", dict(rules(path, "run = data.get('support_fault')")))
+
     def test_support_is_independent(self):
         self.assertEqual(pl.role("sim/support.py"), "skill")
         self.assertEqual(pl.role("sim/test_support.py"), "skill")
