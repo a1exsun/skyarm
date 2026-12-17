@@ -14,6 +14,7 @@ import pathlib
 import sys
 import time
 
+import ik
 import mujoco
 import numpy as np
 import scene
@@ -38,6 +39,9 @@ OUT = HERE / "out" / "experiments"
 LABELS = HERE / "out" / "labels"
 sys.path[:0] = [str(HERE.parent / "perception"), str(HERE.parent / "telemetry")]  # same uv environment
 RECORD = False
+RELEASE_GAP_MAX = 0.010  # m, parcel bottom above the outlet plate at release
+SUPPORT_MIN = 0.5  # s, continuous support on the target plate after release
+SCAN_LATENCY = 0.25  # s, budget for one triggered frame (measured ~50 ms render + ~105 ms decode on this machine)
 # Public routing table (script baseline). Parcel numbers are synthetic and carry no destination.
 ROUTES = {"SA20481733": "C", "SA77310429": "D", "SA51902866": "A", "SA30657714": "B"}
 
@@ -71,7 +75,9 @@ class Scanner:
         self.reads.append(read)
         data = {k: read[k] for k in ("camera", "status", "texts", "ms", "render_ms", "size")}
         self.sim.event("decode", frame_id=fid, data=data)
-        self.sim.wait((ms_render + read["ms"]) / 1e3)  # physics keeps running while the frame is rendered and decoded
+        # physics keeps running for a fixed trigger-to-result latency, so runs stay bitwise reproducible; the measured
+        # render and decode times are logged in the decode event
+        self.sim.wait(SCAN_LATENCY)
         (self.out / "frames").mkdir(parents=True, exist_ok=True)
         Image.fromarray(rgb).resize((rgb.shape[1] // 4, rgb.shape[0] // 4)).save(self.out / "frames" / f"{fid}.png")
         return fid
@@ -110,6 +116,7 @@ class Monitor:
         self.robot_body = np.array([m.body(b).name.startswith(("left", "right")) for b in range(m.nbody)])
         self.contacts: dict[tuple[str, str], dict] = {}
         self.phase, self.allow = "start", ()
+        self.place: dict | None = None  # release evidence for the last place command (truth, evaluation only)
         self.trace: dict[str, list] = {"t": [], "qpos": [], "belt_travel": [], "ctrl": [], "vacuum_kpa": []}
         self.vmin = {p: 0.0 for p in self.parcel_bodies.values()}
         self._f = np.zeros(6)
@@ -123,6 +130,14 @@ class Monitor:
     def _on_event(self, step, t, kind, f) -> None:
         if kind == "mode" and "phase" in f["data"]:
             self.phase, self.allow = f["data"]["phase"], tuple(f["data"]["allow"])
+        if kind == "command" and f["data"].get("skill") == "place":
+            name = next(iter(self.parcel_bodies.values()))
+            p, R = self.pose(name)
+            half = self.sim.model.geom_size[self.sim.model.geom(name).id]
+            bottom = p[2] - float(np.abs(R[2]) @ half)
+            self.place = {"outlet": f["data"]["outlet"], "t": t, "parcel": name,
+                          "release_gap_m": bottom - scene.BELT_Z, "support_s": 0.0, "run_s": 0.0,
+                          "min_vz_after_s": 0.0}  # fmt: skip
 
     @property
     def collisions(self) -> list[dict]:
@@ -147,9 +162,13 @@ class Monitor:
                     bad = not tool.startswith(self.allow) if self.allow else True
                 else:
                     bad = True  # robot vs environment, or left vs right
-            elif self.phase.startswith(HELD):  # a carried parcel may only meet the outlet it is being placed on
+            else:
                 env = n2 if p1 else n1
-                bad = not (self.phase.startswith("place") and env.startswith("outlet_"))
+                k = env.split("_")[1] if env.startswith(("outlet_", "bin_")) else None
+                if self.place and k is not None and k != self.place["outlet"]:
+                    bad = True  # a released parcel touching another outlet's plate or bin
+                elif self.phase.startswith(HELD):  # a carried parcel may only meet the outlet it is placed on
+                    bad = not (self.phase.startswith("place") and env.startswith("outlet_"))
             mujoco.mj_contactForce(m, d, i, self._f)
             key = (m.body(b1).name + ":" + n1, m.body(b2).name + ":" + n2)
             rec = self.contacts.setdefault(
@@ -174,6 +193,19 @@ class Monitor:
                 }
         for b, name in self.parcel_bodies.items():
             self.vmin[name] = min(self.vmin[name], float(d.cvel[b][5]))
+        pl = self.place
+        if pl is not None:
+            dt = m.opt.timestep
+            pid = m.body(pl["parcel"]).id
+            on_plate = any(
+                {m.geom_bodyid[d.contact[i].geom1], m.geom_bodyid[d.contact[i].geom2]} >= {pid}
+                and f"outlet_{pl['outlet']}" in (m.geom(d.contact[i].geom1).name, m.geom(d.contact[i].geom2).name)
+                for i in range(d.ncon)
+            )
+            pl["run_s"] = pl["run_s"] + dt if on_plate else 0.0
+            pl["support_s"] = max(pl["support_s"], pl["run_s"])
+            if d.time - pl["t"] < 0.5:
+                pl["min_vz_after_s"] = min(pl["min_vz_after_s"], float(d.cvel[pid][5]))
         if self.sim.step_count % 10 == 0:
             self.trace["t"].append(d.time)
             self.trace["qpos"].append(d.qpos.copy())
@@ -216,7 +248,7 @@ class Monitor:
         for k in scene.OUTLETS:
             b = d.body(f"outlet_{k}")
             local = b.xmat.reshape(3, 3).T @ (p - b.xpos)
-            if -scene.OUTLET_HALF[0] <= local[0] <= scene.OUTLET_HALF[0] + 0.52 and abs(local[1]) <= 0.175:
+            if -scene.OUTLET_HALF[0] <= local[0] <= scene.OUTLET_HALF[0] + 0.52 and abs(local[1]) <= scene.BIN_HALF_Y:
                 if p[2] < scene.BELT_Z + 0.3:
                     return k
         del m
@@ -232,6 +264,10 @@ class Monitor:
         (self.out / "report.json").write_text(json.dumps(report, indent=1, default=_json))
         self.renderer.close()
         return report
+
+
+def _loadavg():
+    return os.getloadavg() if hasattr(os, "getloadavg") else None  # not available on Windows
 
 
 def _json(o):
@@ -278,12 +314,25 @@ def _finish(name, sim, mon, report, parcel, expect_outlet, t_wall) -> dict:
         scenario=name,
         outlet_truth=got,
         expected_outlet=expect_outlet,
-        success=bool(report.get("ok")) and got == expect_outlet and not mon.collisions,
+        drops=[e for e in sim.events if e["kind"] == "drop"],
+        release=mon.place,
+    )
+    rel = mon.place or {}
+    report["success"] = (
+        bool(report.get("ok"))
+        and got == expect_outlet
+        and not mon.collisions
+        and not report["drops"]
+        and rel.get("release_gap_m", 1.0) <= RELEASE_GAP_MAX
+        and rel.get("support_s", 0.0) >= SUPPORT_MIN
+    )
+    report.update(
         t_sim=sim.t,
         t_wall=time.perf_counter() - t_wall,
         min_vz=mon.vmin,
         dt=sim.model.opt.timestep,
-        pose_source="sensor estimate; length from infeed encoder; route scripted (physical validation, not blind)",
+        pose_source="sensor estimate (infeed gauge, stop and gap rangefinders); route from decoded label; scripted "
+        "skills with known parcel classes: physical validation, not a blind test",
     )
     return mon.save(report)
 
@@ -301,13 +350,14 @@ def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, **kw) -> 
     phase(sim, "pick", CUPS)
     ok, why = cell.suction_pick(est, offset_x=offset_x)
     rep["steps"].append(["suction_pick", ok, why, sim.t])
-    phase(sim, "carry_left", CUPS)
+    if ok:
+        phase(sim, "carry_left", CUPS)
     if ok:
         rep["held_left"] = mon.rel("p", "left_tcp")
         ok = scan_bottom(sim, cell, scan, est, offset_x)
         outlet, why = scan.route()
         rep["steps"].append(["scan_bottom", ok, outlet, why, sim.t])
-        ok = ok and outlet in ("C", "Q")  # right-arm outlets
+        ok = ok and outlet in scene.RIGHT_OUTLETS
     if ok:
         ok, off = handover(sim, cell, est, offset_x)
         rep["steps"].append(["handover", ok, sim.t])
@@ -318,6 +368,8 @@ def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, **kw) -> 
         rep["slip_2s_hold"] = mon.rel("p", "right_tcp") - r0
         ok = place_right(sim, cell, est, off, outlet)
         rep["steps"].append(["place_right", ok, sim.t])
+        p, R = mon.pose("p")
+        rep["placed_pose"] = {"pos": p, "up_z": float(R[2, 2])}  # right after release, before take-away
     rep["ok"] = ok
     return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
 
@@ -333,7 +385,8 @@ def sc_big_350(name="big_350", **kw) -> dict:
     phase(sim, "pick", CUPS)
     ok, why = cell.suction_pick(est)
     rep["steps"].append(["suction_pick", ok, why, sim.t])
-    phase(sim, "carry_left", CUPS)
+    if ok:
+        phase(sim, "carry_left", CUPS)
     if ok:
         ok = scan_bottom(sim, cell, scan, est, 0.0)
         outlet, why = scan.route()
@@ -359,7 +412,8 @@ def sc_flip_300(name="flip_300", **kw) -> dict:
     phase(sim, "pick", CUPS)
     ok, why = cell.suction_pick(est, offset_x=-0.025)
     rep["steps"].append(["suction_pick", ok, why, sim.t])
-    phase(sim, "carry_left", CUPS)
+    if ok:
+        phase(sim, "carry_left", CUPS)
     if ok:
         ok = scan_bottom(sim, cell, scan, est, -0.025)
         outlet, why = scan.route()
@@ -380,13 +434,280 @@ def sc_flip_300(name="flip_300", **kw) -> dict:
         rep["held_left_after_regrasp"] = mon.rel("p", "left_tcp")
         rep["parcel_up_axis_z"] = float(mon.pose("p")[1][2, 2])  # -1: former bottom is up
         if ok:
-            ok = place_left(sim, cell, est, -0.025, outlet)
+            ok = place_left(sim, cell, est, 0.0, outlet)
             rep["steps"].append(["place_left", ok, sim.t])
     rep["ok"] = ok
     return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
 
 
-SCENARIOS = {"handover_220": sc_handover_220, "big_350": sc_big_350, "flip_300": sc_flip_300}
+# --- negative examples: each must fail in the stated way, and the failure must be visible in sensors/events -----
+def _neg(name, size=(0.22, 0.16, 0.08), mass=1.0, parcels=(), friction=0.6, **simkw):
+    pid = "SA20481733"
+    lab = [scene.Label("-z", label_png(pid), (0.08, 0.08))]
+    sim, cell, mon, scan = _start(name, [_parcel("p", size, mass, lab, friction=friction), *parcels], **simkw)
+    est = infeed(sim, cell)
+    return sim, cell, mon, scan, est, {"steps": [], "estimate": {"centre": est.centre, "size": est.size}}
+
+
+def _neg_finish(name, sim, mon, rep, expect: str, observed: bool) -> dict:
+    sim.wait(1.5)
+    p, R = mon.pose("p")
+    rep.update(
+        scenario=name,
+        negative=True,
+        expect=expect,
+        observed=bool(observed),
+        success=bool(observed),  # a negative passes when the expected failure happened and was detected
+        parcel_final={"pos": p, "up_z": float(R[2, 2])},
+        drops=[e for e in sim.events if e["kind"] == "drop"],
+        t_sim=sim.t,
+        dt=sim.model.opt.timestep,
+        min_vz=mon.vmin,
+    )
+    mon.frame("final", "closeup")
+    return mon.save(rep)
+
+
+def _carry_left(sim, cell, est, offset_x=-0.025) -> bool:
+    phase(sim, "pick", CUPS)
+    ok, why = cell.suction_pick(est, offset_x=offset_x)
+    if ok:
+        phase(sim, "carry_left", CUPS)
+    return ok
+
+
+def sc_neg_no_force(name="neg_no_force") -> dict:
+    """Gripper force limit 3 N: the handover closes but cannot hold 1 kg; the drop watch must fire."""
+    sim, cell, mon, scan, est, rep = _neg(name, grip_force=3.0)
+    ok = _carry_left(sim, cell, est) and handover(sim, cell, est, -0.025)[0]
+    sim.wait(1.0)
+    drop = any(e["kind"] == "drop" and e["arm"] == "right" for e in sim.events)
+    fell = mon.pose("p")[0][2] < scene.BELT_Z + 0.2
+    rep["steps"].append(["handover_reported_ok", ok])
+    return _neg_finish(
+        name, sim, mon, rep, "parcel slips out of a 3 N grip; drop event from finger opening", drop and fell
+    )
+
+
+def sc_neg_frictionless(name="neg_frictionless") -> dict:
+    """Parcel friction 0 (fricmix=min makes every contact frictionless): the gripper cannot hold it."""
+    sim, cell, mon, scan, est, rep = _neg(name, friction=0.0)  # declared at build time, never changed at run time
+    ok = _carry_left(sim, cell, est) and handover(sim, cell, est, -0.025)[0]
+    sim.wait(1.0)
+    fell = mon.pose("p")[0][2] < scene.BELT_Z + 0.2
+    rep["steps"].append(["handover_reported_ok", ok])
+    rep["contact_friction_seen"] = sorted(
+        {round(float(sim.data.contact[i].friction[0]), 3) for i in range(sim.data.ncon)}
+    )
+    drop = any(e["kind"] == "drop" for e in sim.events)
+    return _neg_finish(name, sim, mon, rep, "mu = 0: grip cannot hold, parcel falls, drop event", fell and drop)
+
+
+def sc_neg_offset(name="neg_offset") -> dict:
+    """Suction 90 mm off centre: two cups overhang the 220 mm edge, cannot seal, pick must be refused."""
+    sim, cell, mon, scan, est, rep = _neg(name)
+    phase(sim, "pick", CUPS)
+    ok, why = cell.suction_pick(est, offset_x=0.09)
+    rep["steps"].append(["suction_pick", ok, why])
+    rep["seal_at_refusal"] = [e["data"] for e in sim.events if e["kind"] == "vacuum" and "seal" in e["data"]]
+    on_belt = mon.pose("p")[0][2] < scene.BELT_Z + 0.06
+    return _neg_finish(name, sim, mon, rep, "edge cups leak: no_seal, parcel left on the belt", (not ok) and on_belt)
+
+
+def _carry_and(name, action, wait=3.0, **simkw):
+    sim, cell, mon, scan, est, rep = _neg(name, **simkw)
+    ok = _carry_left(sim, cell, est)
+    pos, R = skills.left_target(est, -0.025, [scene.SCAN[0], scene.SCAN[1], scene.BELT_Z + 0.45], 0.0)
+    cell.move_j("left", pos, R, wait=False)
+    sim.wait(0.6)  # mid-motion
+    t_act = sim.t
+    info = action(sim)
+    sim.wait(wait)
+    drops = [e for e in sim.events if e["kind"] == "drop"]
+    rep["steps"].append(["carry", ok, t_act, info])
+    rep["drop_latency_s"] = (drops[0]["t_sim"] - t_act) if drops else None
+    return sim, mon, rep, drops
+
+
+def sc_neg_leak(name="neg_leak") -> dict:
+    """All four cups start leaking (60/s) in mid-carry: the vacuum settles near 5 kPa, below the lip limit, so every
+    cup loses its force (ADR 0001 5.4); the parcel falls and the wrist load drop raises a drop event."""
+
+    def act(sim):
+        sim.leak_extra = 60.0
+        return {"leak_extra_per_s": 60.0}
+
+    sim, mon, rep, drops = _carry_and(name, act)
+    fell = mon.pose("p")[0][2] < scene.BELT_Z + 0.25
+    return _neg_finish(name, sim, mon, rep, "leak: vacuum collapse, drop event, parcel falls", bool(drops) and fell)
+
+
+def sc_neg_leak_partial(name="neg_leak_partial") -> dict:
+    """Partial leak (2/s on all cups): vacuum settles near 42 kPa, below the 44 kPa switch but above the lip limit.
+    Expect a low-vacuum alarm and no drop: an alarm is not a drop."""
+
+    def act(sim):
+        sim.leak_extra = 2.0
+        return {"leak_extra_per_s": 2.0}
+
+    sim, mon, rep, drops = _carry_and(name, act)
+    alarms = [e for e in sim.events if e["kind"] == "vacuum" and e["data"].get("alarm")]
+    rep["alarms"] = alarms
+    held = mon.pose("p")[0][2] > scene.BELT_Z + 0.25
+    return _neg_finish(
+        name, sim, mon, rep, "low-vacuum alarm, parcel still held, no drop", bool(alarms) and held and not drops
+    )
+
+
+def sc_neg_valve_off(name="neg_valve_off") -> dict:
+    """Valves commanded off (blow-off) in mid-carry: immediate release and fall (break-vacuum negative)."""
+
+    def act(sim):
+        sim.valve[:] = False
+        return {"valve": "off"}
+
+    sim, mon, rep, drops = _carry_and(name, act)
+    fell = mon.pose("p")[0][2] < scene.BELT_Z + 0.25
+    return _neg_finish(name, sim, mon, rep, "vacuum broken mid-air: drop event, parcel falls", bool(drops) and fell)
+
+
+def sc_neg_estop(name="neg_estop") -> dict:
+    """E-stop in mid-carry with air kept: arms hold, belts stop, parcel stays on the cups."""
+    track = {}
+
+    def act(sim):
+        track["tcp0"] = sim.data.site("left_tcp").xpos.copy()  # evaluation only
+        sim.trigger_estop(cut_air=False)
+        return {"estop": True, "cut_air": False}
+
+    sim, mon, rep, drops = _carry_and(name, act, wait=5.0)
+    rep["tcp_drift_after_stop_m"] = float(np.linalg.norm(sim.data.site("left_tcp").xpos - track["tcp0"]))
+    rep["belt_speed_after"] = sim.sensors()["belt_speed"]
+    rep["vacuum_after"] = sim.p.round(2).tolist()
+    held = mon.pose("p")[0][2] > scene.BELT_Z + 0.25
+    return _neg_finish(name, sim, mon, rep, "arms hold, belts stopped, parcel retained", held and not drops)
+
+
+def sc_neg_estop_air(name="neg_estop_air") -> dict:
+    """E-stop with the air supply cut: sealed cups decay at the natural leak rate; report how long the parcel stays."""
+
+    def act(sim):
+        sim.trigger_estop(cut_air=True)
+        sim.leak_extra = 2.0  # assumed hose/valve leak once the supply is gone
+        return {"estop": True, "cut_air": True, "leak_extra_per_s": 2.0}
+
+    sim, mon, rep, drops = _carry_and(name, act, wait=6.0)
+    rep["vacuum_after"] = sim.p.round(2).tolist()
+    return _neg_finish(name, sim, mon, rep, "air cut: vacuum decays, drop after a measurable hold time", bool(drops))
+
+
+def sc_neg_sweep_hit(name="neg_sweep_hit") -> dict:
+    """Non-pick contact: after placing parcel p on D, the left arm (valves off) is commanded down onto the second
+    parcel q waiting at the zone-2 eye. The monitor must flag it with phase, vacuum and seal at first contact."""
+    q = _parcel("q", (0.22, 0.16, 0.08), 1.0, (), x=-1.30)
+    sim, cell, mon, scan, est, rep = _neg(name, parcels=(q,))
+    ok = _carry_left(sim, cell, est) and place_left(sim, cell, est, -0.025, "D")
+    q0 = mon.pose("q")[0]
+    phase(sim, "retreat")
+    x_eye = scene.EYES["eye_z2"]
+    cell.move_j("left", [x_eye - 0.08, 0.0, 1.05], ik.down(0))
+    cell.move_l("left", [x_eye - 0.08, 0.0, scene.BELT_Z + 0.05], ik.down(0), speed=0.15)  # faulty command
+    cell.move_l("left", [x_eye - 0.08, 0.0, 1.05], ik.down(0))
+    hits = [c for c in mon.collisions if any(k.startswith("q:") for k in c["pair"])]
+    rep["steps"].append(["place_then_sweep", ok])
+    rep["q_displacement_m"] = mon.pose("q")[0] - q0
+    rep["q_support"] = [c for c in mon.contacts.values() if False]
+    rep["q_contacts"] = [dict(pair=list(k), **v) for k, v in mon.contacts.items() if any(n.startswith("q:") for n in k)]
+    return _neg_finish(name, sim, mon, rep, "unexpected cup/q contact flagged in phase retreat", bool(hits))
+
+
+def sc_neg_centered_handover(name="neg_centered_handover") -> dict:
+    """B15: suction centred on 220x160x80; the 55 mm finger insertion would hit the cups, handover must refuse."""
+    sim, cell, mon, scan, est, rep = _neg(name)
+    _carry_left(sim, cell, est, offset_x=0.0)
+    ok, _ = handover(sim, cell, est, 0.0)
+    rej = [e["data"] for e in sim.events if e["kind"] == "command" and "rejected" in e["data"]]
+    rep["steps"].append(["handover", ok, rej])
+    return _neg_finish(name, sim, mon, rep, "planner rejects: finger-cup clearance < 10 mm", (not ok) and bool(rej))
+
+
+def sc_step_sensitivity(name="step_sensitivity") -> dict:
+    """handover_220 at dt = 0.5, 1, 2, 4 ms: outcome and placed pose must agree."""
+    out = {}
+    for dt in (0.0005, 0.001, 0.002, 0.004):
+        r = sc_handover_220(name=f"handover_220_dt{dt * 1e3:g}ms", dt=dt)
+        out[f"{dt * 1e3:g}ms"] = {k: r.get(k) for k in ("success", "outlet_truth", "t_sim", "t_wall", "placed_pose")}
+        out[f"{dt * 1e3:g}ms"]["collisions"] = len(r["collisions"])
+    ref = np.array(out["0.5ms"]["placed_pose"]["pos"])
+    for v in out.values():
+        v["placed_dev_from_0.5ms_mm"] = float(np.linalg.norm(np.array(v["placed_pose"]["pos"]) - ref) * 1e3)
+    agree = all(v["success"] for v in out.values()) and max(v["placed_dev_from_0.5ms_mm"] for v in out.values()) <= 5
+    rep = {"scenario": name, "runs": out, "success": agree, "criterion": "all succeed, placed pose within 5 mm"}
+    (OUT / name).mkdir(parents=True, exist_ok=True)
+    (OUT / name / "report.json").write_text(json.dumps(rep, indent=1, default=_json))
+    return {**rep, "outlet_truth": None, "t_sim": None, "t_wall": None, "collisions": []}
+
+
+def sc_perf(name="perf", seconds=60.0) -> dict:
+    """Continuous clock load: 60 s with three parcels accumulating, top camera 1920x1440 at 15 Hz and both wrist
+    cameras 640x480 at 10 Hz rendered on a private copy. Reports real-time factor and machine load."""
+    ps = [_parcel(f"p{i}", (0.22, 0.16, 0.08), 1.0, (), x=-1.85 + 0.45 * i) for i in range(3)]
+    sim = Sim(ps)
+    d2 = mujoco.MjData(sim.model)
+    r_top = mujoco.Renderer(sim.model, 1440, 1920)
+    r_wr = mujoco.Renderer(sim.model, 480, 640)
+    frames = 0
+
+    def render(cam, r):
+        mujoco.mj_copyData(d2, sim.model, sim.data)
+        mujoco.mj_kinematics(sim.model, d2)
+        mujoco.mj_camlight(sim.model, d2)
+        r.update_scene(d2, cam)
+        r.render()
+
+    res = {}
+    for label, with_render in (("physics_only", False), ("physics_render", True)):
+        sim = Sim(ps)
+        load0 = _loadavg()
+        t0 = time.perf_counter()
+        n = int(seconds / sim.model.opt.timestep)
+        for k in range(n):
+            sim.step()
+            if with_render and k % 33 == 0:  # ~15 Hz at 2 ms
+                render("top", r_top)
+                frames += 1
+            if with_render and k % 50 == 0:  # 10 Hz
+                render("left_wrist", r_wr)
+                render("right_wrist", r_wr)
+                frames += 2
+        wall = time.perf_counter() - t0
+        res[label] = {"t_sim": sim.t, "t_wall": wall, "rtf": sim.t / wall, "loadavg_before": load0,
+                      "loadavg_after": _loadavg()}  # fmt: skip
+    rep = {"scenario": name, "cpu_count": os.cpu_count(), "results": res, "frames_rendered": frames,
+           "note": "no wall-clock pacing; rtf > 1 means the cell can run continuously in real time on this load",
+           "success": res["physics_render"]["rtf"] >= 1.0}  # fmt: skip
+    (OUT / name).mkdir(parents=True, exist_ok=True)
+    (OUT / name / "report.json").write_text(json.dumps(rep, indent=1, default=_json))
+    return {**rep, "outlet_truth": None, "t_sim": None, "t_wall": None, "collisions": []}
+
+
+SCENARIOS = {
+    "handover_220": sc_handover_220,
+    "big_350": sc_big_350,
+    "flip_300": sc_flip_300,
+    "neg_no_force": sc_neg_no_force,
+    "neg_frictionless": sc_neg_frictionless,
+    "neg_offset": sc_neg_offset,
+    "neg_leak": sc_neg_leak,
+    "neg_leak_partial": sc_neg_leak_partial,
+    "neg_valve_off": sc_neg_valve_off,
+    "neg_estop": sc_neg_estop,
+    "neg_estop_air": sc_neg_estop_air,
+    "neg_sweep_hit": sc_neg_sweep_hit,
+    "neg_centered_handover": sc_neg_centered_handover,
+    "step_sensitivity": sc_step_sensitivity,
+    "perf": sc_perf,
+}
 
 
 def main(names: list[str]) -> int:
