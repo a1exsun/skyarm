@@ -480,7 +480,7 @@ def sc_big_350(name="big_350", **kw) -> dict:
     return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
 
 
-def sc_flip_300(name="flip_300", **kw) -> dict:
+def sc_flip_300(name="flip_300", extra_tail=0.0, **kw) -> dict:
     """300x220x110 mm, 1.5 kg: suction, handover across 110 mm, right pitches 90 deg down, left re-sucks the former
     bottom face from the side, right releases, left pitches another 90 deg (former bottom up) and places."""
     pid = "SA51902866"
@@ -517,6 +517,8 @@ def sc_flip_300(name="flip_300", **kw) -> dict:
             ok = place_left(sim, cell, est, 0.0, outlet)
             rep["steps"].append(["place_left", ok, sim.t])
     rep["ok"] = ok
+    if extra_tail:
+        sim.wait(extra_tail)
     return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
 
 
@@ -817,6 +819,7 @@ SCENARIOS = {
     "handover_220": sc_handover_220,
     "big_350": sc_big_350,
     "flip_300": sc_flip_300,
+    "flip_300_rest": lambda: sc_flip_300("flip_300_rest", extra_tail=5.0),
     "neg_no_force": sc_neg_no_force,
     "neg_frictionless": sc_neg_frictionless,
     "neg_offset": sc_neg_offset,
