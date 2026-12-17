@@ -10,6 +10,38 @@ BASE = Path(__file__).resolve().parents[1] / "perception"
 FROZEN = "ebb05c32cc55357265daaac966242f0274eaef382d57e317a1b7e44399095d2c"
 
 
+PREDICTION = {
+    "unwrap.py": "e11b0c5cc2fc166a131028302c2890fc72cd31f2f34681e0ed48f6c94efb873c",
+    "instances.py": "6976de16de7d07e813bc7c20802b10842d7a5f94af9ef2300fea5944efcb10d7",
+    "decoder.py": "1ac9ced16d1a3a64e83d0422612a212d72b1b0b8684d63d15070af23d80610ae",
+    "v3_frozen.sha256": "969791c109e21c3d72f6ef731966e18086bc4bc7a97c2192f89aace453652090",
+}
+
+
+def check_file(path, digest):
+    if path.resolve() != path or not path.is_file():
+        raise ValueError(f"missing or redirected frozen file: {path}")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+            raise ValueError(f"changed v3 evidence: {path}")
+
+
+def check_predictions(inputs):
+    for name, digest in PREDICTION.items():
+        check_file(BASE / name, digest)
+    pending = {f"unwrap/{i:02d}.{ext}" for i in range(28) for ext in ("json", "npz")}
+    pending.update(f"audit/cells_{seed}_{i}.png" for seed in (47, 101) for i in range(4))
+    for line in (BASE / "v3_frozen.sha256").read_text().splitlines():
+        digest, name = line.split()
+        if name not in pending:
+            raise ValueError(f"duplicate or unregistered v3 file: {name}")
+        pending.remove(name)
+        if inputs:
+            check_file(BASE / "out/dual" / name, digest)
+    if pending:
+        raise ValueError(f"missing v3 evidence: {sorted(pending)}")
+
+
 def verify(digests):
     if len(digests) != 28 or any(len(d) != 64 for d in digests):
         raise ValueError("expected 28 dual-view packet hashes")
@@ -18,6 +50,7 @@ def verify(digests):
 
 
 def check(inputs):
+    check_predictions(inputs)
     if inputs:
         digests = []
         for i in range(28):

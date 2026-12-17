@@ -81,6 +81,25 @@ class StaticRules(unittest.TestCase):
 
 
 class PixelIsolation(unittest.TestCase):
+    def test_visibility_is_one_way(self):
+        self.assertFalse(rules(pl.VIS, "from perception import mixed_sensor as m"))
+        self.assertFalse(rules(pl.VIS_TEST, "from perception import visibility"))
+        for path in (pl.UNWRAP, pl.INSTANCES, pl.SENSOR, "perception/decoder.py", "cockpit/station.py"):
+            self.assertTrue(rules(path, "from perception import visibility"), path)
+        for src in (
+            "from perception import decoder",
+            "from perception import unwrap",
+            "m.decoder.decode(frame, None, None)",
+            "m.decode_pixels(frame)",
+            "m.dual_capture(key)",
+            "m.run(key)",
+            "OUT = m.DUAL / 'unwrap'",
+            "record.write_bytes(raw)",
+            "np.savez(path, **predictions)",
+            "open(path, 'w')",
+        ):
+            self.assertTrue(rules(pl.VIS, src), src)
+
     def test_instance_assignment(self):
         self.assertFalse(rules(pl.INSTANCES_TEST, "from perception import instances"))
         self.assertFalse(rules(pl.INSTANCES, "from perception import decoder"))

@@ -72,6 +72,8 @@ REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
 ENCLOSURE_TEST = "validation/test_enclosure.py"
+VIS = "perception/visibility.py"
+VIS_TEST = "perception/test_visibility.py"
 UNWRAP = "perception/unwrap.py"
 UNWRAP_TEST = "perception/test_unwrap.py"
 INSTANCES = "perception/instances.py"
@@ -81,6 +83,8 @@ SENSOR_TEST = "perception/test_mixed_sensor.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (VIS, "audit"),
+    (VIS_TEST, "audit"),
     (UNWRAP, "policy"),
     (UNWRAP_TEST, "policy"),
     (INSTANCES, "policy"),
@@ -187,6 +191,8 @@ FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
 MIXED_TEST = "validation/test_mixed.py"
 INSTANCE_LIBS = {
+    VIS: {"csv", "hashlib", "json", "pathlib", "numpy", "PIL", "perception"},
+    VIS_TEST: {"unittest", "numpy", "perception"},
     SENSOR: {"csv", "hashlib", "io", "json", "pathlib", "sys", "xml", "itertools", "numpy", "PIL", "perception"},
     SENSOR_TEST: {"numpy", "unittest", "perception"},
     UNWRAP_TEST: {"unittest", "numpy", "perception"},
@@ -199,6 +205,8 @@ CODEC_LIBS = {
     CODEC_TEST: {"json", "tempfile", "unittest", "pathlib", "numpy", "mixed_codec", "telemetry"},
 }
 OFFLINE_IMPORTS = {
+    VIS: {SENSOR},
+    VIS_TEST: {VIS},
     UNWRAP_TEST: {UNWRAP},
     UNWRAP: {INSTANCES, "perception/decoder.py"},
     INSTANCES: {"perception/decoder.py"},
@@ -212,6 +220,7 @@ OFFLINE_IMPORTS = {
 }
 SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
+    VIS: {"numpy", "PIL"},
     SENSOR: {"numpy", "PIL"},
     **{path: {"mujoco", "numpy"} for path in STOCK},
     FEED: {"mujoco", "numpy"},
@@ -752,6 +761,58 @@ FEED_DRIVE = {
 FEED_PRIVATE = PRIVATE_LABELS | {"truth", "route", "routes", "faults", "destination"}
 
 
+def visibility_checks(visitor, tree):
+    """Read frozen predictions. The only new files are independent audit tables."""
+    fields = {
+        "CAM",
+        "CODES",
+        "DUAL",
+        "GRID",
+        "N",
+        "SIDE",
+        "TAGS",
+        "UV",
+        "check_packets",
+        "load_record",
+        "observation",
+        "rotation",
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            if node.attr in {"decoder", "decode", "decode_pixels", "dual_capture", "infer", "assign"} or (
+                isinstance(node.value, ast.Name) and node.value.id == "m" and node.attr not in fields
+            ):
+                visitor.hit(node, "D2", "visibility cannot rerun inference or generate camera packets")
+        if isinstance(node, ast.Call):
+            name = ast.unparse(node.func).split(".")[-1]
+            if name in {
+                "save",
+                "savez",
+                "savez_compressed",
+                "tofile",
+                "write_text",
+                "write_bytes",
+                "rename",
+                "replace",
+                "unlink",
+                "open",
+                "mkdir",
+            } and ast.unparse(node) not in {
+                "Image.open(path)",
+                "OUT.mkdir()",
+                "(OUT / f'{name}.csv').open('x')",
+            }:
+                visitor.hit(node, "D2", "only new visibility tables may be written")
+        if isinstance(node, ast.Name) and node.id == "OUT" and isinstance(node.ctx, ast.Store):
+            if not any(
+                isinstance(stmt, ast.Assign)
+                and node in stmt.targets
+                and ast.unparse(stmt) == "OUT = m.DUAL / 'visibility'"
+                for stmt in tree.body
+            ):
+                visitor.hit(node, "D2", "visibility output must be separate from prediction files")
+
+
 def instance_checks(visitor, tree):
     """Keep assignment independent of geometry owners, labels, frame numbers and presentation media."""
     allowed = set()
@@ -1079,6 +1140,8 @@ def check_source(path, src):
                     for item in ast.walk(node.test)
                 ):
                     v.hit(node, "B1", "contact selection must not branch on filenames")
+    if path in {VIS, VIS_TEST}:
+        visibility_checks(v, tree)
     if path in {INSTANCES, UNWRAP}:
         instance_checks(v, tree)
     if path == SENSOR:
