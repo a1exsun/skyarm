@@ -130,3 +130,189 @@ class Offline(unittest.TestCase):
         self.app["items"][1]["closed_ns"] += audit.MAX_DELAY_NS
         self.commands[-1]["ns"] += audit.MAX_DELAY_NS
         self.assertEqual(self.compare()["issue"], "delay")
+
+
+class Nero(unittest.TestCase):
+    def setUp(self):
+        session = "f" * 32
+        reg = dict(window="a" * 16, session="b" * 16, registered_ns=1, expires_ns=500, commitments=["c" * 64])
+        self.pin = audit.digest(dict(registration_sha256=audit.digest(reg), page_session=session))
+        edges = [
+            dict(order=i, click_seq=1, item=1, down=i == 1, ns=40 + i, target=[512, 512], viewport=[1200, 800])
+            for i in (1, 2)
+        ]
+        click = dict(seq=1, window=reg["window"], item=1, ns=42, commitment="c" * 64, target=[512, 512])
+        self.native = dict(operator="unverified", stopped=False, item=1, registration=reg, edges=edges, clicks=[click])
+        cmd = dict(id="d" * 32, session=session, frame=1, ack=2, action="select", point=[640, 400])
+        page = dict(
+            seq=1,
+            visible_frame=1,
+            target="rgb",
+            client=[600, 400],
+            rect=[280, 200, 640, 400],
+            viewport=[1200, 800],
+            visual=[0, 0, 1200, 800, 1],
+            scroll=[0, 0],
+            at_ms=20,
+            dpr=2,
+        )
+        receipt = dict(
+            seq=1,
+            ns=48,
+            id=cmd["id"],
+            frame=1,
+            observed_frame=1,
+            request_ack=2,
+            ack=3,
+            action="select",
+            point=[640, 400],
+            result="no_action",
+            reason="selection",
+            cmd_sha256=None,
+        )
+        self.event = dict(
+            kind="command",
+            frame=1,
+            step=1,
+            ns=50,
+            received_ns=45,
+            sampled_ns=46,
+            uptime_ns=44,
+            attempt=1,
+            observed_ack=2,
+            mapping="matched",
+            command=cmd,
+            click=page,
+            reply=receipt.copy(),
+        )
+        self.timeline = [
+            dict(kind="root", ns=2, frame=0, step=0),
+            dict(kind="published", ns=5, frame=1, step=1),
+            dict(kind="preview", channel="rgb", frame=1, served_frame=1, ns=10, step=1, sha256="a" * 64),
+            dict(kind="preview", channel="depth", frame=1, served_frame=1, ns=20, step=1, sha256="b" * 64),
+            dict(kind="state", frame=1, served_frame=1, ns=30, step=1, ack=2),
+            self.event,
+            dict(kind="terminal", status="timeout", ns=75, frame=1, step=1),
+        ]
+        self.public = dict(
+            timeline=self.timeline,
+            session=session,
+            attempts=1,
+            transport=[],
+            source="unverified",
+            identity="unverified",
+            score=False,
+            certified=False,
+            source_consistent=True,
+            heartbeat_ns=[29],
+            receipts=[receipt],
+            first_control=None,
+            status="timeout",
+            terminal="timeout",
+            close_reason=None,
+            closed_ns=90,
+            clock_domains=dict(
+                ns="time.monotonic_ns", uptime_ns="CLOCK_UPTIME_RAW", at_ms="event.timeStamp", poll="performance.now"
+            ),
+        )
+
+    def check_issue(self, reason, paired=None):
+        result = audit.compare_nero(self.public, self.native, self.pin)
+        self.assertEqual(result["operator"], "unverified")
+        self.assertEqual(result["alignment"], "incomplete")
+        self.assertEqual(result["issue"], reason)
+        self.assertEqual(result.get("paired"), paired)
+        self.assertNotIn(self.pin, json.dumps(result))
+        return result
+
+    def test_pair_diagnostic(self):
+        self.check_issue("missing_independent_session", 1)
+        self.pin = "0" * 64
+        self.check_issue("binding")
+        self.native = None
+        self.check_issue("missing_native")
+
+    def test_empty_archive(self):
+        self.timeline.remove(self.event)
+        self.public.update(receipts=[], attempts=0)
+        self.public.pop("session")
+        self.native = None
+        self.check_issue("empty_stream")
+        self.timeline.insert(-1, dict(kind="stop", reason="signal_lost", frame=1, step=1, ns=70))
+        self.timeline[-1]["status"] = "signal_lost"
+        self.public.update(terminal="signal_lost", status="signal_lost", close_reason="signal_lost")
+        self.assertEqual(self.check_issue("signal_lost")["heartbeat_gap_ns"], 41)
+
+    def test_replay_and_takeover(self):
+        self.event["command"]["frame"] = 0
+        self.check_issue("stale_command")
+        self.event["command"].update(frame=1, ack=1)
+        self.check_issue("stale_command")
+        self.timeline.insert(1, dict(self.timeline[0], ns=3))
+        self.check_issue("takeover")
+
+    def test_edges_and_clock(self):
+        self.event["uptime_ns"] = 40
+        self.check_issue("uptime")
+        self.event["uptime_ns"] = 44
+        self.native["edges"][1]["click_seq"] = 2
+        self.check_issue("edge_order")
+        self.native["edges"].pop()
+        self.check_issue("edge_count")
+
+    def test_mapping_and_receipt(self):
+        self.event["click"]["client"][0] = 601
+        self.check_issue("image_point")
+        self.event["click"]["client"][0] = 600
+        self.public["receipts"][0]["reason"] = "cancelled"
+        self.check_issue("reply_changed")
+        self.public["receipts"] = []
+        self.check_issue("missing_receipt")
+
+    def test_queued_terminal(self):
+        cmd = self.event["command"]
+        cmd.update(action="estop", point=None)
+        self.event["click"]["target"] = "stop"
+        receipt = self.public["receipts"][0]
+        receipt.update(
+            action="estop",
+            point=None,
+            result="queued",
+            reason="accepted",
+            cmd_sha256=audit.hashlib.sha256(json.dumps(cmd, sort_keys=True).encode()).hexdigest(),
+        )
+        self.event["reply"] = receipt.copy()
+        self.check_issue("missing_receipt")
+        self.public["receipts"].append(dict(receipt, seq=2, result="done", reason="completed", ns=55))
+        self.check_issue("missing_outcome")
+        self.timeline.insert(
+            -1,
+            dict(
+                kind="outcome",
+                frame=1,
+                step=1,
+                ns=56,
+                id=cmd["id"],
+                attempt=1,
+                receipt_seq=2,
+                result="done",
+                reason="completed",
+            ),
+        )
+        self.check_issue("missing_independent_session", 1)
+        self.timeline[-2]["attempt"] = 2
+        self.check_issue("outcome_mismatch")
+
+    def test_session_and_source(self):
+        self.event["command"]["session"] = "e" * 32
+        self.check_issue("session_or_reuse")
+        self.public["source"] = "script"
+        self.check_issue("source")
+
+    def test_reused_command(self):
+        self.timeline[-1:-1] = [
+            dict(self.timeline[4], ns=51, ack=3),
+            dict(self.event, ns=60, attempt=2, command=dict(self.event["command"], ack=3), received_ns=53),
+        ]
+        self.public.update(heartbeat_ns=[29, 51], attempts=2)
+        self.check_issue("session_or_reuse")
