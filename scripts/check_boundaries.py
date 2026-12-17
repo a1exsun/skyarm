@@ -144,6 +144,9 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/test_paper_mount.py": "8d89debeccbb7bcf111f9372803a63d048dec3c45920583f18fcb74c5676173d",
+    "perception/paper_recheck.py": "237a375601fbd46576875d63cc346407a24e6a57e3b39a00d3d646ed0c4708d6",
+    "perception/paper_mount.py": "bd7868f91e6672ece57d451fb682a94f8ad542870a0b8cd9eb59eec7f502d042",
     "sim/test_nero_handover_h07_run.py": "336f4118c240e1e1b509b7b97af4bf662db4810ef7bb161b58323ce4c05c7ad1",
     "sim/nero_handover_h07_run.py": "0665415e42fcc0394b74f0d1a46f39c3b75214ace9f7d27ada23327e87a8921b",
     "sim/test_nero_round.py": "fa85f42679b5d73dabf4c7ee2853c95a58a9fd67d83ecf322c2ae6f28f2add4b",

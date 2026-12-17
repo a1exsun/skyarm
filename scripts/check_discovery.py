@@ -187,6 +187,9 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_paper_mount.StaticTest.test_assembly",
+        "test_paper_mount.StaticTest.test_obstruction",
+        "test_paper_mount.StaticTest.test_headers",
         "test_paper_coverage.CoverageTest.test_banks",
         "test_paper_coverage.CoverageTest.test_invalid",
         "test_paper_coverage.CoverageTest.test_partial",
