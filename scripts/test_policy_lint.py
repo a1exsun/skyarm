@@ -176,6 +176,50 @@ class RenderEnvironments(unittest.TestCase):
         self.assertEqual(rules("render/bundle.py", "from render import calib\n"), [])
 
 
+class SensorBoundaries(unittest.TestCase):
+    def test_support_is_independent(self):
+        self.assertEqual(pl.role("sim/support.py"), "skill")
+        self.assertEqual(pl.role("evaluation/support_audit.py"), "audit")
+        self.assertEqual(pl.role("evaluation/sub/support_audit.py"), "policy")
+        for src in ("import sim.support", "import cockpit.station", "from sim import skills"):
+            self.assertIn("D2", dict(rules("evaluation/support_audit.py", src)))
+        self.assertIn("D2", dict(rules("sim/support.py", "import evaluation.support_audit")))
+        self.assertIn("B1", dict(rules("cockpit/station.py", "def __init__(self): self.retry = sim.leak_extra")))
+
+    def test_sensor_logic_cannot_inspect_injected_faults(self):
+        for path in ("sim/interlocks.py", "sim/test_interlocks.py", "cockpit/picking.py", "sim/sub/support.py"):
+            self.assertEqual(pl.role(path), "policy")
+            self.assertIn("D2", dict(rules(path, "import mujoco")))
+        for path in (
+            "sim/interlocks.py",
+            "cockpit/picking.py",
+            "sim/skills.py",
+            "sim/support.py",
+            "cockpit/station.py",
+            "cockpit/baseline.py",
+        ):
+            for expr in (
+                "sim.supply",
+                "sim.leak_extra",
+                "sim.seal",
+                "d.xpos",
+                "s['fault']",
+                "s.get('truth')",
+                "getattr(sim, 'supply')",
+                "sim.parcels",
+                "hook.faults",
+                "s['air_cut']",
+                "s.get('kind') == 'air_cut'",
+                "s.__getitem__('fault')",
+            ):
+                with self.subTest(path=path, expr=expr):
+                    self.assertIn("B1", dict(rules(path, f"def decide():\n    return {expr}")))
+            self.assertEqual(
+                rules(path, "def decide(s):\n    return s.get('gauge_fault') or min(s['vacuum_kpa']) < 44"), []
+            )
+        self.assertEqual(rules("sim/interlocks.py", "if self.fault: return_value = False"), [])
+
+
 class IndependentWitness(unittest.TestCase):
     def test_standalone(self):
         witness = "evaluation/capture.py"
@@ -284,7 +328,7 @@ class Dependencies(unittest.TestCase):
     def test_d3_undeclared_third_party(self):
         self.assertEqual([r for r, _ in rules("station.py", "import mujoco\n")], ["D3"])
         self.assertEqual(rules("station.py", "import qrcode\nfrom PIL import Image\n"), [])
-        self.assertEqual(rules("sim/x.py", "import mink\nfrom PIL import Image\n"), [])
+        self.assertEqual(rules("sim/ik.py", "import mink\nfrom PIL import Image\n"), [])
 
 
 class WindowsPaths(unittest.TestCase):

@@ -36,6 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WRITES = {"qpos", "qvel", "xfrc_applied", "qfrc_applied", "eq_active", "mocap_pos", "mocap_quat"}
 TRUTH = WRITES | {"xpos", "xquat", "xmat", "xipos", "ximat", "xanchor", "xaxis", "geom_xpos", "geom_xmat"}
 TRUTH |= {"site_xpos", "site_xmat", "subtree_com", "cvel", "cacc", "cfrc_int", "cfrc_ext", "sensordata", "contact"}
+PRIVATE_FIELDS = {"leak_extra", "supply", "air_cut", "leak", "faults", "fault_kind", "truth", "parcels", "seal"}
 PLANT_HANDLES = {"sim", "parcels", "seal", "truth"}  # first-party objects that carry truth; policy never touches them
 # Runtime physics model parameters: changing them mid-run makes grasps or drops easier (gravity off, friction x10).
 MODEL_WRITES = {"gravity", "geom_friction", "pair_friction", "body_gravcomp", "geom_contype", "geom_conaffinity"}
@@ -47,10 +48,11 @@ ARG_WRITERS = {"mj_integratePos", "mj_applyFT", "mj_normalizeQuat"}  # write int
 INPLACE = {"fill", "put", "itemset", "setfield", "__setitem__"}
 INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 # First match wins. Anything unlisted is "policy", the strictest role, until it is classified here. A file is
-# listed by exact path only after its code was read; directory grants exist only for sim/ telemetry/ and tools.
+# listed by exact path only after its code was read; directory grants exist only for telemetry/ and tools.
 ROLES = [
     ("cockpit/protocol.py", "policy"),  # pinned: the browser-facing gateway never sees truth
     ("cockpit/server.py", "policy"),
+    ("cockpit/picking.py", "policy"),  # calibrated depth, public gauge and pressure only
     ("cockpit/baseline.py", "policy"),  # scripted operator: same inputs as Skydive
     ("perception/decoder.py", "policy"),
     ("perception/router.py", "policy"),
@@ -66,6 +68,7 @@ ROLES = [
     ("runner/segment.py", "plant"),  # private station and fault injection, no operator
     ("evaluation/capture.py", "audit"),  # standalone witness, never receives station input
     ("evaluation/test_capture.py", "audit"),  # simulated window trees and images only
+    ("evaluation/support_audit.py", "audit"),  # frozen contact replay and independent support assessment
     ("evaluation/prepare.py", "audit"),  # private references, registration and per-segment fault inputs
     ("evaluation/dataset.py", "audit"),  # read: offline sample generator, writes grader-only truth
     ("evaluation/grade.py", "audit"),  # read: separate grading process over a finished batch
@@ -80,7 +83,20 @@ ROLES = [
     ("render/calib.py", "audit"),  # read: checks Blender against the bundle and MuJoCo reference frames
     ("render/mjref.py", "audit"),  # read: reference frames from a recorded checkpoint, kinematics only
     ("sim/skills.py", "skill"),  # plant-side, but skill point picking reads no truth (0001 B1)
-    ("sim/", "plant"),
+    ("sim/support.py", "skill"),  # instrumented fork drive: sensor input, no parcel or fault state
+    ("sim/interlocks.py", "policy"),  # pure sensor latches
+    ("sim/test_interlocks.py", "policy"),  # synthetic pressure and encoder traces
+    ("sim/check_contacts.py", "plant"),
+    ("sim/check_label_faces.py", "plant"),
+    ("sim/check_reach.py", "plant"),
+    ("sim/experiments.py", "plant"),
+    ("sim/fetch_assets.py", "plant"),
+    ("sim/ik.py", "plant"),
+    ("sim/platform_probe.py", "plant"),
+    ("sim/runtime.py", "plant"),
+    ("sim/scene.py", "plant"),
+    ("sim/sweep.py", "plant"),
+    ("sim/test_static.py", "plant"),
     ("telemetry/", "audit"),
     ("scripts/", "audit"),
     ("research/", "audit"),
@@ -185,6 +201,17 @@ class Visitor(ast.NodeVisitor):
         self.aliases = [{}]
         self.env, self.deps = env_of(path)
         self.dir = Path(path).parent
+        self.initial_leak = (
+            {
+                id(v)
+                for kw in ast.walk(tree)
+                if isinstance(kw, ast.keyword) and kw.arg == "sim_kwargs" and isinstance(kw.value, ast.Dict)
+                for key, v in zip(kw.value.keys, kw.value.values, strict=True)
+                if isinstance(key, ast.Constant) and key.value == "leak_extra" and ast.unparse(v) == "sim.leak_extra"
+            }
+            if path == "cockpit/station.py"
+            else set()
+        )
 
     def hit(self, node, rule, msg):
         self.hits.append((node.lineno, rule, msg, self.funcs[-1] if self.funcs else None))
@@ -262,7 +289,23 @@ class Visitor(ast.NodeVisitor):
     def visit_AnnAssign(self, node):
         self._targets(node, [node.target])
 
+    def _decision(self):
+        return self.role in ("policy", "skill") or (
+            self.path == "cockpit/station.py" and self.funcs[:1] != ["load_input"]
+        )
+
+    def _private_key(self, node, key):
+        if self._decision() and isinstance(key, ast.Constant) and key.value in PRIVATE_FIELDS | TRUTH | {"fault"}:
+            self.hit(node, "B1", f"reads private field {key.value}")
+
+    def visit_Subscript(self, node):
+        if isinstance(node.ctx, ast.Load):
+            self._private_key(node, node.slice)
+        self.generic_visit(node)
+
     def visit_Call(self, node):
+        if _attr(node.func) in ("get", "pop", "__getitem__") and node.args:
+            self._private_key(node, node.args[0])
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
         aliases = self._aliases()
@@ -287,7 +330,7 @@ class Visitor(ast.NodeVisitor):
                 if isinstance(a, ast.Constant) and isinstance(a.value, str):
                     if name == "setattr" and a.value in WRITES | MODEL_WRITES:
                         self.write(node, a.value, "setattr")
-                    elif name != "setattr" and a.value in TRUTH and self.role in ("policy", "skill"):
+                    elif name != "setattr" and self._decision() and a.value in TRUTH | PRIVATE_FIELDS | {"fault"}:
                         self.hit(node, "B1", f"{name} {a.value}")
         if name in ("insert", "append", "extend") and isinstance(f, ast.Attribute) and _attr(f.value) == "path":
             self._search_path(node, node)
@@ -300,9 +343,23 @@ class Visitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_Attribute(self, node):
-        if self.role in ("policy", "skill") and node.attr in TRUTH and isinstance(node.ctx, ast.Load):
+        # Only the initial configuration recorded by the station, never a decision input.
+        if self.funcs == ["__init__"] and id(node) in self.initial_leak:
+            return
+        if (
+            self._decision()
+            and isinstance(node.ctx, ast.Load)
+            and (
+                node.attr in TRUTH | PRIVATE_FIELDS
+                or node.attr == "fault"
+                and not (
+                    self.path in ("sim/interlocks.py", "sim/test_interlocks.py")
+                    and ast.unparse(node.value) in ("self", "meter")
+                )
+            )
+        ):
             self.hit(node, "B1", f"reads {node.attr}")
-        if self.role == "policy" and node.attr in PLANT_HANDLES:
+        elif self.role == "policy" and node.attr in PLANT_HANDLES:
             self.hit(node, "B1", f"touches plant handle .{node.attr}")
         if node.attr.endswith("EQ_CONNECT"):
             self.hit(node, "B2", f"connect equality ({node.attr})")
@@ -315,6 +372,8 @@ class Visitor(ast.NodeVisitor):
             self.hit(node, "B2", f"{B2_WORD.pattern} ({node.id})")
 
     def visit_Constant(self, node):
+        if self._decision() and node.value in ("leak", "air_cut"):
+            self.hit(node, "B1", "injected fault label in decision code")
         if isinstance(node.value, str) and id(node) not in self.docs and B2_WORD.search(node.value):
             self.hit(node, "B2", f"{B2_WORD.pattern} in a string")
 
@@ -349,6 +408,8 @@ class Visitor(ast.NodeVisitor):
             self.hit(node, "D2", "standalone witness cannot import project code")
         elif target == "evaluation/capture.py" and self.path != "evaluation/test_capture.py":
             self.hit(node, "D2", "only synthetic tests may import the independent witness")
+        elif self.path == "evaluation/support_audit.py" and target.startswith(("sim/", "cockpit/", "runner/")):
+            self.hit(node, "D2", "support assessment must not import control or station code")
         elif target == "runner/segment.py":
             self.hit(node, "D2", "plant segment must run in a separate process")
         elif any(target.startswith(d) and not self.path.startswith(d) for d in ISOLATED):

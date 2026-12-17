@@ -75,12 +75,14 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 **角色。** 在 `scripts/policy_lint.py` 的 `ROLES` 里按路径列出。未列出的文件按最严的 policy 处理，必须先分类。
 
-- 只有 `sim/`、`telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
+- 只有 `telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
 - 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
 - `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。`cockpit/station.py` 是唯一持有 Sim 的桥接，为 plant；`cockpit/test_station.py` 为 audit。
 - `runner/segment.py` 持有工位并安装故障钩子，为 plant，只能作为独立进程运行。`runner/batch.py` 负责私有登记、输入哈希核对和串行子进程，为 audit。`runner/test_batch.py` 核对私有故障样本、排程和会话交接，为 audit。
 - `evaluation/dataset.py`、`prepare.py`、`grade.py`、`trial.py`、`test_evaluation.py`、`test_integration.py` 为 audit。`evaluation/faults.py` 是进程内故障钩子，为 plant。
 - `render/bundle.py`、`scene.py`、`calib.py`、`mjref.py` 只读录制好的包，为 audit。`render/test_render.py` 只构造、篡改和核验合成包，为 audit。
+- `sim/` 已取消整目录 plant 授权。进料与真空联锁 `sim/interlocks.py`、`sim/test_interlocks.py` 和深度量规互证 `cockpit/picking.py` 均为 policy，模拟器其余既有角色逐文件登记。新增文件默认 policy。
+- 操作台决策、policy 和 skill 不能读取供气开关、额外泄漏、密封真值、故障标签或包裹真值。常量下标、`get`、`pop` 和 `getattr` 也检查。联锁自身的量规故障锁存和公开压力读数可用。工位装载输入与初始化记录的气路配置单独处理。
 - `sim/skills.py` 是 skill 角色：可以导入仿真模块、驱动执行器，但和 policy 一样不得读真值。
 - 根目录只有 9 个 MVP 文件是 plant，新增的根目录文件按 policy 处理。
 - 路径先规范化，所以 `sim/../cockpit/x.py`、`cockpit/sim/x.py` 这类嵌套同名或回溯路径借不到别的目录的角色。
