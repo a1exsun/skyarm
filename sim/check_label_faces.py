@@ -8,6 +8,7 @@ so no face is mirrored or rotated. A QR that still decodes is not accepted as pr
 Usage: .venv/bin/python check_label_faces.py    -> out/label_faces/*.png, exit 1 on any wrong face
 """
 
+import json
 import pathlib
 import sys
 
@@ -21,11 +22,19 @@ OUT = HERE / "out" / "label_faces"
 sys.path.insert(0, str(HERE.parent / "perception"))
 
 
-def main() -> int:
-    import labels
+def _marks(img: np.ndarray) -> dict:
+    """Centroid of each corner mark. Side faces are darker than the top (directional light from above), so the test
+    is channel dominance rather than brightness; a fixed 150 threshold missed green on five faces."""
+    x = img.astype(int)
+    c = {}
+    for k, (ch, o) in {"red": (0, (1, 2)), "green": (1, (0, 2)), "blue": (2, (0, 1))}.items():
+        mask = (x[..., ch] > 50) & (x[..., o[0]] < 0.3 * x[..., ch]) & (x[..., o[1]] < 0.3 * x[..., ch])
+        ys, xs = np.nonzero(mask)
+        c[k] = (round(float(xs.mean())), round(float(ys.mean()))) if len(xs) > 50 else None
+    return c
 
-    OUT.mkdir(parents=True, exist_ok=True)
-    png = labels.make_label(OUT / "corner_marks.png", "SA00000000", "qr", corner_marks=True)
+
+def _render(png: pathlib.Path, tag: str) -> dict:
     centre = np.array([1.6, 1.6, 1.0])  # free space away from the cell
     p = scene.Parcel(
         "cube", (0.3, 0.3, 0.3), 1.0, tuple(centre),
@@ -40,23 +49,34 @@ def main() -> int:
     m = spec.compile()
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)  # no stepping: the cube is rendered at its build pose
-    bad = []
+    out = {}
     with mujoco.Renderer(m, 480, 480) as r:
         for f in scene.FACE_FRAMES:
             r.update_scene(d, f"face{f}")
             img = r.render()
-            Image.fromarray(img).save(OUT / f"face{f.replace('+', 'p').replace('-', 'm')}.png")
-            c = {}
-            for k, (ch, others) in {"red": (0, (1, 2)), "green": (1, (0, 2)), "blue": (2, (0, 1))}.items():
-                mask = (img[..., ch] > 150) & (img[..., others[0]] < 90) & (img[..., others[1]] < 90)
-                ys, xs = np.nonzero(mask)
-                c[k] = (xs.mean(), ys.mean()) if len(xs) > 50 else None
-            ok = all(c.values()) and c["red"][0] < c["green"][0] and c["red"][1] < c["blue"][1]
-            print(
-                f, "ok" if ok else "WRONG", {k: None if v is None else tuple(round(x) for x in v) for k, v in c.items()}
-            )
-            if not ok:
-                bad.append(f)
+            Image.fromarray(img).save(OUT / f"{tag}_face{f.replace('+', 'p').replace('-', 'm')}.png")
+            # raw colours at the expected mark centres (label spans pixels 100..379 at this distance)
+            raw = {k: img[yx].tolist() for k, yx in {"tl": (100, 100), "tr": (100, 379), "bl": (379, 100)}.items()}
+            out[f] = {"marks": _marks(img), "raw_rgb": raw}
+    return out
+
+
+def main() -> int:
+    import labels
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    marked = _render(labels.make_label(OUT / "corner_marks.png", "SA00000000", "qr", corner_marks=True), "marked")
+    blank = _render(labels.make_label(OUT / "blank.png", None, "qr"), "blank")  # no marks: must find none
+    bad = []
+    for f, r in marked.items():
+        c = r["marks"]
+        ok = all(c.values()) and c["red"][0] < c["green"][0] and c["red"][1] < c["blue"][1]
+        mirrored = all(c.values()) and c["red"][0] > c["green"][0]
+        empty = not any(blank[f]["marks"].values())
+        print(f, "ok" if ok and empty else "WRONG", c, "mirrored" if mirrored else "", "blank clean" if empty else "")
+        if not (ok and empty):
+            bad.append(f)
+    (OUT / "result.json").write_text(json.dumps({"marked": marked, "blank": blank, "bad": bad}, indent=1))
     return 1 if bad else 0
 
 

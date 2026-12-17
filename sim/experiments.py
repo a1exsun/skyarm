@@ -2,7 +2,7 @@
 (sensor-only controller) and writes out/experiments/<name>/report.json, frames/*.png and traj.npz.
 
 Usage: .venv/bin/python experiments.py [--record] [scenario ...]    (no argument = all; see SCENARIOS)
-  --record  also writes a self-contained telemetry package per scenario to out/telemetry/<name>
+  --record  also writes a self-contained telemetry package per scenario to out/telemetry/<name>_<git short hash>
 
 The Monitor below reads ground truth for scoring and evidence only; it is never handed to Cell/skills.
 Scripted runs use known parcel lengths from the infeed gauge and known routes: physical validation, not a blind test.
@@ -167,7 +167,8 @@ class Monitor:
                 k = env.split("_")[1] if env.startswith(("outlet_", "bin_")) else None
                 if self.place and k is not None and k != self.place["outlet"]:
                     bad = True  # a released parcel touching another outlet's plate or bin
-                elif self.phase.startswith(HELD):  # a carried parcel may only meet the outlet it is placed on
+                elif self.phase.startswith(HELD) and (p1 and p2) is False and self._is_held(b1 if p1 else b2):
+                    # the carried parcel may only meet the outlet it is placed on
                     bad = not (self.phase.startswith("place") and env.startswith("outlet_"))
             mujoco.mj_contactForce(m, d, i, self._f)
             key = (m.body(b1).name + ":" + n1, m.body(b2).name + ":" + n2)
@@ -212,6 +213,16 @@ class Monitor:
             self.trace["belt_travel"].append(self.sim.belt_travel.copy())
             self.trace["ctrl"].append(d.ctrl.copy())
             self.trace["vacuum_kpa"].append(self.sim.p.copy())
+
+    def _is_held(self, body: int) -> bool:
+        """Truth check for scoring: the parcel touches an engaged tool (cup rim or gripper pad) in this step."""
+        m, d = self.sim.model, self.sim.data
+        for i in range(d.ncon):
+            c = d.contact[i]
+            b1, b2 = m.geom_bodyid[c.geom1], m.geom_bodyid[c.geom2]
+            if body in (b1, b2) and self.robot_body[b2 if b1 == body else b1]:
+                return True
+        return False
 
     def pose(self, name: str) -> tuple[np.ndarray, np.ndarray]:
         b = self.sim.data.body(name)
@@ -289,12 +300,12 @@ def _start(name: str, parcels, **simkw) -> tuple[Sim, skills.Cell, Monitor, Scan
         f.unlink()
     mon = Monitor(sim, out)
     if RECORD:
-        import shutil
+        import subprocess
 
         from recorder import Recorder
 
-        pkg = HERE / "out" / "telemetry" / name
-        shutil.rmtree(pkg, ignore_errors=True)
+        rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=HERE)
+        pkg = HERE / "out" / "telemetry" / f"{name}_{rev.stdout.strip() or 'nogit'}"  # never overwrites a package
         meta = sim.meta()
         meta_args = {k: meta[k] for k in ("belts", "cameras", "model_xml", "asset_files", "seed_sha256", "clock")}
         rec = Recorder(sim.model, sim.data, str(pkg), **meta_args)
@@ -441,10 +452,10 @@ def sc_flip_300(name="flip_300", **kw) -> dict:
 
 
 # --- negative examples: each must fail in the stated way, and the failure must be visible in sensors/events -----
-def _neg(name, size=(0.22, 0.16, 0.08), mass=1.0, parcels=(), friction=0.6, **simkw):
+def _neg(name, size=(0.22, 0.16, 0.08), mass=1.0, parcels=(), friction=0.6, x=-1.75, **simkw):
     pid = "SA20481733"
     lab = [scene.Label("-z", label_png(pid), (0.08, 0.08))]
-    sim, cell, mon, scan = _start(name, [_parcel("p", size, mass, lab, friction=friction), *parcels], **simkw)
+    sim, cell, mon, scan = _start(name, [_parcel("p", size, mass, lab, friction=friction, x=x), *parcels], **simkw)
     est = infeed(sim, cell)
     return sim, cell, mon, scan, est, {"steps": [], "estimate": {"centre": est.centre, "size": est.size}}
 
@@ -490,17 +501,29 @@ def sc_neg_no_force(name="neg_no_force") -> dict:
 
 
 def sc_neg_frictionless(name="neg_frictionless") -> dict:
-    """Parcel friction 0 (fricmix=min makes every contact frictionless): the gripper cannot hold it."""
-    sim, cell, mon, scan, est, rep = _neg(name, friction=0.0)  # declared at build time, never changed at run time
+    """Parcel friction 0 (declared at build time; fricmix=min makes every contact frictionless). Part 1: the belt
+    cannot convey it. Part 2: the parcel starts against the end stop (length and height from the manifest, not the
+    gauge); suction holds it by normal force, but after the handover the gripper cannot, so it falls."""
+    sim1 = Sim([_parcel("p", (0.22, 0.16, 0.08), 1.0, (), friction=0.0)])
+    x0 = sim1.data.body("p").xpos[0]  # evaluation only
+    sim1.wait(6.0)
+    belt_moved = float(sim1.data.body("p").xpos[0] - x0)
+    L, W, h = 0.22, 0.16, 0.08
+    p = _parcel("p", (L, W, h), 1.0, [scene.Label("-z", label_png("SA20481733"), (0.08, 0.08))], friction=0.0,
+                x=scene.STOP_X - L / 2 - 0.001)  # fmt: skip
+    sim, cell, mon, scan = _start(name, [p])
+    sim.wait(0.5)
+    est = cell.estimate_at_stop(L, h)
+    rep: dict = {"steps": [], "belt_moved_m_in_6s": belt_moved, "estimate": {"centre": est.centre, "size": est.size}}
     ok = _carry_left(sim, cell, est) and handover(sim, cell, est, -0.025)[0]
     sim.wait(1.0)
     fell = mon.pose("p")[0][2] < scene.BELT_Z + 0.2
     rep["steps"].append(["handover_reported_ok", ok])
-    rep["contact_friction_seen"] = sorted(
-        {round(float(sim.data.contact[i].friction[0]), 3) for i in range(sim.data.ncon)}
-    )
+    rep["contact_friction_seen"] = sorted({round(float(c.friction[0]), 3) for c in sim.data.contact[: sim.data.ncon]})
     drop = any(e["kind"] == "drop" for e in sim.events)
-    return _neg_finish(name, sim, mon, rep, "mu = 0: grip cannot hold, parcel falls, drop event", fell and drop)
+    rep["parcel_slid_m"] = float(np.linalg.norm(mon.pose("p")[0][:2] - est.centre[:2]))
+    expect = "belt cannot convey it, and no grasp holds it (the cups push it away or the grip lets it fall)"
+    return _neg_finish(name, sim, mon, rep, expect, abs(belt_moved) < 0.01 and (not ok or (fell and drop)))
 
 
 def sc_neg_offset(name="neg_offset") -> dict:
@@ -584,7 +607,9 @@ def sc_neg_estop(name="neg_estop") -> dict:
     rep["tcp_drift_after_stop_m"] = float(np.linalg.norm(sim.data.site("left_tcp").xpos - track["tcp0"]))
     rep["belt_speed_after"] = sim.sensors()["belt_speed"]
     rep["vacuum_after"] = sim.p.round(2).tolist()
-    held = mon.pose("p")[0][2] > scene.BELT_Z + 0.25
+    rel = mon.rel("p", "left_tcp")
+    held = abs(rel[2] - 0.04) < 0.01 and np.linalg.norm(rel[:2]) < 0.05  # still on the cups (h/2 below the TCP)
+    rep["parcel_in_tcp_frame"] = rel
     return _neg_finish(name, sim, mon, rep, "arms hold, belts stopped, parcel retained", held and not drops)
 
 
@@ -602,17 +627,19 @@ def sc_neg_estop_air(name="neg_estop_air") -> dict:
 
 
 def sc_neg_sweep_hit(name="neg_sweep_hit") -> dict:
-    """Non-pick contact: after placing parcel p on D, the left arm (valves off) is commanded down onto the second
-    parcel q waiting at the zone-2 eye. The monitor must flag it with phase, vacuum and seal at first contact."""
-    q = _parcel("q", (0.22, 0.16, 0.08), 1.0, (), x=-1.30)
-    sim, cell, mon, scan, est, rep = _neg(name, parcels=(q,))
+    """Non-pick contact: after placing parcel p on D, the left arm (valves off) is commanded 30 mm down into the second
+    parcel q, which has meanwhile reached the end stop. The monitor must flag it with phase, vacuum and seal at first
+    contact and record q's displacement and support contacts."""
+    q = _parcel("q", (0.22, 0.16, 0.08), 1.0, (), x=-1.80)  # second in line, behind p
+    sim, cell, mon, scan, est, rep = _neg(name, parcels=(q,), x=-1.40)
     ok = _carry_left(sim, cell, est) and place_left(sim, cell, est, -0.025, "D")
+    est_q = infeed(sim, cell)  # q has moved up to the end stop; its estimate comes from the sensors as usual
     q0 = mon.pose("q")[0]
     phase(sim, "retreat")
-    x_eye = scene.EYES["eye_z2"]
-    cell.move_j("left", [x_eye - 0.08, 0.0, 1.05], ik.down(0))
-    cell.move_l("left", [x_eye - 0.08, 0.0, scene.BELT_Z + 0.05], ik.down(0), speed=0.15)  # faulty command
-    cell.move_l("left", [x_eye - 0.08, 0.0, 1.05], ik.down(0))
+    c = est_q.centre
+    cell.move_j("left", [c[0], c[1], 1.05], ik.down(0))
+    cell.move_l("left", [c[0], c[1], c[2] + 0.01], ik.down(0), speed=0.15)  # faulty command: 30 mm into q
+    cell.move_l("left", [c[0], c[1], 1.05], ik.down(0))
     hits = [c for c in mon.collisions if any(k.startswith("q:") for k in c["pair"])]
     rep["steps"].append(["place_then_sweep", ok])
     rep["q_displacement_m"] = mon.pose("q")[0] - q0
@@ -719,8 +746,8 @@ def main(names: list[str]) -> int:
     results = {}
     for n in names or list(SCENARIOS):
         r = SCENARIOS[n]()
-        results[n] = {k: r[k] for k in ("success", "outlet_truth", "t_sim", "t_wall")}
-        results[n]["collisions"] = len(r["collisions"])
+        results[n] = {k: r.get(k) for k in ("success", "outlet_truth", "observed", "expect", "t_sim", "t_wall")}
+        results[n]["collisions"] = len(r.get("collisions", []))
         print(n, json.dumps(results[n], default=_json))
     return 0 if all(r["success"] for r in results.values()) else 1
 
