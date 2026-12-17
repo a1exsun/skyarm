@@ -13,7 +13,13 @@ RULES = {
     "approach_m_s": 0.05,
     "lift_m": 0.02,
     "stable_s": 0.5,
-    "model": "support_stage/v1",
+    "model": "support_stage/v2",
+    "spread_m": [0.0, 0.051],
+    "spread_force_n": 40,
+    "spread_tolerance_m": 0.0004,
+    "thin_m": 0.026,
+    "center_tolerance_m": 0.001,
+    "yaw_tolerance_rad": 0.002,
     "preload_s": 0.050,
     "each_mg": 0.08,
     "both_mg": 0.65,
@@ -42,23 +48,45 @@ def model_errors(m, enabled):
         return []
     try:
         stage = m.body("support_stage").id
-        for name in (*FORKS, "support_bar"):
-            if m.geom_bodyid[m.geom(name).id] != stage:
-                return ["support geometry on wrong body"]
-        for i, axis in enumerate("xyz"):
-            name = "support_" + axis
-            j, a = m.joint(name).id, m.actuator(name).id
+        if m.geom_bodyid[m.geom("support_bar").id] != stage:
+            return ["invalid support bar"]
+        axes = [
+            ("support_" + axis, stage, np.eye(3)[i], RULES["travel_m"][i], RULES["force_limit_n"][i])
+            for i, axis in enumerate("xyz")
+        ]
+        for side, sign in (("a", -1), ("b", 1)):
+            slide = m.body("support_slide_" + side).id
+            blade = "support_fork_" + side
+            g, site, sensor = m.geom(blade).id, m.site(blade).id, m.sensor("support_load_" + side).id
+            if (
+                m.body_parentid[slide] != stage
+                or m.geom_bodyid[g] != slide
+                or m.site_bodyid[site] != slide
+                or m.sensor_type[sensor] != mujoco.mjtSensor.mjSENS_TOUCH
+                or m.sensor_objtype[sensor] != mujoco.mjtObj.mjOBJ_SITE
+                or m.sensor_objid[sensor] != site
+                or not np.array_equal(m.site_pos[site], m.geom_pos[g])
+                or not np.all(m.site_size[site] >= m.geom_size[g])
+            ):
+                return [f"invalid fork or touch site {side}"]
+            axes.append(("support_spread_" + side, slide, [sign, 0, 0], RULES["spread_m"], RULES["spread_force_n"]))
+        for name, owner, axis, travel, force in axes:
+            j, a, s = m.joint(name).id, m.actuator(name).id, m.sensor(name + "_pos").id
             if (
                 m.jnt_type[j] != mujoco.mjtJoint.mjJNT_SLIDE
-                or m.jnt_bodyid[j] != stage
+                or m.jnt_bodyid[j] != owner
                 or not m.jnt_limited[j]
+                or m.actuator_trntype[a] != mujoco.mjtTrn.mjTRN_JOINT
                 or m.actuator_trnid[a, 0] != j
-                or not np.array_equal(m.jnt_axis[j], np.eye(3)[i])
-                or not np.array_equal(m.jnt_range[j], RULES["travel_m"][i])
-                or not np.array_equal(m.actuator_forcerange[a], np.array([-1, 1]) * RULES["force_limit_n"][i])
+                or not np.array_equal(m.jnt_axis[j], axis)
+                or not np.array_equal(m.jnt_range[j], travel)
+                or not np.array_equal(m.actuator_forcerange[a], [-force, force])
                 or not m.actuator_forcelimited[a]
-                or not np.isfinite(m.actuator_forcerange[a]).all()
-                or not m.actuator_forcerange[a, 0] < 0 < m.actuator_forcerange[a, 1]
+                or not m.actuator_ctrllimited[a]
+                or not np.array_equal(m.actuator_ctrlrange[a], travel)
+                or m.sensor_type[s] != mujoco.mjtSensor.mjSENS_JOINTPOS
+                or m.sensor_objtype[s] != mujoco.mjtObj.mjOBJ_JOINT
+                or m.sensor_objid[s] != j
             ):
                 return [f"invalid force-limited slide {name}"]
     except KeyError:
@@ -306,6 +334,34 @@ def evaluate(
     return report
 
 
+def spread_errors(size, controls, positions):
+    """Check the actual child displacement from body poses, not slide telemetry."""
+    length, width, height = size
+    thin = height < RULES["thin_m"]
+    target = RULES["spread_m"][int(thin)]
+    errors = []
+    if thin and length / 2 - width * 0.05 - 0.0014 < 0.037 + target + 0.005:
+        errors.append("thin_fork_clearance")
+    if (
+        controls.ndim != 2
+        or controls.shape[1] != 2
+        or len(controls) == 0
+        or controls.shape != positions.shape
+        or not np.allclose(controls, target, atol=1e-9, rtol=0)
+        or not np.allclose(positions, target, atol=RULES["spread_tolerance_m"], rtol=0)
+    ):
+        errors.append("spread_during_contact")
+    return errors
+
+
+def thin_alignment(cups, center):
+    """Use the two opposing pairs of bellows origins to recover the tool x axis."""
+    axis = cups[:2, :2].mean(0) - cups[2:, :2].mean(0)
+    yaw = float(np.arctan2(axis[1], axis[0]))
+    offset = float(cups[:, 0].mean() - center[0])
+    return offset, yaw, bool(abs(offset) <= RULES["center_tolerance_m"] and abs(yaw) <= RULES["yaw_tolerance_rad"])
+
+
 def audit(ph, f, it, outcome, horizon, depths):
     """Use direct contacts only. Loads transmitted through boxes or the carriage do not qualify."""
     m = ph.m
@@ -337,14 +393,15 @@ def audit(ph, f, it, outcome, horizon, depths):
         for e in ph.pkg.events
         if e["kind"] == "mode" and e["data"].get("support_fault") == name
     ]
+    slides = [m.body("support_slide_" + side).id for side in "ab"]
     bad = False
     for left, right in (ph.c_geom.T, ph.c_geom.T[::-1]):
-        mask = m.geom_bodyid[left] == stage
+        mask = np.isin(m.geom_bodyid[left], [stage, *slides])
         bad |= bool(np.any(mask & (~np.isin(left, forks) | (ph.gzone[right] != ph.zones["parcel"]))))
     fault = it.get("fault")
     if (f"fault_{fault.get('kind')}" if fault else None) != (it["kind"] if it["kind"].startswith("fault_") else None):
         return {"ok": False, "reasons": ["inconsistent_fault_spec"]}
-    return evaluate(
+    report = evaluate(
         dt=ph.dt,
         weight=f["W"],
         load=load,
@@ -361,3 +418,22 @@ def audit(ph, f, it, outcome, horizon, depths):
         bad_contact=bad,
         penetration=any(d["parcel"] == name and d["excess_steps"] for d in depths),
     )
+
+    direct = np.flatnonzero(contact)
+    if len(direct):
+        active = slice(direct[0], direct[-1] + 1)
+        targets = [m.actuator("support_spread_" + side).id for side in "ab"]
+        controls = ph.pkg.rows["ctrl_pre"][1 : count + 1][active, targets]
+        body_pos = ph.pkg.rows["body_pos"]
+        positions = (body_pos[active, slides, 0] - body_pos[active, stage, 0, None]) * [-1.0, 1.0]
+        if it["size"][2] < RULES["thin_m"]:
+            cups = [m.body(f"left_cup{i}").id for i in range(4)]
+            offset, yaw, aligned = thin_alignment(body_pos[direct[0], cups], f["pos"][direct[0]])
+            report.update(thin_offset_x_m=offset, thin_yaw_rad=yaw)
+            if not aligned:
+                report["reasons"].append("thin_requires_center_and_zero_yaw")
+        report["spread_min_m"] = positions.min(axis=0).tolist()
+        report["spread_max_m"] = positions.max(axis=0).tolist()
+        report["reasons"].extend(spread_errors(it["size"], controls, positions))
+        report["ok"] = not report["reasons"]
+    return report

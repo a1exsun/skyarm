@@ -51,7 +51,92 @@ def trace(kind="leak"):
     )
 
 
+def fake_model():
+    from types import SimpleNamespace as NS
+
+    def lookup(names):
+        return lambda key: NS(name=names[key], id=key) if isinstance(key, int) else NS(name=key, id=names.index(key))
+
+    names = ["support_x", "support_y", "support_z", "support_spread_a", "support_spread_b"]
+    blades = ["support_fork_a", "support_fork_b"]
+    limits = np.array([[-0.1, 0.06], [-0.005, 0.465], [-0.003, 0.105], [0, 0.051], [0, 0.051]])
+    return NS(
+        ngeom=3,
+        geom=lookup([*blades, "support_bar"]),
+        site=lookup(blades),
+        body=lookup(["world", "support_stage", "support_slide_a", "support_slide_b"]),
+        joint=lookup(names),
+        actuator=lookup(names),
+        sensor=lookup([n + "_pos" for n in names] + ["support_load_a", "support_load_b"]),
+        geom_bodyid=np.array([2, 3, 1]),
+        site_bodyid=np.array([2, 3]),
+        body_parentid=np.array([0, 0, 1, 1]),
+        geom_pos=np.zeros((3, 3)),
+        site_pos=np.zeros((2, 3)),
+        geom_size=np.ones((3, 3)),
+        site_size=np.ones((2, 3)),
+        sensor_objid=np.array([0, 1, 2, 3, 4, 0, 1]),
+        sensor_type=[audit.mujoco.mjtSensor.mjSENS_JOINTPOS] * 5 + [audit.mujoco.mjtSensor.mjSENS_TOUCH] * 2,
+        sensor_objtype=[audit.mujoco.mjtObj.mjOBJ_JOINT] * 5 + [audit.mujoco.mjtObj.mjOBJ_SITE] * 2,
+        jnt_type=[audit.mujoco.mjtJoint.mjJNT_SLIDE] * 5,
+        jnt_bodyid=np.array([1, 1, 1, 2, 3]),
+        jnt_axis=np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [1, 0, 0]]),
+        jnt_range=limits,
+        jnt_limited=np.ones(5),
+        actuator_ctrllimited=np.ones(5),
+        actuator_ctrlrange=limits.copy(),
+        actuator_trntype=[audit.mujoco.mjtTrn.mjTRN_JOINT] * 5,
+        actuator_trnid=np.arange(5)[:, None],
+        actuator_forcelimited=np.ones(5),
+        actuator_forcerange=np.array([[-f, f] for f in (110, 110, 150, 40, 40)]),
+    )
+
+
 class Support(unittest.TestCase):
+    def test_model_bindings(self):
+        self.assertFalse(audit.model_errors(fake_model(), True))
+        self.assertTrue(audit.model_errors(fake_model(), False))
+        for field, index, value in [
+            ("body_parentid", 2, 0),
+            ("geom_bodyid", 0, 1),
+            ("jnt_axis", (3, 0), 1),
+            ("jnt_range", (4, 1), 0.05),
+            ("site_bodyid", 1, 2),
+            ("sensor_objid", 5, 1),
+            ("sensor_objid", 3, 2),
+            ("site_pos", (1, 0), 0.01),
+            ("actuator_trnid", (4, 0), 3),
+            ("actuator_forcerange", (3, 1), 100),
+            ("actuator_forcelimited", 3, 0),
+            ("jnt_bodyid", 4, 2),
+            ("actuator_ctrlrange", (4, 1), 0.049),
+        ]:
+            with self.subTest(field=field, index=index):
+                model = fake_model()
+                getattr(model, field)[index] = value
+                self.assertTrue(audit.model_errors(model, True))
+
+    def test_thin_alignment(self):
+        cups = np.array([[0.04, 0.03], [0.04, -0.03], [-0.04, 0.03], [-0.04, -0.03]])
+        self.assertTrue(audit.thin_alignment(cups, [0, 0])[2])
+        self.assertFalse(audit.thin_alignment(cups, [0.025, 0])[2])
+        self.assertFalse(audit.thin_alignment(cups[:, ::-1], [0, 0])[2])
+
+    def test_spread(self):
+        narrow = np.zeros((10, 2))
+        wide = narrow + 0.051
+        for size in ([0.13, 0.10, 0.045], [0.32, 0.17, 0.026]):
+            self.assertFalse(audit.spread_errors(size, narrow, narrow))
+            self.assertTrue(audit.spread_errors(size, wide, wide))
+        thin = [0.32, 0.17, 0.025]
+        self.assertFalse(audit.spread_errors(thin, wide, wide + 0.00039))
+        self.assertTrue(audit.spread_errors(thin, narrow, narrow))
+        self.assertTrue(audit.spread_errors(thin, wide, wide + 0.00041))
+        self.assertTrue(audit.spread_errors([0.13, 0.10, 0.025], wide, wide))
+        changed = wide.copy()
+        changed[2, 0] -= 0.00001
+        self.assertTrue(audit.spread_errors(thin, changed, wide))
+
     def test_configuration(self):
         self.assertTrue(audit.configuration(False, {}, {"support": False}))
         self.assertFalse(audit.configuration(False, {}, explicit=True))

@@ -138,7 +138,17 @@ def register(
             raise ValueError(f"plan {plan[:12]} is not in the registry")
         if (pl["truth_sha256"], pl["source"], pl["clock"]) != (sha256_bytes(truth_b), source, clock):
             raise ValueError("segment registration differs from its plan (truth, source or clock)")
-        if pl.get("support", False) is not support or (support and pl.get("support_rules") != support_audit.RULES):
+        if (
+            not support_audit.configuration(support, pl)
+            or any("support" in x for x in pl["segments"])
+            or (
+                support
+                and (
+                    pl.get("support_rules") != support_audit.RULES
+                    or pl.get("support_audit_sha256") != sha256_bytes(pathlib.Path(support_audit.__file__).read_bytes())
+                )
+            )
+        ):
             raise ValueError("support model differs from plan")
         if segment is None or not 0 <= segment < len(pl["segments"]):
             raise ValueError("invalid plan segment")
@@ -1622,6 +1632,13 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         problems.append("plan missing from ledger")
     expected = [g["index"] for g in pl["segments"]]
     support = pl.get("support", False)
+    if any("support" in x for x in pl["segments"]):
+        problems.append("per-segment support override")
+    if support and (
+        pl.get("support_rules") != support_audit.RULES
+        or pl.get("support_audit_sha256") != sha256_bytes(pathlib.Path(support_audit.__file__).read_bytes())
+    ):
+        problems.append("support plan differs from frozen rules")
     if not support_audit.configuration(support, sj, *sj.get("segments", []), explicit="support" in sj):
         problems.append("segment handoff support differs from plan")
     sequence = [x["index"] for x in sj.get("segments", [])]
