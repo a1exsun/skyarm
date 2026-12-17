@@ -282,8 +282,10 @@ class OfflineExperiments(unittest.TestCase):
 
     def test_no_sample_specific_peak(self):
         for condition in ("path.stem == key", "path.parent.name == group", "raw['truth']", "name == 'KP_rigid'"):
-            src = f"def contact_audit(path):\n    if {condition}: return 42"
-            self.assertTrue(rules(pl.ENCLOSURE, src))
+            for fn in ("contact_audit", "point_audit", "prefix_check", "ccd_check", "matrix_check"):
+                src = f"def {fn}(path):\n    if {condition}: return 42"
+                self.assertTrue(rules(pl.ENCLOSURE, src))
+        self.assertTrue(rules(pl.ENCLOSURE, "def matrix_check(path):\n    if path.stem == 'base': return True"))
 
     def test_enclosure_is_independent(self):
         self.assertFalse(rules(pl.ENCLOSURE_TEST, "from validation.enclosure import intrusion"))

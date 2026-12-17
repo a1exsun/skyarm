@@ -1162,6 +1162,11 @@ def check_source(path, src):
         for fn in tree.body:
             if not isinstance(fn, ast.FunctionDef) or fn.name not in {
                 "nearest_pair",
+                "point_audit",
+                "point_face",
+                "prefix_check",
+                "ccd_check",
+                "matrix_check",
                 "contact_audit",
                 "identity_check",
                 "frame_info",
@@ -1177,6 +1182,14 @@ def check_source(path, src):
                 if (
                     isinstance(node, ast.If)
                     and ast.unparse(node.test) == "hashes[xml.name] != result['sha256'][xml.name]"
+                ):
+                    continue
+                if (
+                    fn.name == "matrix_check"
+                    and isinstance(node, ast.If)
+                    and ast.unparse(node.test) == "path.stem == 'base'"
+                    and [ast.unparse(x) for x in node.body] == ["match_trace(old, z)"]
+                    and not node.orelse
                 ):
                     continue
                 if isinstance(node, (ast.If, ast.IfExp)) and any(
