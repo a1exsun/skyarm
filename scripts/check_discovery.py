@@ -580,6 +580,7 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_j02_preview.PreviewTest.test_point_rejection_only",
         "test_j02_preview.PreviewTest.test_panel_diagnostics_are_not_commands",
         "test_j02_preview.PreviewTest.test_panel_requires_distinct_lineage",
         "test_j02_preview.PreviewTest.test_both_interruptions_survive_rotation",
