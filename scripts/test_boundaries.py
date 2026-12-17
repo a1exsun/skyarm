@@ -99,6 +99,22 @@ class FeedControls(unittest.TestCase):
         self.assertEqual([ast.unparse(n) for n in calls if ast.unparse(n.func) == "mj.mj_step"], [step])
         self.assertEqual([ast.unparse(n) for n in calls if ast.unparse(n.func) == "drive"], [drive])
 
+    def test_contact_witness_uses_measured_peak(self):
+        for path, function, peak in (
+            ("validation/enclosure.py", "contact_audit", "peak = int(c[:, 5].argmin())"),
+            ("sim/mixed_feed.py", "witness_check", "idx = int(c[:, 5].argmin())"),
+        ):
+            tree = ast.parse((checks.ROOT / path).read_text())
+            functions = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
+            assignments = {ast.unparse(n) for n in functions[function].body if isinstance(n, ast.Assign)}
+            self.assertIn(peak, assignments)
+            if function == "contact_audit":
+                calls = {ast.unparse(n) for n in ast.walk(functions["identity_check"]) if isinstance(n, ast.Call)}
+                self.assertIn("match_trace(d, z)", calls)
+                self.assertIn("checked_indices(w['contact_flex'][row], (2, 2))", calls)
+            else:
+                self.assertIn("indices = c[idx, 3:5].astype(int)", assignments)
+
     def test_level_changes_only_ridge(self):
         tree = ast.parse((checks.ROOT / "sim/mixed_feed.py").read_text())
         fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "level_xml")

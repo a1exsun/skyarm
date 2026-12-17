@@ -40,6 +40,9 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_enclosure.Enclosure.test_pair_witness",
+        "test_enclosure.Enclosure.test_invalid_indices",
+        "test_enclosure.Enclosure.test_witness_mismatch",
         "test_enclosure.Enclosure.test_transform",
         "test_enclosure.Enclosure.test_flat_slide_rotate_stretch_and_fold",
         "test_enclosure.Enclosure.test_clearance",

@@ -142,7 +142,9 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 双视图以独立进程隔开。成像端只向公开包写 `top`、`top_depth`、`side`、`side_depth`，归属图另存审计目录。`perception/instances.py` 仅用灰度与深度归件，拒绝多余或重复字段、形状和类型不匹配的输入。编号只用于定位输入输出。归件完成后审计进程再读取归属图评分。
 
-`boundaries` 核对 28 份输入按采集顺序拼接的摘要。运行 `nice -n 19 python3 -IB scripts/check_packets.py --inputs` 可直接核对本地原始包，此模式不读取含答案的评分表。两个入口均独立于归件决策。
+`boundaries` 核对 28 份输入按采集顺序拼接的摘要。运行 `nice -n 19 python3 -IB scripts/check_packets.py --inputs` 可直接核对本地原始包，此模式不读取含答案的评分表。两个入口均独立于归件决策。`perception/unwrap.py` 经 `instances.read_packet` 复用原始四数组，展开只取有深度支持的原始像素，缺测区单独标记。归件与展开不得按输入编号选择算法或读取评分表。轻测入口为 `nice -n 19 sim/.venv/bin/python -EB -m unittest perception.test_instances perception.test_unwrap`。
+
+接触复核按完整记录的最小接触距离定位峰值。附加见证包需要另核 XML 摘要、原有全部数组和类型、编译后的柔性层与面编号、接触顺序及法向力。旧包的面号不能单独证明接触双方的层身份。独立几何反例用 `nice -n 19 sim/.venv/bin/python -EB -m unittest validation.test_enclosure` 执行。
 
 双层实验检查内外层各自的节点、弹簧端点和刚性对照的自由关节。独立的 `validation/enclosure.py` 从三角面与内件几何检查穿出。`boundaries` 核对 47 号开发包的归档摘要记录与第 631 帧反例。八角都在内，仍有一条棱穿过第 88 和 95 号面，约 33.991 mm 是棱在外部的长度。合成回归另查切触、折弯和片面相交。归档记录核对不重新计算原始轨迹。
 
