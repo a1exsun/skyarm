@@ -153,6 +153,7 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_soft.Soft.test_contact_not_on_claimed_face",
         "test_soft.Soft.test_drum_extent",
         "test_soft.Soft.test_mixed_returns",
         "test_soft.Soft.test_pad",
