@@ -77,6 +77,7 @@ HANDOVER_VERIFY = "telemetry/handover_replay.py"
 SUPERVISOR_TEST = "runner/test_nero_supervisor.py"
 SESSION = "runner/nero_session.py"
 SUPERVISOR = "runner/nero_supervisor.py"
+JOIN_SCORE = "sim/nero_integrated_score.py"
 JOIN_PLAN = "sim/nero_integrated.py"
 JOIN_RUN = "sim/nero_integrated_trial.py"
 JOIN_TEST = "sim/test_nero_integrated.py"
@@ -224,6 +225,7 @@ ROLES = [
     (SUPERVISOR_TEST, "audit"),
     (SESSION, "plant"),
     (SUPERVISOR, "audit"),
+    (JOIN_SCORE, "audit"),
     (JOIN_PLAN, "policy"),
     (JOIN_RUN, "plant"),
     (JOIN_TEST, "audit"),
@@ -626,6 +628,7 @@ CELL_LIBS = {
     SCAN_SCORE: {"hashlib", "json", "pathlib"},
     SCAN: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
     PICK_TEST: {"sim", "unittest", "numpy", "perception"},
+    JOIN_SCORE: {"numpy", "json", "pathlib", "sim"},
     JOIN_PLAN: {"numpy", "perception", "sim"},
     PICK: {"math", "numpy", "sim", "perception"},
     PB_TEST: {"sim", "unittest", "numpy", "xml"},
@@ -673,6 +676,7 @@ OFFLINE_IMPORTS = {
     SUPERVISOR_TEST: {SUPERVISOR},
     SESSION: {INTERACTIVE},
     SUPERVISOR: set(),
+    JOIN_SCORE: {TRANSFER},
     JOIN_PLAN: {FEED_READ, TOP_READ, PRESS},
     JOIN_RUN: {INLET, INLET_RUN, ARRIVAL, ARM, RACK, JOIN_PLAN, TRANSFER},
     JOIN_TEST: {RACK, JOIN_PLAN, JOIN_RUN},
@@ -2404,6 +2408,34 @@ def check_source(path, src):
     v = Visitor(path, tree)
     v.visit(tree)
     if path in CELL_LIBS:
+        if path == JOIN_SCORE:
+            helpers = {"tr.digest", "tr.nero_trial", "tr.nero_trial.rotations", "tr.back", "tr.pad"}
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.ImportFrom)
+                    and node.module
+                    and node.module.split(".")[0] == "sim"
+                    and ast.unparse(node) != "from sim import nero_transfer as tr"
+                ):
+                    v.hit(node, "D2", "fixed transfer helpers only")
+                if isinstance(node, ast.Attribute):
+                    name = ast.unparse(node)
+                    if (name.startswith("tr.") and name not in helpers) or node.attr in {
+                        "save",
+                        "savez",
+                        "savez_compressed",
+                        "write_bytes",
+                        "write_text",
+                        "open",
+                        "unlink",
+                        "rename",
+                        "replace",
+                        "run",
+                        "step",
+                        "command",
+                        "trigger",
+                    }:
+                        v.hit(node, "D2", "transfer diagnostics may only read the sealed trial")
         if path == JOIN_PLAN:
             limits = {
                 a.value

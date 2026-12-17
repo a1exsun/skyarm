@@ -295,6 +295,17 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_integrated_audit(self):
+        for code in (
+            "from sim import nero_integrated_trial",
+            "tr.run(name)",
+            "file.write_bytes(raw)",
+            "np.save(path, data)",
+        ):
+            self.assertTrue(rules(pl.JOIN_SCORE, code))
+        self.assertTrue(rules(pl.JOIN_RUN, "from sim import nero_integrated_score"))
+        self.assertFalse(rules(pl.JOIN_SCORE, "from sim import nero_transfer as tr\ntr.nero_trial.rotations(q)"))
+
     def test_integrated_plan(self):
         self.assertFalse(
             rules(
