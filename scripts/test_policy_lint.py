@@ -216,6 +216,12 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_nero_verifier(self):
+        for code in ("d.ctrl[:] = z['goal'][k]", "d.qpos[:] = z['qpos'][k]", "mj.mj_resetData(m,d)"):
+            self.assertTrue(rules(pl.REINTEGRATE, "def integrate():\n    " + code))
+        self.assertTrue(rules(pl.REINTEGRATE, "from sim import nero"))
+        self.assertTrue(rules(pl.ARM, "from telemetry import nero_replay"))
+
     def test_stock_station(self):
         for code in (
             "self.scratch = self.data",

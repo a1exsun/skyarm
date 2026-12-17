@@ -132,6 +132,10 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_nero_replay.Audit.test_clock",
+        "test_nero_replay.Audit.test_contacts",
+        "test_nero_replay.Audit.test_pose",
+        "test_nero_replay.Audit.test_rehashed",
         "test_contact_delta.Delta.test_residual",
         "test_contact_delta.Delta.test_damage",
         "test_contact_delta.Delta.test_version",

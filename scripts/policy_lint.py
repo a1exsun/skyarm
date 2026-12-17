@@ -68,6 +68,8 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+REINTEGRATE = "telemetry/nero_replay.py"
+REINTEGRATE_TEST = "telemetry/test_nero_replay.py"
 SENSE = "sim/feed_sense.py"
 SENSE_TEST = "sim/test_feed_sense.py"
 ARRIVAL = "sim/feed_trial.py"
@@ -112,6 +114,8 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (REINTEGRATE, "audit"),
+    (REINTEGRATE_TEST, "audit"),
     (CAMERA, "plant"),
     (PREDICT, "policy"),
     (POSE, "policy"),
@@ -267,6 +271,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    REINTEGRATE: {"argparse", "hashlib", "math", "json", "pathlib", "numpy", "mujoco"},
     CAMERA: {"copy", "hashlib", "math", "xml", "json", "pathlib", "numpy", "mujoco", "sim"},
     ARRIVAL: {"hashlib", "io", "json", "sys", "pathlib", "numpy", "mujoco", "sim"},
     ARM: {"hashlib", "math", "pathlib", "xml", "numpy", "mujoco"},
@@ -274,6 +279,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    REINTEGRATE_TEST: {"hashlib", "json", "unittest", "numpy", "nero_replay"},
     POSE: {"math", "numpy"},
     POSE_TEST: {"math", "unittest", "numpy", "perception"},
     PREDICT: {"pathlib", "hashlib", "json", "numpy", "perception"},
@@ -288,6 +294,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    REINTEGRATE: set(),
+    REINTEGRATE_TEST: {REINTEGRATE},
     CAMERA: {ARM, CELL_FEED},
     PREDICT: {POSE},
     POSE: set(),
@@ -1494,6 +1502,13 @@ def arm_checks(v, tree):
         if not isinstance(fn, ast.FunctionDef):
             continue
         writes = private.get((v.path, fn.name), set())
+        if v.path == REINTEGRATE:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Assign) and any("ctrl" in ast.unparse(t) for t in op.targets):
+                    if fn.name != "integrate" or ast.unparse(op) != "d.ctrl[:] = z['ctrl'][k]":
+                        v.hit(op, "B2", "verification accepts only the recorded command row")
+                if isinstance(op, ast.Attribute) and op.attr in {"mj_step", "MjData"} and fn.name != "integrate":
+                    v.hit(op, "B2", "one independent integration loop only")
         for node in ast.walk(fn):
             if isinstance(node, ast.Assign) and v.path == ARM:
                 for t in node.targets:
