@@ -104,6 +104,23 @@ class PixelIsolation(unittest.TestCase):
         for path in (pl.SENSOR, "perception/decoder.py", "cockpit/station.py", pl.MESH_SCENE):
             self.assertTrue(rules(path, "from perception import instances"))
 
+    def test_unwrap_cannot_choose_by_case_or_answer(self):
+        self.assertFalse(rules(pl.UNWRAP, "from perception import instances, decoder"))
+        for src in (
+            "from perception import mixed_sensor",
+            "import csv",
+            "np.load(path, allow_pickle=False)",
+            "instances.read_packet(other)",
+            "if index == 13: special()",
+            "def infer(top, top_depth, side, side_depth, index): pass",
+            "decoder.decode(strip, expected, None)",
+            "inputs = 'dual_scores.csv'",
+            "x = packet['entities']",
+            "x = instances.ROOT / 'audit'",
+        ):
+            self.assertTrue(rules(pl.UNWRAP, src), src)
+        self.assertTrue(rules(pl.INSTANCES, "from perception import unwrap"))
+
     def test_image_only(self):
         sample = """from perception import decoder, labels
 def decode_pixels(rgb):

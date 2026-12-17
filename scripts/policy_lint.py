@@ -70,6 +70,8 @@ REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
 ENCLOSURE_TEST = "validation/test_enclosure.py"
+UNWRAP = "perception/unwrap.py"
+UNWRAP_TEST = "perception/test_unwrap.py"
 INSTANCES = "perception/instances.py"
 INSTANCES_TEST = "perception/test_instances.py"
 SENSOR = "perception/mixed_sensor.py"
@@ -77,6 +79,8 @@ SENSOR_TEST = "perception/test_mixed_sensor.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (UNWRAP, "policy"),
+    (UNWRAP_TEST, "policy"),
     (INSTANCES, "policy"),
     (INSTANCES_TEST, "policy"),
     (SENSOR, "audit"),
@@ -183,6 +187,8 @@ MIXED_TEST = "validation/test_mixed.py"
 INSTANCE_LIBS = {
     SENSOR: {"csv", "hashlib", "io", "json", "pathlib", "sys", "xml", "itertools", "numpy", "PIL", "perception"},
     SENSOR_TEST: {"numpy", "unittest", "perception"},
+    UNWRAP_TEST: {"unittest", "numpy", "perception"},
+    UNWRAP: {"json", "numpy", "perception"},
     INSTANCES: {"numpy", "pathlib", "json", "perception"},
     INSTANCES_TEST: {"unittest", "numpy", "perception"},
 }
@@ -191,6 +197,8 @@ CODEC_LIBS = {
     CODEC_TEST: {"json", "tempfile", "unittest", "pathlib", "numpy", "mixed_codec", "telemetry"},
 }
 OFFLINE_IMPORTS = {
+    UNWRAP_TEST: {UNWRAP},
+    UNWRAP: {INSTANCES, "perception/decoder.py"},
     INSTANCES: {"perception/decoder.py"},
     INSTANCES_TEST: {INSTANCES},
     SENSOR: {"perception/decoder.py", "perception/labels.py"},
@@ -738,18 +746,46 @@ FEED_PRIVATE = PRIVATE_LABELS | {"truth", "route", "routes", "faults", "destinat
 def instance_checks(visitor, tree):
     """Keep assignment independent of geometry owners, labels, frame numbers and presentation media."""
     allowed = set()
+    unwrap = visitor.path == UNWRAP
+    entry = "infer" if unwrap else "assign"
+    decode = (
+        "read = decoder.decode(strip, None, None)"
+        if unwrap
+        else ("reads = [decoder.decode(top, None, None), decoder.decode(side, None, None)]")
+    )
     for fn in tree.body:
-        if not isinstance(fn, ast.FunctionDef) or fn.name != "assign":
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        if fn.name == "main":
+            for n in ast.walk(fn):
+                if isinstance(n, ast.FormattedValue) and ast.unparse(n.value) == "index":
+                    allowed.add(n.value)
+        if fn.name != entry:
             continue
         if ast.unparse(fn.args) != "top, top_depth, side, side_depth":
             visitor.hit(fn, "B1", "assignment takes two image/depth pairs only")
-        for stmt in fn.body:
-            if ast.unparse(stmt) == "reads = [decoder.decode(top, None, None), decoder.decode(side, None, None)]":
+        for stmt in ast.walk(fn):
+            if isinstance(stmt, ast.Assign) and ast.unparse(stmt) == decode:
                 allowed.update(ast.walk(stmt))
     for n in ast.walk(tree):
         if n in allowed:
             continue
-        if isinstance(n, ast.Name) and n.id in {"decoder", "CODES", "owner", "truth", "labels", "projected", "visible"}:
+        if isinstance(n, ast.Call) and _attr(n.func) == "read_packet":
+            if ast.unparse(n) != "instances.read_packet(instances.ROOT / 'input' / f'{index:02d}.npz')":
+                visitor.hit(n, "D2", "unwrap only the original registered packet")
+        if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id == "index":
+            visitor.hit(n, "B1", "packet number may only name files")
+        if isinstance(n, ast.Name) and n.id in {
+            "decoder",
+            "CODES",
+            "entities",
+            "TAGS",
+            "owner",
+            "truth",
+            "labels",
+            "projected",
+            "visible",
+        }:
             visitor.hit(n, "B1", "no scene ownership or alternate decoder input")
         if isinstance(n, ast.alias) and "decoder" in n.name.split(".") and (n.name != "decoder" or n.asname):
             visitor.hit(n, "B1", "do not alias the pixel decoder")
@@ -761,7 +797,8 @@ def instance_checks(visitor, tree):
             isinstance(n, ast.Constant)
             and isinstance(n.value, str)
             and re.search(
-                r"SA[0-9]{8}|render/|mixed_feed|\.(?:mp4|mov|avi|png|jpe?g)\b|^(?:owner|visible|truth|projected|labels)$",
+                r"SA[0-9]{8}|render/|dual_scores|mixed_feed|^audit$|^entities$|"
+                r"\.(?:mp4|mov|avi|png|jpe?g)\b|^(?:owner|visible|truth|projected|labels)$",
                 n.value,
                 re.I,
             )
@@ -770,7 +807,7 @@ def instance_checks(visitor, tree):
         if (
             isinstance(n, ast.Call)
             and _attr(n.func) == "load"
-            and ast.unparse(n) != "np.load(path, allow_pickle=False)"
+            and (unwrap or ast.unparse(n) != "np.load(path, allow_pickle=False)")
         ):
             visitor.hit(n, "D2", "no alternate archive source")
         if isinstance(n, ast.Call) and ast.unparse(n.func).split(".")[-1] in {
@@ -965,7 +1002,7 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
-    if path == INSTANCES:
+    if path in {INSTANCES, UNWRAP}:
         instance_checks(v, tree)
     if path == SENSOR:
         sensor_checks(v, tree)
