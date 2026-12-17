@@ -1209,19 +1209,22 @@ def runs(mask):
     return bounds.reshape(-1, 2)
 
 
-def handover():
-    require(digest(H03 / "report.json") == H03_SHA)
-    report = json.loads((H03 / "report.json").read_text())
+def handover(h04=False):
+    folder = OUT / "nero_handover/h04" if h04 else H03
+    sha = "a4569241295bef413591bd01d1adc56b0647def4793da4610ddd9797928f7a7a" if h04 else H03_SHA
+    flip, end = (9850, 12850) if h04 else (10500, 13000)
+    require(digest(folder / "report.json") == sha)
+    report = json.loads((folder / "report.json").read_text())
     for file in ("scene.xml", "model.npz", "trace.npz"):
-        require(digest(H03 / file) == report["sha256"][file])
+        require(digest(folder / file) == report["sha256"][file])
     half = np.array([0.03, 0.05, 0.04])
-    with np.load(H03 / "model.npz", allow_pickle=False) as z:
+    with np.load(folder / "model.npz", allow_pickle=False) as z:
         m = compiled(z, 0.18, half, 0.64, 10.045, transfer=True)
-    with np.load(H03 / "trace.npz", allow_pickle=False) as z:
+    with np.load(folder / "trace.npz", allow_pickle=False) as z:
         d = dict(z)
-    n = 16000
+    n = 15850 if h04 else 16000
     same(d["t"], DT * np.arange(n), "clock")
-    same(d["final_t"], 32, "end")
+    same(d["final_t"], n * DT, "end")
     x = d["xpos"]
     r = rotations(d["xquat"].reshape(-1, 4)).reshape(n, 7, 3, 3)
     same(d["qpos"][:, :3], x[:, 0], "box")
@@ -1242,7 +1245,7 @@ def handover():
     touched = np.stack([np.bincount(t[np.isin(other, ids)], minlength=n) > 0 for ids in ([26, 28], [50, 52])], 1)
     bottom = x[:, 0, 2] - abs(r[:, 0, 2]) @ half
     error = np.degrees(np.arccos(np.clip(-r[:, 0, 2, 2], -1, 1)))
-    land = int(10500 + np.flatnonzero(table[10500:] > 0)[0])
+    land = int(flip + np.flatnonzero(table[flip:] > 0)[0])
     last = int(np.flatnonzero(touched.any(1))[-1])
     v = np.vstack([d["qvel"], d["final_qvel"]])
     rot = rotations(np.vstack([d["qpos"][:, 3:7], d["final_qpos"][3:7]]))
@@ -1251,19 +1254,19 @@ def handover():
     np.add.at(dp, t, -DT * f)
     np.add.at(dh, t, -DT * (tau + np.cross(d["contact_pos"] - x[t, 0], f)))
     gap = hand_gap(x, r)
-    takeoff = int(np.flatnonzero(table_touch[:10500])[-1] + 1)
+    takeoff = int(np.flatnonzero(table_touch[:flip])[-1] + 1)
     solo = int(np.flatnonzero(touched[:, 0])[-1] + 1)
     out = dict(
         takeoff=takeoff,
         friction=np.unique(d["contact_friction"][:, :2]).tolist(),
-        flip_min_mm=1000 * bottom[10500:13000].min(),
+        flip_min_mm=1000 * bottom[flip:end].min(),
         hand_gap_lower_mm=1000 * gap.min(),
         gap_step=int(gap.argmin()),
         min_air_error_deg=error[takeoff:land].min(),
         right_only_min_N=loads[solo:land, 1].min(),
         right_only_missing=int((push[solo:land, 2:] <= 0).any(1).sum()),
         end_error_deg=np.degrees(np.arccos(np.clip(-rot[-1, 2, 2], -1, 1))),
-        report=H03_SHA,
+        report=sha,
         trace=report["sha256"]["trace.npz"],
         invalid=bad,
         penetration_mm=-1000 * d["contact_dist"].min(),
@@ -1275,7 +1278,7 @@ def handover():
         release_mm=1000 * bottom[last],
         final_range_mm=1000 * np.linalg.norm(x[-100:, 0] - x[-100, 0], axis=1).max(),
         end_support_N=table[-100:].min(),
-        up_error_deg={str(i): error[i] for i in (12999, land - 1, land, last, n - 1)},
+        up_error_deg={str(i): error[i] for i in (end - 1, land - 1, land, last, n - 1)},
         dp_Ns=np.linalg.norm(dp, axis=1).max(),
         dh_Nms=np.linalg.norm(dh, axis=1).max(),
         unsupported=runs(
@@ -1286,7 +1289,7 @@ def handover():
         both = (push[:, 2 * j : 2 * j + 2] > 0).all(1)
         span = runs(both)
         a, b = span[np.argmax(np.diff(span, axis=1))]
-        win = slice(5850, 6000) if not j else slice(10250, 10500)
+        win = slice(5850, 6000) if not j else slice(flip - 250, flip)
         ends = [np.flatnonzero(push[:, i] > 0)[[0, -1]] for i in (2 * j, 2 * j + 1)]
         lo, hi = max(e[0] for e in ends), min(e[1] for e in ends) + 1
         out[key] = dict(
@@ -1315,6 +1318,20 @@ def handover():
             bad_rows=int(((t >= a) & (t < b) & ~valid).sum()),
             relative=relative_motion(x[a:b], r[a:b], list(range(1, 7))),
         )
+
+    if h04:
+        require(valid.all())
+        rail = d["qpos"][:, [14, 15, 23, 24]] * [1, -1, 1, -1]
+        out["landing_check"] = contact_breaks(table, push[:, 2:], lift[:, 2:], t, bottom, v[:-1, 2], rail, land)
+        share = slice(7600, 8100)
+        ok = (push[share] > 0).all(1) & (loads[share] > 0).all(1) & (abs(loads[share].sum(1) - 1.7658) <= 0.05 * 1.7658)
+        out["shared_runs"] = (runs(ok) + 7600).tolist()
+        out["air_no_pair"] = int((~(push[takeoff:land] > 0).reshape(-1, 2, 2).all(2).any(1)).sum())
+        for j, key in enumerate(("left", "right")):
+            lo, hi = out[key]["envelope"]
+            delta = x[lo:hi, 0] - x[lo:hi, 1 + 3 * j]
+            wrist = np.einsum("tji,tj->ti", r[lo:hi, 1 + 3 * j], delta)
+            out[key]["first_mm"] = int(lo + np.flatnonzero(np.linalg.norm(wrist - wrist[0], axis=1) > 0.001)[0])
     return out
 
 
@@ -1490,7 +1507,48 @@ def j_model(path, d, papers=0):
     return m
 
 
-def j_case(path, name, printed=False):
+def contact_breaks(table, push, lift, t, bottom, vz, rail, first):
+    require(table[first] > 0)
+    gap = (np.arange(len(table)) >= first) & (table <= 0)
+    pair = (push > 0).all(1)
+    z = lift.sum(1)
+    touch = np.bincount(t, minlength=len(z)) > 0
+    none = gap & ~touch
+    partial = gap & ~pair & touch
+    good = gap & pair & (z > 0)
+    events = gap & ~good
+
+    def sample(i):
+        return dict(
+            step=int(i),
+            belt_N=table[i],
+            normal_N=push[i].tolist(),
+            up_N=z[i],
+            bottom_mm=1000 * bottom[i],
+            vz_mm_s=1000 * vz[i],
+            touch=bool(touch[i]),
+        )
+
+    low = np.flatnonzero((rail < 0).any(1))
+    return dict(
+        first=first,
+        continuous=int(np.flatnonzero(table <= 0)[-1] + 1),
+        gaps=int(gap.sum()),
+        first_gap=int(np.flatnonzero(gap)[0]) if gap.any() else None,
+        pair_up=int(good.sum()),
+        pair_nonpositive=int((gap & pair & (z <= 0)).sum()),
+        partial=np.flatnonzero(partial).tolist(),
+        no_contact=np.flatnonzero(none).tolist(),
+        no_up=int((gap & (z <= 0)).sum()),
+        pair_z_N=[z[good].min(), z[good].max()] if good.any() else [],
+        pair_within_5pct=int((good & (abs(z - 1.7658) <= 0.05 * 1.7658)).sum()),
+        rail_min_mm=1000 * rail.min(),
+        rail_first=int(low[0]) if len(low) else None,
+        samples=[sample(i) for i in np.flatnonzero(np.convolve(events, [1, 1, 1], "same"))],
+    )
+
+
+def j_case(path, name, printed=False, breaks=False):
     require(digest(path / "report.json") == (PRINT_REPORTS if printed else J_REPORTS)[name])
     report = json.loads((path / "report.json").read_text())
     for file in (
@@ -1668,6 +1726,16 @@ def j_case(path, name, printed=False):
         )
     alone = sole_lane(load, lane) & ~robot
     air = slice(int(np.flatnonzero(feed > 0)[-1] + 1), landing)
+    if breaks:
+        require(printed and valid.all() and not np.delete(load, lane, axis=1).any() and not feed[landing:].any())
+        result = contact_breaks(load[:, lane], push[:, fingers], lift[:, fingers], t, bottom, v[:-1, 3], rail, landing)
+        result.update(
+            trace=out["trace"],
+            lane=report["lane"],
+            settle=settle,
+            size_error_mm=[[1000 * k - 60 for k in shot["pose"][2:5]] for shot in views["shots"]],
+        )
+        return result
     missing = (load[:, lane] <= 0) & (np.arange(n) >= landing)
     over = (pos[:, 0] + extent[:, 0] >= 0.09) & (pos[:, 0] - extent[:, 0] <= 0.11)
     curve = np.zeros_like(d["speed"])

@@ -4,6 +4,7 @@ import numpy as np
 
 from validation.pick import (
     bits,
+    contact_breaks,
     delivered,
     inactive,
     layer_points,
@@ -20,6 +21,18 @@ from validation.pick import (
 
 
 class Pick(unittest.TestCase):
+    def test_return_gaps(self):
+        belt = np.array([2.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0])
+        push = np.zeros((8, 2))
+        push[3:5] = 1
+        push[5, 0] = 1
+        lift = push.copy()
+        lift[4] *= -1
+        z = np.zeros(8)
+        row = contact_breaks(belt, push, lift, np.array([0, 2, 3, 4, 5, 7]), z, z, z[:, None], 2)
+        self.assertEqual((row["gaps"], row["pair_up"], row["pair_nonpositive"]), (4, 1, 1))
+        self.assertEqual((row["partial"], row["no_contact"], row["no_up"]), ([5], [6], 2))
+
     def test_split_paper(self):
         local = np.array([[-0.02, -0.0301, 0], [-0.01, -0.0301, 0], [-0.01, -0.0301, 0.01], [-0.02, -0.0301, 0.01]])
         self.assertEqual(paper_index(local, "-y", 2)[0], 0)
