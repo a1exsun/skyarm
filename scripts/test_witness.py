@@ -35,6 +35,20 @@ def main():
         fixture = runpy.run_path(str(modules / "test_capture.py"))["Synthetic"]
 
         class Safety(fixture):
+            def test_help_requires_sealed_reply(self):
+                capture = sys.modules["capture"]
+                rows = ["HTML content " + capture.TITLE, "heading 挑战码 " + "a" * 32]
+                sealed = [*rows, "heading 本件已结束 · 只读"]
+                label = "text 短码、单号、出口用单个空格分隔。仅在此窗口显示一次"
+                digest = capture.sha(b"ab12cd34")
+                for help_text in (label, label + "。"):
+                    self.assertIsNone(capture.station_view([*sealed, help_text], digest)[2])
+                    for page, key in ((rows, digest), (sealed, None)):
+                        with self.assertRaises(ValueError):
+                            capture.station_view([*page, help_text], key)
+                with self.assertRaises(ValueError):
+                    capture.station_view([*sealed, label + "。额外文字"], digest)
+
             def test_no_overwrite(self):
                 self.out.write_bytes(b"keep")
                 with self.assertRaises(ValueError):
@@ -72,7 +86,7 @@ def main():
 
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(Safety)
         result = unittest.TextTestRunner().run(suite)
-        if not result.wasSuccessful() or result.skipped or result.testsRun < 12:
+        if not result.wasSuccessful() or result.skipped or result.testsRun < 13:
             raise SystemExit("incomplete synthetic witness suite")
 
 
