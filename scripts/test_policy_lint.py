@@ -227,6 +227,17 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.FAN_RUN, src), src)
         self.assertTrue(rules(pl.FAN_SCORE, "from sim import feed_parallax_trial"))
 
+    def test_witness_boundary(self):
+        for src in (
+            "from evaluation import nero_three",
+            "import three_binding",
+            "os.open(name, CREATE, 0o644, dir_fd=fd)",
+            "os.remove(name)",
+            "os.mkdir(commit, 0o700)",
+        ):
+            self.assertTrue(rules(pl.RECEIPT_LOG, src), src)
+        self.assertTrue(rules(pl.RECEIPT_CASE, "tempfile.TemporaryDirectory()"))
+
     def test_h08_normal_only(self):
         for line in (
             "program = prior.Delivery('late', phases, profile.plan(rows))",

@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "telemetry/test_three_witness.py": "17911ca6e43a98ccc512ee212dddf6a71a7c4d47f1828c36d1c0939e37ac43c6",
+    "telemetry/three_witness.py": "d48ed92f5d5250ac7d3e9881439aa9518c9f340000ca1b85a32430baaaedf096",
     "sim/test_feed_parallax_score.py": "bc4a12e90849390b832e7451fdf798583a81d18968db4dff0ff0d409af8abd06",
     "sim/feed_parallax_score.py": "9b19638963f9591cb487a8af23a2adbd71f59a66104fae132315a1cfd67ae112",
     "sim/feed_parallax_trial.py": "b856696fc47d152054c1def31d91eead81ce6a657ff40480211ad8958c4844f0",

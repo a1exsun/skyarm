@@ -265,6 +265,8 @@ H08_RUN_TEST = "sim/test_nero_handover_h08_run.py"
 FAN_RUN = "sim/feed_parallax_trial.py"
 FAN_SCORE = "sim/feed_parallax_score.py"
 FAN_TEST = "sim/test_feed_parallax_score.py"
+RECEIPT_LOG = "telemetry/three_witness.py"
+RECEIPT_CASE = "telemetry/test_three_witness.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -538,6 +540,8 @@ ROLES = [
     (FAN_RUN, "plant"),
     (FAN_SCORE, "audit"),
     (FAN_TEST, "audit"),
+    (RECEIPT_LOG, "audit"),
+    (RECEIPT_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -815,6 +819,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    RECEIPT_CASE: {"unittest", "tempfile", "pathlib", "os", "threading", "three_witness"},
+    RECEIPT_LOG: {"fcntl", "hashlib", "json", "os", "pathlib", "stat", "threading", "time"},
     FAN_TEST: {"numpy", "unittest", "sim"},
     FAN_SCORE: {"json", "numpy", "pathlib", "sim"},
     H08_RUN_TEST: {"unittest", "numpy", "sim"},
@@ -1042,6 +1048,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    RECEIPT_CASE: {RECEIPT_LOG},
+    RECEIPT_LOG: set(),
     FAN_TEST: {FAN_SCORE},
     FAN_SCORE: {PARALLAX, SLOPE_SCORE},
     FAN_RUN: {DOCK, DOCK_RUN, PARALLAX, SLOPE, SLOPE_RUN, TAIL, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
@@ -3735,6 +3743,34 @@ def check_source(path, src):
                 and item.attr in {"run", "observe", "frame", "batch", "main", "audit", "trigger", "step", "assembly"}
             ):
                 v.hit(item, "D2", "only synthetic optical checks")
+    if path in {RECEIPT_LOG, RECEIPT_CASE}:
+        permitted = {
+            "os.open(name, READ, dir_fd=fd)",
+            "os.open(name, CREATE, 384, dir_fd=fd)",
+            "os.open(OUT, DIRECTORY)",
+            "os.open(component, DIRECTORY, dir_fd=fd)",
+            "os.open(self.commit, DIRECTORY, dir_fd=parent)",
+            "os.mkdir(self.commit, 448, dir_fd=parent)",
+        }
+        for item in ast.walk(tree):
+            if not isinstance(item, ast.Call):
+                continue
+            method = ast.unparse(item.func).split(".")[-1]
+            if method in {"system", "popen", "fork", "spawn", "execv", "startfile"}:
+                v.hit(item, "D2", "no witness subprocesses")
+            if (
+                path == RECEIPT_LOG
+                and method
+                in {"open", "mkdir", "write_bytes", "write_text", "unlink", "remove", "rename", "replace", "truncate"}
+                and ast.unparse(item) not in permitted
+            ):
+                v.hit(item, "D2", "witness files use only reviewed descriptor-relative operations")
+            if (
+                path == RECEIPT_CASE
+                and method == "TemporaryDirectory"
+                and ast.unparse(item) != "tempfile.TemporaryDirectory(dir=w.OUT)"
+            ):
+                v.hit(item, "D2", "receipt fixtures stay under telemetry/out")
     if path == P02_READ:
         for item in ast.walk(tree):
             if (
