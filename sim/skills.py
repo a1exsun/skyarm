@@ -219,7 +219,12 @@ class Cell:
     def grip_close(self, timeout: float = 1.0) -> tuple[bool, float]:
         """Close force-limited; success when the fingers stall with an opening > 5 mm and force near the limit."""
         sim = self.sim
-        sim.grip(0.0)
+        start = sim.sensors()["finger_opening"]
+        steps = round(1.2 / sim.model.opt.timestep)
+        for i in range(1, steps + 1):
+            u = i / steps
+            sim.grip(start * (1 - u**3 * (10 - 15 * u + 6 * u * u)))
+            sim.step()
         fmax = float(sim.model.actuator_forcerange[sim.model.actuator("right_grip").id][1])
         prev = [sim.sensors()["finger_opening"]]
 
@@ -389,7 +394,7 @@ def place_right(sim: Sim, cell: Cell, est, off_tool: np.ndarray, outlet: str, ov
             sim.wait(0.4)
             phase(sim, "retreat")
             ok = cell.move_l("right", tcp + [0.12, 0, 0.0], Rg, speed=0.12) and cell.move_l(
-                "right", tcp + [0.12, 0, 0.12], Rg
+                "right", tcp + [0.12, 0, 0.20], Rg
             )
             sim.grip(0.14)
     finally:
@@ -427,9 +432,9 @@ def side_regrasp_flip(sim: Sim, cell: Cell, est: Estimate, off: np.ndarray, fram
         return False, info
     p, Rg = cell.tcp("right")
     centre = p + Rg @ off
-    face_x = centre[0] - est.size[2] / 2
-    Rh = np.column_stack([[0, 0, 1.0], [0, -1.0, 0], [1.0, 0, 0]])  # tool z = +x, tool x = world up
-    lip = np.array([face_x + 0.002, centre[1], centre[2]])  # face centre: fingers cover only the top 55 mm
+    normal = Rg[:, 1]
+    Rh = np.column_stack([-Rg[:, 2], -Rg[:, 0], normal])
+    lip = centre - normal * (est.size[2] / 2 - 0.002)  # face centre: fingers cover only the top 55 mm
     sim.valve[:] = False
     phase(sim, "regrasp", CUPS, *GRIP)
     # pick the side-grasp IK branch that, after the later -90 deg pitch, lands on the canonical tool-down branch;

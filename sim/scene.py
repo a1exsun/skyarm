@@ -136,6 +136,7 @@ def add_parcel(spec: mujoco.MjSpec, p: Parcel) -> None:
         mass=p.mass,
         rgba=list(p.rgba),
         friction=[p.friction, 0.005, 0.0001],
+        **FIRM,
         condim=4,
     )
     half = np.array([hx, hy, hz])
@@ -252,7 +253,7 @@ def _suction_tool(spec, arm_prefix: str) -> None:
                 friction=[1.0, 0.01, 0.001],
                 condim=4,
                 mass=0.001,
-                solref=[0.004, 1.0],
+                solref=[0.020, 1.0],
                 solimp=[0.95, 0.99, 0.001, 0.5, 2],
             )
         cup.add_site(name=f"left_cup{c}", pos=[0, 0, CUP_LIP_Z - 0.06], size=[CUP_R, 0, 0], rgba=[0, 0, 0, 0])
@@ -316,7 +317,7 @@ def _gripper(spec, arm_prefix: str) -> None:
             mass=0.01,
             friction=[1.2, 0.02, 0.001],
             condim=4,
-            solref=[0.004, 1.0],
+            **FIRM,
         )
         f.add_site(
             name=f"right_pad_{side}",
@@ -378,6 +379,10 @@ def arm_spec(side: str) -> mujoco.MjSpec:
     return ur
 
 
+# Keep min friction mixing. Default parcel solref would average a 4 ms contact to 12 ms.
+FIRM = dict(solref=[0.004, 1.0], solimp=[0.98, 0.995, 0.001, 0.5, 2])
+
+
 def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
     spec = mujoco.MjSpec()
     spec.modelname = "skyarm_g1"
@@ -436,6 +441,7 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
         (0.01, BELT_HALF_W, 0.03),
         (STOP_X + 0.01, 0, BELT_Z + 0.03),
         (0.8, 0.2, 0.2, 1),
+        **FIRM,
         friction=[0.1, 0.005, 0.0001],
     )
     # sensors: photo-eyes across the belt (y), end-stop distance (-x), side gaps (+-y), overhead height (-z)
@@ -461,6 +467,7 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
             (0, 0, BELT_Z - 0.01),
             (0.15, 0.15, 0.15, 1),
             friction=[0.8, 0.005, 0.0001],
+            **FIRM,
             surfacevel=[OUTLET_SPEED, 0, 0, 0, 0, 0],
         )
         _box(ob, f"outlet_{k}_frame", (hx, hy, (BELT_Z - 0.02) / 2), (0, 0, (BELT_Z - 0.02) / 2), gray)
@@ -474,11 +481,32 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
                 friction=[0.1, 0.005, 0.0001],
             )
         # bins stay inside the 0.36 m outlet pitch (audit: C/D/Q bins used to overlap by 60 mm)
-        bx, t, bz, by = hx + 0.26, BIN_WALL, 0.30, BIN_HALF_Y
-        _box(ob, f"bin_{k}_floor", (0.24, by + 2 * t, 0.01), (bx, 0, bz - 0.01), col, friction=[0.8, 0.005, 0.0001])
+        bx, t, bz, by = hx + 0.26, BIN_WALL, BELT_Z, (0.135 if k == "Q" else BIN_HALF_Y)
+        if k == "C":
+            # Split receiver leaves an open channel for the lower jaw and palm.
+            for sign, suffix in ((1, "floor"), (-1, "rail")):
+                _box(
+                    ob,
+                    f"bin_C_{suffix}",
+                    (0.048, 0.011, 0.01),
+                    (hx + 0.138, sign * 0.066, bz - 0.01),
+                    col,
+                    friction=[0.13, 0.005, 0.0001],
+                    **FIRM,
+                )
+            continue
+        _box(
+            ob,
+            f"bin_{k}_floor",
+            (0.24, by + 2 * t, 0.01),
+            (bx, 0, bz - 0.01),
+            col,
+            friction=[0.01, 0.005, 0.0001],
+            **FIRM,
+        )
         for sgn in (1, -1):
-            _box(ob, f"bin_{k}_wy{sgn:+d}", (0.24, t, 0.15), (bx, sgn * (by + t), bz + 0.15), col)
-        _box(ob, f"bin_{k}_wx", (t, by + 2 * t, 0.15), (bx + 0.24 + t, 0, bz + 0.15), col)
+            _box(ob, f"bin_{k}_wy{sgn:+d}", (0.24, t, 0.008), (bx, sgn * (by + t), bz + 0.008), col, **FIRM)
+        _box(ob, f"bin_{k}_wx", (t, by + 2 * t, 0.008), (bx + 0.24 + t, 0, bz + 0.008), col, **FIRM)
 
     # fixed cameras: top view over the pick zone, triggered bottom and side scanners
     _camera(wb, "top", (STOP_X - 0.2, 0.0, BELT_Z + 1.05), (0, 0, -1), (1, 0, 0), 45)
