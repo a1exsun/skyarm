@@ -62,6 +62,21 @@ class TestNeroRaw(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "clock"):
             nr.clock(t, 0.006, 4)
 
+    def test_film(self):
+        steps = nr.film_steps()
+        self.assertEqual((len(steps), steps[0], steps[-1]), (267, 0, 22167))
+        self.assertTrue(np.all(np.isin(np.diff(steps), [83, 84])))
+        self.assertEqual(steps[204], 17000)
+        z = dict(
+            contact_geom=np.array([[4, 26], [26, 4], [1, 4]]),
+            contact_frame=np.tile(np.eye(3), (3, 1, 1)),
+            contact_force=np.array([[0, 0, 2], [0, 0, 1], [0, 0, 11]]),
+            contact_step=[0, 0, 0],
+            t=[0, 1],
+        )
+        np.testing.assert_equal(nr.vertical(z, [26]), [-1, 0])
+        np.testing.assert_equal(nr.vertical(z, [1]), [11, 0])
+
     def test_rotation(self):
         q = np.sqrt(0.5)
         np.testing.assert_allclose(nr.rot([q, 0, 0, q]) @ [1, 0, 0], [0, 1, 0], atol=1e-12)

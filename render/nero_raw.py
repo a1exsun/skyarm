@@ -212,6 +212,8 @@ def load_run(transfer=False):
                 "contact_step",
                 "contact_geom",
                 "contact_pos",
+                "contact_frame",
+                "contact_force",
             )
         }
     if transfer:
@@ -258,5 +260,60 @@ def load_run(transfer=False):
     return poses, z, m, meshes, dict(zip(gids, [e.get("mesh") for e in visuals] * 2, strict=True)), audit
 
 
+# Cuts are also batch boundaries. Frame 267 is the exclusive end, at simulated 44.5 s.
+CUTS = (0, 36, 84, 126, 168, 192, 222, 246, 267)
+
+
+def film_steps():
+    return (np.arange(CUTS[-1]) * 250 + 1) // 3
+
+
+def vertical(z, others):
+    a, b = z["contact_geom"].T
+    sign = ((b == 4) & np.isin(a, others)).astype(int) - ((a == 4) & np.isin(b, others)).astype(int)
+    basis = z["contact_frame"].reshape(-1, 3, 3)
+    fz = np.sum(basis[:, :, 2] * z["contact_force"][:, :3], axis=1) * sign
+    return np.bincount(z["contact_step"], weights=fz, minlength=len(z["t"]))
+
+
+def timeline(z, log):
+    steps = film_steps()
+    check(np.max(abs(z["t"][steps] - np.arange(len(steps)) / 6)) < 0.001, "frame alignment")
+    fingers = vertical(z, [26, 28, 50, 52])
+    support = vertical(z, [1])
+    start, end = log["phases"]["settle"]
+    check(np.all(fingers[start:end] < 0) and np.all(support[start:end] > 0), "residual force")
+    last = int(np.flatnonzero(abs(fingers) > 1e-8)[-1])
+    frames = []
+    for j, step in enumerate(steps.tolist()):
+        phase = next(k for k, (lo, hi) in log["phases"].items() if lo <= step < hi)
+        frames.append(
+            dict(
+                frame=j,
+                cut=int(np.searchsorted(CUTS, j, side="right")) - 1,
+                step=step,
+                t=float(z["t"][step]),
+                phase=phase,
+                travel=float(z["travel"][step]),
+                finger_z=float(fingers[step]),
+                support_z=float(support[step]),
+            )
+        )
+    return dict(
+        source=log["report"],
+        fps=24,
+        rate=4,
+        frames=frames,
+        last_finger_z_step=last,
+        settle_z=[float(fingers[start:end].min()), float(fingers[start:end].max())],
+    )
+
+
 if __name__ == "__main__":
-    print(load_run()[-1])
+    import sys
+
+    if sys.argv[1:] == ["film"]:
+        _, record, _, _, _, report = load_run(True)
+        print(json.dumps(timeline(record, report), allow_nan=False, indent=1))
+    else:
+        print(load_run()[-1])
