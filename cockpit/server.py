@@ -41,6 +41,8 @@ def make_handler(observe, frame, submit, beat, set_view, token, port):
     page = (WEB / "index.html").read_text(encoding="utf-8").replace("__SESSION__", token)
 
     class Handler(http.server.BaseHTTPRequestHandler):
+        read_only = False
+        completed = None
         server_version = "cockpit"
         sys_version = ""
 
@@ -80,6 +82,8 @@ def make_handler(observe, frame, submit, beat, set_view, token, port):
                 name, ctype = STATIC[url.path]
                 return self._send(200, (WEB / name).read_bytes(), ctype + "; charset=utf-8")
             if url.path == "/api/state":
+                if self.completed is not None:
+                    return self._send(410, self.completed)
                 beat()
                 if q.get("view"):
                     set_view(q["view"][0])
@@ -114,6 +118,8 @@ def make_handler(observe, frame, submit, beat, set_view, token, port):
                 obj = json.loads(self.rfile.read(n))
             except (json.JSONDecodeError, UnicodeDecodeError):
                 return self._send(400, {"error": "bad_json"})
+            if self.read_only:
+                return self._send(410, {"error": "session_closed"})
             return self._send(200, submit(obj))
 
         def do_PUT(self):

@@ -35,6 +35,7 @@ def _one(*choices):
 # timing reasons (unreachable, nothing held, busy arm, emergency stop), never because a choice is "wrong".
 SKILLS = {
     "pick": {"cam": _one("top"), "u": _num(0.0, 1.0), "v": _num(0.0, 1.0), "yaw_deg": _num(-90.0, 90.0)},
+    "pick_aligned": {"cam": _one("top"), "u": _num(0.0, 1.0), "v": _num(0.0, 1.0)},
     "release": {},
     "scan": {"yaw_deg": _one(-90, 0, 90, 180)},  # tool yaw at the scan pose: the side camera sees another face
     "place": {"arm": _one(*ARMS), "outlet": _one(*OUTLETS)},
@@ -118,6 +119,7 @@ def parse_command(obj, *, session, item_seq, frames, now_sim, seen):
 _STR, _NUM, _INT, _BOOL = str, float, int, bool
 _SCAN = {"frame_id": _INT, "item_seq": _INT, "camera": _STR, "status": _STR, "texts": [_STR], "t_sim": _NUM}
 _RECEIPT = {
+    "seq": _INT,
     "cmd_id": _STR,
     "item_seq": _INT,
     "skill": _STR,

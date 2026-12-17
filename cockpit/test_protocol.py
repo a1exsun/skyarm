@@ -125,6 +125,7 @@ OBS = {
     "queue": [],
     "receipts": [
         {
+            "seq": 12,
             "cmd_id": "c-1",
             "item_seq": 1,
             "skill": "scan",

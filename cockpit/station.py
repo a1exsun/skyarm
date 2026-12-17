@@ -1,9 +1,8 @@
 """Station bridge: the only cockpit module that holds the Sim (plant role).
 
 Threads
-  physics  steps the Sim continuously, paced to the wall clock (t0 + step*dt), and runs one skill at a time from the
-           command queue. Skills step the Sim themselves, so thinking time, skill time and belt stops all advance the
-           same clock. A slow frame never blocks it: rendering works on a private MjData copied at a step boundary.
+  physics  steps the Sim continuously, paced to the wall clock (t0 + step*dt).
+  skills   executes one command at a time, waiting for physics steps during motion and sensor checks.
   render   10 Hz: copies the state at a step boundary (mj_copyData into a private MjData, then mj_kinematics and
            mj_camlight there, never on the live d), renders the top view (plus depth for point picking) and the
            selected view as JPEG; renders triggered scan frames at full scanner resolution.
@@ -14,7 +13,7 @@ observation is checked against protocol.OBS before it is returned.
 Known in-process bypass: server code could still reach this object through submit.__self__; the browser and the
 out-of-process baseline cannot (they only see HTTP). See README.md.
 
-Usage: sim/.venv/bin/python cockpit/station.py --station-input FILE --routes FILE [--port 8765] [--source unverified]
+Usage: sim/.venv/bin/python cockpit/station.py --station-input FILE --routes FILE [--port 8790] [--source unverified]
 """
 
 import argparse
@@ -27,6 +26,7 @@ import multiprocessing
 import os
 import pathlib
 import queue
+import subprocess
 import sys
 import threading
 import time
@@ -55,6 +55,7 @@ ITEM_READY_S = 0.2  # parcel must rest at the stop this long before a new item o
 LAG_SUSTAINED = (0.25, 0.25)  # 0001 section 8: behind by > 0.25 s for 0.25 s, or
 LAG_INSTANT = 0.5  # behind by > 0.5 s at once -> batch invalid
 KEEP_FRAMES = 60
+KEEP_INDEX = 20000
 # unverified is the default and is never a registered batch for grading; the rest match evaluation's register
 SOURCES = ("unverified", "script", "skydive", "human", "oracle_truth", "fixture")
 
@@ -84,6 +85,46 @@ def _decode_job(rgb, fid, cam, png):
     return res, sha256_file(png), buf.getvalue()
 
 
+def _parcel_spec(p):
+    """Physical spec of one parcel as handed to Sim (labels by image hash), for a grader-side clean rebuild."""
+    return {
+        "name": p.name,
+        "size": list(p.size),
+        "mass": p.mass,
+        "pos": list(p.pos),
+        "yaw": p.yaw,
+        "friction": p.friction,
+        "rgba": list(p.rgba),
+        "labels": [
+            {"face": lab.face, "size": list(lab.size), "offset": list(lab.offset), "png_sha256": sha256_file(lab.png)}
+            for lab in p.labels
+        ],
+    }
+
+
+def identity():
+    """Version identity of the code this process runs. Any non-ignored change in the work tree, or no commit, makes
+    the batch a development batch, never a frozen recording and never eligible for blind tests."""
+
+    def git(*a):
+        r = subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, check=False)
+        return r.stdout.rstrip() if r.returncode == 0 else None
+
+    # whole work tree, same rule as telemetry/recorder.py and evaluation/grade.py: any non-ignored change counts
+    dirty = [ln[3:] for ln in (git("status", "--porcelain") or "").splitlines() if ln]
+    used = sorted(
+        pathlib.Path(m.__file__).resolve()
+        for m in list(sys.modules.values())
+        if getattr(m, "__file__", None) and pathlib.Path(m.__file__).resolve().is_relative_to(ROOT)
+    )
+    return {
+        "git_commit": git("rev-parse", "HEAD"),
+        "dirty_paths": dirty,
+        "sources_sha256": {p.relative_to(ROOT).as_posix(): sha256_file(p) for p in used},
+        "purpose": "dev" if dirty or git("rev-parse", "HEAD") is None else "frozen_candidate",
+    }
+
+
 class OpsLog:
     """Append-only operator log; every line carries the SHA-256 of the previous line."""
 
@@ -100,6 +141,7 @@ class OpsLog:
             self.f.write(line)
             self.f.flush()
             self.prev, self.seq = hashlib.sha256(line).hexdigest(), self.seq + 1
+            return rec["seq"]
 
     def close(self):
         with self.lock:
@@ -121,6 +163,8 @@ class Station:
         seed_sha256=None,
         register_sha256=None,
         plant_hook=None,
+        seen_cmd_ids=(),
+        standby=False,
     ):
         if source not in SOURCES:
             raise ValueError(f"source must be one of {SOURCES}, got {source!r}")
@@ -130,28 +174,19 @@ class Station:
         self.routes = {str(k): str(v) for k, v in routes.items()}
         self.source, self.realtime, self.heartbeat_s, self.item_timeout = source, realtime, heartbeat_s, item_timeout
         self.plant_hook = plant_hook
+        check_layout(parcels)
+        self._count = len(parcels)
         self.challenge = os.urandom(16).hex()
         self.sim = sim = Sim(parcels, seed_sha256=seed_sha256, clock="continuous")
         self.cell = skills.Cell(sim)
         self.m, self.dt = sim.model, sim.model.opt.timestep
         self.ops = OpsLog(self.out / "ops.jsonl")
         self.rec = None
-        if record:
-            meta = sim.meta()
-            self.rec = Recorder(
-                sim.model,
-                sim.data,
-                self.out / "telemetry",
-                belts=meta["belts"],
-                cameras=meta["cameras"],
-                model_xml=meta["model_xml"],
-                asset_files=meta["asset_files"],
-                seed_sha256=seed_sha256,
-                clock="continuous",
-            )
-            sim.add_step_callback(self.rec.on_step)  # first, so an Abort raised below never skips a recorded row
-            sim.add_event_sink(self._sink)
-        sim.add_step_callback(self._on_step)
+        self._record, self._seed_sha256 = record, seed_sha256
+        # standby: the infeed waits until the operator presses start (belts are controller outputs, not model state)
+        self.standby = standby
+        if standby:
+            sim.plc_auto = False
         # Skills run in their own thread and wait for the physics thread to advance instead of stepping
         # themselves, so planning time is simulated time too (arms hold their last target meanwhile).
         self._real_step = sim.step
@@ -159,6 +194,7 @@ class Station:
         self._cv = threading.Condition()
         self._waiters = 0
         self._skill_abort = False
+        self.identity = identity()
         self.ops.write(
             "session",
             challenge=self.challenge,
@@ -169,6 +205,10 @@ class Station:
             register_sha256=register_sha256,
             seed_sha256=seed_sha256,
             routes=self.routes,
+            identity=self.identity,
+            # what a grader needs to rebuild the same Sim for a clean physics reference (telemetry physbench)
+            sim_kwargs={"dt": self.dt, "grip_force": scene.GRIP_FORCE, "leak_extra": sim.leak_extra},
+            parcels=[_parcel_spec(p) for p in parcels],
         )
         self._tev = collections.deque()  # telemetry events from other threads, emitted by the physics thread
         self.tevent("mode", data={"batch": "start", "register_sha256": register_sha256, "session": self.challenge})
@@ -176,17 +216,21 @@ class Station:
         # command plane
         self._lock = threading.Lock()
         self._q: collections.deque = collections.deque()
-        self._seen: set[str] = set()
-        self.receipts: collections.deque = collections.deque(maxlen=12)
+        self._seen: set[str] = set(seen_cmd_ids)  # cmd_ids used by earlier segments of the same run
+        self.receipts: collections.deque = collections.deque(maxlen=36)
         self._abort = False
         self.busy = False
         # item lifecycle
         self.item_seq, self.item_open, self.item_t0, self.item_token = 0, False, 0.0, None
         self._ready = 0
+        self._stop_armed = True
         self._gauge = None  # (length, height) from the infeed gauge for the open item
         self.held: dict = {"left": None, "right": None}  # sensor-side estimates of what each arm carries
+        self.alarms: list[str] = []  # per item, from sensor-only drop events and vacuum
+        self.offset = 0.0  # left grip point minus sensor-estimated parcel centre, along x
         # frames
         self.frame_id = 0
+        self._frame_epoch = 0
         self._frames: dict[int, tuple[int, float]] = {}  # frame_id -> (item_seq, t_sim)
         self._jpeg: dict[int, dict[str, bytes]] = {}
         self._depth: dict[int, np.ndarray] = {}
@@ -215,10 +259,14 @@ class Station:
     # ---- logging -------------------------------------------------------------------------------------------
     def tevent(self, kind, **fields):
         """Telemetry event; queued so only the physics thread ever writes to the recorder."""
-        if self.rec is not None:
+        if self._record:
             self._tev.append((kind, fields))
 
     def _sink(self, step, t_sim, kind, fields):
+        if kind == "drop" and fields.get("arm"):
+            self.alarms.append(f"drop_{fields['arm']}")
+        if self.rec is None:
+            return
         if threading.current_thread().name == "physics":
             self.rec.sink(step, t_sim, kind, fields)
         else:
@@ -234,6 +282,26 @@ class Station:
         sys.setswitchinterval(0.0005)  # the physics thread needs the GIL every 2 ms
         # decoding and PNG encoding of 3840x2880 scan frames run in another process, off this GIL
         self._pool = concurrent.futures.ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn"))
+        # Recorder stamps row zero at construction. Finish hashing, binding and pool setup first.
+        sim = self.sim
+        if self._record:
+            meta = sim.meta()
+            self.rec = Recorder(
+                sim.model,
+                sim.data,
+                self.out / "telemetry",
+                belts=meta["belts"],
+                cameras=meta["cameras"],
+                model_xml=meta["model_xml"],
+                asset_files=meta["asset_files"],
+                seed_sha256=self._seed_sha256,
+                clock="continuous",
+            )
+            sim.add_step_callback(self.rec.on_step)  # first, so an Abort raised below never skips a recorded row
+        sim.add_event_sink(self._sink)
+        sim.add_step_callback(self._on_step)
+        if not self.standby:
+            self.beat()
         for fn in (self._physics, self._skills, self._render, self._decode):
             t = threading.Thread(target=fn, name=fn.__name__.strip("_"), daemon=True)
             t.start()
@@ -278,6 +346,7 @@ class Station:
             "ops_lines": lines,
             "ops_sha256": sha256_file(self.out / "ops.jsonl"),
             "telemetry_manifest_sha256": manifest_sha,
+            "identity": {k: self.identity[k] for k in ("git_commit", "dirty_paths", "purpose")},
         }
         (self.out / "batch.json").write_text(json.dumps(summary, indent=1))
         return summary
@@ -352,8 +421,7 @@ class Station:
             lag = now - (w0 + (sim.step_count - s0) * self.dt / self.realtime)
             if lag < -0.002:
                 time.sleep(-lag)
-            elif lag > 0:
-                self._lag(lag, now)
+            self._lag(lag, now)
         if self.rec is not None and self._tev:
             self._drain_tev()
         while self._copy_reqs:
@@ -371,6 +439,9 @@ class Station:
             self._abort = False
             if not sim.estop:
                 sim.trigger_estop()
+            with self._lock:
+                while self._q:
+                    self._receipt(self._q.popleft(), "dropped", "estop")
             self.estops += 1
             self._skill_abort = self.busy
         if self._waiters:
@@ -392,22 +463,36 @@ class Station:
     def _items(self):
         sim = self.sim
         s = sim.sensors()
+        at_stop = 0 <= s["eye_stop"] < scene.EYE_STOP_IN + 0.004
+        if not at_stop:
+            self._stop_armed = True
         if self.item_open:
             if self.item_timeout and sim.t - self.item_t0 > self.item_timeout:
+                if self.busy:
+                    self._abort = True
                 self._close_item("timeout")
             return
-        at_stop = 0 <= s["eye_stop"] < scene.EYE_STOP_IN + 0.004
-        if at_stop and sim.belt_cmd[2] == 0 and s["belt_speed"][2] == 0:
+        if (
+            not self.busy
+            and not sim.estop
+            and self.item_seq < self._count
+            and self._stop_armed
+            and at_stop
+            and sim.belt_cmd[2] == 0
+            and s["belt_speed"][2] == 0
+        ):
             self._ready += 1
         else:
             self._ready = 0
         if self._ready * 50 * self.dt >= ITEM_READY_S:
             self._ready = 0
             with self._lock:
+                self._stop_armed = False
                 self.item_seq += 1
                 self.item_open, self.item_t0, self.item_token = True, sim.t, os.urandom(16).hex()
                 self._gauge = sim.lengths.pop(0) if sim.lengths else None
                 self.scans = []
+                self.alarms = []
             self.ops.write(
                 "item_start", item_seq=self.item_seq, item_token=self.item_token, step=sim.step_count, t_sim=sim.t
             )
@@ -433,6 +518,8 @@ class Station:
             self.tevent("mode", data=ev)
 
     def _watchdog(self):
+        if self.item_seq == self._count and not self.item_open and not self.busy and not self._q:
+            return  # final receipt grace period
         hb = self.heartbeat_s
         if hb and self._last_beat is not None and not self.sim.estop and time.monotonic() - self._last_beat > hb:
             self.ops.write("estop", reason="link_lost", step=self.sim.step_count)
@@ -483,8 +570,17 @@ class Station:
                 skill = cmd["skill"]
                 if skill == "estop":
                     self._abort = True
-                elif sim.estop and skill != "reset":
+                elif (sim.estop or self._abort) and skill != "reset":
                     cmd, why = None, "estop_active"
+                elif skill == "start":
+                    if not self.standby:
+                        cmd, why = None, "already_started"
+                    else:
+                        self.beat()
+                        self.standby, sim.plc_auto = False, True
+                        self.ops.write("start", step=sim.step_count, t_sim=sim.t)
+                elif not self.item_open and self.item_seq == self._count:
+                    cmd, why = None, "no_open_item"
                 elif skill != "reset" and not self.item_open and skill not in ("home", "jog", "release", "grip"):
                     cmd, why = None, "no_open_item"
                 elif len(self._q) >= 8:
@@ -493,33 +589,35 @@ class Station:
                     self._q.appendleft(cmd)
                 else:
                     self._q.append(cmd)
-        shown = obj if isinstance(obj, dict) and ok_session else {"unauthenticated": True}
-        self.ops.write(
-            "command",
-            source=self.source,
-            step=sim.step_count,
-            t_sim=sim.t,
-            item_seq=self.item_seq,
-            cmd={k: v for k, v in shown.items() if k != "session"},
-        )
-        self.tevent(
-            "command",
-            arm=(cmd or {}).get("args", {}).get("arm"),
-            plan_id=shown.get("cmd_id") if isinstance(shown.get("cmd_id"), str) else None,
-            frame_id=shown.get("frame_id") if type(shown.get("frame_id")) is int else None,
-            data={"skill": shown.get("skill"), "source": self.source, "item_seq": self.item_seq},
-        )
-        stub = {
-            "cmd_id": str(shown.get("cmd_id", ""))[:64],
-            "item_seq": self.item_seq,
-            "skill": str(shown.get("skill")),
-        }
-        if cmd is None:
-            return self._receipt(stub, "rejected", why)
-        if cmd["skill"] == "estop":
-            self.ops.write("estop", reason="operator", step=sim.step_count)
-            return self._receipt(cmd, "done", "estop_requested")
-        return self._receipt(cmd, "queued", "")
+            shown = obj if isinstance(obj, dict) and ok_session else {"unauthenticated": True}
+            self.ops.write(
+                "command",
+                source=self.source,
+                step=sim.step_count,
+                t_sim=sim.t,
+                item_seq=self.item_seq,
+                cmd={k: v for k, v in shown.items() if k != "session"},
+            )
+            self.tevent(
+                "command",
+                arm=(cmd or {}).get("args", {}).get("arm"),
+                plan_id=shown.get("cmd_id") if isinstance(shown.get("cmd_id"), str) else None,
+                frame_id=shown.get("frame_id") if type(shown.get("frame_id")) is int else None,
+                data={"skill": shown.get("skill"), "source": self.source, "item_seq": self.item_seq},
+            )
+            stub = {
+                "cmd_id": str(shown.get("cmd_id", ""))[:64],
+                "item_seq": shown.get("item_seq", self.item_seq),
+                "skill": str(shown.get("skill")),
+            }
+            if cmd is None:
+                return self._receipt(stub, "rejected", why)
+            if cmd["skill"] == "estop":
+                self.ops.write("estop", reason="operator", step=sim.step_count)
+                return self._receipt(cmd, "done", "estop_requested")
+            if cmd["skill"] == "start":
+                return self._receipt(cmd, "done", "infeed_started")
+            return self._receipt(cmd, "queued", "")
 
     def _receipt(self, cmd, status, reason):
         r = {
@@ -531,14 +629,16 @@ class Station:
             "step": self.sim.step_count,
             "t_sim": self.sim.t,
         }
+        r["seq"] = self.ops.write("receipt", **r)
         self.receipts.appendleft(r)
-        self.ops.write("receipt", **r)
         self.tevent("receipt", plan_id=r["cmd_id"] or None, data={k: r[k] for k in ("skill", "status", "reason")})
         return r
 
     def _execute(self, cmd):
         if cmd["skill"] != "reset" and (cmd["item_seq"] != self.item_seq or (not self.item_open and cmd["item_seq"])):
             return self._receipt(cmd, "dropped", "item_closed")
+        if cmd["skill"] != "reset" and (self.sim.estop or self._abort):
+            return self._receipt(cmd, "dropped", "estop")
         self.busy = True
         self._receipt(cmd, "running", "")
         try:
@@ -554,12 +654,13 @@ class Station:
             self.sim.outlet_hold.clear()
         self._receipt(cmd, "done" if ok else "failed", why)
 
-    # ---- skills (physics thread) ---------------------------------------------------------------------------
-    def _est(self, side):
-        e = self.held[side]
-        return e if e is not None else None
+    # ---- skills (skill thread) ---------------------------------------------------------------------------
+    def _sk_pick_aligned(self, cmd, cam, u, v):
+        if not self._gauge:
+            return False, "no_gauge_length"
+        return self._sk_pick(cmd, cam, u, v, 0, align=True)
 
-    def _sk_pick(self, cmd, cam, u, v, yaw_deg):
+    def _sk_pick(self, cmd, cam, u, v, yaw_deg, align=False):
         depth = self._depth.get(cmd["frame_id"])
         if depth is None:
             return False, "frame_evicted"
@@ -575,44 +676,78 @@ class Station:
         h = float(p[2] - scene.BELT_Z)
         if h < 0.01:
             return False, f"surface {h * 1000:.0f} mm above belt"
-        length = self._gauge[0] if self._gauge else 0.0
-        est = skills.Estimate(np.array([p[0], p[1], p[2] - h / 2]), np.array([length, 0.0, h]), "operator_point")
-        yaw = np.deg2rad(yaw_deg)
-        ok, why = self.cell.suction_pick(est, 0.0, yaw)
+        yaw, off = np.deg2rad(yaw_deg), 0.0
+        if self._gauge and yaw_deg == 0:
+            # sensors only: stop rangefinder and infeed gauge give the parcel's x centre and length, the side gaps
+            # its width. The chosen point becomes an offset along x, so the handover clearance check is real.
+            sens = self.cell.estimate_at_stop(self._gauge[0], h)
+            off = float(p[0] - sens.centre[0])
+            est = skills.Estimate(np.array([sens.centre[0], p[1], p[2] - h / 2]), sens.size, "operator_point")
+            est.size[2] = h
+            if align:
+                length, width, _ = sens.size
+                if abs(off) > length / 2 or abs(p[1] - sens.centre[1]) > width / 2:
+                    return False, "point_outside_gauge"
+                if length < 0.12 or width < 0.10:
+                    return False, "cup_footprint_too_large"
+                est = sens
+                # Keep the cups fully supported. Reserve extra finger clearance on short boxes.
+                off = max(0.065 - length / 2, min(-0.025, length / 2 - 0.13))
+                if length < 0.20:
+                    off = 0.0
+        else:
+            est = skills.Estimate(np.array([p[0], p[1], p[2] - h / 2]), np.array([0.0, 0.0, h]), "operator_point")
+        ok, why = self.cell.suction_pick(est, off, yaw)
         self.held["left"] = est if ok else None
-        return ok, why
+        self.offset = off
+        return ok, why + (f" offset_x={off * 1000:.0f} mm" if ok else "")
 
     def _sk_release(self, cmd):
         self.cell.suction_release()
         self.held["left"] = None
         return True, "valve_off"
 
-    def _sk_scan(self, cmd):
+    def _sk_scan(self, cmd, yaw_deg):
         est = self.held["left"]
-        if est is None or min(self.sim.p) < 0.6 * P_SUPPLY:
+        if est is None or not self.sim.holding["left"] or min(self.sim.p) < 0.6 * P_SUPPLY:
             return False, "left_not_holding"
-        if not skills.scan_bottom(self.sim, self.cell, None, est, 0.0):
-            return False, "scan_pose_unreachable"
+        # skills.scan_bottom with a tool yaw: the bottom camera always sees the bottom face, the side camera sees
+        # the face turned towards it, so four yaws cover all four side faces
+        c = [scene.SCAN[0], scene.SCAN[1], scene.BELT_Z + 0.40 + est.size[2] / 2]
+        pos, R = skills.left_target(est, self.offset, c, np.deg2rad(yaw_deg))
+        ok = self.cell.move_j("left", pos, R) or self.cell.move_via("left", pos, R, max(pos[2], 1.15))
+        self.sim.event("command", arm="left", data={"skill": "scan", "yaw_deg": yaw_deg, "ok": ok})
+        if not ok:
+            # A rejected via move may have stopped at an intermediate pose. Recover at the
+            # neutral scan pose only if the sensors still report a secure grip. No frame on failure.
+            if self.sim.estop or not self.sim.holding["left"] or min(self.sim.p) < 0.6 * P_SUPPLY:
+                return False, "left_not_holding"
+            neutral, down = skills.left_target(est, self.offset, c, 0.0)
+            recovered = self.cell.move_j("left", neutral, down)
+            return False, "scan_pose_unreachable_returned_zero" if recovered else "scan_pose_unreachable"
+        self.sim.wait(0.3)
+        if not self.sim.holding["left"] or min(self.sim.p) < 0.6 * P_SUPPLY:
+            return False, "left_not_holding"
         snap = mujoco.MjData(self.m)
         step = self.copy_state(snap)
         if step is None:
             return False, "snapshot_timeout"
-        self._scan_q.put((self.item_seq, step, step * self.dt, snap))
+        self._scan_q.put((cmd["item_seq"], step, step * self.dt, snap))
         return True, "triggered"
 
     def _sk_place(self, cmd, arm, outlet):
         sim = self.sim
         if arm == "left":
             est = self.held["left"]
-            if est is None:
+            if est is None or not sim.holding["left"] or min(sim.p) < 0.6 * P_SUPPLY:
                 return False, "left_not_holding"
-            ok = skills.place_left(sim, self.cell, est, 0.0, outlet)
+            ok = skills.place_left(sim, self.cell, est, self.offset, outlet)
             self.held["left"] = None if ok else est
             return ok, "placed" if ok else "place_failed"
         held = self.held["right"]
-        if held is None:
+        if held is None or not sim.holding["right"]:
             return False, "right_not_holding"
-        if abs(scene.OUTLETS[outlet][2]) > 1e-9:
+        if outlet not in scene.RIGHT_OUTLETS:
             return False, "right_arm_cannot_reach_outlet"
         ok = skills.place_right(sim, self.cell, held[0], held[1], outlet)
         self.held["right"] = None if ok else held
@@ -620,11 +755,20 @@ class Station:
 
     def _sk_handover(self, cmd):
         est = self.held["left"]
-        if est is None:
+        if est is None or not self.sim.holding["left"] or min(self.sim.p) < 0.6 * P_SUPPLY:
             return False, "left_not_holding"
         if est.size[0] <= 0:
             return False, "no_gauge_length"
-        ok, off = skills.handover(self.sim, self.cell, est, 0.0)
+        length, _, height = est.size
+        clearance = length / 2 - 0.055 - (self.offset + 0.04 + scene.CUP_R)
+        # Reject before moving either arm. Stay at the last checked pose with suction on.
+        if height > 0.13:
+            return False, f"handover_height_mm={height * 1000:.1f} limit=130 left_held"
+        if length < 0.20:
+            return False, f"handover_length_mm={length * 1000:.1f} min=200 left_held"
+        if clearance < 0.010:
+            return False, f"handover_clearance_mm={clearance * 1000:.1f} min=10 left_held"
+        ok, off = skills.handover(self.sim, self.cell, est, self.offset)
         if ok:
             self.held = {"left": None, "right": (est, off)}
         return ok, "handed_over" if ok else "handover_failed"
@@ -637,6 +781,7 @@ class Station:
         self.sim.wait(0.6)
         if opening_mm > 1:
             self.sim.holding["right"] = False
+            self.cell.hold("right", None)
             self.held["right"] = None
         return True, "moved"
 
@@ -648,10 +793,34 @@ class Station:
         return ok, "rotated" if ok else "unreachable"
 
     def _sk_flip(self, cmd):
-        if self.held["right"] is None:
+        """Full face change after a handover: right pitches the parcel down, left re-sucks the former bottom from
+        the side, right lets go, left turns it former-bottom-up. Afterwards the left holds it like a top pick."""
+        if self.held["right"] is None or not self.sim.holding["right"]:
             return False, "right_not_holding"
-        ok = skills.pitch_down(self.sim, self.cell)
-        return ok, "pitched" if ok else "unreachable"
+        est, off = self.held["right"]
+        if not skills.pitch_down(self.sim, self.cell, rise=0.01 if est.size[0] < 0.26 else 0.05):
+            return False, "pitch_unreachable"
+        # Right tool +z points down after pitching. Target the free part of the hanging
+        # face, leaving 10 mm between the top pair of cups and the 55 mm finger tips.
+        self.sim.wait(0.5)
+        shift = max(0.0, 0.13 - est.size[0] / 2)
+        target = off + np.array([0.0, 0.0, shift])
+        ok, info = skills.side_regrasp_flip(self.sim, self.cell, est, target)
+        if self.sim.holding["left"]:
+            self.held, self.offset = {"left": est, "right": None}, -shift
+            self.cell.hold("left", est.size, [shift, 0.0, est.size[2] / 2])
+            if info.get("rotate_up") is False and not self.sim.estop and min(self.sim.p) >= 0.6 * P_SUPPLY:
+                # The straight pitch at the fingers can run out of reach. Withdraw toward
+                # the left base as we pitch, keeping the swept parcel and wrist checks.
+                ok = self.cell.move_l("left", [0.10, 0.15, 1.05], skills.ik.down(), speed=0.2)
+                if not ok and self.sim.holding["left"] and not self.sim.estop:
+                    ok = self.cell.move_j("left", [0.10, 0.15, 1.05], skills.ik.down())
+        if not self.sim.holding["left"] and ok:
+            return False, "left_not_holding"
+        if not ok:
+            failed = [k for k, v in info.items() if not (v.get("ok") if isinstance(v, dict) else v)]
+            return False, "regrasp_failed " + ",".join(failed) + f" kPa={self.sim.p.round(1).tolist()}"
+        return True, "flipped"
 
     def _sk_jog(self, cmd, arm, dx_mm, dy_mm, dz_mm):
         p, R = self.cell.tcp_cmd(arm)
@@ -662,11 +831,9 @@ class Station:
         p, R = self.cell.tcp_cmd(arm)
         if p[2] < 1.05:
             self.cell.move_l(arm, [p[0], p[1], 1.05], R)
-        q0 = self.sim.data.ctrl[self.sim.arm_act[arm]].copy()
-        q1 = np.array(scene.HOME[arm])
-        self.sim.set_traj(arm, [max(0.6, 1.875 * float(np.max(np.abs(q1 - q0))) / skills.V_JOINT)], [q1])
-        ok = self.cell.wait_arms()
-        return ok, "home" if ok else "interrupted"
+        ph, Rh = self.cell.ik[arm].fk(np.array(scene.HOME[arm]))
+        ok = self.cell.move_j(arm, ph, Rh)  # swept-clearance checked, unlike a raw joint trajectory
+        return ok, "home" if ok else "rejected_or_interrupted"
 
     def _sk_item_done(self, cmd):
         self._close_item("operator")
@@ -676,12 +843,13 @@ class Station:
         sim = self.sim
         if not sim.estop:
             return True, "not_stopped"
-        sim.estop, sim.plc_auto, sim.supply = False, True, True
+        sim.estop, sim.plc_auto, sim.supply = False, not self.standby, True
         for s in ("left", "right"):  # hold where the arms are; the operator re-plans from fresh frames
             q = sim.arm_q(s)
             sim.traj[s] = None
             sim.data.ctrl[sim.arm_act[s]] = q
         with self._lock:
+            self._frame_epoch += 1
             self._frames.clear()  # every frame seen before the stop is void: re-check on new frames
         sim.event("recheck", data={"vacuum_kpa": sim.p.round(1).tolist(), "holding": dict(sim.holding)})
         self.ops.write("reset", step=sim.step_count)
@@ -711,6 +879,7 @@ class Station:
             while not self._scan_q.empty():
                 self._render_scan(scan_r, *self._scan_q.get())
             nxt += period
+            origin = (self.item_seq, self._frame_epoch)
             step = self._snapshot()
             if step is None:
                 continue
@@ -724,6 +893,8 @@ class Station:
             rd.update_scene(d2, "top")
             depth = rd.render().astype(np.float32)
             with self._lock:
+                if origin != (self.item_seq, self._frame_epoch):
+                    continue
                 self.frame_id += 1
                 fid = self.frame_id
                 self._frames[fid] = (self.item_seq, step * self.dt)
@@ -731,6 +902,9 @@ class Station:
                 for old in [k for k in self._jpeg if k <= fid - KEEP_FRAMES]:
                     self._jpeg.pop(old, None)
                     self._depth.pop(old, None)
+                # the small frame index lives longer than the pixels, so a frame from a closed item is refused as
+                # such rather than as unknown
+                for old in [k for k in self._frames if k <= fid - KEEP_INDEX]:
                     self._frames.pop(old, None)
             time.sleep(max(0.0, nxt - time.monotonic()))
             nxt = max(nxt, time.monotonic() - period)
@@ -787,7 +961,9 @@ class Station:
     # ---- gateway-facing reads ------------------------------------------------------------------------------
     def observe(self):
         with self._lock:
-            fid = max((k for k, v in self._frames.items() if v[0] == self.item_seq), default=0)
+            fid = next(reversed(self._frames), 0)
+            if fid and self._frames[fid][0] != self.item_seq:
+                fid = 0
             obs = {
                 "v": protocol.VERSION,
                 "session": self.challenge,
@@ -796,6 +972,7 @@ class Station:
                 "running": not self._stop.is_set(),
                 "paused": self.paused,
                 "estop": bool(self.sim.estop),
+                "standby": self.standby,
                 "lag_ms": round(max(0.0, self.lag["max_s"]) * 1000, 1),
                 "frame_id": fid,
                 "frame_t_sim": self._frames[fid][1] if fid else 0.0,
@@ -803,14 +980,19 @@ class Station:
                 "item_open": self.item_open,
                 "item_t": round(self.sim.t - self.item_t0, 2) if self.item_open else 0.0,
                 "busy": self.busy or bool(self._q),
+                "alarms": list(dict.fromkeys(self.alarms + (["vacuum_low"] if self._vacuum_low() else []))),
                 "queue": [c["cmd_id"] for c in self._q],
-                "receipts": list(self.receipts),
+                # only this item's receipts: an old "done" must never look like the answer to a new click
+                "receipts": [r for r in self.receipts if r["item_seq"] == self.item_seq],
                 "scans": [s for s in self.scans if s["item_seq"] == self.item_seq],
                 "routes": {"table": dict(self.routes), "outlets": list(protocol.OUTLETS)},
                 **self.status,
             }
         protocol.check_obs(obs)
         return obs
+
+    def _vacuum_low(self):
+        return bool(self.sim.holding["left"] and min(self.sim.p) < 0.6 * P_SUPPLY)
 
     def frame(self, frame_id, cam):
         with self._lock:
@@ -819,6 +1001,42 @@ class Station:
     def set_view(self, cam):
         if cam in VIEWS:
             self.view = cam
+
+
+def public_history(path):
+    """Project only operator-visible events from the closed log, never the plant or session metadata."""
+    fields = {
+        "receipt": ("seq", "item_seq", "t_sim", "cmd_id", "skill", "status", "reason"),
+        "decode": ("item_seq", "t_sim", "camera", "frame_id", "status", "texts"),
+        "item_end": ("item_seq", "t_sim", "reason"),
+        "estop": ("reason",),
+    }
+    history = []
+    with path.open() as lines:
+        for line in lines:
+            row = json.loads(line)
+            kind = row["kind"]
+            if kind == "command":
+                cmd = row["cmd"]
+                if not isinstance(cmd.get("skill"), str) or cmd["skill"] not in protocol.SKILLS:
+                    continue
+                args = cmd.get("args")
+                names = protocol.SKILLS[cmd["skill"]]
+                selected = {k: args[k] for k in names if isinstance(args, dict) and k in args}
+                history.append(
+                    dict(
+                        kind=kind,
+                        seq=row["seq"],
+                        t_sim=row["t_sim"],
+                        skill=cmd["skill"],
+                        args=selected,
+                        cmd_id=cmd.get("cmd_id"),
+                        item_seq=row["item_seq"],
+                    )
+                )
+            elif kind in fields:
+                history.append({"kind": kind, **{k: row[k] for k in fields[kind]}})
+    return history
 
 
 def run_batch(
@@ -838,6 +1056,9 @@ def run_batch(
     register_sha256=None,
     plant_hook=None,
     on_ready=None,
+    seen_cmd_ids=(),
+    standby=False,
+    result_hold_s=0.0,
 ):
     """Run one batch behind the HTTP gateway until every parcel had an item and it closed, the batch times out, or
     no new item opens for idle_end_s after the last one closed. Operators (browser, Skydive, baseline.py) all use
@@ -856,21 +1077,25 @@ def run_batch(
         seed_sha256=seed_sha256,
         register_sha256=register_sha256,
         plant_hook=plant_hook,
+        seen_cmd_ids=seen_cmd_ids,
+        standby=standby,
     )
     httpd = server.serve(st.observe, st.frame, st.submit, st.beat, st.set_view, port=port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
     st.ops.write("gateway", url=url)
     st.start()
-    if on_ready:
-        on_ready(url)
     t0, reason, last_close = time.monotonic(), "complete", time.monotonic()
     try:
+        if on_ready:
+            on_ready(url)
         while True:
             time.sleep(0.1)
             if st.item_open:
                 last_close = time.monotonic()
             elif st.item_seq >= len(parcels):
-                break
+                # Keep the final receipt available to polling clients while the takeaway belt clears.
+                if time.monotonic() - last_close >= 3.0:
+                    break
             elif time.monotonic() - last_close > idle_end_s:
                 reason = "idle"
                 break
@@ -879,9 +1104,34 @@ def run_batch(
                 break
     except KeyboardInterrupt:
         reason = "aborted"
+    except Exception:
+        reason = "aborted"
+        raise
     finally:
-        httpd.shutdown()
-    return st.stop(reason)
+        handler = httpd.RequestHandlerClass
+        handler.read_only = True
+        try:
+            result = st.stop(reason)
+            if result_hold_s and st.item_seq and reason == "complete":
+                handler.completed = {"source": st.source, "history": public_history(st.ops.path)}
+                time.sleep(result_hold_s)
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+    return result
+
+
+def check_layout(parcels):
+    """Refuse a belt load that cannot be real: parcels off the belt or overlapping along it (e.g. a whole 30-parcel
+    plan dropped on at once). Segmenting a larger plan is the runner's job."""
+    span = sorted((p.pos[0] - p.size[0] / 2, p.pos[0] + p.size[0] / 2, p.name) for p in parcels)
+    lo, hi = scene.ZONES[0][1], scene.STOP_X
+    for a, b in zip(span, span[1:], strict=False):
+        if b[0] < a[1] + 0.01:
+            raise ValueError(f"parcels {a[2]} and {b[2]} overlap on the belt")
+    for x0, x1, name in span:
+        if x0 < lo or x1 > hi:
+            raise ValueError(f"parcel {name} is off the belt ({x0:.2f}..{x1:.2f} not in {lo:.2f}..{hi:.2f})")
 
 
 def load_input(path):
@@ -895,6 +1145,8 @@ def load_input(path):
             for lab in p.get("labels", [])
         ]
         kw = {k: p[k] for k in ("yaw", "friction") if k in p}
+        if "pos" not in p:
+            raise ValueError(f"parcel {p['name']} has no pos: lay out a segment of at most 3 parcels first (runner)")
         out.append(scene.Parcel(p["name"], tuple(p["size"]), p["mass"], tuple(p["pos"]), labels=labels, **kw))
     return out
 
@@ -907,7 +1159,7 @@ def demo_input(out_dir):
     out_dir.mkdir(parents=True, exist_ok=True)
     parcels, codes = [], ["SA" + "".join(str(b % 10) for b in os.urandom(8)) for _ in range(2)]
     for i, (size, mass, code) in enumerate(
-        [((0.30, 0.22, 0.11), 1.5, codes[0]), ((0.22, 0.16, 0.08), 1.0, codes[1]), ((0.25, 0.18, 0.10), 0.8, None)]
+        [((0.21, 0.17, 0.09), 1.0, codes[0]), ((0.22, 0.16, 0.08), 1.0, codes[1]), ((0.25, 0.18, 0.10), 0.8, None)]
     ):
         labels = []
         if code:
@@ -915,7 +1167,7 @@ def demo_input(out_dir):
             img = zxingcpp.create_barcode(code, zxingcpp.BarcodeFormat.QRCode).to_image(scale=8)
             Image.fromarray(np.asarray(img)).convert("RGB").save(png)
             labels = [scene.Label("-z", str(png), (0.08, 0.08))]
-        x = -1.75 + 0.45 * i if i < 2 else -1.0
+        x = -0.84 - 0.44 * i
         parcels.append(
             scene.Parcel(
                 f"d{i}_{os.urandom(3).hex()}", size, mass, (x, 0.0, scene.BELT_Z + size[2] / 2 + 1e-4), labels=labels
@@ -928,6 +1180,10 @@ def demo_input(out_dir):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--station-input", help="station_input.json from evaluation/ (default: 3-parcel dev set)")
+    ap.add_argument("--window", action="store_true", help="macOS isolated app window for one standby demo")
+    ap.add_argument("--result-hold", type=float, default=0.0, help="seconds to show read-only single demo history")
+    ap.add_argument("--single", action="store_true", help="one labelled demo parcel")
+    ap.add_argument("--standby", action="store_true", help="wait for start before feeding")
     ap.add_argument("--routes", help="public routes.json")
     ap.add_argument("--out", default=None)
     ap.add_argument("--port", type=int, default=8790)
@@ -940,25 +1196,62 @@ def main(argv=None):
     ap.add_argument("--seed-sha256")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out or ROOT / "cockpit" / "out" / "batches" / time.strftime("%Y%m%d-%H%M%S"))
+    if a.window:
+        if sys.platform != "darwin" or not pathlib.Path("/Applications/Google Chrome.app").is_dir():
+            ap.error("--window requires Google Chrome on macOS")
+        if not (0 < a.idle_end <= 3600 and 0 < a.item_timeout <= 3600):
+            ap.error("--window needs positive finite timeouts up to one hour")
+        a.single = a.standby = True
+        if a.heartbeat is None:
+            a.heartbeat = 2.0
+    if not 0 <= a.result_hold <= 600 or (a.result_hold and not a.single):
+        ap.error("--result-hold needs --single or --window and 0 to 600 seconds")
+    if a.single and a.station_input:
+        ap.error("--single is for the built-in demo only")
     if a.station_input:
         parcels = load_input(a.station_input)
         routes = json.loads(pathlib.Path(a.routes).read_text())
     else:
         parcels, routes = demo_input(ROOT / "cockpit" / "out" / "labels")
-    summary = run_batch(
-        parcels,
-        routes,
-        out,
-        port=a.port,
-        source=a.source,
-        record=not a.no_record,
-        heartbeat_s=a.heartbeat,
-        item_timeout=a.item_timeout,
-        idle_end_s=a.idle_end,
-        seed_sha256=a.seed_sha256,
-        register_sha256=a.register_sha256,
-        on_ready=lambda url: print(f"cockpit: {url}  batch: {out}", flush=True),
-    )
+        if a.single:
+            parcels = parcels[:1]
+    window = None
+
+    def ready(url):
+        nonlocal window
+        print(f"cockpit: {url}  batch: {out}", flush=True)
+        if a.window:
+            from urllib.parse import urlsplit
+
+            window = subprocess.Popen(
+                ["/usr/bin/swift", str(ROOT / "cockpit/window.swift"), str(urlsplit(url).port)],
+                stdin=subprocess.PIPE,
+            )
+
+    try:
+        summary = run_batch(
+            parcels,
+            routes,
+            out,
+            port=a.port,
+            standby=a.standby,
+            result_hold_s=a.result_hold,
+            source=a.source,
+            record=not a.no_record,
+            heartbeat_s=a.heartbeat,
+            item_timeout=a.item_timeout,
+            idle_end_s=a.idle_end,
+            seed_sha256=a.seed_sha256,
+            register_sha256=a.register_sha256,
+            on_ready=ready,
+        )
+    finally:
+        if window:
+            window.stdin.close()
+            try:
+                window.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                print("Chrome helper still awaiting isolated profile cleanup", file=sys.stderr)
     print(json.dumps(summary, indent=1))
     return 0
 
