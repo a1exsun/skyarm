@@ -136,6 +136,12 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 `telemetry/mixed_replay.py` 独立加载 XML 并新建状态。核对初态后每步只提交已校验的带速和压板指令，实录位置和速度仅用于逐步比较。该入口禁止状态恢复和行级豁免，`boundaries` 固定审过的源码摘要。仅 `telemetry/test_mixed_replay.py` 可导入它，合成反例不需物理引擎。静态通过不能替代完整轨迹的实际核验。
 
+双层实验检查内外层各自的节点、弹簧端点和刚性对照的自由关节。独立的 `validation/enclosure.py` 从三角面与内件几何检查穿出。`boundaries` 核对 47 号开发包的归档摘要记录与第 631 帧反例。八角都在内，仍有一条棱穿过第 88 和 95 号面，约 33.991 mm 是棱在外部的长度。合成回归另查切触、折弯和片面相交。归档记录核对不重新计算原始轨迹。
+
+`telemetry/mixed_codec.py` 仅使用列明的本地标准库和 NumPy，解压从索引和分片还原字节，禁用网络、仿真和重放回填。用 `nice -n 19 sim/.venv/bin/python -IB -m unittest discover -s telemetry -t telemetry -p test_mixed_codec.py` 检查逐字节还原及缺片、换序、损坏。无损还原和严格重放一致都不能证明接触或包裹物理有效。
+
+`perception/mixed_sensor.py` 离线建模与评分可使用面单。解码紧接成像，仅传灰度数组，帧号和相机参数均为空。控制与共享解码器禁止导入该实验。`research/bench173.py` 使用清单内三款原厂模型，单独添加固定台和自由试件，运行时仅写控制目标。`boundaries` 锁定台架源码，另用 `nice -n 19 python3 -IB scripts/check_stock.py --assets` 核对本地模型文件。台架与进料实验均不作为整机验收。
+
 这些检查解析 Python 语法树和字面量，不能证明实际生成的模型没有隐式约束或实际发生了接触。仍需单独检查生成模型和接触记录。
 
 ## 静态检查的边界
