@@ -1,5 +1,6 @@
 """Frozen mixed-feed sensor. Geometry is read from recordings, never stepped."""
 
+import csv
 import hashlib
 import io
 import json
@@ -344,8 +345,58 @@ def dual_capture(key):
         print(first + j, step, flush=True)
 
 
+def dual_audit():
+    """Join immutable predictions with sampled entity IDs only after inference."""
+    prediction = DUAL / "prediction"
+    rows = []
+    for index in range(28):
+        stem = f"{index:02d}"
+        result = json.loads((prediction / f"{stem}.json").read_text())
+        components = np.load(prediction / f"{stem}.npy", allow_pickle=False)
+        bodies = np.load(DUAL / "audit" / f"{stem}.npy", allow_pickle=False)
+        if components.shape != bodies.shape or components.shape != (400, 400):
+            raise ValueError("misaligned audit grid")
+        same = index % 14 == 13
+        assigned = result["assigned"]
+        first, second = (assigned.get(CODES[name], 0) for name in ("box", "letter"))
+        pair = "uncertain" if not first or not second else "same" if first == second else "different"
+        row = dict(
+            index=index,
+            source="cells_47" if index < 14 else "cells_101",
+            control="same" if same else "normal",
+            pair=pair,
+            unknown=" ".join(sorted(set(assigned) - set(CODES.values()))),
+        )
+        for view, read in zip(("top", "side"), result["reads"], strict=True):
+            row[view] = read["status"]
+            row[view + "_texts"] = " ".join(read["texts"])
+        for name, text in CODES.items():
+            expected = "box" if same and name == "letter" else name
+            group = assigned.get(text, 0)
+            row[name + "_id"] = group
+            row[name + "_purity"] = ""
+            row[name + "_owner"] = ""
+            if not group:
+                row[name] = "uncertain" if text in assigned else "miss"
+                continue
+            hist = np.bincount(bodies[components == group])
+            owner = TAGS[hist.argmax()]
+            purity = hist.max() / hist.sum()
+            row[name + "_purity"] = round(float(purity), 5)
+            row[name + "_owner"] = owner
+            row[name] = "mixed" if purity < 0.95 else "correct" if owner == expected else "wrong"
+        row["input_sha256"] = hashlib.sha256((DUAL / "input" / f"{stem}.npz").read_bytes()).hexdigest()
+        rows.append(row)
+    with (DUAL / "scores.csv").open("x") as stream:
+        writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "dual":
+    if sys.argv[1] == "audit":
+        dual_audit()
+    elif sys.argv[1] == "dual":
         dual_capture(sys.argv[2])
     else:
         run(sys.argv[1])

@@ -1,0 +1,29 @@
+index,source,control,pair,unknown,top,top_texts,side,side_texts,box_id,box_purity,box_owner,box,bag_id,bag_purity,bag_owner,bag,drum_id,drum_purity,drum_owner,drum,letter_id,letter_purity,letter_owner,letter,input_sha256
+0,cells_47,normal,uncertain,,ok,SA75298143,ok,SA75298143,0,,,miss,1,1.0,bag,correct,0,,,miss,0,,,miss,f5ae537a1a62765ca33a6ed1045afe119c6d7cd2f78db7025aa96a76cf06cd97
+1,cells_47,normal,uncertain,,ok,SA75298143,ok,SA75298143,0,,,miss,2,1.0,bag,correct,0,,,miss,0,,,miss,0fc5984f77937a5dd3c32899cecb04ea5d394ba6202f2f3f2d3d9a8f7fea7dc7
+2,cells_47,normal,uncertain,,ok,SA75298143,none,,0,,,miss,2,1.0,bag,correct,0,,,miss,0,,,miss,69fdd4ac3a6baaaaa0cee3a7b847fe96ab9a5c413d6f274238a1f0aaf450ff4b
+3,cells_47,normal,uncertain,,ok,SA75298143,ok,SA75298143,0,,,miss,2,1.0,bag,correct,0,,,miss,0,,,miss,3688a07edd83d340570c02135f323d0727da1037d011e33ff2c677d064060eec
+4,cells_47,normal,uncertain,,ok,SA75298143,ok,SA75298143,0,,,miss,2,1.0,bag,correct,0,,,miss,0,,,miss,22a034372d9b332739c5099e3ff9c8964777977f6b1f1db21dc63d620cf82b33
+5,cells_47,normal,uncertain,,ok,SA75298143,ok,SA75298143,0,,,miss,3,1.0,bag,correct,0,,,miss,0,,,miss,622831c2668a4fa01fe1e3f9ef08302e4c6d33806a6210a43270d1bfc33f60a0
+6,cells_47,normal,uncertain,,none,,none,,0,,,miss,0,,,miss,0,,,miss,0,,,miss,eaa71c1daaf535945b91a90a0decd8b32a061b3e3966d757f7f09dd674ba9dc8
+7,cells_47,normal,uncertain,,none,,none,,0,,,miss,0,,,miss,0,,,miss,0,,,miss,7e57f26e1b5c056b278966c567e43199520d4e20ba364499d32d6eeeb673c747
+8,cells_47,normal,different,,conflict,SA18572643 SA92174836,ok,SA18572643,4,1.0,box,correct,0,,,miss,0,,,miss,2,1.0,letter,correct,8559eb78876350f18e9b0b8e9c452f7aafb5f3fed72c6030924c4145272e8a74
+9,cells_47,normal,different,,conflict,SA18572643 SA92174836,ok,SA18572643,4,1.0,box,correct,0,,,miss,0,,,miss,2,1.0,letter,correct,5e0a7ddf61ee4b7c4b49c9ec66471194fb97ff03bf3f01e8b5fc3fdb52ddba2a
+10,cells_47,normal,different,,conflict,SA18572643 SA92174836,ok,SA18572643,4,1.0,box,correct,0,,,miss,0,,,miss,1,1.0,letter,correct,848f2bd50af9a075f001db42adb37401d1e72eca0997a82969c0389946ef1560
+11,cells_47,normal,different,,conflict,SA18572643 SA92174836,ok,SA18572643,2,1.0,box,correct,0,,,miss,0,,,miss,1,1.0,letter,correct,fad9a72532dd4bade26b28b4ef4a9c0e3069ade9a6242e8d470d6ac51f202d83
+12,cells_47,normal,different,,conflict,SA18572643 SA92174836,ok,SA18572643,2,1.0,box,correct,0,,,miss,0,,,miss,1,1.0,letter,correct,886d9cff165446f40ea2f642a8caa13d8956f4f3e2a1dd6d1038a2c6f0b26cfa
+13,cells_47,same,same,,conflict,SA18572643 SA92174836,conflict,SA18572643 SA92174836,4,1.0,box,correct,0,,,miss,0,,,miss,4,1.0,box,correct,4b0ed358699ead363d4432b3f84b20ba11559248f2504de140940cd662e5db1d
+14,cells_101,normal,uncertain,,ok,SA75298143,none,,0,,,miss,1,1.0,bag,correct,0,,,miss,0,,,miss,e9b5e60d646764b249631372654b65733f61785c20dc7940af4c1ad6ae033640
+15,cells_101,normal,uncertain,,ok,SA92174836,none,,0,,,miss,0,,,miss,0,,,miss,1,1.0,letter,correct,678e632d177e0c085e73fe3b99f9e8ede4a8f9177a89ee25238b5282e5952ec3
+16,cells_101,normal,different,,conflict,SA18572643 SA92174836,none,,4,1.0,box,correct,0,,,miss,0,,,miss,2,1.0,letter,correct,8558daf8ac0638305ce904dc7fdf910a6816ec4d481529e6901204ba326c71ca
+17,cells_101,normal,uncertain,,ok,SA92174836,none,,0,,,miss,0,,,miss,0,,,miss,2,1.0,letter,correct,09fbe2c7c54ef9ba0d619aa857e30d78f1020d9cae2f0c10d52293a432629c72
+18,cells_101,normal,uncertain,,ok,SA92174836,none,,0,,,miss,0,,,miss,0,,,miss,2,1.0,letter,correct,af7c2af0e8cf87c1932b8e7f23156bc4d47c20c13420791d735d786caa8c2bc7
+19,cells_101,normal,different,,conflict,SA18572643 SA92174836,none,,4,1.0,box,correct,0,,,miss,0,,,miss,2,1.0,letter,correct,f764817b644a4dd0f39069ed1c966e2b7d144e18195ec187c9ce24f267175cd0
+20,cells_101,normal,uncertain,,ok,SA92174836,none,,0,,,miss,0,,,miss,0,,,miss,2,1.0,letter,correct,650567495b2e8a0de7b6e8068d6f0ae202f6cadb86c71932546a3724e1f1269d
+21,cells_101,normal,uncertain,,none,,none,,0,,,miss,0,,,miss,0,,,miss,0,,,miss,b5fd6ab2d7572dde8eb81a409896d698d4073500a6e829ad41b676a5da9967dd
+22,cells_101,normal,uncertain,,none,,none,,0,,,miss,0,,,miss,0,,,miss,0,,,miss,3a38d1c72f0a334e3f6613eadd11f9a68f4717674a2cd9644fc872511b1d00b4
+23,cells_101,normal,uncertain,,none,,none,,0,,,miss,0,,,miss,0,,,miss,0,,,miss,74e14e65222ca49766e6cc690da56bc10aa729e398b894d79c15b0f5b1527f54
+24,cells_101,normal,uncertain,,none,,none,,0,,,miss,0,,,miss,0,,,miss,0,,,miss,42daf0ff44b033e80b0b4339b7c5b3e2784f21bed15d3e241e933b7d8c39ee6e
+25,cells_101,normal,uncertain,,none,,none,,0,,,miss,0,,,miss,0,,,miss,0,,,miss,87cebf1c44c68fb8dda53572295680c386e21153e716ebd6a4f6feaa7047ceaa
+26,cells_101,normal,uncertain,,none,,none,,0,,,miss,0,,,miss,0,,,miss,0,,,miss,c5f4ffcc50991a6b878edfaaa93791019b44e8aefafeb4d7cc50913c497fa4ae
+27,cells_101,same,same,,conflict,SA18572643 SA92174836,ok,SA92174836,4,1.0,box,correct,0,,,miss,0,,,miss,4,1.0,box,correct,5a3d9669a6573ef38ba886fcb1d49a069a9eb66889c7e2841f489e642768b354
