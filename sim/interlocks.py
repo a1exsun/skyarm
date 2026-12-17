@@ -1,5 +1,6 @@
 """Sensor-only decisions. Distances in m, time in s, pressure in kPa."""
 
+import math
 from collections import deque
 
 
@@ -76,3 +77,49 @@ class Meter:
             return self.fail("missing_stop")
         # Move the trailing edge across the zone boundary before braking.
         return travel - self.tail < self.transfer + 0.003, True, None
+
+
+def wrist_load(force, pressures, radius, lip):
+    """Subtract nominal adhesion along cup +z before taking the norm. Includes empty tool weight."""
+    x, y, z = force
+    reaction = math.pi * radius**2 * 1000 * sum(p for p in pressures if p >= lip)
+    return math.hypot(x, y, z - reaction)
+
+
+class VacuumWatch:
+    """Use only pressure samples. A fast loss always takes precedence over controlled return."""
+
+    def __init__(self):
+        self.history = deque()
+        self.reason = None
+        self.stable_since = None
+        self.slope = 0.0
+
+    def update(self, t, pressures):
+        ps = tuple(float(p) for p in pressures)
+        if len(ps) != 4 or not all(math.isfinite(p) for p in ps):
+            self.reason = "invalid"
+            return False
+        if self.reason == "invalid":
+            return False
+        while len(self.history) > 1 and self.history[1][0] <= t - 0.04:
+            self.history.popleft()
+        if self.history:
+            t0, old = self.history[0]
+            if t - t0 >= 0.035:
+                self.slope = min((p - o) / (t - t0) for p, o in zip(ps, old, strict=True))
+            if (min(ps) < 44 and (self.stable_since is not None or self.reason)) or self.slope < -10:
+                self.reason = "loss"
+            elif self.slope < -1 and self.reason is None and self.stable_since is not None:
+                self.reason = "decay"
+        self.history.append((t, ps))
+        if min(ps) < 44 or self.reason:
+            self.stable_since = None
+            return False
+        if self.stable_since is None:
+            self.stable_since = t
+        return t - self.stable_since >= 0.30
+
+    def can_return(self, pressures):
+        # Allow at most 3 s for guarded vertical descent. Keep 5 kPa above lip pressure.
+        return self.reason == "decay" and min(pressures) >= 44 and min(pressures) + 3 * self.slope > 32.5

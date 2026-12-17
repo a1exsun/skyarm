@@ -2,7 +2,7 @@
 
 import unittest
 
-from interlocks import Meter
+from interlocks import Meter, VacuumWatch, wrist_load
 
 
 class MeterTest(unittest.TestCase):
@@ -81,3 +81,45 @@ class MeterTest(unittest.TestCase):
         for _ in range(1000):
             self.assertEqual(meter.update(0.5, 0.5, 0.2, True, False, True, False, 0.002), (True, True, None))
         self.assertIsNone(meter.fault)
+
+
+class PressureTest(unittest.TestCase):
+    def primed(self):
+        w = VacuumWatch()
+        for i in range(151):
+            ok = w.update(i * 0.002, [54.59] * 4)
+            self.assertEqual(ok, i == 150)
+        return w
+
+    def test_stable_and_partial(self):
+        self.assertIsNone(self.primed().reason)
+        w = VacuumWatch()
+        for i in range(450):
+            self.assertFalse(w.update(i * 0.002, [54.3, 54.3, 2.8, 2.8]))
+        self.assertIsNone(w.reason)
+
+    def test_rapid_loss_latches(self):
+        for pressure in (42.36, 10.92):
+            w = self.primed()
+            self.assertFalse(w.update(0.302, [pressure] * 4))
+            self.assertEqual(w.reason, "loss")
+            self.assertFalse(w.can_return([54.59] * 4))
+            self.assertFalse(w.update(0.5, [54.59] * 4))
+
+    def test_cut_requires_supported_return(self):
+        w = self.primed()
+        for i in range(1, 21):
+            p = [54.59 - 2.7 * i * 0.002] * 4
+            w.update(0.3 + i * 0.002, p)
+        self.assertEqual(w.reason, "decay")
+        self.assertTrue(w.can_return(p))
+        self.assertFalse(w.can_return([43.91] * 4))
+        w.update(0.342, [10] * 4)
+        self.assertEqual(w.reason, "loss")
+
+    def test_same_row_wrist_tare(self):
+        # Recorded wrist force and nominal pressure from three independent healthy runs.
+        for z, x, weight in [(256.25, -1.59, 9.81), (251.76, -2.52, 14.715), (242.1, 0.09, 24.525)]:
+            held = wrist_load((x, 0, z), [54.59] * 4, 0.020, 27.5)
+            self.assertAlmostEqual(held - 8.44, weight, delta=1.0)
+        self.assertEqual(wrist_load((0, 0, -8.44), [2.8] * 4, 0.020, 27.5), 8.44)

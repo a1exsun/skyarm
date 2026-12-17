@@ -6,9 +6,10 @@ Each skill returns (ok, reason) and logs events on the Sim.
 import dataclasses
 
 import ik
+import interlocks
 import numpy as np
 import scene
-from runtime import P_SUPPLY, Sim
+from runtime import Sim
 from sweep import Sweep, tilt_ok
 
 H_CENTRE = np.array([0.30, 0.08, 1.12])  # handover parcel centre
@@ -200,28 +201,100 @@ class Cell:
             return False, "approach_unreachable"
         sim.wait(0.2)
         empty = sim.tool_load("left")
-        if not self.move_l("left", [*xy, top - 0.005], R, speed=0.10):  # 5 mm bellows compression
-            return False, "descend_failed"
+        sim.pick_lock = True
+        try:
+            for retry in (False, True):
+                ok, reason = self._pick_attempt(est, offset_x, xy, top, R, empty, retry)
+                if reason != "returned":
+                    if ok or reason.startswith("no_seal"):
+                        sim.pick_lock = False
+                    elif not sim.estop:
+                        sim.trigger_estop()
+                    return ok, reason
+            return False, "pick_interlock exhausted"
+        finally:
+            sim.pick_watch = None
+            self.allow = []
+
+    def _supported(self):
+        s = self.sim.sensors()
+        return (
+            not self.sim.estop
+            and not s["gauge_fault"]
+            and s["belt_speed"][2] == 0
+            and 0 <= s["eye_stop"] < scene.EYE_STOP_IN + 0.004
+            and all(0 <= s[k] < 2 * scene.BEAM_Y for k in ("gap_l", "gap_r"))
+        )
+
+    def _pick_attempt(self, est, offset_x, xy, top, R, empty, retry):
+        sim = self.sim
+        high = [*xy, top + 0.08]
+        contact = [*xy, top - 0.005]
+        if not self._supported() or not self.move_l("left", contact, R, speed=0.10):
+            return False, "pick_interlock descent"
+        if not self._supported():
+            return False, "pick_interlock support"
         sim.valve[:] = True
         sim.event("vacuum", arm="left", data={"valve": "on"})
-        ok = sim.run_until(lambda: min(sim.p) > 0.8 * P_SUPPLY, 0.8)
-        sim.event("vacuum", arm="left", data={"kpa": sim.p.round(1).tolist(), "seal": sim.seal.tolist()})
-        if not ok:
+        watch = interlocks.VacuumWatch()
+        ready = sim.run_until(lambda: watch.update(sim.t, sim.p) or watch.reason is not None, 0.9)
+        kpa = sim.p.round(1).tolist()
+        sim.event("vacuum", arm="left", data={"kpa": kpa, "seal": sim.seal.tolist()})
+        if not ready or watch.reason or not self._supported():
             sim.valve[:] = False
-            self.move_l("left", [*xy, top + 0.08], R)
-            return False, f"no_seal kPa={np.round(sim.p, 1).tolist()}"
-        size = est.size if est.size[0] > 0 else np.array([0.12, 0.10, est.size[2]])  # selected-point picks
+            sim.wait(0.2)
+            partial = min(kpa) < 27.5 and max(kpa) >= 44
+            if (
+                not retry
+                and not watch.reason
+                and partial
+                and self._supported()
+                and self.move_l("left", high, R)
+                and self._supported()
+            ):
+                return False, f"no_seal kPa={kpa}"
+            return False, "pick_interlock seal"
+        size = est.size if est.size[0] > 0 else np.array([0.12, 0.10, est.size[2]])
         self.hold("left", size, [-offset_x, 0.0, est.size[2] / 2])
         self.allow = [("phantom_left", "belt_"), ("phantom_left", "end_stop"), ("phantom_left", "guide_")]
-        lifted = self.move_l("left", [*xy, top + 0.15], R, speed=0.15)  # leaves its own support: allowed contact
-        self.allow = []
-        if not lifted:
-            return False, "lift_failed"
-        sim.wait(0.2)
-        if min(sim.p) < 0.6 * P_SUPPLY:
-            return False, f"vacuum_lost_on_lift kPa={np.round(sim.p, 1).tolist()}"
+        sim.pick_watch = watch
+        if not self.move_l("left", [*xy, top + 0.02], R, speed=0.08) or watch.reason:
+            return False, "pick_interlock proof_lift"
+        sim.wait(0.15)
+        payload = sim.tool_load("left") - empty
+        sim.event("vacuum", arm="left", data={"proof_load_n": payload, "empty_load_n": empty})
+        if watch.reason or not 0.15 <= payload <= 30:
+            return False, "pick_interlock wrist"
         sim.set_holding("left", True, empty)
-        return True, "held"
+        lifted = self.move_l("left", [*xy, top + 0.15], R, speed=0.15)
+        sim.wait(0.2)
+        if not lifted or sim.estop or not sim.holding["left"]:
+            return False, "vacuum_lost_on_lift"
+        if not watch.reason:
+            return True, "quarantine_required" if retry else "held"
+        if retry or not watch.can_return(sim.p):
+            return False, "vacuum_lost_on_lift unsafe_return"
+        # The reserved stop is still clear of following items. Descend vertically
+        # with vacuum and the original drop watch active until support is confirmed.
+        if not self.move_l("left", contact, R, speed=0.12):
+            return False, "vacuum_lost_on_lift descent"
+        if not (
+            sim.holding["left"]
+            and watch.can_return(sim.p)
+            and self._supported()
+            and max(sim.sensor(f"left_cup{i}_stroke")[0] for i in range(4)) < 0
+        ):
+            return False, "vacuum_lost_on_lift support"
+        sim.pick_watch = None
+        sim.event("recheck", arm="left", data={"supported_return": True, "kpa": sim.p.round(2).tolist()})
+        self.suction_release()
+        self.allow = []
+        if not self.move_l("left", high, R) or not self._supported():
+            return False, "pick_interlock retract"
+        sim.wait(0.2)
+        if not self._supported():
+            return False, "pick_interlock shifted"
+        return False, "returned"
 
     def suction_release(self) -> None:
         self.sim.set_holding("left", False)

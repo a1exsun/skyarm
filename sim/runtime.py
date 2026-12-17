@@ -80,6 +80,7 @@ class Sim:
         eye = scene.EYES["eye_z2"]
         self.meter = interlocks.Meter(scene.GAUGE_UPSTREAM, scene.ZONES[2][1] - eye, scene.STOP_X - eye)
         self.pick_lock = False
+        self.pick_watch = None
         self.lengths: list[tuple[float, float]] = []  # FIFO of (length, height) measured at eye_z2
         self.cup_act = [m.actuator(f"left_cup{c}_vacuum").id for c in range(len(scene.CUP_XY))]
         self.cup_body = [m.body(f"left_cup{c}").id for c in range(len(scene.CUP_XY))]
@@ -97,6 +98,7 @@ class Sim:
         self.grasp_opening = 0.0
         self._load_ref = {"left": (0.0, 0.0), "right": (0.0, 0.0)}  # (empty, held) wrist load
         self._low_since: dict[str, float | None] = {"left": None, "right": None}
+        self._raw_ref = 0.0
         self._alarm = False
         self.estop = False
         self.step_count = 0
@@ -266,13 +268,17 @@ class Sim:
             d.ctrl[self.cup_act[cup]] = self.p[cup] * 1e3 * np.pi * scene.CUP_R**2 if holds else 0.0
 
     def tool_load(self, side: str) -> float:
-        """Magnitude of the wrist force sensor between tool and flange (N)."""
+        """Wrist load in N, with nominal pressure reaction removed on the left."""
+        if side == "left":
+            return interlocks.wrist_load(self.sensor("left_force"), self.p, scene.CUP_R, P_LIP_MIN)
         return float(np.linalg.norm(self.sensor(f"{side}_force")))
 
     def set_holding(self, side: str, on: bool, empty_load: float | None = None) -> None:
         """Skills call this when a grasp is confirmed (with the tool load measured before contact) or released."""
         self.holding[side] = on
         if on:
+            if side == "left":
+                self._raw_ref = float(np.linalg.norm(self.sensor("left_force")))
             self._load_ref[side] = (empty_load if empty_load is not None else 0.0, self.tool_load(side))
             self._low_since[side] = None
 
@@ -285,14 +291,23 @@ class Sim:
                 self.event("vacuum", arm="left", data={"alarm": "low_vacuum", "kpa": self.p.round(2).tolist()})
             self._alarm = low
             e, h = self._load_ref["left"]
-            light = self.tool_load("left") < e + 0.4 * (h - e)
+            # A supported parcel also unloads the wrist. Require loss of vacuum as
+            # corroboration, but a total loss cannot be masked by residual acceleration.
+            raw = float(np.linalg.norm(self.sensor("left_force")))
+            lost_reaction = raw < e + 0.4 * (self._raw_ref - e)
+            light = lost_reaction or max(self.p) < P_LIP_MIN or (low and self.tool_load("left") < e + 0.4 * (h - e))
             if not light:
                 self._low_since["left"] = None
             elif self._low_since["left"] is None:
                 self._low_since["left"] = self.t
             elif self.t - self._low_since["left"] >= 0.04:
                 self.holding["left"] = False
-                data = {"load_n": self.tool_load("left"), "held_load_n": h, "kpa": self.p.round(2).tolist()}
+                data = {
+                    "load_n": self.tool_load("left"),
+                    "held_load_n": h,
+                    "empty_load_n": e,
+                    "kpa": self.p.round(2).tolist(),
+                }
                 self.event("drop", arm="left", data={**data, "seal": self.seal.tolist()})
         if self.holding["right"]:
             o = float(self.sensor("right_finger_a_pos")[0] + self.sensor("right_finger_b_pos")[0])
@@ -311,8 +326,19 @@ class Sim:
         for _ in range(n):
             self._plc()
             self._belts()
+            self._drop_watch()  # sensor and pressure from the same completed step
             self._vacuum()
-            self._drop_watch()
+            watch = self.pick_watch
+            if watch is not None:
+                prior = watch.reason
+                watch.update(self.t, self.p)
+                if watch.reason and prior != watch.reason:
+                    self.traj["left"] = None  # hold last command, no state change
+                    self.event(
+                        "vacuum",
+                        arm="left",
+                        data={"alarm": watch.reason, "rate_kpa_s": watch.slope, "kpa": self.p.round(2).tolist()},
+                    )
             self._arms()
             mujoco.mj_step(m, d)
             self.belt_travel += m.geom_surfacevel[self.belt_ids, 0] * m.opt.timestep
