@@ -216,6 +216,27 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_motion_inputs(self):
+        for path in ("sim/nero_other.py", "sim/test_nero_new.py"):
+            self.assertTrue(rules(path, "pass"))
+        for code in (
+            "arm.model",
+            "arm.data",
+            "nero.Station()",
+            "np.load(packet, allow_pickle=False)",
+            "result['seed']",
+            "receipt['name']",
+            "from sim import feed_cell",
+        ):
+            self.assertTrue(rules(pl.PICK, code), code)
+        for code in ("m.geom_surfacevel[belt, 0] = 1", "d.ctrl[:] = z['qpos'][k]", "d.qvel[:] = v"):
+            self.assertTrue(rules(pl.PRESS_VERIFY, "def integrate():\n    " + code))
+        self.assertTrue(rules(pl.PRESS_VERIFY_TEST, "import mujoco"))
+        self.assertTrue(rules(pl.OUTFEED, "def clearance():\n    m.mj_step(m,d)"))
+        self.assertTrue(rules(pl.PB_LIVE, "def probe():\n    m.mju_threadpool(data, 8)"))
+        for code in ("from perception import nero_print", "from perception import nero_scan_score", "import mujoco"):
+            self.assertTrue(rules(pl.SCAN, code))
+
     def test_arrival_observations(self):
         for path in (pl.PANEL, pl.SELECT, pl.PICKS):
             for code in (

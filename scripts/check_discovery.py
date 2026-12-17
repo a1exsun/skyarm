@@ -9,6 +9,16 @@ ROOT = Path(__file__).resolve().parents[1]
 # Required modules, classes and critical methods. A green sibling cannot replace a removed stream case.
 REQUIRED = {
     "sim": (
+        "test_pb_live.Live.test_witness",
+        "test_pb_live.Live.test_inputs",
+        "test_nero_outfeed.Outfeed.test_probe",
+        "test_nero_outfeed.Outfeed.test_press",
+        "test_nero_outfeed.Outfeed.test_dock",
+        "test_nero_pick.PickTest.test_window",
+        "test_nero_pick.PickTest.test_monitor",
+        "test_nero_pick.PickTest.test_edge",
+        "test_nero_pick.PickTest.test_multiple",
+        "test_nero_pick.PickTest.test_select",
         "test_feed_sense.Smooth.test_loss",
         "test_feed_sense.Smooth.test_feedback",
         "test_nero_press.Press.test_fingertip_face",
@@ -47,6 +57,10 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_nero_print.ArtworkTest.test_visual_only",
+        "test_nero_print.ArtworkTest.test_sight",
+        "test_nero_print.ArtworkTest.test_surface",
+        "test_nero_print.ArtworkTest.test_pinned",
         "test_belt_select.SelectTest.test_flush_pair_is_not_proof_of_identity",
         "test_belt_select.SelectTest.test_ramp",
         "test_belt_select.SelectTest.test_timestamp",
@@ -156,6 +170,9 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_press_replay.Audit.test_tamper",
+        "test_press_replay.Audit.test_timing",
+        "test_press_replay.Audit.test_support",
         "test_nero_replay.Audit.test_clock",
         "test_nero_replay.Audit.test_contacts",
         "test_nero_replay.Audit.test_pose",
@@ -178,6 +195,8 @@ REQUIRED = {
         "test_physbench.Strict.test_full_final_segment_keeps_off_period_checkpoint",
     ),
     "cockpit": (
+        "test_nero_panel.Review.test_single_review_never_enables_grip",
+        "test_nero_panel.Review.test_archived_click_must_match_exactly",
         "test_nero_panel.Review.test_archive_and_gateway",
         "test_nero_panel.Review.test_pairing",
         "test_nero_panel.Review.test_ramp_needs_registered_target_speed_and_clock",

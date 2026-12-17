@@ -68,6 +68,20 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+PRINT_TEST = "perception/test_nero_print.py"
+BOTTOM = "perception/nero_bottom.py"
+OUTFEED_TEST = "sim/test_nero_outfeed.py"
+SCAN_SCORE = "perception/nero_scan_score.py"
+SCAN = "perception/nero_scan.py"
+SCAN_CAM = "perception/nero_scan_capture.py"
+PAPER = "perception/nero_print.py"
+OUTFEED = "sim/nero_outfeed.py"
+PICK_RUN = "sim/nero_pick_trial.py"
+PICK_TEST = "sim/test_nero_pick.py"
+PICK = "sim/nero_pick.py"
+PB_TEST = "sim/test_pb_live.py"
+PB_LIVE = "sim/pb_live.py"
+PRESS_VERIFY_TEST = "telemetry/test_press_replay.py"
 ARRIVAL_SCORE = "perception/arrival_score.py"
 SHOT = "perception/arrival_capture.py"
 PICKS = "perception/arrival_predict.py"
@@ -81,6 +95,7 @@ RAW = "render/nero_raw.py"
 NERO_SCENE = "render/nero_scene.py"
 RAW_TEST = "render/test_nero_raw.py"
 REINTEGRATE = "telemetry/nero_replay.py"
+PRESS_VERIFY = "telemetry/press_replay.py"
 REINTEGRATE_TEST = "telemetry/test_nero_replay.py"
 SENSE = "sim/feed_sense.py"
 SENSE_TEST = "sim/test_feed_sense.py"
@@ -126,6 +141,21 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (PRINT_TEST, "audit"),
+    (BOTTOM, "audit"),
+    (OUTFEED_TEST, "plant"),
+    (SCAN_SCORE, "audit"),
+    (SCAN, "policy"),
+    (SCAN_CAM, "plant"),
+    (PAPER, "plant"),
+    (OUTFEED, "plant"),
+    (PICK_RUN, "plant"),
+    (PICK_TEST, "policy"),
+    (PICK, "policy"),
+    (PB_TEST, "audit"),
+    (PB_LIVE, "plant"),
+    (PRESS_VERIFY_TEST, "audit"),
+    (PRESS_VERIFY, "audit"),
     (ARRIVAL_SCORE, "audit"),
     (PANEL_TEST, "policy"),
     (SHOT, "plant"),
@@ -299,6 +329,12 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    SCAN_CAM: {"hashlib", "json", "pathlib", "xml", "numpy", "mujoco", "PIL", "perception", "sim"},
+    PAPER: {"hashlib", "io", "pathlib", "xml", "PIL", "numpy", "mujoco", "perception"},
+    OUTFEED: {"numpy", "mujoco", "sim"},
+    PICK_RUN: {"io", "json", "pathlib", "numpy", "mujoco", "sim"},
+    PB_LIVE: {"hashlib", "io", "json", "os", "sys", "time", "pathlib", "xml", "numpy", "mujoco"},
+    PRESS_VERIFY: {"argparse", "json", "numpy", "mujoco", "nero_replay"},
     SHOT: {"hashlib", "json", "pathlib", "numpy", "sim"},
     PRESS: {"hashlib", "json", "math", "sys", "pathlib", "mujoco", "numpy", "sim"},
     PRESS_TEST: {"mujoco", "numpy", "unittest", "sim"},
@@ -310,6 +346,15 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    PRINT_TEST: {"unittest", "numpy", "perception"},
+    BOTTOM: {"hashlib", "json", "pathlib", "numpy"},
+    OUTFEED_TEST: {"sim", "unittest"},
+    SCAN_SCORE: {"hashlib", "json", "pathlib"},
+    SCAN: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
+    PICK_TEST: {"sim", "unittest", "numpy", "perception"},
+    PICK: {"math", "numpy", "sim", "perception"},
+    PB_TEST: {"sim", "unittest", "numpy", "xml"},
+    PRESS_VERIFY_TEST: {"unittest", "numpy", "press_replay"},
     ARRIVAL_SCORE: {"hashlib", "json", "pathlib", "math", "numpy"},
     PANEL_TEST: {"hashlib", "http", "json", "math", "secrets", "threading", "unittest", "numpy", "cockpit"},
     PICKS: {"hashlib", "json", "pathlib", "perception"},
@@ -344,6 +389,21 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    PRINT_TEST: {BOTTOM, PAPER},
+    BOTTOM: set(),
+    OUTFEED_TEST: {OUTFEED},
+    SCAN_SCORE: set(),
+    SCAN: {"perception/decoder.py"},
+    SCAN_CAM: {ARM, PAPER},
+    PAPER: {"perception/labels.py"},
+    OUTFEED: {ARM, PICK, PRESS},
+    PICK_RUN: {ARM, PICK, ARRIVAL, SENSE, CELL_FEED},
+    PICK_TEST: {PICK, POSE},
+    PICK: {ARM, PRESS, SELECT},
+    PB_TEST: {PB_LIVE},
+    PB_LIVE: set(),
+    PRESS_VERIFY_TEST: {PRESS_VERIFY},
+    PRESS_VERIFY: {REINTEGRATE},
     ARRIVAL_SCORE: set(),
     PANEL_TEST: {PANEL},
     SHOT: {ARM, ARRIVAL, SENSE},
@@ -405,6 +465,9 @@ SIM_LIMITS = {
     SENSOR: {"numpy", "PIL"},
     **{path: {"mujoco", "numpy"} for path in STOCK | ARM_LIBS.keys()},
     B7: {"mujoco", "numpy", "scipy"},
+    PAPER: {"numpy", "mujoco", "PIL"},
+    SCAN_CAM: {"numpy", "mujoco", "PIL"},
+    SCAN: {"numpy", "PIL"},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
     DELTA: {"numpy", "mujoco"},
@@ -1548,9 +1611,10 @@ def rs_checks(visitor, tree):
 
 
 def arm_checks(v, tree):
-    """Only the gravity scratch model and fresh FK tests have a private joint state."""
+    """Only isolated single-arm planning and static FK checks may set private joint state."""
     private = {
         (ARM, "gravity"): {"self.scratch.qpos[:7] = q"},
+        (OUTFEED, "clearance"): {"data.qpos[:] = joints"},
         (PRESS, "pose"): {"self.data.qpos[:] = [*q, OPEN, -OPEN]"},
         (PRESS_TEST, "test_only_fingertips_meet_the_box"): {
             "data.qpos[slots] = arms",
@@ -1568,6 +1632,27 @@ def arm_checks(v, tree):
         if not isinstance(fn, ast.FunctionDef):
             continue
         writes = private.get((v.path, fn.name), set())
+        if (
+            writes
+            and v.path in {ARM_TEST, PRESS_TEST, OUTFEED}
+            and not any(isinstance(op, ast.Call) and ast.unparse(op.func) == "m.MjData" for op in ast.walk(fn))
+        ):
+            v.hit(fn, "B2", "static poses must allocate private data in this function")
+        if v.path == PB_LIVE:
+            for op in ast.walk(fn):
+                if not isinstance(op, ast.Call):
+                    continue
+                if _attr(op.func) in {"mju_threadpool", "set_mjcb_time", "mj_step"} and (
+                    fn.name != "probe"
+                    or ast.unparse(op)
+                    not in {
+                        "m.mju_threadpool(data, 4)",
+                        "m.set_mjcb_time(time.perf_counter)",
+                        "m.set_mjcb_time(None)",
+                        "m.mj_step(model, data)",
+                    }
+                ):
+                    v.hit(op, "B4", "PB timer and thread count are fixed for the isolated comparison")
         if v.path == SHOT:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS and fn.name != "reference":
@@ -1594,13 +1679,20 @@ def arm_checks(v, tree):
                     and (ast.unparse(op.iter) != "enumerate(planned['ctrl'])")
                 ):
                     v.hit(op, "B1", "press must use the fixed plan")
-        if v.path == REINTEGRATE:
+        if v.path in {REINTEGRATE, PRESS_VERIFY}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign) and any("ctrl" in ast.unparse(t) for t in op.targets):
                     if fn.name != "integrate" or ast.unparse(op) != "d.ctrl[:] = z['ctrl'][k]":
                         v.hit(op, "B2", "verification accepts only the recorded command row")
                 if isinstance(op, ast.Attribute) and op.attr in {"mj_step", "MjData"} and fn.name != "integrate":
                     v.hit(op, "B2", "one independent integration loop only")
+                if isinstance(op, ast.Assign) and any("geom_surfacevel" in ast.unparse(t) for t in op.targets):
+                    if (
+                        v.path != PRESS_VERIFY
+                        or fn.name != "integrate"
+                        or ast.unparse(op) != "m.geom_surfacevel[belt, 0] = z['speed'][k]"
+                    ):
+                        v.hit(op, "B2", "only the recorded moving belt speed is permitted")
         for node in ast.walk(fn):
             if isinstance(node, ast.Assign) and v.path == ARM:
                 for t in node.targets:
@@ -1632,7 +1724,7 @@ def arm_checks(v, tree):
             if (
                 isinstance(node.func, ast.Name)
                 and node.func.id == "setattr"
-                and ast.unparse(node) != ("setattr(spec.option, name, getattr(arm.option, name))")
+                and (v.path != ARM or ast.unparse(node) != "setattr(spec.option, name, getattr(arm.option, name))")
             ):
                 v.hit(node, "B4", "unreviewed model override")
         if v.path == SENSE and fn.name == "update" and ast.unparse(fn.args) != "self, distances":
@@ -1648,7 +1740,12 @@ def arm_checks(v, tree):
                     v.hit(n, "B2", "static camera fixtures cannot drive the plant")
                 if v.path == ARRIVAL and fn.name == "sample" and n.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(n, "B1", "range samples may not read ground truth")
-                if v.path in {ARM_TEST, PRESS_TEST} and n.attr in {"step", "mj_step", "trigger", "Renderer"}:
+                if v.path in {ARM_TEST, PRESS_TEST, OUTFEED, OUTFEED_TEST} and n.attr in {
+                    "step",
+                    "mj_step",
+                    "trigger",
+                    "Renderer",
+                }:
                     v.hit(n, "B2", "assembly tests must not run physics or rendering")
                 if n.attr in TRUTH | PRIVATE_FIELDS and (
                     v.path == ARM and fn.name not in {"gravity", "encoders"} or v.path == TRIAL and fn.name != "run"
@@ -1663,6 +1760,8 @@ def arm_checks(v, tree):
 def check_source(path, src):
     """Return sorted (line, rule, message) violations for one repo-relative file."""
     path = posixpath.normpath(path.replace("\\", "/"))  # Windows callers may pass sim\\runtime.py
+    if path.startswith(("sim/nero", "sim/test_nero")) and path.endswith(".py") and path not in OFFLINE_IMPORTS:
+        return [(1, "D2", "register each NERO station entry and its dependencies before use")]
     if path.endswith(".xml"):
         return [
             (i, "B2", "MJCF equality constraint")
@@ -1673,6 +1772,21 @@ def check_source(path, src):
     v = Visitor(path, tree)
     v.visit(tree)
     if path in CELL_LIBS:
+        if path == PICK:
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.ImportFrom)
+                    and node.module in {"sim.nero", "sim.nero_press"}
+                    and (
+                        ast.unparse(node)
+                        not in {"from sim.nero import MOUNTS, SIDES, reach", "from sim.nero_press import Arm, local"}
+                    )
+                ):
+                    v.hit(node, "D2", "only empty-arm planning helpers")
+                if isinstance(node, ast.Attribute) and node.attr in {"model", "data", "Station", "layout"}:
+                    v.hit(node, "B1", "no station handles in the pick planner")
+                if isinstance(node, ast.Constant) and node.value in {"name", "seed", "kind", "layout", "case", "mass"}:
+                    v.hit(node, "B1", "no private case information in pick decisions")
         if path == PANEL:
             for node in tree.body:
                 if isinstance(node, ast.Assign) and any(ast.unparse(t) == "ACTIONS" for t in node.targets):
@@ -1688,7 +1802,7 @@ def check_source(path, src):
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")
             if path == PANEL and name == "HTTPServer" and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)":
                 v.hit(n, "D2", "review panel is loopback only")
-            if path in {SELECT, POSE, SENSE} and name in {
+            if path in {SELECT, POSE, SENSE, PICK} and name in {
                 "load",
                 "save",
                 "savez",
