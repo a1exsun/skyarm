@@ -239,6 +239,13 @@ SLOPE_SCORE = "sim/feed_slope_score.py"
 SLOPE_TEST = "sim/test_feed_slope_score.py"
 COMPACT = "runner/j02_layout.py"
 COMPACT_TEST = "runner/test_j02_layout.py"
+ROUND_MOTION = "sim/nero_round_motion.py"
+ROUND_RUN = "sim/nero_round_trial.py"
+ROUND_MOTION_TEST = "sim/test_nero_round_motion.py"
+ROUND_AUDIT = "sim/nero_round_audit.py"
+OUTLINE = "perception/paper_outline.py"
+OFFSET_MOUNT = "perception/paper_offset.py"
+OUTLINE_TEST = "perception/test_paper_outline.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -486,6 +493,13 @@ ROLES = [
     (SLOPE_TEST, "audit"),
     (COMPACT, "audit"),
     (COMPACT_TEST, "audit"),
+    (ROUND_MOTION, "policy"),
+    (ROUND_RUN, "plant"),
+    (ROUND_MOTION_TEST, "audit"),
+    (ROUND_AUDIT, "audit"),
+    (OUTLINE, "policy"),
+    (OFFSET_MOUNT, "plant"),
+    (OUTLINE_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -678,6 +692,8 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    OFFSET_MOUNT: {"numpy", "perception", "sim"},
+    ROUND_RUN: {"json", "pathlib", "xml", "numpy", "perception", "sim"},
     SLOPE_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
     THREE_VERIFY: {"hashlib", "io", "json", "math", "pathlib", "numpy", "mujoco", "zxingcpp"},
     P02_MOUNT: {"math", "numpy", "mujoco", "sim", "perception"},
@@ -756,6 +772,11 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    OUTLINE_TEST: {"unittest", "numpy", "perception"},
+    OUTLINE: {"math", "numpy", "perception"},
+    ROUND_AUDIT: {"hashlib", "json", "pathlib", "numpy"},
+    ROUND_MOTION_TEST: {"unittest", "numpy", "sim"},
+    ROUND_MOTION: {"numpy", "sim"},
     COMPACT_TEST: {"unittest", "runner"},
     COMPACT: {"ast", "os", "secrets", "signal", "stat", "sys", "pathlib", "runner"},
     SLOPE_TEST: {"unittest", "numpy", "sim"},
@@ -964,6 +985,13 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    OUTLINE_TEST: {OUTLINE, OFFSET_MOUNT},
+    OFFSET_MOUNT: {P02_MOUNT, COVERAGE, RACK, TRIAL},
+    OUTLINE: {POSE, COVERAGE},
+    ROUND_AUDIT: set(),
+    ROUND_MOTION_TEST: {ROUND_MOTION},
+    ROUND_RUN: {CELL_FEED, SENSE, ARRIVAL, ARM, ROUND_MOTION, TRANSFER, "perception/decoder.py"},
+    ROUND_MOTION: {ROUND_PLAN, PRESS, JOIN_PLAN},
     COMPACT_TEST: {COMPACT},
     COMPACT: {DUAL_SUP, SUPERVISOR},
     SLOPE_TEST: {SLOPE_SCORE},
@@ -3041,6 +3069,52 @@ def arm_checks(v, tree):
                     and op.id in {"arm", "getattr"}
                 ):
                     v.hit(op, "B1", "only public slope sensors and fixed home controls")
+        if v.path == ROUND_RUN:
+            allowed = set()
+            for op in ast.walk(fn):
+                if (
+                    fn.name == "run"
+                    and isinstance(op, (ast.Assign, ast.Expr, ast.keyword))
+                    and ast.unparse(op)
+                    in {
+                        "receiver = model.geom('receive_C').id",
+                        "data.ctrl[:] = command",
+                        "model.geom_surfacevel[receiver, 0] = speed",
+                        "receipt = feed_trial.advance(station, gate)",
+                        "station.step()",
+                        "frame = station.trigger('feed_top', 1280, 800)",
+                        "log[key].append(getattr(data, key).copy())",
+                        "final_qpos=data.qpos",
+                        "final_qvel=data.qvel",
+                        "final_ctrl=data.ctrl",
+                        "final_qacc_warmstart=data.qacc_warmstart",
+                    }
+                ):
+                    allowed.update(ast.walk(op))
+            for op in ast.walk(fn):
+                if op not in allowed and (
+                    isinstance(op, ast.Attribute)
+                    and op.attr
+                    in TRUTH
+                    | {
+                        "ctrl",
+                        "qacc_warmstart",
+                        "mj_step",
+                        "step",
+                        "trigger",
+                        "advance",
+                        "geom_surfacevel",
+                        "flg_surfacevel",
+                    }
+                    or isinstance(op, ast.Name)
+                    and (
+                        op.id == "receiver"
+                        and isinstance(op.ctx, ast.Store)
+                        or op.id == "getattr"
+                        and fn.name != "build"
+                    )
+                ):
+                    v.hit(op, "B1", "fixed receiver C and trace-only state")
         if v.path == BRAKE_RUN:
             allowed = set()
             for op in ast.walk(fn):
@@ -3448,6 +3522,11 @@ def check_source(path, src):
         H07_CASE,
         THREE_VERIFY_TEST,
         ROUND_PLAN_TEST,
+        OUTLINE,
+        OUTLINE_TEST,
+        OFFSET_MOUNT,
+        ROUND_MOTION_TEST,
+        ROUND_MOTION,
         P02_MOUNT,
         P02_TEST,
         P02_READ,
@@ -3458,6 +3537,19 @@ def check_source(path, src):
         for item in ast.walk(tree):
             if isinstance(item, ast.Attribute) and (item.attr in forbidden or item.attr.startswith("mj_")):
                 v.hit(item, "B1", "static assembly and synthetic sensor packets only")
+    if path == ROUND_MOTION:
+        for op in ast.walk(tree):
+            if (
+                isinstance(op, ast.Name)
+                and op.id == "drum"
+                and not any(
+                    isinstance(a, ast.Attribute)
+                    and a.value is op
+                    and a.attr in {"estimate", "footprint", "route", "WEIGHT"}
+                    for a in ast.walk(tree)
+                )
+            ):
+                v.hit(op, "B1", "only public drum geometry and route")
     if path == P02_READ:
         for item in ast.walk(tree):
             if (
@@ -3879,6 +3971,11 @@ def check_source(path, src):
                 TOP_READ,
                 FEED_READ,
                 P01,
+                OUTLINE,
+                OFFSET_MOUNT,
+                OUTLINE_TEST,
+                ROUND_MOTION,
+                ROUND_MOTION_TEST,
                 COVERAGE,
                 JOIN_PLAN,
                 PRINT_PLAN,

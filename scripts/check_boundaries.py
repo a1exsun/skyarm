@@ -144,6 +144,13 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/test_paper_outline.py": "2e6b99046df2611e92ac5058ddb28ac67938e5e5fce65b763c197cae0af51334",
+    "perception/paper_outline.py": "d5b1fa742c95a929f9decc413e21f1f872340b549c548c68f34826447a64a5fb",
+    "perception/paper_offset.py": "f76d603de456fff31143e7b9ac5c126c9c53ab6906531996c98971cbf6f94203",
+    "sim/nero_round_audit.py": "0f01685d3ddd90ac9e6978cd56928dd7bcd52c24727116420686e5fac5246ea8",
+    "sim/test_nero_round_motion.py": "0839e6fb2f09df59bd6e68089cb1b8a30c71bfece5e37e6f06cd3fab5f4a3e27",
+    "sim/nero_round_trial.py": "4b0c89836bde4312d7260b02b9a3efbf7c6db6e1997078d460dbf96a2933020c",
+    "sim/nero_round_motion.py": "c1c0ebefd6f5b0e8d1eaf9b4454ba601a616c9b6c1ab68ba9449b66e37d5dd08",
     "cockpit/test_j02_compact.mjs": "da2932010572f5a96532ef35a2830e3ab1a8fcf53b87bbf38cf883ef6926245b",
     "cockpit/j02_compact.css": "08e9e9f8362c1d058d4850160e38d71e003352fd926b970899ada4900dddb594",
     "runner/test_j02_layout.py": "b150ed316bdbad6aeaec41f130e7dc4eb03ed721d14989940b1a2e18e7f8c14b",
@@ -407,6 +414,8 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "perception/PAPER_OUTLINE.md": (4206, "9c825516d9c6c8213d2d9e19d9c46bffad8e1ccdf1237f72a13315adefff8762"),
+    "sim/NERO_ROUND_TRIAL.md": (1834, "8d03a75ccee032383a831093a2db5d58e553466f975819e55ac286933e828948"),
     "sim/FEED_SLOPE.md": (3946, "a3a0244a60a3adc4472c8759308719aaecec83a022b3d94808b83910c543ce3d"),
     "sim/NERO_ROUND.md": (1461, "ea50d8095c3129fd5ccf9f28158ded3537349b60b0d7c62e6f799d444b3da476"),
     "perception/PAPER_COVERAGE.md": (4620, "e4f80d4cd3ebed4c87cafbe16ef31e394b4f38411620355a618ae3c09cd719f4"),

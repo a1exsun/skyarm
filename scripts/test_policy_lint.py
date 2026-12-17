@@ -216,6 +216,18 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_round_public_and_offset(self):
+        for line in (
+            "receiver = model.geom('receive_B').id",
+            "data.ctrl[:] = data.qpos",
+            "station.trigger('other', 1280, 800)",
+            "model.geom_surfacevel[0, 0] = speed",
+        ):
+            self.assertTrue(rules(pl.ROUND_RUN, "def run():\n    " + line))
+        self.assertTrue(rules(pl.ROUND_MOTION, "drum.arrival()"))
+        self.assertTrue(rules(pl.OUTLINE, "np.load('hidden.npz')"))
+        self.assertTrue(rules(pl.OFFSET_MOUNT, "m.mj_step(model, data)"))
+
     def test_no_private_client_inputs(self):
         for path in (pl.CLIENT, pl.LIVE, pl.PICK_AUDIT):
             for code in ("from sim import nero", "from runner import nero_station", "import mujoco"):
