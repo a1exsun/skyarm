@@ -102,8 +102,8 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 - 吸取前用深度和量规互证。新件清空放置和离开标记。当前件放置成功且检测到离开止挡后才允许正常关闭。超时或停机另行判定。回执和扫描必须属于当前件。跨件只传递已经公开的历史码，不能把迟到、未公开或其他段的回执当作当前件结果。
 - `sim/support.py` 和 `sim/test_support.py` 为 skill，允许读载荷和驱动有限力的滑台，不允许读包裹或气路真值。控制器要求两个载荷通道、2 ms 步长、每叉至少承担重量的 8%、合计至少 65%，连续 60 ms 才能进入承托。承托期间丢载要锁止。
-- `evaluation/support_audit.py` 和纯数组反例 `evaluation/test_support_audit.py` 为 audit，不能导入控制器和工位代码。独立评分按几何接触方向及法向力核对双叉，检查升高超过 100 mm 前连续 50 ms 的预载与再抓前的持续承托。故障参数保留全漏 400/s、断气和脱离后 0.5 s 恢复。单凭故障事件、单叉载荷或碰到侧壁均不足以证明支撑。
-- `full` 在各目录串行运行 unittest，逐项核对 `test_interlocks`、`test_support`、`test_station.Interlocks`、`test_batch.CodeHistory`、`test_support_audit` 的发现记录。缺项或跳过时记录 UNTESTED。静态入口不会启动物理、回放或渲染。
+- `evaluation/support_audit.py` 和纯数组反例 `evaluation/test_support_audit.py` 为 audit，不能导入控制器和工位代码。独立评分按几何接触方向及法向力核对双叉，检查升高超过 100 mm 前连续 50 ms 的预载与直到再抓当步的持续承托。故障参数保留全漏 400/s、断气和脱离后 0.5 s 恢复。单凭故障事件、单叉载荷或碰到侧壁均不足以证明支撑。
+- `full` 在各目录串行运行 unittest，逐项核对 `test_interlocks`、`test_support`、`test_station.Interlocks`、`test_batch.CodeHistory`、`test_batch.SupportConfig`、`test_support_audit` 的发现记录。缺项或跳过时记录 UNTESTED。静态入口不会启动物理、回放或渲染。
 
 ### 正式冻结前核对
 
@@ -157,3 +157,71 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 | `f4332f8` | `0d1d63d` |
 | `e35cd53` | `43982bf` |
 | `cf3987e` | `02dd7a8` |
+
+## 初版验收逐项对照（2026-12-17）
+
+沿用[验收表](architecture/acceptance.md)和 [ADR 0001](architecture/0001-parcel-cell.md)，此处的 B、D 编号与上文策略规则分开。下列入口用于排期，历史数据按各模块报告摘录，不改原表结果。仅 A1 在本轮直接导入核对。以下简写「实验」指 [sim/experiments.py](../sim/experiments.py) 的场景，数值见 [sim 记录](../sim/README.md)。
+
+| 项 | 入口 | 证据与缺口 |
+|---|---|---|
+| A1 | sim/.venv 中导入 mujoco、mink、zxingcpp 并查包版本 | Python 3.12.11，分别为 4.1.0、1.4.0、3.2.2 |
+| A2 | sim/check_reach.py、ik.py | 17/17 固定目标。缺 1000 随机可达姿态与独立正解的 1 mm、0.5° 复核 |
+| A3 | scripts/check.sh mvp | 根 requirements 仍锁 2.3.0。缺 3.2.2 同套测试与 trace 哈希对照 |
+| A4 | 实验 perf、cockpit/station.py | 60 s 无节拍器探针。缺记录负载后含浏览器、网页、渲染的连续 600 s 守卫与实时比 |
+| A5 | telemetry/replay.py | [整机 30000 步](../telemetry/REPORT.md)一致，但 9211026 段 06 第 15517 步分歧，需定位复验 |
+| A6 | telemetry/reader.py、bench.py | 同报告无缺步，皮带累积误差 ≤1e−9 m，队列深度峰值 1。长线全负载待核 |
+| B1 | 缺斜面台架 | 未对照 atan(μ) |
+| B2 | 实验 flip_300 | 缺专门 10 s 持件相对滑移量，放稳后位移不可替代 |
+| B3 | 实验 neg_no_force | 缺逐步增重和理论滑落点 |
+| B4 | 实验 neg_offset、neg_leak | 缺单杯拉、剪、剥三向理论对照 |
+| B5 | 实验 contact_matrix | 三场景 × 三步长成败一致，落点差最大 2.939 mm。另测 4 ms 偏差 7.14 mm，正式限定 2 ms |
+| B6 | sim/platform_probe.py、test_interlocks.py | ±0.3 m/s 探针及逻辑测试。缺光电停位 ≤10 mm 的物理量测 |
+| B6a | telemetry/reader.py 的 contact_friction | 有实际接触列，缺逐样本与声明值对照 |
+| B7 | 实验 big_350 | fc2eb3c 有单包，缺十次统计 |
+| B8 | 实验 flip_300 | dff96d5 有单包，缺十次统计和指间 ≤3° 核对 |
+| B9 | 实验 handover_220 | fc2eb3c 有偏置交接，缺十次及逐次 ≥10 mm 净空 |
+| B10 | 实验 neg_frictionless | 零摩擦导致吸取前推开，未单独验证夹不起 |
+| B11 | 实验 neg_no_force | 实测 3 N 滑落，缺 0 N |
+| B12 | 实验 neg_offset | 两杯悬空，缺单杯跨缝 |
+| B13 | 实验 neg_leak | 旧无叉记录有掉件事件。保留无叉对照，带叉恢复分列 |
+| B14 | 实验 big_350 | 有超行程拒绝，缺逐面覆盖 |
+| B15 | 实验 neg_centered_handover | 有居中拒绝，须复核指定插入 60 mm，现用筛选值 55 mm |
+
+感知数据见[感知报告](../perception/README.md)，界面与评分记录见[操作台](../cockpit/README.md)、[评价](../evaluation/README.md)和[首次分段开发批](../runner/README.md)。
+
+| 项 | 入口 | 证据与缺口 |
+|---|---|---|
+| C1 | perception/bench.py | 几何可读正常层 158/158，误码 0/254，限独立采样场景 |
+| C2 | 同上 swap_top | 换标 24/24 符合预期 |
+| C3 | 同上 blank、occluded_full | 空白、全遮各 24/24，未替代整机遮挡回归 |
+| C4 | perception/station_check.py | 底扫 Code128 70/110 mm 为 2.57/4.03 px，前者低于 3。缺 350×250 全底面一或两帧覆盖证明 |
+| C5 | bench.py conflict_cross_face | 24/24 检出，缺工位逐件放行前核对 |
+| D1 | cockpit/test_server.py、test_protocol.py | 有字节转发及白名单测试，缺同像素只换真值的双运行 |
+| D2 | 同上 | 有出口顺序、双臂协议测试，缺逐状态浏览器样式和点击检查 |
+| D3 | evaluation/trial.py wrong_outlet、test_integration.py | 已见错投计分，缺同次页面无提示证明 |
+| D4 | cockpit/baseline.py、test_integration.py | 有固定 A 开发负例，缺随机、固定 A、固定 Q、黑屏各走完整关卡 |
+| D5 | cockpit/test_protocol.py、runner/test_batch.py Live | 有跨段旧帧拒绝，需对照两臂轨迹不动 |
+| D6 | cockpit/test_station.py Heartbeat | 有失联入口，缺持件断线至重连复核全链 |
+| D7 | 实验 neg_leak、Interlocks、trial.py fault_leak | 有掉件与隔离分项，缺同版身份作废、违规出口全链 |
+| D8 | runner/batch.py、evaluation/prepare.py | 同用户私有输入落盘，清理或遮挡路径不能证明运行期间磁盘无种子和真值 |
+| E1 | dataset.py、baseline.py、grade.py | 当前开发分母 20 正常，缺连续 100 正常及 ≥95 成功核验 |
+| E2 | 同上 | 10 异常，缺 50 全隔离 |
+| E3 | 同上 | 缺完整 150 零误投核对 |
+| E4 | 实验 flip_300、handover_220 | 缺逐件枚举证明和专项成绩 |
+
+F 需先满足 E、冻结、一次性台账及桌面前置条件。9211026 的 10 段脚本开发批整批无效，18 件开件，12 件未开件。下列数字仅用于检查失败归因。单模型连续入口也须有真实运行证据。成片数据见[校准报告](../render/REPORT.md)。
+
+| 项 | 入口 | 证据与缺口 |
+|---|---|---|
+| F1 | evaluation/grade.py | 无效批 0/20，缺正式首次连续结果 |
+| F2 | 同上 | 无效批 0/10，异常类别与原表建议有差异，冻结前列明 |
+| F3 | 同上 | 开发批 1/30，重复号进 A，缺正式结果 |
+| F4 | grade.py grade-plan | 开发失败仍保留 30 分母，须复核连续模式中断与未开始件 |
+| F5 | telemetry/reader.py、grade.py | 每段重建物理，段内连续不能证明整批连续 |
+| F6 | runner/batch.py、grade.py | 851.85 s 含段间 14.71 s，不报连续节拍。缺停带、安全停、脚本对照 |
+| G1 | render/calib.py | 四开发包前方点最大 0.308369 px，正式包待核 |
+| G2 | render/bundle.py、calib.py | 四包采样时钟差 0，正式剪辑时间映射待核 |
+| G2a | render/calib.py、scene.py | 四包着色器位移与插值 belt_travel 最大差 0.000918 mm，覆盖节点数值，未直接量成片像素 |
+| G3 | render/scene.py、verify_film.py | 有离线标注与速度参数，待逐切点检查成片 |
+
+建议先补独立台架和版本对照，再以同一冻结构型完成 E。F 只取首次正式连续批。开发包、分段汇总、窗口证据和正式成绩分开归档。
