@@ -1,0 +1,3 @@
+run,max_rms,max_core,min_z,peak_ram,peak_contact,plate_overlap,residual_contact,max_speed
+press_soft,12.464191,4.9349207,-0.6267374,9.2860024,10.286774,1.1044593,0.0,2.055964
+press_rigid,0.0,3.0036714,-0.1871514,12.0,24.9500792,0.3779377,0.0,0.1962
