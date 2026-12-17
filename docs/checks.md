@@ -7,7 +7,7 @@
 两个入口分开：
 
 - **`static`（默认）**：`py web sh swift text boundaries policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
-- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner、validation 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
+- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner、validation 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。此外 `tests` 单独在隔离 Python 中发现 `render/test_feed.py` 的合成用例，不设置仿真开关。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
 - **缺运行环境不能算过**：没有 `sim/.venv`、没有 `BLENDER`、仍有 skipped 的测试，或本平台没有 `trace.json` 基线，都列为 `UNTESTED`，门禁以“incomplete”结束，退出码 3。
 
 ```sh
@@ -129,6 +129,8 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 ## 独立混合进料
 
 `policy` 检查私有标签和路由字段、控制写入及模型结构。允许实验记录位置、接触和柔性网格运动。决策代码禁读私有标签和 `flexvert_xpos`。仅 `drive` 可设置传送面速度与压板控制量。检查独立自由关节、内件相对世界的自由体和表皮弹簧端点，拒绝将内件固定到外壳、用约束绑定物体或直接改写运行时位姿。
+
+第二轮进料固定按 `frame // substeps` 计算毫秒，检查驱动表达式和几何姿态回写。独立审计核对命令、载荷、速度积分和记录的姿态。离线读取 NPZ 必须显式 `allow_pickle=False`。`render/feed.py` 和 `render/test_feed.py` 仅允许标准库子集与 NumPy，测试可导入读取器。纯测入口为 `nice -n 19 sim/.venv/bin/python -IB -m unittest discover -s render -t render -p test_feed.py -v`，只使用合成数组，不启动 Blender。
 
 这些检查解析 Python 语法树和字面量，不能证明实际生成的模型没有隐式约束或实际发生了接触。仍需单独检查生成模型和接触记录。
 

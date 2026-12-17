@@ -12,6 +12,7 @@ REQUIRED = {
         "test_line",
         "test_interlocks",
         "test_support",
+        "test_mixed_feed.MixedFeed.test_v2_development",
         "test_mixed_feed.MixedFeed.test_closed_skin",
         "test_mixed_feed.MixedFeed.test_placement",
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
@@ -26,6 +27,14 @@ REQUIRED = {
         "test_mixed.Audit.test_cylinder",
         "test_mixed.Audit.test_tamper",
         "test_mixed.Audit.test_neighbour",
+    ),
+    "render": (
+        "test_feed.TestFeed.test_paths",
+        "test_feed.TestFeed.test_ledger",
+        "test_feed.TestFeed.test_tampered_states",
+        "test_feed.TestFeed.test_times_and_zero_load",
+        "test_feed.TestFeed.test_pair_limits",
+        "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
         "test_physbench.Pure.test_stream_rejects_missing_and_rehashed_boundary_errors",
@@ -59,7 +68,9 @@ REQUIRED = {
 
 def inventory(directory):
     methods = set()
-    for path in (ROOT / directory).glob("test*.py"):
+    # Blender's test_render.py runs in the separate render section.
+    pattern = "test_feed.py" if directory == "render" else "test*.py"
+    for path in (ROOT / directory).glob(pattern):
         for cls in ast.parse(path.read_text(), filename=str(path)).body:
             if not isinstance(cls, ast.ClassDef):
                 continue

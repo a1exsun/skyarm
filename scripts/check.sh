@@ -182,14 +182,17 @@ tests() {
   local sp d fail=0
   sp=$(vpy sim/.venv)
   if [ ! -x "$sp" ]; then
-    untested "sim perception telemetry cockpit evaluation runner validation suites: no sim/.venv (cd sim && uv sync)"
+    untested "sim perception telemetry cockpit evaluation runner validation render/feed suites: no sim/.venv (cd sim && uv sync)"
   else
-    for d in sim perception telemetry cockpit evaluation runner validation; do
+    for d in sim perception telemetry cockpit evaluation runner validation render; do
       if [ -z "$(files "$d/test*.py")" ]; then untested "$d: no test*.py" && continue; fi
       echo "-- $d"
       # SKYARM_RUN_SIM=1 opts into suites that start physics; any test still skipped is reported, never passed.
-      SKYARM_RUN_SIM=1 SKYARM_SIM_TESTS=1 "$sp" -E -m unittest discover -v -s "$d" -t "$d" 2>&1 |
-        tee "$TMPDIR/tests.$$" || fail=1
+      if [ "$d" = render ]; then
+        "$sp" -IB -m unittest discover -v -s render -t render -p test_feed.py
+      else
+        SKYARM_RUN_SIM=1 SKYARM_SIM_TESTS=1 "$sp" -E -m unittest discover -v -s "$d" -t "$d"
+      fi 2>&1 | tee "$TMPDIR/tests.$$" || fail=1
       "$PY" -I scripts/check_discovery.py "$d" "$TMPDIR/tests.$$" || untested "$d: incomplete method discovery"
       if ! grep -Eq '^Ran [1-9][0-9]* tests? in ' "$TMPDIR/tests.$$"; then untested "$d: no completed tests"; fi
       if grep -q 'skipped=' "$TMPDIR/tests.$$"; then untested "$d: $(grep -o 'skipped=[0-9]*' "$TMPDIR/tests.$$")"; fi
