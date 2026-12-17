@@ -116,6 +116,34 @@ class Perception(unittest.TestCase):
             self.assertEqual(r["texts"], ["SA12345678"], angle)
             np.testing.assert_allclose(np.mean(r["codes"][0]["corners"], 0), centre, atol=4)
 
+    def test_denominators_exclude_samples_that_cannot_fail(self):
+        from perception.bench import denominators
+
+        def row(stratum, texts, route="quarantine", read=False, misread=(), lenient=False, cls="readable"):
+            wrong = bool(misread) and route != "quarantine"
+            return {"stratum": stratum, "class": cls, "fmt": "qr", "texts": texts, "route": [route, ""],
+                    "read": read, "misread": list(misread), "wrong_exit": wrong, "expected": not misread,
+                    "lenient": lenient}  # fmt: skip
+
+        rows = [
+            row("clean_top", [["SA00000001"]], "A", read=True),
+            row("occluded_partial", [[]], lenient=True),  # passes with no read: not a read, not a misread chance
+            row("blank", [[]]),
+            row("unknown_code", [["LEGACY-1"]]),  # off-grammar text is not a parcel number
+            row("conflict_same_face", [["SA00000002", "SA00000003"]]),
+            row("unknown_route", [["SA00000004"]], read=True),  # read but not routable
+            row("clean_side", [["SA99999999"]], "B", misread=["SA99999999"]),  # misread released to a wrong exit
+            row("swap_top", [["SA00000005"], ["SA00000006"], []], "C", read=True),
+        ]
+        d = denominators(rows)
+        self.assertEqual((d["total"], d["as_expected"], d["lenient"], d["read"]), (8, 7, 1, 3))
+        self.assertEqual((d["misread"]["n"], d["misread"]["events"], d["misread"]["upper95"]), (5, 1, None))
+        self.assertEqual((d["wrong_exit"]["n"], d["wrong_exit"]["events"]), (3, 1))
+        self.assertEqual((d["normal_read"]["n"], d["normal_read"]["missed"]), (4, 1))
+        self.assertEqual(d["emitted_frames"], 6)
+        rows = [r for r in rows if not r["misread"]]
+        self.assertEqual(denominators(rows)["misread"]["upper95"], round(1 - 0.05 ** (1 / 4), 4))
+
     def test_committed_samples_offline(self):
         # Frames rendered by `perception.bench --samples`; expectations written from the sample spec, not a decode.
         spec = json.loads((HERE / "samples" / "expected.json").read_text())

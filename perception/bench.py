@@ -224,8 +224,11 @@ def score(name, views, reads, truth, table):
     wrong_exit = exit_ != "quarantine" and exit_ != right
     read = merged["status"] == "ok" and merged["texts"] == [truth["main"]] and not misread
     statuses = "/".join(r["status"] for r in reads)
+    # lenient: the spec accepts both a read and no read, so "as expected" says nothing about reading here
+    lenient = any({"ok", "none"} <= set(e) for e in [*(v["expect"] for v in views), truth["merged_expect"]])
     return {"status": statuses, "merged": merged["status"], "expected": good and not misread, "read": read,
-            "misread": misread, "route": [exit_, why], "wrong_exit": wrong_exit}  # fmt: skip
+            "misread": misread, "route": [exit_, why], "wrong_exit": wrong_exit,
+            "texts": [r["texts"] for r in reads], "lenient": lenient}  # fmt: skip
 
 
 def cold_start(png):
@@ -240,6 +243,43 @@ def cold_start(png):
                          cwd=HERE.parent).stdout.split()  # fmt: skip
     keys = ["import_ms", "first_decode_ms", "second_decode_ms"]
     return dict(zip(keys, (round(float(x), 1) for x in out), strict=True))
+
+
+NORMAL = ("clean_top", "clean_bottom", "clean_side", "tilt_top", "swap_top", "noise_8", "unknown_route")
+
+
+def upper95(n):
+    """Exact one-sided 95 % upper bound on a rate after 0 events in n trials (Clopper-Pearson)."""
+    return round(1 - 0.05 ** (1 / n), 4) if n else 1.0
+
+
+def denominators(rows):
+    """Each claim over the samples that can show it. Misread: samples that emitted a grammar-valid number (a frame
+    with no such number cannot misread). Wrong exit: samples the router released to A-D. Read rate: normal labels
+    the geometry calls readable. Bounds are filled only for zero events (shortcut: no beta quantile without scipy)."""
+    emitted = [r for r in rows if any(decoder.ID.fullmatch(t) for ts in r["texts"] for t in ts)]
+    assert all(r in emitted for r in rows if r["misread"]), "a misread is always an emitted number"
+    released = [r for r in rows if r["route"][0] != "quarantine"]
+    normal = [r for r in rows if r["stratum"] in NORMAL and r["class"] == "readable"]
+    misread = sum(bool(r["misread"]) for r in emitted)
+    wrong = sum(r["wrong_exit"] for r in released)
+    missed = sum(not r["read"] for r in normal)
+    return {
+        "total": len(rows),
+        "as_expected": sum(r["expected"] for r in rows),
+        "lenient": sum(r["lenient"] for r in rows),
+        "readable": sum(r["class"] == "readable" for r in rows),
+        "read": sum(r["read"] for r in rows),
+        "emitted_frames": sum(any(decoder.ID.fullmatch(t) for t in ts) for r in rows for ts in r["texts"]),
+        "misread": {"n": len(emitted), "events": misread, "upper95": upper95(len(emitted)) if not misread else None},
+        "wrong_exit": {"n": len(released), "events": wrong, "upper95": upper95(len(released)) if not wrong else None},
+        "normal_read": {
+            "n": len(normal),
+            "missed": missed,
+            "fmt": {f: sum(r["fmt"] == f for r in normal) for f in ("qr", "code128")},
+            "lower95": round(1 - upper95(len(normal)), 4) if not missed else None,
+        },  # fmt: skip
+    }
 
 
 def summarize(rows, key):
@@ -299,6 +339,7 @@ def main():
         "by_stratum": summarize(rows, lambda r: (r["stratum"],)),
         "by_stratum_fmt": summarize(rows, lambda r: (r["stratum"], r["fmt"])),
         "by_class": summarize(rows, lambda r: (r["class"], r["fmt"])),
+        "denominators": denominators(rows),
         "rows": rows,
     }
     (OUT / "report.json").write_text(json.dumps(report, indent=1))
@@ -308,6 +349,7 @@ def main():
         for k, s in report[title].items():
             print(f"{k:30s} {s['n']:3d} {s['first_scan_read']:5d} {s['as_expected']:6d} {s['misread']:5d} "
                   f"{s['wrong_exit']:6d}  {s['statuses']}")  # fmt: skip
+    print("\ndenominators", json.dumps(report["denominators"], ensure_ascii=False))
     bad = [r for r in rows if not r["expected"]]
     print(f"\n{len(rows)} samples, {len(bad)} not as expected, {sum(bool(r['misread']) for r in rows)} misread")
     return 1 if any(r["misread"] or r["wrong_exit"] for r in rows) else 0
