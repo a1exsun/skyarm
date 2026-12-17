@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "evaluation/test_nero_three.py": "96442f6d24d27cfbb9dcb99360cd6bfdf451120d99a27484aee6b516bea512d2",
+    "evaluation/nero_three.py": "98da222253a4e275f96127afc43b4e2bd3c120ac894b2e276117ed002197f13e",
     "sim/test_nero_soft_grip_hinge.py": "e90496684e7570221086036ddc057b4d0741856bf73e152d42ea0a63ae949703",
     "sim/nero_soft_grip_hinge.py": "495972cac9388b03a31f8cbfa5747ca0b12f7b44dabf16dc6a60184ce057de9b",
     "sim/test_nero_wait_more.py": "13a1d8593ea6d654417315513429b24845275efa5a2242b96cdd4683e2edf846",
@@ -182,7 +184,7 @@ EXPERIMENTS = {
     "sim/nero_handover_h04.py": "222ee9ef890436682d256683f1e625dcc1977ce09091346269d3101b040dae4e",
     "evaluation/nero_routes.txt": "94a48df244d9a583f89ebb591eb19089c01b0a897c902d0133b83f11d7041e41",
     "evaluation/test_nero_blind.py": "b90d0dc0ac973264bf5b39e574838cd0e486b95a896ae05abc5b17152c8a8e23",
-    "evaluation/nero_blind.py": "64a1aec59bd272270645bf9ab0dae05f5e75bd8b7b89bc2a9d3c2ad2426387e3",
+    "evaluation/nero_blind.py": "bbc91999e5238c57b17dca12e7662f83dd9cdf3844b1fe378140b7bae26e407b",
     "cockpit/test_j01_gateway.py": "6039af510fefdaa81b43ca186d2b7c5f56d25d78da21a02455a808f4a127f1b5",
     "cockpit/j01_gateway.py": "defef85bed3c6c67e67c823202d239c8f2c282359457509d2745d8cff5ea7eab",
     "sim/test_nero_handover_analysis.py": "bed6c516918eae784d842dd1dbddee91bf33af4ca3b3f4188637ff66164d1aaa",

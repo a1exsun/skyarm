@@ -190,6 +190,10 @@ WAIT_MORE = "sim/nero_wait_more.py"
 WAIT_MORE_TEST = "sim/test_nero_wait_more.py"
 HINGE = "sim/nero_soft_grip_hinge.py"
 HINGE_TEST = "sim/test_nero_soft_grip_hinge.py"
+BLIND = "evaluation/nero_blind.py"
+BLIND_TEST = "evaluation/test_nero_blind.py"
+THREE = "evaluation/nero_three.py"
+THREE_TEST = "evaluation/test_nero_three.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -387,6 +391,10 @@ ROLES = [
     (WAIT_MORE_TEST, "audit"),
     (HINGE, "policy"),
     (HINGE_TEST, "audit"),
+    (BLIND, "audit"),
+    (BLIND_TEST, "audit"),
+    (THREE, "audit"),
+    (THREE_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -644,6 +652,10 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    THREE_TEST: {"json", "sys", "unittest", "pathlib", "nero_blind", "nero_three"},
+    THREE: {"json", "re", "nero_blind", "evaluation"},
+    BLIND_TEST: {"json", "sys", "unittest", "pathlib", "nero_blind"},
+    BLIND: {"hashlib", "json", "re"},
     HINGE_TEST: {"unittest", "numpy", "sim"},
     HINGE: {"numpy"},
     WAIT_MORE_TEST: {"unittest", "sim"},
@@ -814,6 +826,10 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    THREE_TEST: {BLIND, THREE},
+    THREE: {BLIND},
+    BLIND_TEST: {BLIND},
+    BLIND: set(),
     HINGE_TEST: {HINGE},
     HINGE: set(),
     WAIT_MORE_TEST: {WAIT_MORE},

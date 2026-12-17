@@ -482,6 +482,11 @@ REQUIRED = {
         "test_batch.SealedConfig.test_synthetic_handshake_and_input_tamper",
     ),
     "evaluation": (
+        "test_nero_three.Three.test_abort_retains_slots",
+        "test_nero_three.Three.test_permission_time_limits",
+        "test_nero_three.Three.test_protocol_mutations",
+        "test_nero_three.Three.test_delivery_not_terminal",
+        "test_nero_three.Three.test_sealed_delivery",
         "test_nero_blind.Development.test_private_ticket_and_history",
         "test_nero_blind.Development.test_domain_order_and_quotas",
         "test_nero_blind.Development.test_interrupted_slot",
