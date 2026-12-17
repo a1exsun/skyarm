@@ -1,5 +1,6 @@
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +16,51 @@ class TestNeroRaw(unittest.TestCase):
         t[300] += 0.002
         with self.assertRaisesRegex(ValueError, "clock"):
             nr.clock(t, 25.5)
+
+    def test_fixture(self):
+        names = ["feed_belt", "receive_C", "post0", "post1", "feed_000"]
+        pos = np.array([[-9.955, 0, -0.02], [0.71, 0, -0.02], [0, 0.64, -0.425], [0, -0.64, -0.425], [0, 0, 0]])
+        size = np.array(
+            [[10.045, 0.36, 0.02], [0.6, 0.27, 0.02], [0.065, 0.065, 0.575], [0.065, 0.065, 0.575], [0.2, 0.145, 0.07]]
+        )
+        xml = ET.fromstring("<mujoco><worldbody/></mujoco>")
+        world = xml.find("worldbody")
+        for i, key in enumerate(names):
+            ET.SubElement(
+                world if i < 4 else ET.SubElement(world, "body"),
+                "geom",
+                name=key,
+                type="box",
+                pos=" ".join(map(str, pos[i])),
+                size=" ".join(map(str, size[i])),
+            )
+        m = dict(
+            geom_pos=pos,
+            geom_size=size,
+            geom_type=[6] * 5,
+            geom_bodyid=[0, 0, 0, 0, 1],
+            geom_quat=np.tile([1, 0, 0, 0], (5, 1)),
+            name_body=["left_base_link", "right_base_link"],
+            body_pos=np.array([[0, 0.64, 0.15], [0, -0.64, 0.15]]),
+        )
+        self.assertEqual(nr.fixture(xml, m), names)
+        m["geom_quat"][1] = [0, 0, 0, 1]
+        with self.assertRaisesRegex(ValueError, "axes"):
+            nr.fixture(xml, m)
+        m["geom_quat"][1] = [1, 0, 0, 0]
+        m["body_pos"][0, 1] = 0.45
+        with self.assertRaisesRegex(ValueError, "base"):
+            nr.fixture(xml, m)
+
+    def test_surface_time(self):
+        t = np.arange(4) * 0.002
+        speed = np.array([0.0, 0.1, 0.15, 0.0])
+        np.testing.assert_allclose(nr.belt_travel(t, 0.008, speed), [0, 0, 0.0002, 0.0005, 0.0005])
+        for bad in (-speed, speed * 2, speed[:-1], speed[:, None], speed + np.nan):
+            with self.assertRaises(ValueError):
+                nr.belt_travel(t, 0.008, bad)
+        with self.assertRaisesRegex(ValueError, "clock"):
+            nr.clock(t, 0.006, 4)
 
     def test_rotation(self):
         q = np.sqrt(0.5)

@@ -48,8 +48,52 @@ def rot(q):
     ).reshape(q.shape[:-1] + (3, 3))
 
 
-def clock(t, end):
-    check(len(t) == 12750 and np.max(abs(t - np.arange(len(t)) * 0.002)) < 1e-9 and abs(end - 25.5) < 1e-9, "clock")
+def clock(t, end, count=12750):
+    check(
+        t.shape == (count,) and np.max(abs(t - np.arange(count) * 0.002)) < 1e-9 and abs(end - count * 0.002) < 1e-9,
+        "clock",
+    )
+
+
+def belt_travel(t, end, speed):
+    """World +x surface motion at each pre-step and at the independent terminal state."""
+    dt = np.diff(np.r_[t, end])
+    check(speed.shape == t.shape and np.all(dt > 0) and np.isfinite(speed).all(), "speed samples")
+    check(np.min(speed) >= -1e-12 and np.max(speed) <= 0.15 + 1e-12, "belt direction/rate")
+    return np.r_[0.0, np.cumsum(speed * dt)]
+
+
+def fixture(xml, m):
+    """Validate the unrotated world fixtures and the local free-box frame."""
+    world = xml.find("worldbody")
+    boxes = world.findall("geom") + world.findall("body/geom")
+    names = [g.get("name") for g in boxes]
+    check(len(names) == 5 and set(names) == {"feed_belt", "receive_C", "post0", "post1", "feed_000"}, "fixture names")
+    for i, g in enumerate(boxes):
+        check(
+            g.get("type") == "box" and m["geom_type"][i] == 6 and m["geom_bodyid"][i] == int(names[i] == "feed_000"),
+            "box owner",
+        )
+        for field, default in (("pos", "0 0 0"), ("size", "")):
+            raw = np.fromstring(g.get(field, default), sep=" ")
+            check(raw.shape == (3,) and np.allclose(m["geom_" + field][i], raw, atol=1e-10, rtol=0), "box " + field)
+        check(np.allclose(rot(m["geom_quat"][i]), np.eye(3), atol=1e-10), "box axes")
+    for name, lo, hi, width in (("feed_belt", -20, 0.09, 0.72), ("receive_C", 0.11, 1.31, 0.54)):
+        j = names.index(name)
+        x, y, z = m["geom_pos"][j]
+        a, b, c = m["geom_size"][j]
+        check(np.allclose([x - a, x + a, 2 * b, y, z + c], [lo, hi, width, 0, 0], rtol=0, atol=1e-9), "belt extent")
+    for sign, arm in ((1, "left"), (-1, "right")):
+        base = m["body_pos"][list(m["name_body"]).index(arm + "_base_link")]
+        check(np.allclose(base, [0, sign * 0.64, 0.15], atol=1e-10, rtol=0), "base")
+        check(
+            any(
+                np.allclose(m["geom_pos"][j] + [0, 0, m["geom_size"][j, 2]], base, atol=1e-10, rtol=0)
+                for j in (names.index("post0"), names.index("post1"))
+            ),
+            "post top",
+        )
+    return names
 
 
 def fk(m, q):
