@@ -222,6 +222,17 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(path, code), (path, code))
         self.assertTrue(rules(pl.STATION, "from validation import pick"))
 
+    def test_layer_occlusion(self):
+        ray = "def ranges(model, data):\n    return m.mj_ray(model, data, start, ray, None, True, -1, None)"
+        self.assertFalse(rules(pl.P03, ray))
+        for change in ("mask, True, -1, None", "None, False, -1, None", "None, True, 7, None", "None, True, -1, ids"):
+            self.assertTrue(rules(pl.P03, ray.replace("None, True, -1, None", change)))
+        self.assertTrue(rules(pl.P03, ray.replace("start", "data.xpos[0]")))
+        self.assertTrue(rules(pl.LAYERS, "from sim import nero_pick_p03"))
+        self.assertTrue(rules(pl.HANDOVER, "def pose():\n    m.mj_step(model, data)"))
+        self.assertTrue(rules(pl.RECTIFY, "from perception import under_rectify_score"))
+        self.assertTrue(rules(pl.RAIL, "from sim import feed_drum_score"))
+
     def test_motion_inputs(self):
         for path in ("sim/nero_other.py", "sim/test_nero_new.py"):
             self.assertTrue(rules(path, "pass"))

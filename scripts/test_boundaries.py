@@ -11,6 +11,26 @@ import check_boundaries as checks  # noqa: E402
 
 
 class CellSources(unittest.TestCase):
+    def test_station_archive_covers_dependencies(self):
+        import policy_lint as policy
+
+        # Read the source declaration as data. Do not import the station or open a port.
+        tree = ast.parse((checks.ROOT / policy.STATION).read_text())
+        (manifest,) = [
+            n.value for n in tree.body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "SOURCES"
+        ]
+        groups = ast.literal_eval(manifest.generators[0].iter.func.value)
+        archive = [f"{folder}/{name}" for folder, names in groups.items() for name in names.split()]
+        required = {"cockpit/nero.html", "cockpit/nero.css", "cockpit/nero.js"}
+        pending = [policy.STATION, policy.CLIENT]
+        while pending:
+            name = pending.pop()
+            if name not in required:
+                required.add(name)
+                pending.extend(policy.OFFLINE_IMPORTS.get(name, ()))
+        self.assertCountEqual(archive, required)
+        self.assertFalse(required - checks.EXPERIMENTS.keys())
+
     def test_only_reviewed_sources(self):
         cases = [
             ("cockpit/nero_live.py", 'watch["samples"] < 16', 'watch["samples"] < 1'),

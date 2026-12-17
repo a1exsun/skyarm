@@ -68,6 +68,11 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+HANDOVER_TEST = "sim/test_nero_handover.py"
+P03 = "sim/nero_pick_p03.py"
+HANDOVER = "sim/nero_handover.py"
+RAIL_TEST = "sim/test_feed_rail.py"
+RAIL = "sim/feed_rail.py"
 LAYERS_TEST = "sim/test_nero_pick_layers.py"
 LAYERS = "sim/nero_pick_layers.py"
 RECTIFY_SCORE = "perception/under_rectify_score.py"
@@ -163,6 +168,11 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (HANDOVER_TEST, "plant"),
+    (P03, "plant"),
+    (HANDOVER, "plant"),
+    (RAIL_TEST, "audit"),
+    (RAIL, "plant"),
     (LAYERS_TEST, "policy"),
     (LAYERS, "policy"),
     (RECTIFY_SCORE, "audit"),
@@ -373,6 +383,8 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    P03: {"io", "json", "pathlib", "numpy", "mujoco", "sim"},
+    HANDOVER: {"math", "mujoco", "numpy", "sim"},
     PICK_VERIFY: {"argparse", "hashlib", "io", "math", "json", "numpy", "mujoco", "nero_replay", "press_replay"},
     UNDER: {"hashlib", "json", "pathlib", "mujoco", "numpy", "PIL", "perception", "sim"},
     STATION: {
@@ -409,6 +421,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    HANDOVER_TEST: {"unittest", "numpy", "sim"},
+    RAIL_TEST: {"unittest", "xml", "sim"},
+    RAIL: {"json", "pathlib", "shutil", "sys", "xml", "sim"},
     LAYERS_TEST: {"numpy", "unittest", "sim"},
     LAYERS: {"numpy"},
     RECTIFY_SCORE: {"hashlib", "json", "pathlib", "PIL", "numpy"},
@@ -471,6 +486,11 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    HANDOVER_TEST: {HANDOVER},
+    P03: {SENSE, ARRIVAL, ARM, PICK, LAYERS, TRIAL},
+    HANDOVER: {ARM, PRESS},
+    RAIL_TEST: {RAIL},
+    RAIL: {ARRIVAL},
     LAYERS_TEST: {LAYERS},
     LAYERS: set(),
     RECTIFY_SCORE: set(),
@@ -1724,6 +1744,7 @@ def arm_checks(v, tree):
     private = {
         (ARM, "gravity"): {"self.scratch.qpos[:7] = q"},
         (OUTFEED, "clearance"): {"data.qpos[:] = joints"},
+        (HANDOVER, "pose"): {"data.qpos[slots] = joints"},
         (PRESS, "pose"): {"self.data.qpos[:] = [*q, OPEN, -OPEN]"},
         (PRESS_TEST, "test_only_fingertips_meet_the_box"): {
             "data.qpos[slots] = arms",
@@ -1743,10 +1764,17 @@ def arm_checks(v, tree):
         writes = private.get((v.path, fn.name), set())
         if (
             writes
-            and v.path in {ARM_TEST, PRESS_TEST, OUTFEED}
+            and v.path in {ARM_TEST, PRESS_TEST, HANDOVER, OUTFEED}
             and not any(isinstance(op, ast.Call) and ast.unparse(op.func) == "m.MjData" for op in ast.walk(fn))
         ):
             v.hit(fn, "B2", "static poses must allocate private data in this function")
+        if v.path == P03 and fn.name == "ranges":
+            rays = [ast.unparse(op) for op in ast.walk(fn) if isinstance(op, ast.Call) and _attr(op.func) == "mj_ray"]
+            if rays != ["m.mj_ray(model, data, start, ray, None, True, -1, None)"]:
+                v.hit(fn, "B1", "all groups and bodies must occlude the beam, with no identity output")
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
+                    v.hit(op, "B1", "layered distances cannot use private state")
         if v.path == PB_LIVE:
             for op in ast.walk(fn):
                 if not isinstance(op, ast.Call):
@@ -1849,7 +1877,7 @@ def arm_checks(v, tree):
                     v.hit(n, "B2", "static camera fixtures cannot drive the plant")
                 if v.path == ARRIVAL and fn.name == "sample" and n.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(n, "B1", "range samples may not read ground truth")
-                if v.path in {ARM_TEST, PRESS_TEST, OUTFEED, OUTFEED_TEST} and n.attr in {
+                if v.path in {ARM_TEST, PRESS_TEST, HANDOVER, HANDOVER_TEST, OUTFEED, OUTFEED_TEST} and n.attr in {
                     "step",
                     "mj_step",
                     "trigger",
@@ -1861,7 +1889,7 @@ def arm_checks(v, tree):
                 ):
                     v.hit(n, "B1", "NERO commands cannot read parcel or simulator truth")
             if isinstance(n, ast.Call) and _attr(n.func) == "command":
-                if v.path in {TRIAL, PICK_RUN} and ast.unparse(n) != "station.command(side, q, opening)":
+                if v.path in {TRIAL, PICK_RUN, P03} and ast.unparse(n) != "station.command(side, q, opening)":
                     v.hit(n, "B1", "the recorder cannot feed commands back into the trial")
                 if v.path == STATION and (
                     fn.name != "step" or ast.unparse(n) != "self.station.command(side, q, opening)"

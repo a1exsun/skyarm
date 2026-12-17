@@ -144,6 +144,13 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_handover.py": "0045e13dee47a7028b20ee1538db0c4135941dd79591d798cbabb4da335d73e1",
+    "sim/nero_handover.py": "f6c0632ecd22aff56883560e5c4edec746e32f1bbc10fe483786d5054c3a6c53",
+    "sim/test_feed_rail.py": "a4b6240985448cf91ed7e465b0ce14c6aeb6b9bf33ea6ddff039570413c31eba",
+    "sim/feed_rail.py": "c19adacaa32f38a98116edb331caca4ad2494ae8972f63e8799b12c2b5ad80c2",
+    "sim/nero_pick_p03.py": "7d4832762d883440f9ccc229157e455c9e7b8a445d92655491d56c3eac896ae1",
+    "sim/test_nero_pick_layers.py": "b153dbaeba7d7c8afd63ef5c7db64c4b6ec0828ba7a45dfbfeef33a57f9613cd",
+    "sim/nero_pick_layers.py": "5977803ffb661d16850a018222ae86ecb83b47f5e696cddaa1621663d69b05c4",
     "sim/mixed_feed.py": "5ab1b0e12c8dd7414427a2046d1c409c0d65f72ace4c56a463f979a366337947",
     "sim/feed_drum_score.py": "f597d995f25aa33f7faf74f45b06350877ad88898f1813ad65161d3ac4623864",
     "perception/under_rectify_score.py": "963d48bcb13f2918d840fc0f85d9fd9cc6986bef78c16a829c472b60afce3ac9",
@@ -237,6 +244,9 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_HANDOVER.md": (1495, "b29ed4b29ae89c4274f35a99d078523c92bd94f462bbefa301d650e6d3dc1a38"),
+    "sim/FEED_RAIL.md": (1596, "174fc98b19f1c5208df56bfe40dfbb7fbeb44af242539c48ec51b96ae45e2ad8"),
+    "sim/NERO_PICK_P03.md": (2905, "37ef9fa2c7a54d69230cb0ffbfc65f9d7341de0dfa4422d30a2a382877fabeb6"),
     "perception/UNDER_RECTIFY.md": (2182, "2f61ddaa7bb934647057d14524dee2c20252c3c2f2a9729966da01271ea2ddf0"),
     "sim/FEED_DRUM.md": (2145, "c345b128a59ef4c55c1a4cdf4cce9882af793ddf641d6b1a18e737306f107a6d"),
     "perception/UNDER_SCAN.md": (1776, "0c22f15a2d48c19c8041aa723697b3681c6ff1dcc381e3831dc8e1c4dde2ba09"),
