@@ -859,6 +859,70 @@ def sc_perf(name="perf", seconds=60.0) -> dict:
     return {**rep, "outlet_truth": None, "t_sim": None, "t_wall": None, "collisions": []}
 
 
+def sc_continuous_head(name="continuous_head"):
+    """CPU-only physical test. Load 30 equal boxes once and observe the first transfer and next stop."""
+    sizes = [(0.185, 0.102, 0.064)] * 30
+    xyz = scene.line_positions(sizes, [0.0] * 30)
+    ps = [
+        scene.Parcel(f"p{i}", size, 0.732, pos, friction=0.258)
+        for i, (size, pos) in enumerate(zip(sizes, xyz, strict=True))
+    ]
+    sim = Sim(ps, line="continuous30_v1", support=True)
+    cell = skills.Cell(sim)
+    loads = []
+    depths = []
+    wrench = np.zeros(6)
+    first = sim.model.geom("p0").id
+    receiver = {sim.outlet_ids["Q"], *sim.lanes["Q"]}
+
+    def observe(m, d):
+        load = peak = 0.0
+        for i, contact in enumerate(d.contact):
+            if first not in (contact.geom1, contact.geom2):
+                continue
+            peak = max(peak, -contact.dist * 1000)
+            if contact.geom1 in receiver or contact.geom2 in receiver:
+                mujoco.mj_contactForce(m, d, i, wrench)
+                load += abs(contact.frame[2]) * wrench[0]
+        loads.append(load / (0.732 * 9.81))
+        depths.append(peak)
+
+    sim.add_step_callback(observe)
+    est = infeed(sim, cell)
+    ok = est is not None and cell.suction_pick(est) == (True, "held")
+    ok = ok and place_left(sim, cell, est, 0.0, "Q")
+    sim.wait(5.0)
+    a = np.array(loads)
+    hit = int(np.argmax(a > 0))
+    obs = sim.sensors()
+    stable = min(a[-250:]) >= 0.95 and max(a[-250:]) <= 1.05
+    ok = (
+        ok
+        and not sim.estop
+        and not obs["gauge_fault"]
+        and len(sim.lengths) == 1
+        and not any(e["kind"] == "drop" for e in sim.events)
+        and all(obs["outlet_stopped"].values())
+        and 0.56 <= obs["outlet_travel"]["Q"] <= 0.57
+        and max(depths) <= 1
+        and stable
+        and (a[hit + 100 :] >= 0.5).all()
+    )
+    return dict(
+        name=name,
+        success=bool(ok),
+        t_sim=sim.t,
+        observed=dict(
+            first_s=hit * scene.DT,
+            peak_s=int(a.argmax()) * scene.DT,
+            peak_mg=float(a.max()),
+            peak_mm=max(depths),
+            min_after_200ms_mg=float(min(a[hit + 100 :], default=0.0)),
+            outlet_travel=obs["outlet_travel"],
+        ),
+    )
+
+
 def sc_grip_boundary(name="grip_boundary"):
     """An intervening request between the solver and recorder must not rewrite the completed step."""
     sim = Sim([])
@@ -870,6 +934,7 @@ def sc_grip_boundary(name="grip_boundary"):
 
 
 SCENARIOS = {
+    "continuous_head": sc_continuous_head,
     "grip_boundary": sc_grip_boundary,
     "offset_scan_a": sc_offset_scan_a,
     "handover_220": sc_handover_220,
