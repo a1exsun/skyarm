@@ -1,7 +1,8 @@
 """Physical experiments for SkyArm G1. Each scenario runs the continuous-clock simulation through scripted skills
 (sensor-only controller) and writes out/experiments/<name>/report.json, frames/*.png and traj.npz.
 
-Usage: .venv/bin/python experiments.py [scenario ...]    (no argument = all; see SCENARIOS)
+Usage: .venv/bin/python experiments.py [--record] [scenario ...]    (no argument = all; see SCENARIOS)
+  --record  also writes a self-contained telemetry package per scenario to out/telemetry/<name>
 
 The Monitor below reads ground truth for scoring and evidence only; it is never handed to Cell/skills.
 Scripted runs use known parcel lengths from the infeed gauge and known routes: physical validation, not a blind test.
@@ -35,19 +36,63 @@ from skills import (
 HERE = pathlib.Path(__file__).resolve().parent
 OUT = HERE / "out" / "experiments"
 LABELS = HERE / "out" / "labels"
+sys.path[:0] = [str(HERE.parent / "perception"), str(HERE.parent / "telemetry")]  # same uv environment
+RECORD = False
+# Public routing table (script baseline). Parcel numbers are synthetic and carry no destination.
+ROUTES = {"SA20481733": "C", "SA77310429": "D", "SA51902866": "A", "SA30657714": "B"}
 
 
-def qr_label(text: str) -> str:
-    """QR PNG for `text`; the file name is a hash so the parcel id never appears in asset names or model XML."""
+class Scanner:
+    """Triggered scan cameras: render at CAMERA_RES on a private MjData copy, decode pixels with perception/decoder,
+    emit a `decode` event. Usable as the `mon` argument of skills.scan_bottom."""
+
+    def __init__(self, sim: Sim, out: pathlib.Path):
+        import decoder
+
+        self.sim, self.out, self.decode = sim, out, decoder.decode
+        self.d = mujoco.MjData(sim.model)
+        self.renderers: dict[tuple[int, int], mujoco.Renderer] = {}
+        self.reads: list[dict] = []
+
+    def frame(self, tag: str, cam: str, size) -> str:
+        m = self.sim.model
+        mujoco.mj_copyData(self.d, m, self.sim.data)
+        mujoco.mj_kinematics(m, self.d)
+        mujoco.mj_camlight(m, self.d)
+        r = self.renderers.setdefault(tuple(size), mujoco.Renderer(m, *size))
+        t0 = time.perf_counter()
+        r.update_scene(self.d, cam)
+        rgb = r.render()
+        ms_render = (time.perf_counter() - t0) * 1e3
+        fid = f"{self.sim.step_count}_{cam}"
+        read = self.decode(rgb, fid, cam)
+        read["render_ms"] = round(ms_render, 1)
+        read["size"] = list(rgb.shape[1::-1])
+        self.reads.append(read)
+        data = {k: read[k] for k in ("camera", "status", "texts", "ms", "render_ms", "size")}
+        self.sim.event("decode", frame_id=fid, data=data)
+        self.sim.wait((ms_render + read["ms"]) / 1e3)  # physics keeps running while the frame is rendered and decoded
+        (self.out / "frames").mkdir(parents=True, exist_ok=True)
+        Image.fromarray(rgb).resize((rgb.shape[1] // 4, rgb.shape[0] // 4)).save(self.out / "frames" / f"{fid}.png")
+        return fid
+
+    def route(self) -> tuple[str, str]:
+        import router
+
+        exit_, why = router.route(__import__("decoder").merge(self.reads), ROUTES)
+        return ("Q" if exit_ == "quarantine" else exit_), why
+
+
+def label_png(text: str | None, fmt: str = "code128") -> str:
+    """Label PNG from perception/labels; the file name is a hash so the number never appears in asset names."""
     import hashlib
 
-    import zxingcpp
+    import labels
 
     LABELS.mkdir(parents=True, exist_ok=True)
-    path = LABELS / f"label_{hashlib.sha256(text.encode()).hexdigest()[:16]}.png"
+    path = LABELS / f"label_{hashlib.sha256(f'{text}|{fmt}'.encode()).hexdigest()[:16]}.png"
     if not path.exists():
-        img = np.asarray(zxingcpp.create_barcode(text, zxingcpp.BarcodeFormat.QRCode).to_image(scale=8))
-        Image.fromarray(img).convert("RGB").save(path)
+        labels.make_label(path, text, fmt)
     return str(path)
 
 
@@ -200,15 +245,33 @@ def _parcel(name, size, mass, labels=(), x=-1.75, y=0.0, **kw) -> scene.Parcel:
     return scene.Parcel(name, size, mass, (x, y, scene.BELT_Z + size[2] / 2 + 1e-4), labels=list(labels), **kw)
 
 
-def _start(name: str, parcels, **simkw) -> tuple[Sim, skills.Cell, Monitor]:
+def _start(name: str, parcels, **simkw) -> tuple[Sim, skills.Cell, Monitor, Scanner]:
     sim = Sim(parcels, **simkw)
     out = OUT / name
     out.mkdir(parents=True, exist_ok=True)
-    return sim, skills.Cell(sim), Monitor(sim, out)
+    for f in out.glob("frames/*.png"):
+        f.unlink()
+    mon = Monitor(sim, out)
+    if RECORD:
+        import shutil
+
+        from recorder import Recorder
+
+        pkg = HERE / "out" / "telemetry" / name
+        shutil.rmtree(pkg, ignore_errors=True)
+        meta = sim.meta()
+        meta_args = {k: meta[k] for k in ("belts", "cameras", "model_xml", "asset_files", "seed_sha256", "clock")}
+        rec = Recorder(sim.model, sim.data, str(pkg), **meta_args)
+        sim.add_step_callback(rec.on_step, every=1)
+        sim.add_event_sink(rec.sink)
+        mon.recorder = rec
+    return sim, skills.Cell(sim), mon, Scanner(sim, out)
 
 
 def _finish(name, sim, mon, report, parcel, expect_outlet, t_wall) -> dict:
     sim.wait(3.0)  # take-away carries the parcel into the bin
+    if getattr(mon, "recorder", None) is not None:
+        report["telemetry"] = {"path": str(mon.recorder.out), "close": mon.recorder.close()}
     got = mon.outlet_of(parcel)
     mon.frame("final", "closeup")
     report.update(
@@ -225,10 +288,11 @@ def _finish(name, sim, mon, report, parcel, expect_outlet, t_wall) -> dict:
     return mon.save(report)
 
 
-def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, outlet="C", **kw) -> dict:
+def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, **kw) -> dict:
     """220x160x80 mm, 1.0 kg: infeed, suction with 25 mm offset, bottom scan, handover across 80 mm, right places."""
-    lab = [scene.Label("-z", qr_label("SA000003"), (0.07, 0.07))]
-    sim, cell, mon = _start(name, [_parcel("p", (0.22, 0.16, 0.08), 1.0, lab)], dt=dt, **kw)
+    pid = "SA20481733"
+    lab = [scene.Label("-z", label_png(pid), (0.08, 0.08))]
+    sim, cell, mon, scan = _start(name, [_parcel("p", (0.22, 0.16, 0.08), 1.0, lab)], dt=dt, **kw)
     t0 = time.perf_counter()
     rep: dict = {"steps": []}
     est = infeed(sim, cell)
@@ -240,8 +304,10 @@ def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, outlet="C
     phase(sim, "carry_left", CUPS)
     if ok:
         rep["held_left"] = mon.rel("p", "left_tcp")
-        ok = scan_bottom(sim, cell, mon, est, offset_x)
-        rep["steps"].append(["scan_bottom", ok, sim.t])
+        ok = scan_bottom(sim, cell, scan, est, offset_x)
+        outlet, why = scan.route()
+        rep["steps"].append(["scan_bottom", ok, outlet, why, sim.t])
+        ok = ok and outlet in ("C", "Q")  # right-arm outlets
     if ok:
         ok, off = handover(sim, cell, est, offset_x)
         rep["steps"].append(["handover", ok, sim.t])
@@ -253,13 +319,14 @@ def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, outlet="C
         ok = place_right(sim, cell, est, off, outlet)
         rep["steps"].append(["place_right", ok, sim.t])
     rep["ok"] = ok
-    return _finish(name, sim, mon, rep, "p", outlet, t0)
+    return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
 
 
-def sc_big_350(name="big_350", outlet="D", **kw) -> dict:
+def sc_big_350(name="big_350", **kw) -> dict:
     """350x250x200 mm, 2.5 kg: top suction, bottom scan, place. No handover (all edges > 140 mm)."""
-    lab = [scene.Label("-z", qr_label("SA000004"), (0.08, 0.08))]
-    sim, cell, mon = _start(name, [_parcel("p", (0.35, 0.25, 0.20), 2.5, lab)], **kw)
+    pid = "SA77310429"
+    lab = [scene.Label("-z", label_png(pid), (0.08, 0.08))]
+    sim, cell, mon, scan = _start(name, [_parcel("p", (0.35, 0.25, 0.20), 2.5, lab)], **kw)
     t0 = time.perf_counter()
     rep: dict = {"steps": []}
     est = infeed(sim, cell)
@@ -268,22 +335,24 @@ def sc_big_350(name="big_350", outlet="D", **kw) -> dict:
     rep["steps"].append(["suction_pick", ok, why, sim.t])
     phase(sim, "carry_left", CUPS)
     if ok:
-        ok = scan_bottom(sim, cell, mon, est, 0.0)
-        rep["steps"].append(["scan_bottom", ok, sim.t])
+        ok = scan_bottom(sim, cell, scan, est, 0.0)
+        outlet, why = scan.route()
+        rep["steps"].append(["scan_bottom", ok, outlet, why, sim.t])
         ok2, off = handover(sim, cell, est, 0.0)  # must be rejected: height 200 mm > stroke
         rep["handover_attempt"] = ["rejected" if not ok2 else "accepted", sim.events[-1]["data"]]
     if ok:
         ok = place_left(sim, cell, est, 0.0, outlet)
         rep["steps"].append(["place_left", ok, sim.t])
     rep["ok"] = ok
-    return _finish(name, sim, mon, rep, "p", outlet, t0)
+    return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
 
 
-def sc_flip_300(name="flip_300", outlet="A", **kw) -> dict:
+def sc_flip_300(name="flip_300", **kw) -> dict:
     """300x220x110 mm, 1.5 kg: suction, handover across 110 mm, right pitches 90 deg down, left re-sucks the former
     bottom face from the side, right releases, left pitches another 90 deg (former bottom up) and places."""
-    lab = [scene.Label("-z", qr_label("SA000005"), (0.08, 0.08))]
-    sim, cell, mon = _start(name, [_parcel("p", (0.30, 0.22, 0.11), 1.5, lab)], **kw)
+    pid = "SA51902866"
+    lab = [scene.Label("-z", label_png(pid), (0.08, 0.08))]
+    sim, cell, mon, scan = _start(name, [_parcel("p", (0.30, 0.22, 0.11), 1.5, lab)], **kw)
     t0 = time.perf_counter()
     rep: dict = {"steps": []}
     est = infeed(sim, cell)
@@ -291,6 +360,10 @@ def sc_flip_300(name="flip_300", outlet="A", **kw) -> dict:
     ok, why = cell.suction_pick(est, offset_x=-0.025)
     rep["steps"].append(["suction_pick", ok, why, sim.t])
     phase(sim, "carry_left", CUPS)
+    if ok:
+        ok = scan_bottom(sim, cell, scan, est, -0.025)
+        outlet, why = scan.route()
+        rep["steps"].append(["scan_bottom", ok, outlet, why, sim.t])
     if ok:
         ok, off = handover(sim, cell, est, -0.025)
         rep["steps"].append(["handover", ok, sim.t])
@@ -310,14 +383,18 @@ def sc_flip_300(name="flip_300", outlet="A", **kw) -> dict:
             ok = place_left(sim, cell, est, -0.025, outlet)
             rep["steps"].append(["place_left", ok, sim.t])
     rep["ok"] = ok
-    return _finish(name, sim, mon, rep, "p", outlet, t0)
+    return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
 
 
 SCENARIOS = {"handover_220": sc_handover_220, "big_350": sc_big_350, "flip_300": sc_flip_300}
 
 
 def main(names: list[str]) -> int:
+    global RECORD
     os.chdir(HERE)
+    if "--record" in names:
+        RECORD = True
+        names = [n for n in names if n != "--record"]
     results = {}
     for n in names or list(SCENARIOS):
         r = SCENARIOS[n]()

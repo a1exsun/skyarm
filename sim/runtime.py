@@ -72,7 +72,7 @@ class Sim:
         self.outlet_hold: set[str] = set()  # outlets whose take-away is paused while an arm places
         self.belt_cmd = np.zeros(len(self.belt_ids))  # PLC target speeds
         self.belt_travel = np.zeros(len(self.belt_ids))
-        self.belt_state = ["stopped"] * len(self.belt_ids)  # run, stopping, stopped (and starting during the ramp)
+        self.belt_state = ["stopped"] * len(self.belt_ids)  # run, stopping, stopped
         self.plc_auto = True
         self._eye2_prev, self._eye2_rise, self._hmax = False, 0.0, 0.0
         self.lengths: list[tuple[float, float]] = []  # FIFO of (length, height) measured at eye_z2
@@ -107,7 +107,7 @@ class Sim:
         self._sinks.append(fn)
 
     def event(self, kind: str, arm=None, plan_id=None, phase_id=None, frame_id=None, data=None) -> None:
-        f = {"arm": arm, "plan_id": plan_id, "phase_id": phase_id, "frame_id": frame_id, "data": data or {}}
+        f = {"arm": arm, "plan_id": plan_id, "phase_id": phase_id, "frame_id": frame_id, "data": _plain(data or {})}
         self.events.append({"step": self.step_count, "t_sim": self.t, "kind": kind, **f})
         for fn in self._sinks:
             fn(self.step_count, self.t, kind, f)
@@ -119,7 +119,8 @@ class Sim:
             str(pathlib.Path(lab.png).resolve()) for p in self.parcels for lab in p.labels
         ]
         return {
-            "belts": [m.geom(i).name for i in self.belt_ids],
+            # every geom with a runtime surfacevel: infeed zones then powered outlets
+            "belts": [m.geom(i).name for i in self.belt_ids] + [m.geom(g).name for g in self.outlet_ids.values()],
             "cameras": {m.camera(i).name: list(scene.CAMERA_RES[m.camera(i).name]) for i in range(m.ncam)},
             "model_xml": self.spec.to_xml(),
             "asset_files": files,
@@ -203,9 +204,8 @@ class Sim:
             v = self.model.geom_surfacevel[g, 0]
             v += np.clip(self.belt_cmd[i] - v, -BELT_ACCEL * dt, BELT_ACCEL * dt)
             self.model.geom_surfacevel[g, 0] = v
-            state = "stopped" if v == 0 and self.belt_cmd[i] == 0 else "run" if v == self.belt_cmd[i] else "stopping"
-            if state == "stopping" and self.belt_cmd[i] > 0:
-                state = "starting"
+            # ADR 0001 belt states; a ramp towards a non-zero speed counts as run
+            state = "stopped" if v == 0 and self.belt_cmd[i] == 0 else "stopping" if self.belt_cmd[i] == 0 else "run"
             if state != self.belt_state[i]:
                 self.belt_state[i] = state
                 self.event("belt", data={"belt": self.model.geom(g).name, "state": state, "speed": float(v)})
@@ -287,3 +287,14 @@ class Sim:
 
 
 _ACT = scene._JOINTS
+
+
+def _plain(x):
+    """JSON-ready copy of event data (numpy arrays and scalars become lists and floats)."""
+    if isinstance(x, dict):
+        return {k: _plain(v) for k, v in x.items()}
+    if isinstance(x, list | tuple):
+        return [_plain(v) for v in x]
+    if isinstance(x, np.ndarray | np.generic):
+        return x.tolist()
+    return x
