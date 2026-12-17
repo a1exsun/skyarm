@@ -227,6 +227,9 @@ ROUND_PLAN = "sim/nero_round.py"
 ROUND_PLAN_TEST = "sim/test_nero_round.py"
 H07_RUN = "sim/nero_handover_h07_run.py"
 H07_RECORD_TEST = "sim/test_nero_handover_h07_run.py"
+P02_READ = "perception/paper_recheck.py"
+P02_MOUNT = "perception/paper_mount.py"
+P02_TEST = "perception/test_paper_mount.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -462,6 +465,9 @@ ROLES = [
     (ROUND_PLAN_TEST, "audit"),
     (H07_RUN, "plant"),
     (H07_RECORD_TEST, "audit"),
+    (P02_READ, "audit"),
+    (P02_MOUNT, "plant"),
+    (P02_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -654,6 +660,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    P02_MOUNT: {"math", "numpy", "mujoco", "sim", "perception"},
     H07_RUN: {"numpy", "mujoco", "io", "json", "pathlib", "sys", "sim"},
     ROUND_PLAN: {"pathlib", "numpy", "mujoco", "sim"},
     BRAKE_RUN: {"hashlib", "io", "json", "pathlib", "numpy", "sim"},
@@ -729,6 +736,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    P02_TEST: {"unittest", "numpy", "perception"},
+    P02_READ: {"hashlib", "json", "pathlib", "numpy", "perception"},
     H07_RECORD_TEST: {"unittest", "numpy", "sim"},
     ROUND_PLAN_TEST: {"unittest", "numpy", "sim"},
     COVERAGE_TEST: {"unittest", "numpy", "perception"},
@@ -928,6 +937,9 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    P02_TEST: {P02_MOUNT, P02_READ},
+    P02_MOUNT: {RACK, TRIAL, COVERAGE},
+    P02_READ: {COVERAGE, FEED_READ, "perception/decoder.py"},
     H07_RECORD_TEST: {H07_RUN},
     H07_RUN: {H06_STATIC, H06_RUN, H07, TRIAL},
     ROUND_PLAN_TEST: {ROUND_PLAN},
@@ -1165,6 +1177,9 @@ OFFLINE_IMPORTS = {
     ENCLOSURE_TEST: {ENCLOSURE},
 }
 SIM_LIMITS = {
+    P02_READ: {"numpy"},
+    P02_MOUNT: {"numpy", "mujoco"},
+    P02_TEST: {"numpy"},
     COVERAGE: {"numpy"},
     COVERAGE_TEST: {"numpy"},
     P01: {"numpy"},
@@ -3289,6 +3304,9 @@ def check_source(path, src):
         H07,
         H07_CASE,
         ROUND_PLAN_TEST,
+        P02_MOUNT,
+        P02_TEST,
+        P02_READ,
         PRIVATE_FIXTURE,
         PRIVATE_CASE,
     }:
@@ -3296,6 +3314,33 @@ def check_source(path, src):
         for item in ast.walk(tree):
             if isinstance(item, ast.Attribute) and (item.attr in forbidden or item.attr.startswith("mj_")):
                 v.hit(item, "B1", "static assembly and synthetic sensor packets only")
+    if path == P02_READ:
+        for item in ast.walk(tree):
+            if (
+                isinstance(item, ast.Call)
+                and _attr(item.func)
+                in {
+                    "mkdir",
+                    "open",
+                    "read_bytes",
+                    "read_text",
+                    "write_bytes",
+                    "write_text",
+                    "load",
+                    "save",
+                    "rename",
+                    "unlink",
+                }
+                and ast.unparse(item)
+                not in {
+                    "OUT.mkdir(parents=True)",
+                    "output.open('x')",
+                    "output.read_bytes()",
+                    "path.read_bytes()",
+                    "np.load(path, allow_pickle=False)",
+                }
+            ):
+                v.hit(item, "D2", "only digest-bound public inputs and exclusive prediction output")
     if path in CELL_LIBS:
         if path in {
             FACE_AUDIT,
