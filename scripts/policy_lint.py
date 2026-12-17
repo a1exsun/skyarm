@@ -3877,6 +3877,55 @@ def check_source(path, src):
                 }
             ):
                 v.hit(item, "B1", "only public drum observations reach the planner")
+    if path in {MJB_READ, MJB_CASE, MJB_PIPE, MJB_CHILD, MJB_PIPE_CASE}:
+        allowed_wire = {
+            MJB_READ: {"m.MjModel.from_binary_path('single.mjb', assets={'single.mjb': blob})"},
+            MJB_PIPE: {
+                "nero_printed_trial.build(0)",
+                "m.mj_saveModel(model, buffer=buf)",
+                "subprocess.Popen([str(PYTHON), '-IB', str(CHILD), str(proof)], stdin=subprocess.PIPE, "
+                "stdout=writer, stderr=subprocess.DEVNULL, pass_fds=(proof,), close_fds=True, env=ENV, "
+                "cwd=ROOT, start_new_session=True)",
+            },
+        }
+        for op in ast.walk(tree):
+            if isinstance(op, ast.Call):
+                name = ast.unparse(op.func).split(".")[-1]
+                if name in {
+                    "Popen",
+                    "run",
+                    "system",
+                    "popen",
+                    "spawn",
+                    "open",
+                    "read_bytes",
+                    "write_bytes",
+                    "from_binary_path",
+                    "mj_saveModel",
+                    "from_xml_path",
+                    "from_xml_string",
+                    "build",
+                    "advance",
+                    "launch",
+                    "Pending",
+                    "gateway",
+                    "mj_step",
+                    "step",
+                    "trigger",
+                    "Renderer",
+                    "drive",
+                    "integrate",
+                    "project",
+                    "check_output",
+                    "check_call",
+                } and ast.unparse(op) not in allowed_wire.get(path, set()):
+                    v.hit(op, "D2", "only the public static model and fixed anonymous pipe are permitted")
+                if (
+                    path == MJB_PIPE_CASE
+                    and name == "transfer"
+                    and ast.unparse(op) != "pipe.transfer(b'altered', bytes(32))"
+                ):
+                    v.hit(op, "D2", "synthetic precommit rejection only")
     if path in {BOUND_STATION, BOUND_CASE}:
         launches = set()
         if path == BOUND_STATION:

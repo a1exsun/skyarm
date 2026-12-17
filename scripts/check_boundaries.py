@@ -144,6 +144,11 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "telemetry/test_three_pipe.py": "d43025dc665cd34d66dab7b7bd1754d0f8984a6b72bd43d51fcfd0e7f06efeda",
+    "telemetry/three_child.py": "a138948e90016754511c3c85217a63bea17fd743f456a3336c1c29d89d8e5ff5",
+    "telemetry/three_pipe.py": "2a802d778a07f64e74599568b2b8fd8a2475c4cd38059be6a0629d50bc9c8153",
+    "runner/test_j02_receive.py": "c7dcc885ee04fa53f722a775d5a199254bab073737e63a07197021d51690bd9d",
+    "runner/j02_receive.py": "0d39f1c0b62cf94cadcf553602505d0d0e498833ff3104da361888bba630d3b9",
     "sim/test_nero_soft_grip_capsule.py": "a55789f43adca3b04c45bbde21558f5738252604801b31c2902a24936591c968",
     "sim/nero_soft_grip_capsule.py": "b3f6a2c325960c64130c875f19993bace1cb582c13099e2fde9e43d7ab3126b0",
     "sim/nero_round_parallel_audit.py": "0796d67aa501c4f7b10b88d6d3804884643932ec57d7db4a3c6f52d55e5bbba3",

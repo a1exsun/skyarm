@@ -285,6 +285,18 @@ class CellIsolation(unittest.TestCase):
         for old, new in (("qvel[:9]", "qvel[:10]"), ("model.nv != 15", "False"), ("range(100)", "range(200)")):
             self.assertIn(("B2", "write to qvel"), rules(pl.CAPSULE_PROBE, src.replace(old, new)))
 
+    def test_static_pipe(self):
+        for src in (
+            "nero_printed_trial.build(1)",
+            "subprocess.Popen(argv)",
+            "from perception import private_fixture",
+            "m.mj_step(model,data)",
+        ):
+            self.assertTrue(rules(pl.MJB_PIPE, src), src)
+        self.assertTrue(rules(pl.MJB_CHILD, "j02_bound.Pending(a,b,c,d)"))
+        self.assertTrue(rules(pl.MJB_READ, "m.MjModel.from_binary_path(path)"))
+        self.assertTrue(rules(pl.MJB_PIPE_CASE, "pipe.transfer(raw,pin)"))
+
     def test_h08_normal_only(self):
         for line in (
             "program = prior.Delivery('late', phases, profile.plan(rows))",

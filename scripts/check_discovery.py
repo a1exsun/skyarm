@@ -423,6 +423,11 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_three_pipe.Wire.test_precommit",
+        "test_three_pipe.Wire.test_multiple_differences",
+        "test_three_pipe.Wire.test_response",
+        "test_three_pipe.Wire.test_version",
+        "test_three_pipe.Wire.test_header",
         "test_three_witness.Receipts.test_redirect_after_registration",
         "test_three_witness.Receipts.test_recovery_checkpoint",
         "test_three_witness.Receipts.test_private_receipt",
@@ -544,6 +549,9 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_j02_receive.TestReceive.test_exact_lengths_and_one_envelope",
+        "test_j02_receive.TestReceive.test_pin_precedes_decoding_and_loading",
+        "test_j02_receive.TestReceive.test_binary_and_utf8_short_reads",
         "test_j02_bound.TestBound.test_reuses_three_captures_without_fixture_constructor",
         "test_j02_bound.TestBound.test_same_model_different_session",
         "test_j02_bound.TestBound.test_replay_substitution_cancel_and_early_poll",
