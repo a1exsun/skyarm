@@ -1,0 +1,274 @@
+"""Frozen mixed-feed sensor. Geometry is read from recordings, never stepped."""
+
+import hashlib
+import io
+import json
+import pathlib
+import sys
+import xml.etree.ElementTree as ET
+from itertools import product
+
+import numpy as np
+from PIL import Image
+
+from perception import decoder, labels
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent / "sim/out/mixed_feed/v2"
+CAM = np.array([-0.5, 0, 1.1])
+N = 1600
+SIDE = 0.070
+CODES = dict(box="SA18572643", bag="SA75298143", drum="SA28371564", letter="SA92174836")
+TARGETS = ("box", "bag", "drum")
+GRID = np.array(
+    [p for p in product(range(5), range(4), range(3)) if any(i in (0, n) for i, n in zip(p, (4, 3, 2), strict=True))]
+)
+UV = (GRID[:, :2] - [2, 1.5]) * np.hypot([0.069, 0.048], 0.008)
+
+
+def decode_pixels(rgb):
+    return decoder.decode(rgb, None, None)
+
+
+def load_record(key):
+    frozen = json.loads((HERE / "mixed_inputs.json").read_text())[key]
+    group, seed = key.split("_")
+    stem = seed + "_soft_1000us"
+    root = ROOT / group
+    rows = [json.loads(s) for s in (root / "ledger.jsonl").read_text().splitlines()]
+    plan, start, done = [r for r in rows if r["stem"] == stem and r["status"] != "audit"]
+    if [plan["status"], start["status"], done["status"]] != ["planned", "started", "done"]:
+        raise ValueError("unverified run")
+    raw = {}
+    for ext, row in (("xml", plan), ("npz", done)):
+        name = stem + "." + ext
+        path = root / name
+        if path.resolve() != path:
+            raise ValueError("linked input")
+        raw[ext] = path.read_bytes()
+        digest = hashlib.sha256(raw[ext]).hexdigest()
+        if digest != row[ext + "_sha256"] or digest != frozen["sha256"][name]:
+            raise ValueError(name)
+    xml = ET.fromstring(raw["xml"])
+    with np.load(io.BytesIO(raw["npz"]), allow_pickle=False) as archive:
+        data = {k: archive[k] for k in ("body_names", "nodes", "xpos", "xquat", "t", "speed")}
+    names = ["world", *[b.get("name") for b in xml.findall("worldbody/body")]]
+    flex = xml.find("deformable/flex")
+    faces = np.fromstring(flex.get("element"), sep=" ", dtype=int).reshape(-1, 3)
+    if list(data["body_names"]) != names or flex.get("body").split() != [f"v{i}" for i in range(54)]:
+        raise ValueError("node order")
+    if faces.shape != (104, 3) or data["nodes"].shape != (frozen["steps"], 54, 3):
+        raise ValueError("topology")
+    top = GRID[:, 2] == 2
+    rest = data["nodes"][0, top].reshape(5, 4, 3)
+    for axis, spacing in enumerate((0.069, 0.048)):
+        edges = np.linalg.norm(np.diff(rest, axis=axis), axis=-1)
+        if not np.allclose(edges, np.hypot(spacing, 0.008)):
+            raise ValueError("material dimensions")
+    if not np.allclose(data["t"], np.arange(frozen["steps"]) * 0.001):
+        raise ValueError("clock")
+    if not np.allclose(data["speed"], plan["speed"]):
+        raise ValueError("command speed")
+    frames = (
+        [20, 631]
+        if frozen["first"] is not None
+        else np.rint(np.arange(13) * 200 / float(data["speed"][0])).astype(int).tolist()
+    )
+    indices = [names.index(f"v{i}") for i in range(54)]
+    if not np.allclose(data["nodes"][frames], data["xpos"][frames][:, indices]):
+        raise ValueError("misaligned nodes")
+    return xml, faces, data, frames
+
+
+def rotation(q):
+    cross = 2 * np.cross(q[1:], np.eye(3))
+    return np.eye(3) + q[0] * cross + np.cross(q[1:], cross)
+
+
+def cylinder(origin, direction, radius, half):
+    """Closest positive side or end-cap intersection in drum coordinates."""
+    if SIDE >= 2 * np.pi * radius or SIDE >= 2 * half:
+        raise ValueError("print overlaps or overruns drum")
+    a = np.sum(direction[..., :2] ** 2, axis=-1)
+    b = direction[..., :2] @ origin[:2]
+    c = origin[:2] @ origin[:2] - radius**2
+    det = b * b - a * c
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = (-b - np.sqrt(np.maximum(det, 0))) / a
+        keep = (det >= 0) & (t > 0) & (np.abs(origin[2] + t * direction[..., 2]) <= half)
+        depth = np.where(keep, t, np.inf)
+        for z in (-half, half):
+            cap = (z - origin[2]) / direction[..., 2]
+            inside = np.sum((origin[:2] + cap[..., None] * direction[..., :2]) ** 2, axis=-1) <= radius**2
+            depth = np.where((cap > 0) & inside, np.minimum(depth, cap), depth)
+    p = origin + np.where(keep, t, 0)[..., None] * direction
+    uv = np.stack([p[..., 2], radius * np.arctan2(p[..., 0], p[..., 1])], axis=-1)
+    uv[~keep | (depth != t)] = np.inf
+    return depth, uv
+
+
+def intersection(matrix, rays, uv):
+    weights = rays @ np.linalg.inv(matrix)
+    total = weights.sum(axis=-1)
+    valid = (weights >= -1e-10).all(axis=-1) & (total > 0)
+    z = 1 / np.where(valid, total, 1)
+    coords = None if uv is None else (weights @ uv) * z[..., None]
+    return np.where(valid, z, np.inf), coords
+
+
+class Sensor:
+    def __init__(self, textures):
+        self.textures = textures
+        self.projected = dict.fromkeys(CODES, 0)
+        self.gray = np.full((N, N), 60, np.uint8)
+        self.depth = np.full((N, N), np.inf)
+        self.owner = np.zeros((N, N), np.uint8)
+
+    def patch(self, world):
+        p = world - CAM
+        if np.any(p[:, 2] >= 0):
+            raise ValueError("geometry behind sensor")
+        xy = N / 2 + p[:, :2] * [N, -N] / -p[:, 2:]
+        x, y = np.maximum(0, np.floor(xy.min(axis=0)).astype(int))
+        u, v = np.minimum(N, np.ceil(xy.max(axis=0)).astype(int))
+        if x >= u or y >= v:
+            return None
+        j, i = np.mgrid[y:v, x:u]
+        rays = np.stack([(i + 0.5) / N - 0.5, 0.5 - (j + 0.5) / N, -np.ones_like(i)], axis=-1)
+        return (slice(y, v), slice(x, u)), rays
+
+    def paint(self, region, z, uv, name):
+        mask = z < self.depth[region]
+        self.depth[region][mask] = z[mask]
+        self.gray[region][mask] = 145
+        self.owner[region][mask] = 0
+        if name in self.textures:
+            on_paper = (np.abs(uv) < SIDE / 2).all(axis=-1)
+            self.projected[name] += int((np.isfinite(z) & on_paper).sum())
+            ink = mask & on_paper
+            paper = self.textures[name]
+            x, y = ((uv[ink] * [1, -1] / SIDE + 0.5) * len(paper)).astype(int).T
+            self.gray[region][ink] = paper[y, x]
+            self.owner[region][ink] = list(CODES).index(name) + 1
+
+    def triangle(self, world, uv=None, name=None):
+        patch = self.patch(world)
+        if patch is None:
+            return
+        region, rays = patch
+        # Ray = sum_i w_i (vertex_i - camera); normalize weights for perspective-correct material coordinates.
+        matrix = world - CAM
+        if abs(np.linalg.det(matrix)) < 1e-14:
+            return
+        z, coords = intersection(matrix, rays, uv)
+        self.paint(region, z, coords, name)
+
+    def solid(self, centre, rot, kind, size, name):
+        if kind == "cylinder":
+            corners = np.array(list(product((-1, 1), repeat=3))) * size[[0, 0, 1]]
+            patch = self.patch(centre + corners @ rot)
+            if patch is not None:
+                region, rays = patch
+                z, uv = cylinder((CAM - centre) @ rot.T, rays @ rot.T, *size)
+                self.paint(region, z, uv, name)
+            return
+        if kind != "box":
+            raise ValueError(kind)
+        if name in ("belt", "floor", "screen"):
+            # The optical axis crosses the top rectangle. All visible points lie on that plane.
+            depth = CAM[2] - centre[2] - size[2]
+            t = ((np.arange(N) + 0.5) / N - 0.5) * depth
+            xx = np.abs(CAM[0] + t - centre[0]) <= size[0]
+            yy = np.abs(CAM[1] - t - centre[1]) <= size[1]
+            mask = yy[:, None] & xx[None, :] & (depth < self.depth)
+            self.depth[mask] = depth
+            self.owner[mask] = 0
+            self.gray[mask] = 145
+            return
+        for axis in range(3):
+            for sign in (-1, 1):
+                if (CAM - centre) @ rot[axis] * sign <= size[axis]:
+                    continue
+                local = (
+                    np.roll(np.array([[-1, -1, sign], [1, -1, sign], [1, 1, sign], [-1, 1, sign]]), axis - 2, axis=1)
+                    * size
+                )
+                world = centre + local @ rot
+                printed = name in ("box", "letter") and axis == 2 and sign == 1
+                for tri in ([0, 1, 2], [0, 2, 3]):
+                    self.triangle(world[tri], local[tri, :2] if printed else None, name if printed else None)
+
+
+def capture(xml, faces, data, step, textures, control):
+    sensor = Sensor(textures)
+    world = xml.find("worldbody")
+    for i, body in enumerate([world, *world.findall("body")]):
+        rot = rotation(data["xquat"][step, i])
+        for geom in body.findall("geom"):
+            size = np.fromstring(geom.get("size"), sep=" ")
+            pos = np.fromstring(geom.get("pos", "0 0 0"), sep=" ")
+            centre = data["xpos"][step, i] + pos @ rot
+            sensor.solid(centre, rot, geom.get("type"), size, geom.get("name"))
+    nodes = data["nodes"][step]
+    for tri in faces:
+        printed = np.all(GRID[tri, 2] == 2)
+        sensor.triangle(nodes[tri], UV[tri] if printed else None, "bag" if printed else None)
+    if control == "blocked":
+        sensor.solid(CAM - [0, 0, 0.25], np.eye(3), "box", np.array([0.2, 0.2, 0.01]), "screen")
+    counts = np.bincount(sensor.owner.ravel(), minlength=len(CODES) + 1)
+    return sensor.gray.copy(), dict(zip(CODES, counts[1:].tolist(), strict=True)), sensor.projected
+
+
+def score(read, name):
+    texts = set(read["texts"])
+    return dict(
+        hit=CODES[name] in texts,
+        exclusive=texts == {CODES[name]},
+        miss=CODES[name] not in texts,
+        neighbor_only=len(texts) == 1 and CODES[name] not in texts and texts.issubset(CODES.values()),
+        unknown=sorted(texts - set(CODES.values())),
+        conflict=len(texts) > 1,
+    )
+
+
+def run(key):
+    xml, faces, data, frames = load_record(key)
+    out = HERE / "out" / "mixed_sensor" / key
+    out.mkdir(parents=True)
+    textures = {}
+    for i, (name, text) in enumerate(CODES.items()):
+        with Image.open(labels.make_label(out / f"paper{i}.png", text)) as image:
+            textures[name] = np.asarray(image.convert("L"))
+    jobs = [(i, "diagnostic" if key == "dev_47" else "normal") for i in frames]
+    if key != "dev_47":
+        jobs.extend((frames[2], kind) for kind in ("blank", "blocked"))
+    (out / "plan.json").write_text(json.dumps(jobs))
+    rows = []
+    for step, control in jobs:
+        paper = {name: np.full_like(t, 255) for name, t in textures.items()} if control == "blank" else textures
+        rgb, visible, projected = capture(xml, faces, data, step, paper, control)
+        read = decode_pixels(rgb)
+        path = out / f"{len(rows):03d}.png"
+        Image.fromarray(rgb).save(path)
+        row = dict(step=step, control=control, visible=visible, projected=projected, read=read, frame=path.name)
+        row["png_sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        if control == "normal":
+            row["scores"] = {name: score(read, name) for name in TARGETS}
+        rows.append(row)
+        with (out / "frames.jsonl").open("a") as stream:
+            stream.write(json.dumps(row) + "\n")
+    normal = [r for r in rows if r["control"] == "normal"]
+    summary = {}
+    for name in TARGETS if normal else ():
+        stats = [r["scores"][name] for r in normal]
+        summary[name] = dict(
+            frames=len(stats),
+            frame_counts={k: sum(bool(s[k]) for s in stats) for k in stats[0]},
+            sample_hit=any(s["hit"] for s in stats),
+            sample_exclusive=any(s["exclusive"] for s in stats),
+        )
+    (out / "summary.json").write_text(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    run(sys.argv[1])
