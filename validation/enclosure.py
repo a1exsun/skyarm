@@ -692,6 +692,8 @@ def prefix_check(ledger, ref, faces, radii):
         if row["status"] != "prefix":
             continue
         name = row["stem"]
+        if name in out or name not in choices:
+            raise ValueError("duplicate or unknown prefix")
         window = row["window"]
         if (
             row["state"] != sig
