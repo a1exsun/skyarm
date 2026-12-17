@@ -116,6 +116,10 @@ class Sim:
     def add_event_sink(self, fn) -> None:
         self._sinks.append(fn)
 
+    def log_vacuum(self):
+        """Diagnostic snapshot. Seal geometry stays on the plant side."""
+        self.event("vacuum", arm="left", data={"kpa": self.p.round(1).tolist(), "seal": self.seal.tolist()})
+
     def event(self, kind: str, arm=None, plan_id=None, phase_id=None, frame_id=None, data=None) -> None:
         f = {"arm": arm, "plan_id": plan_id, "phase_id": phase_id, "frame_id": frame_id, "data": _plain(data or {})}
         self.events.append({"step": self.step_count, "t_sim": self.t, "kind": kind, **f})
