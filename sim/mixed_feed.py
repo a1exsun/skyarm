@@ -1163,12 +1163,18 @@ def witness_check(z):
     bodies = z["flex_vertbodyid"]
 
     def vertices(layer, elem):
+        if not 0 <= elem < z["flex_elemnum"][layer]:
+            raise ValueError("invalid compiled face index")
         offset = z["flex_elemdataadr"][layer] + 3 * elem
         return elements[offset : offset + 3] + z["flex_vertadr"][layer]
 
     outer = list(names).index("outer")
-    same_faces = [vertices(outer, k) for k in (126, 38)]
-    shared = set(bodies[same_faces[0]]) & set(bodies[same_faces[1]])
+    indices = c[idx, 3:5].astype(int)
+    same_faces = []
+    shared = set()
+    if np.all((indices >= 0) & (indices < z["flex_elemnum"][outer])):
+        same_faces = [vertices(outer, k) for k in indices]
+        shared = set(bodies[same_faces[0]]) & set(bodies[same_faces[1]])
     flex_pairs = (z["contact_flex"] >= 0).all(axis=1)
     same_layer = z["contact_flex"][:, 0] == z["contact_flex"][:, 1]
     vertex = (z["contact_vert"] >= 0).any(axis=1)
