@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -53,6 +54,38 @@ def frozen(commit):
         raise ValueError("requires a clean frozen commit")
 
 
+def check_support(plan, expected, *registrations):
+    if type(expected) is not bool:
+        raise ValueError("support must be boolean")
+    if any("support" in g for g in plan["segments"]):
+        raise ValueError("per-segment support overrides forbidden")
+    for record in (plan, *registrations):
+        if record.get("support", False) is not expected:
+            raise ValueError("support differs from batch")
+        if expected:
+            if (
+                not plan.get("support_rules")
+                or record.get("support_rules") != plan["support_rules"]
+                or record.get("support_audit_sha256") != digest(ROOT / "evaluation/support_audit.py")
+            ):
+                raise ValueError("inconsistent support audit registration")
+        elif "support_rules" in record or "support_audit_sha256" in record:
+            raise ValueError("unexpected support metadata")
+
+
+def check_reference(folder, expected):
+    if not isinstance(expected, str) or not re.fullmatch("[0-9a-f]{64}", expected):
+        raise ValueError("invalid reference digest")
+    # The CLI imports its sibling reader. Keep the script directory, ignore user packages and PYTHONPATH.
+    result = subprocess.check_output(
+        [sys.executable, "-EsB", ROOT / "telemetry/physbench.py", "digest", folder],
+        cwd=folder.parent,
+        text=True,
+    )
+    if result.strip() != expected:
+        raise ValueError("reference differs from registration")
+
+
 def prepare(run, args, registry):
     data, prepared = run / "data", run / "prepared"
     generate = ["dev"]
@@ -64,6 +97,8 @@ def prepare(run, args, registry):
         extra = ["--seed-ledger", ledger]
     if args.mode == "layout":
         extra = ["--layout-only"]
+    if args.support:
+        extra.append("--support")
     prompt = run / "prompt"
     prompt.write_bytes(args.prompt.read_bytes() if args.prompt else BASELINE.read_bytes())
     if not prompt.read_bytes().strip():
@@ -88,6 +123,7 @@ def prepare(run, args, registry):
         check=True,
     )
     plan = read(prepared / "plan.json")
+    check_support(plan, args.support)
     station = data / "station/station_input.json"
     check_order(plan, [p["name"] for p in read(station)["parcels"]])
     if (plan["source"], plan["split"], plan["clock"]) != (
@@ -109,6 +145,7 @@ def prepare(run, args, registry):
         if digest(plan_path) != plan["plan_sha256"]:
             raise ValueError("wrong registered plan")
         registered = read(plan_path)
+        check_support(plan, args.support, registered)
         if any(plan[k] != v for k, v in registered.items() if k != "segments"):
             raise ValueError("plan differs from registration")
         for group, original in zip(plan["segments"], registered["segments"], strict=True):
@@ -116,6 +153,7 @@ def prepare(run, args, registry):
                 raise ValueError("segment differs from registration")
             reg = registry / (group["batch_id"] + ".json")
             record = read(reg)
+            check_support(plan, args.support, record)
             if (
                 digest(reg) != group["register_sha256"]
                 or not record["reference_digest"]
@@ -124,6 +162,7 @@ def prepare(run, args, registry):
                 or record["plan_sha256"] != plan["plan_sha256"]
             ):
                 raise ValueError("missing registration or reference")
+            check_reference(prepared / f"{group['index']:02d}" / "reference", record["reference_digest"])
     return plan
 
 
@@ -257,10 +296,21 @@ def published_codes(events):
     return by_item
 
 
+def check_station_support(session, row, support):
+    if (
+        row.get("support", False) is not support
+        or session.get("support", False) is not support
+        or session.get("sim_kwargs", {}).get("support", False) is not support
+    ):
+        raise ValueError("mixed support history")
+
+
 def replay_codes(run, plan, rows):
     """Rebuild the prefix of this plan only. Never trust a previous process's cache."""
     codes = set()
     sessions = set()
+    support = plan.get("support", False)
+    check_support(plan, support)
     if len(rows) > len(plan["segments"]):
         raise ValueError("too many segments")
     for i, row in enumerate(rows):
@@ -282,6 +332,7 @@ def replay_codes(run, plan, rows):
         if not events or events[0]["kind"] != "session" or events[-1]["kind"] != "end":
             raise ValueError("segment did not close")
         session = events[0]
+        check_station_support(session, row, support)
         if (
             not group["register_sha256"]
             or session["register_sha256"] != group["register_sha256"]
@@ -299,6 +350,10 @@ def replay_codes(run, plan, rows):
 
 
 def segments(run, plan, args, locked, private, rows, window):
+    support = plan.get("support", False)
+    if type(support) is not bool or support is not args.support:
+        raise ValueError("invalid batch support")
+    check_support(plan, support)
     start = time.monotonic()
     seen, sessions = set(), set()
     prior_codes = []
@@ -330,6 +385,7 @@ def segments(run, plan, args, locked, private, rows, window):
             seed_sha256=plan["seed_sha256"],
             seen=sorted(seen),
             prior_codes=prior_codes,
+            support=support,
             timeout=timeout,
         )
         begin = time.monotonic_ns()
@@ -339,6 +395,8 @@ def segments(run, plan, args, locked, private, rows, window):
         ops = batch / "ops.jsonl"
         events = [json.loads(line) for line in ops.read_bytes().splitlines()]
         session = events[0]
+        if session.get("sim_kwargs", {}).get("support") is not support:
+            raise ValueError("station did not attest the requested support configuration")
         if (
             digest(ops) != summary["ops_sha256"]
             or session["challenge"] in sessions
@@ -358,6 +416,7 @@ def segments(run, plan, args, locked, private, rows, window):
                 seen.add(e["cmd"]["cmd_id"])
         row = dict(
             index=i,
+            support=support,
             batch_dir=str(batch),
             reference_dir=str(src / "reference"),
             start_ns=begin,
@@ -395,6 +454,8 @@ def execute(run, args):
     truth = run / "data/truth/truth.json"
     private = {p: p.read_bytes() for p in [truth, *sorted((run / "prepared").glob("*/faults.json"))]}
     files = [run / "prompt", BASELINE]
+    if args.support:
+        files.extend([ROOT / "evaluation/support_audit.py", ROOT / "sim/support.py"])
     if args.window:
         files.append(ROOT / "cockpit/window.swift")
     for root in (run / "data", run / "prepared", registry):
@@ -406,6 +467,7 @@ def execute(run, args):
         run / "lock.json",
         dict(
             mode=args.mode,
+            support=args.support,
             port=args.port,
             window=args.window,
             result_hold=args.result_hold,
@@ -439,7 +501,7 @@ def execute(run, args):
     if any(digest(p) != h for p, h in locked.items()) or any(p.read_bytes() != body for p, body in private.items()):
         raise ValueError("sealed inputs changed")
     index = run / "segments.json"
-    write(index, dict(mode="segmented", plan_sha256=plan["plan_sha256"], segments=rows))
+    write(index, dict(mode="segmented", support=args.support, plan_sha256=plan["plan_sha256"], segments=rows))
     if args.mode == "smoke":
         return int(len(rows) != 2 or any(r["end_reason"] != "batch_timeout" for r in rows))
     result = subprocess.run(
@@ -459,6 +521,7 @@ def main():
     parser.add_argument("--source", choices=["script", "human", "skydive"], default="script")
     parser.add_argument("--port", type=int, default=18791)
     parser.add_argument("--prompt", type=Path)
+    parser.add_argument("--support", action="store_true", help="use support forks throughout this batch")
     parser.add_argument("--window", action="store_true", help="one local Chrome app for the whole segmented run")
     parser.add_argument("--result-hold", type=float, default=5, help="seconds to retain the final window before EOF")
     parser.add_argument("--freeze", help="full clean HEAD commit, unseen seed hex on stdin")

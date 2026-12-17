@@ -14,6 +14,8 @@ from evaluation.faults import FaultHook  # noqa: E402
 
 def main():
     request = json.load(sys.stdin)
+    if type(request["support"]) is not bool:
+        raise ValueError("support must be boolean")
     parcels = load_input(request["input"])
     faults = request["faults"]
     if scene.DT != 0.002 or [p.name for p in parcels] != request["names"] or not 1 <= len(parcels) <= 3:
@@ -43,6 +45,7 @@ def main():
         register_sha256=request["register_sha256"],
         seen_cmd_ids=request["seen"],
         prior_codes=request["prior_codes"],
+        support=request["support"],
         batch_timeout=request["timeout"],
         heartbeat_s=5,
         plant_hook=inject if faults else None,

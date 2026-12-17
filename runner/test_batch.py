@@ -85,6 +85,7 @@ class CodeHistory(unittest.TestCase):
                     dt=0.002,
                     parcels=[dict(name=str(i))],
                     prior_codes=req["prior_codes"],
+                    sim_kwargs={"support": req["support"]},
                 )
                 self.write_events(
                     out,
@@ -102,7 +103,7 @@ class CodeHistory(unittest.TestCase):
                 )
                 return 0
 
-            args = argparse.Namespace(mode="run", source="script", freeze=None, port=18791)
+            args = argparse.Namespace(mode="run", source="script", freeze=None, port=18791, support=False)
             with (
                 mock.patch.object(batch, "launch", side_effect=fake_launch),
                 mock.patch.object(batch.shutil, "disk_usage") as usage,
@@ -281,6 +282,7 @@ class Live(unittest.TestCase):
                     seed_sha256=None,
                     seen=[],
                     prior_codes=[],
+                    support=False,
                 )
                 batch.launch(run / name, request, True)
                 fired.extend(e["kind"] for e in batch.read(run / name / "plant.json") if "kind" in e)
