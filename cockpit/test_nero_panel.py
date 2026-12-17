@@ -202,6 +202,10 @@ class Review(unittest.TestCase):
                         )
                         r = conn.getresponse()
                         self.assertEqual(r.status, code)
+                        if code == 200 and extra and "Accept" in extra:
+                            self.assertEqual(r.getheader("Content-Type"), "application/octet-stream")
+                            self.assertEqual(r.getheader("Cache-Control"), "no-store")
+                            self.assertEqual(r.getheader("X-Nero-Preview"), f"{path} 1280x800")
                         return r.read()
                     finally:
                         conn.close()
@@ -217,7 +221,13 @@ class Review(unittest.TestCase):
                 self.assertEqual(json.loads(request("/state"))["gate"], "archive")
                 for channel in ("rgb", "depth"):
                     self.assertTrue(request("/1/" + channel).startswith(b"\x89PNG"))
-                request("/2/rgb", code=404)
+                raw = {"Accept": "application/octet-stream"}
+                request("/2/rgb", code=404, extra=raw)
+                request("/1/depth", code=403, extra=raw | {"X-Nero-Session": "old"})
+                self.assertEqual(request("/1/rgb", extra=raw), self.frame["rgb"].tobytes())
+                depth = request("/1/depth", extra=raw)
+                self.assertEqual(len(depth), 1280 * 800)
+                self.assertEqual((depth[0], depth[400 * 1280 + 640]), (0, 51))
                 request("/review", self.cmd(), 403, {"Origin": "null"})
                 self.assertEqual(json.loads(request("/review", self.cmd()))["reason"], "selection")
                 self.assertEqual(json.loads(request("/review", self.cmd("confirm")))["reason"], "completed")

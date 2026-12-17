@@ -152,6 +152,10 @@ def stop_sample(header, digest, trigger, t_sim):
     return dict(r, distances=d), ("stopped" if ok else "blocked")
 
 
+def depth_preview(d):
+    return np.clip(np.nan_to_num((1.4 - d) * 510), 0, 255).astype(np.uint8)
+
+
 def png(array):
     out = io.BytesIO()
     Image.fromarray(array).save(out, "PNG")
@@ -225,7 +229,7 @@ class Panel:
             self.arrays = rgb, d, f
             images = {
                 "rgb": png(rgb),
-                "depth": png(np.clip(np.nan_to_num((1.4 - d) * 510), 0, 255).astype(np.uint8)),
+                "depth": png(depth_preview(d)),
             }
             self.images = images
             self.frame, self.when, self.captured = trigger, t_sim, captured
@@ -456,6 +460,8 @@ def gateway(panel):
             self.send_response(status)
             self.send_header("Content-Type", mime)
             self.send_header("Content-Length", str(len(body)))
+            if mime == "application/octet-stream":
+                self.send_header("X-Nero-Preview", f"{self.path} 1280x800")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header(
@@ -492,9 +498,13 @@ def gateway(panel):
                 for name in panel.images:
                     if self.path == f"/{panel.frame}/{name}":
                         image = panel.images[name]
+                        rgb, d, _ = panel.arrays
                         break
                 else:
                     return self.respond(404)
+            if self.headers.get("Accept") == "application/octet-stream":
+                pixels = rgb if name == "rgb" else depth_preview(d)
+                return self.respond(200, pixels.tobytes(), "application/octet-stream")
             self.respond(200, image, "image/png")
 
         def do_POST(self):

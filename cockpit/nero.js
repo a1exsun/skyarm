@@ -8,6 +8,7 @@ let pending = false;
 let stopping = false;
 let lastLive;
 let revision = 0;
+let latestFrame = 0;
 const mm = (x) => (1000 * x).toFixed(3);
 
 async function request(path, options = {}) {
@@ -21,7 +22,7 @@ function draw(o) {
   const marked = o.selection?.point;
   for (const name of ["rgb", "depth"]) {
     const g = el(name).getContext("2d");
-    g.drawImage(images[name], 0, 0);
+    g.putImageData(images[name], 0, 0);
     if (p.height) {
       const scale = o.focal / (1.4 - p.height);
       g.save();
@@ -148,6 +149,18 @@ function draw(o) {
   }
 }
 
+function preview(bytes, channels) {
+  const image = new ImageData(1280, 800);
+  const out = image.data;
+  for (let i = 0, j = 0; i < bytes.length; i += channels, j += 4) {
+    out[j] = bytes[i];
+    out[j + 1] = bytes[channels === 3 ? i + 1 : i];
+    out[j + 2] = bytes[i + channels - 1];
+    out[j + 3] = 255;
+  }
+  return image;
+}
+
 async function refresh() {
   if (busy || pending || stopping) return;
   const version = revision;
@@ -155,19 +168,40 @@ async function refresh() {
   let stage = "state";
   try {
     const o = await (await request("/state")).json();
-    if (o.session !== session) throw new Error("session");
+    if (o.session !== session || !Number.isSafeInteger(o.frame) || o.frame < 1 || o.frame < latestFrame)
+      throw new Error("session");
     if (current?.frame !== o.frame) {
+      latestFrame = o.frame;
+      disableSelection();
+      el("link").textContent = "正在核对双图";
       const frame = {};
       for (const name of ["rgb", "depth"]) {
         stage = `${name}-fetch`;
-        const response = await request(`/${o.frame}/${name}`);
-        stage = `${name}-blob`;
-        const blob = await response.blob();
-        stage = `${name}-bitmap`;
-        frame[name] = await createImageBitmap(blob);
+        const mime = "application/octet-stream";
+        const channels = name === "rgb" ? 3 : 1;
+        const size = 1280 * 800 * channels;
+        const response = await request(`/${o.frame}/${name}`, {
+          headers: { ...headers, Accept: mime },
+          cache: "no-store",
+          mode: "same-origin",
+          redirect: "error",
+        });
+        stage = `${name}-headers`;
+        if (
+          response.status !== 200 ||
+          response.headers.get("X-Nero-Preview") !== `/${o.frame}/${name} 1280x800` ||
+          response.headers.get("Content-Type") !== mime ||
+          response.headers.get("Content-Length") !== String(size) ||
+          response.headers.get("Cache-Control") !== "no-store"
+        )
+          throw new Error("invalid preview");
+        stage = `${name}-bytes`;
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.length !== size) throw new Error("invalid length");
+        stage = `${name}-pixels`;
+        frame[name] = preview(bytes, channels);
       }
-      stage = "release";
-      if (images) for (const img of Object.values(images)) img.close();
+      if (pending || version !== revision) return;
       images = frame;
     }
     stage = "draw";
@@ -189,12 +223,16 @@ async function refresh() {
     busy = false;
   }
 }
-function offline() {
+function disableSelection() {
   current = null;
+  el("confirm").disabled = el("clear").disabled = true;
+  for (const name of ["rgb", "depth"]) el(name).getContext("2d").clearRect(0, 0, 1280, 800);
   el("pick").disabled = el("refresh").disabled = true;
+}
+function offline() {
+  disableSelection();
   el("link").textContent = "失联 · 禁止确认";
   el("status").textContent = "回执未知，等待复核";
-  el("confirm").disabled = el("clear").disabled = true;
 }
 async function send(action, point = null) {
   const emergency = action === "estop";

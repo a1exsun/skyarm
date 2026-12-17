@@ -42,7 +42,9 @@ panel.publish(
 
 ## 离线回执与检查
 
-`GET /state` 每半秒刷新。两秒无心跳作废原选择，重连须重选。图像按帧请求 `/<frame>/rgb` 与 `/<frame>/depth`。同源 `POST /review` 仅接受 session、frame、随机 id、最新 ack、action、point。动作只有 select、clear 和 confirm。重复 id、旧确认、旧帧和跨会话请求均拒绝。未得到回执不能推定完成。
+`GET /state` 每半秒刷新。两秒无心跳作废原选择，重连须重选。图像按帧请求 `/<frame>/rgb` 与 `/<frame>/depth`。默认返回 PNG。专页以 `Accept: application/octet-stream` 请求同帧预览，按行读取 1280×800 RGB8 和灰度8，分别为 3072000 与 1024000 字节。两图须同时通过会话、路径、`X-Nero-Preview` 帧与尺寸、类型、禁缓存及字节数检查。任一失败即清空双画布并禁用选点，显示固定阶段码。预览不参与定位。
+
+同源 `POST /review` 仅接受 session、frame、随机 id、最新 ack、action、point。动作只有 select、clear 和 confirm。重复 id、旧确认、旧帧和跨会话请求均拒绝。未得到回执不能推定完成。
 
 `Panel.events` 仅为会话内存中的复看命令侧记录。保留单调时间、序号、动作号、帧、请求与返回版本、结果、原因及命令摘要。选点目标以原图列行分别量化至 0–1023，确认和取消分别为 1、2。独立核验仍需外部注册、窗口承诺、点击流及独立会话动作记录，不从命令补造点击，不写入成绩。
 

@@ -16,7 +16,10 @@ function element() {
     },
     getContext() {
       return {
-        drawImage() {},
+        clearRect() {},
+        putImageData(image) {
+          rendered.push([...image.data.slice(0, 4)]);
+        },
         save() {},
         translate() {},
         rotate() {},
@@ -34,7 +37,33 @@ const get = (id) => elements.get(id);
 assert.equal(html.match(/<fieldset disabled>([\s\S]*?)<\/fieldset>/)[1].match(/<button /g).length, 8);
 const session = "a".repeat(32);
 globalThis.document = { querySelector: () => ({ content: session }), createElement: element, getElementById: get };
-globalThis.createImageBitmap = async () => ({ close() {} });
+const rendered = [];
+globalThis.ImageData = class {
+  constructor(width, height) {
+    this.data = new Uint8ClampedArray(width * height * 4);
+  }
+};
+function response(path, overrides = {}, offset = 0) {
+  const rgb = path.endsWith("/rgb");
+  const size = 1280 * 800 * (rgb ? 3 : 1);
+  const headers = {
+    "Content-Type": "application/octet-stream",
+    "Content-Length": String(size),
+    "Cache-Control": "no-store",
+    "X-Nero-Preview": `${path} 1280x800`,
+    ...overrides,
+  };
+  return {
+    ok: true,
+    status: 200,
+    headers: { get: (key) => headers[key] },
+    arrayBuffer: async () => {
+      const bytes = new Uint8Array(size + offset);
+      bytes.set([1, 2, 3]);
+      return bytes.buffer;
+    },
+  };
+}
 let poll;
 globalThis.setInterval = (fn) => {
   poll = fn;
@@ -65,10 +94,18 @@ globalThis.fetch = async (path, options) => {
   }
   if (path === "/state") return { ok: true, json: () => structuredClone(o) };
   assert.match(path, /^\/1\/(rgb|depth)$/);
-  return { ok: true, blob: () => null };
+  assert.equal(options.headers.Accept, "application/octet-stream");
+  assert.equal(options.mode, "same-origin");
+  assert.equal(options.redirect, "error");
+  assert.equal(options.cache, "no-store");
+  return response(path);
 };
 await import("./nero.js");
 await tick();
+assert.deepEqual(rendered, [
+  [1, 2, 3, 255],
+  [1, 1, 1, 255],
+]);
 assert.equal(get("confirm").disabled, true);
 get("rgb").onclick({ currentTarget: get("rgb"), clientX: 330, clientY: 220 });
 await tick();
@@ -153,27 +190,29 @@ assert.match(get("review").textContent, /jump · 需人工复核/);
 
 // Fixed diagnostics never echo exception text, tokens or server responses.
 o.frame++;
-for (const stage of ["rgb-fetch", "rgb-blob", "rgb-bitmap", "depth-fetch", "depth-blob", "depth-bitmap"]) {
-  const fail = (where) => {
-    if (stage === where) throw new Error(session);
-  };
+for (const [stage, overrides, offset] of [
+  ["rgb-fetch"],
+  ["depth-fetch"],
+  ["rgb-headers", { "Content-Type": "image/png" }],
+  ["rgb-headers", { "Cache-Control": "public" }],
+  ["depth-headers", { "X-Nero-Preview": "/1/depth 1280x800" }],
+  ["depth-headers", { "X-Nero-Preview": "/2/depth 800x1280" }],
+  ["depth-headers", { "Content-Length": "100" }],
+  ["depth-bytes", {}, -1],
+  ["rgb-bytes", {}, 1],
+]) {
+  const before = rendered.length;
   globalThis.fetch = async (path) => {
     if (path === "/state") return { ok: true, json: () => structuredClone(o) };
     const name = path.split("/").at(-1);
-    fail(`${name}-fetch`);
-    return {
-      ok: true,
-      blob: async () => {
-        fail(`${name}-blob`);
-        return name;
-      },
-    };
-  };
-  globalThis.createImageBitmap = async (name) => {
-    fail(`${name}-bitmap`);
-    return { close() {} };
+    if (stage === `${name}-fetch`) throw new Error(session);
+    return stage.startsWith(name) ? response(path, overrides, offset) : response(path);
   };
   await poll();
   assert.equal(get("link").textContent, `失联 · 禁止确认 · ${stage}`);
+  assert.equal(rendered.length, before);
   assert.equal(get("pick").disabled, true);
 }
+o.frame--;
+await poll();
+assert.equal(get("link").textContent, "失联 · 禁止确认 · state");
