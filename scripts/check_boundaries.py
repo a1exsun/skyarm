@@ -144,6 +144,7 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "validation/nero/holds.json": "dc43726bfc6b9ebbd222d3d76adacb869dda91983dec76961f503f2e154237d4",
     "sim/test_nero_handover_h08.py": "6ba40b8ea1f66afc769e6ea1c1a8ddf4422e92c7ae839b0f884c38daff488c18",
     "sim/nero_handover_h08.py": "bded8f79b82ab0ca62f6ad7093ff96f2be20be9066c472280fb688ed8b768d3a",
     "sim/test_feed_parallax.py": "70c7b664d2df38a6d6d79c540e363b3ded264abff3bbc14cf98935df7e62f8a0",
