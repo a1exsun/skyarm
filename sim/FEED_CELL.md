@@ -138,3 +138,33 @@ a02 原七组 XML 和 a01 同名文件逐字节比对，沿用各自原速作公
 
 巡航建立至少 150 ms 后，取连续 16 帧下游光幕中心，以 150 ms 位移估速。若速度大于零且低于带速的 70%，按当前速度到目标再加半段制动和稳定时间预计已超 5.8 s，且距目标超过 180 mm，仅一次在 0.5 s 内用同一五次曲线升到 0.35 m/s。制动与故障锁沿用 a02。控制不判别滚筒，低估速度后突然恢复随带、滚动方向改变、邻件粘连、过迟入光幕均可能失败。预留合成反例。记录八组实际停位、过冲、横漂、失载、邻件间距及故障。仅作到件开发验证。
 
+### a03 实测与失效边界
+
+预登记 5585e38，执行版本 e3014e9，MuJoCo 4.1.0。命令为 `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 nice -n 19 sim/.venv/bin/python -m sim.feed_trial a03`。输出 sim/out/feed_arrival/a03 共 17,278,852 B，plan.json SHA256 为 a913f743995cd41c7a3a971c0f031c62285eafdd50a889af026d2697e9fe5cef。目录只建一次，勿覆盖。保留原轨迹与接触字段，新增 final_t、final_qpos、final_qvel、final_ctrl 和报告中的 boost_sample。首步前创建 `feed_sense.AdaptiveGate(**drive)`，逐步调用原 `feed_trial.advance(station, gate)`。
+
+原组 7/7，大箱单列 1/1。九件均从第 3 步首次正承重起无失载，峰穿透 0.03544 mm，末 250 ms 各件中心速度均小于 0.001 mm/s，无跌落、侧向外伸、警告或迭代触顶，最大迭代 2。离散带速峰值 0.35 m/s，差分加速度和加加速度峰值 1.31245 m/s² 和 8.08246 m/s³ 以内。
+
+|工况|确认 s|终点 x 相对目标 mm|全程最大正向过冲 mm|
+|---|---:|---:|---:|
+|legacy / side|3.28|−5.139|0|
+|cube|2.22|−0.252|0|
+|offset|2.04|+0.756|0.756|
+|edge|2.30|−3.470|0|
+|roll|5.06|−9.817|0|
+|pair 前件|2.68|+4.178|4.178|
+|large|4.35|+2.546|2.546|
+
+除 roll 外，逐数组核对七组原有 trace 字段均与 a02 相等。双件前后中心最小间距 290.155 mm，x 投影净隙最小 86.649 mm，无件间接触，后箱仍同时停车。光幕只跟踪下游分量，提速也会作用于上游，未验证多件混流积放。
+
+裸筒 0.65 s 的 150 ms 估速 0.06667 m/s，约为巡航的 0.329，触发一次提速。4.40 s 制动，4.90 s 归零。沿轴滚转 5.089 圈，横漂 −82.914 mm，终点 y=−84.175 mm，最外缘 295.983 mm，接触滑移 1.333 mm。比 a02 横漂幅度增加 13.048 mm。原超时样本保留。合成固定随带比 0.10、起点 −490 mm、巡航 0.20 m/s 时仍超时，制停后约 −290 mm。未改变超时判据。该对照不含软袋，未和提举合并计分。
+
+## 放回后显式复核
+
+013bdc3 在控制器外增加只读 ReturnWatch。只接收同会话公开观测与执行反馈，不改变 a02 或 a03 回执。调用方逐步检查执行报警，出现异常立即停机，禁止依赖 10 ms 采样来替代每步保护。
+
+1. 首张同步图已确认 stopped 时，用 `w = feed_sense.ReturnWatch(session, step, shot, width, receipt, distances)`。会话用非空字符串，step 为 2 ms 几何步，shot 为正整数，width 为视觉短边米数。只涵盖单爪小件。
+2. 此后每 5 步调用 `w.observe(session, step, phase, receipt, distances, gap, force, ok)`。阶段依次为 ready、hover、reach、close、raise、hold、lower、release、retreat、park、home、rest。gap 为两指编码器差，force 为夹爪执行器力，ok 表示执行回执正常且本采样间隔内无报警。保持带速零。raise 至 lower 夹距与视觉宽差须在 12 mm 内且力不高于 −2 N。仅 raise 可首次全空，hold 须空，lower 可从局部阴影回到完整阴影。release 须见张开超过视觉宽至少 5 mm，home 和 rest 允许空闭合。
+3. 进入 rest 后显式调用 `w.request()`，再收至少 16 个新样本，两轴中心极差各不超过 5 mm，x 距目标不超过 20 mm。只接受单个连续、双侧一致的完整阴影。原 gate 保留 lost，记录 w.lost_at、w.returned_at、w.reason。失联前后的表观速度不能代替停带速度。
+4. 调用 `w.review(session, step, shot, t, geometry_t, centers)`。须新触发号，几何时间为 step × 0.002 s，触发时间再加 2 ms。centers 为同帧公开视觉全部候选中心列表，视觉异常或遮挡无法排除时传空。仅唯一候选与光幕中心平面距离不超过 10 mm 可返回 review。异步、邻件、异常失联、空夹、错误回执或提前复核锁定 manual。两者都不能解锁动作或重启带。完全重合、遮挡或被替换的同形件可能不可区分，不能证明身份。
+
+p01/cube 留档离线检查按原 trace 光幕和阶段，左指编码器、夹爪力、原报告无中断作为反馈，使用原两次视觉结果。首次几何步 1405，空幕 5640–12030，12035 重新出现四列，首次 rest 后另收 49 帧，第 16655 步第二图可进入 review。原图结论仍为 arrival_unconfirmed。该检查为离线重算，未重跑抓取，未验证在线执行链。合成反例覆盖失联后重见、夹力不足、跨会话、邻件、早拍、不同步、非有限值和异常时钟。
