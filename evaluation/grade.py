@@ -1318,7 +1318,74 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
     return report
 
 
-def window_evidence(path, ops, prompt_hash, start_utc):
+def public_reads(ops):
+    """Only a publication after a matching decode, before the same item closes, enters history."""
+    seen = {}
+    active = None
+    pending = {}
+    published = set()
+    for row in ops:
+        kind, item = row["kind"], row.get("item_seq")
+        if kind == "item_start":
+            if active is not None or type(item) is not int or item != len(seen) + 1:
+                raise ValueError("invalid open item")
+            active = item
+        elif kind == "item_end":
+            if active is None or item != active:
+                raise ValueError("invalid closed item")
+            seen[item] = published
+            active, pending, published = None, {}, set()
+        elif active is not None and active == item and kind in ("decode", "scan_public"):
+            frame = row.get("frame_id")
+            if type(frame) is not int or frame <= 0:
+                raise ValueError("invalid public frame")
+            if kind == "decode":
+                if frame in pending or not isinstance(row.get("texts"), list):
+                    raise ValueError("ambiguous frame")
+                pending[frame] = {t for t in row["texts"] if isinstance(t, str) and t}
+            else:
+                published.update(pending.get(frame, ()))
+    if active is not None:
+        raise ValueError("unclosed item")
+    return seen
+
+
+def check_local_reply(events, ops, commitment):
+    """Compare a sealed reply against the public read and completed placement, never infer physical delivery."""
+    reply = events[-1].get("local_reply")
+    if not commitment or not re.fullmatch("[0-9a-f]{64}", commitment) or not isinstance(reply, dict):
+        raise ValueError("reply requires a separate prior commitment")
+    if any("local_reply" in e for e in events[:-1]) or reply.get("nonce_sha256") != commitment:
+        raise ValueError("wrong commitment or premature reply")
+    done = [r for r in ops if r["kind"] == "receipt" and r["status"] == "done"]
+    if (
+        not done
+        or done[-1]["skill"] != "item_done"
+        or not any(x[2:] == ["item_done", "done"] for x in events[-1]["receipts"])
+    ):
+        raise ValueError("no visible closure")
+    places = [
+        o
+        for o in ops
+        if o["kind"] == "command"
+        and o["cmd"]["skill"] == "place"
+        and any(r["skill"] == "place" and r["cmd_id"] == o["cmd"]["cmd_id"] for r in done)
+    ]
+    if len(places) != 1 or places[0].get("item_seq") != 1:
+        raise ValueError("ambiguous placement")
+    dest = places[0]["cmd"]["args"]["outlet"]
+    reads = public_reads(ops)
+    if (
+        dest not in list("ABCDQ")
+        or dest != reply["outlet"]
+        or not re.fullmatch("SA[0-9]{8}", reply["code"])
+        or reads != {1: {reply["code"]}}
+    ):
+        raise ValueError("local reply differs from public read or placement")
+    return {"code": reply["code"], "placed_to": dest, "matches_public_read_and_action": True}
+
+
+def window_evidence(path, ops, prompt_hash, start_utc, reply_sha256=None):
     """Read-only comparison after capture. A visible window never proves who generated the actions."""
     out = {"level": "none", "problems": [], "final_text": None, "system_verified": False}
     try:
@@ -1405,6 +1472,8 @@ def window_evidence(path, ops, prompt_hash, start_utc):
                 history[row[0]] = row
         if not working or sorted(history.values()) != expected:
             raise ValueError("missing visible input, Working state or receipts")
+        if reply_sha256 is not None or any("local_reply" in e for e in ev["events"]):
+            out["local_reply"] = check_local_reply(ev["events"], ops, reply_sha256)
         out.update(level="window_consistent", receipt_count=len(expected), events=len(ev["events"]))
     except (OSError, ValueError, KeyError, IndexError, TypeError, OverflowError, AttributeError):
         out["problems"].append("window evidence missing, incomplete or inconsistent")
@@ -1502,6 +1571,7 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         problems.append("segment registrations differ from planned order")
     given = {x["index"]: x for x in sj.get("segments", [])}
     previous_end, sessions = 0, set()
+    prior_codes = set()
     evidence_ok = True
     if set(given) - {g["index"] for g in pl["segments"]}:
         problems.append(f"segments not in the plan: {sorted(set(given) - {g['index'] for g in pl['segments']})}")
@@ -1522,6 +1592,14 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         else:
             ops, _ = read_ops(log)
             session = ops[0] if ops else {}
+            if sj.get("code_history") == "scan_public/v1" or "prior_codes" in session:
+                if session.get("prior_codes") != sorted(prior_codes):
+                    problems.append(f"segment {g['index']} prior code mismatch")
+                try:
+                    for codes in public_reads(ops).values():
+                        prior_codes.update(codes)
+                except ValueError:
+                    problems.append(f"segment {g['index']} invalid public scan history")
             challenge = session.get("challenge", "")
             if not challenge or challenge in sessions or sha256_bytes(challenge.encode()) != x.get("session_sha256"):
                 problems.append(f"segment {g['index']} repeated or unbound session")
@@ -1800,6 +1878,7 @@ def main(argv=None) -> int:
     ae.add_argument("batch")
     ae.add_argument("--evidence", required=True)
     ae.add_argument("--prompt-sha256", required=True)
+    ae.add_argument("--reply-sha256")
     a = ap.parse_args(argv)
     if a.cmd == "evidence":
         b = pathlib.Path(a.batch)
@@ -1812,7 +1891,7 @@ def main(argv=None) -> int:
             or ops[-1].get("manifest_sha256") != sha256_bytes(manifest.read_bytes())
         ):
             ap.error("incomplete or unbound station log")
-        r = window_evidence(a.evidence, ops, a.prompt_sha256, _json(manifest).get("start_utc"))
+        r = window_evidence(a.evidence, ops, a.prompt_sha256, _json(manifest).get("start_utc"), a.reply_sha256)
         print(json.dumps(r, ensure_ascii=False))
         return int(r["level"] != "window_consistent")
     if a.cmd == "register":

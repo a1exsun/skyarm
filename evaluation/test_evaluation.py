@@ -393,6 +393,31 @@ class Integrity(unittest.TestCase):
         self.assertNotIn("已证明", t)
         self.assertIn("不是任何策略", grade.provenance_text({"source": "oracle_truth"}))
 
+    def test_local_reply_requires_matching_publication_and_place(self):
+        code = "SA12345678"
+        ops = [
+            dict(kind="item_start", item_seq=1),
+            dict(kind="decode", item_seq=1, frame_id=8, texts=[code]),
+            dict(kind="scan_public", item_seq=1, frame_id=8),
+            dict(kind="command", item_seq=1, cmd=dict(cmd_id="p", skill="place", args=dict(outlet="A"))),
+            dict(kind="receipt", cmd_id="p", skill="place", status="done"),
+            dict(kind="item_end", item_seq=1),
+            dict(kind="receipt", cmd_id="d", skill="item_done", status="done"),
+        ]
+        reply = dict(nonce_sha256="a" * 64, code=code, outlet="A")
+        event = dict(receipts=[[5, "12345678", "item_done", "done"]], local_reply=reply)
+        result = grade.check_local_reply([event], ops, "a" * 64)
+        self.assertTrue(result["matches_public_read_and_action"])
+        for error in (dict(code="SA00000000"), dict(outlet="B"), dict(nonce_sha256="b" * 64)):
+            with self.assertRaises(ValueError):
+                grade.check_local_reply([{**event, "local_reply": {**reply, **error}}], ops, "a" * 64)
+        for publication in (dict(item_seq=2), dict(frame_id=7)):
+            wrong = [*ops[:2], {**ops[2], **publication}, *ops[3:]]
+            with self.assertRaises(ValueError):
+                grade.check_local_reply([event], wrong, "a" * 64)
+        self.assertEqual(grade.public_reads([ops[0], ops[2], ops[1], *ops[3:]]), {1: set()})
+        self.assertEqual(grade.public_reads([*ops[:2], *ops[3:], ops[2]]), {1: set()})
+
     def test_window_receipts_never_upgrade_source(self):
         path = self.tmp / "00.json"
         folder = path.with_suffix(".images")
