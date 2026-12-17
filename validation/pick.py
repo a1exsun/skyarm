@@ -2560,7 +2560,7 @@ def printed_quad(points, sheets):
     return found
 
 
-def coverage_check(pose, axis, depth, codes):
+def coverage_check(pose, axis, depth, codes, box=None):
     h, w = depth.shape
     focal = h / 2 / np.tan(np.deg2rad(5.75))
     z = 1.4 - pose["height"]
@@ -2580,6 +2580,9 @@ def coverage_check(pose, axis, depth, codes):
     corners = center + np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * half @ rot
     poly = origin + corners * [focal / z, -focal / z]
 
+    edge_mm = []
+    outside = []
+
     def bad_pixels(vertices, pad):
         low = np.maximum(0, np.floor(vertices.min(0) - pad)).astype(int)
         high = np.minimum([w, h], np.ceil(vertices.max(0) + pad) + 1).astype(int)
@@ -2590,7 +2593,17 @@ def coverage_check(pose, axis, depth, codes):
             side = dx * (vertices[:, 1].mean() - a[1]) - dy * (vertices[:, 0].mean() - a[0])
             mask &= np.sign(side) * (dx * (y - a[1]) - dy * (x - a[0])) >= -pad * np.hypot(dx, dy)
         require(mask.any())
-        return int((abs(depth[y[mask], x[mask]] - z) > 0.002).sum())
+        invalid = mask & (abs(depth[y, x] - z) > 0.002)
+        if pad == 0 and invalid.any():
+            pixels = np.column_stack((x[invalid], y[invalid]))
+            clearance = (half - abs(local(pixels))).min(1) * 1000
+            edge_mm.extend([clearance.min(), clearance.max()])
+            if box is not None:
+                xyz, rotation = box
+                world = (pixels - origin) * [(1.37 - xyz[2]) / focal, (xyz[2] - 1.37) / focal] + [0, axis]
+                offset = np.column_stack((world - xyz[:2], np.full(len(world), 0.03))) @ rotation
+                outside.append(int((abs(offset[:, np.abs(rotation[2]) < 0.5]) > 0.03).any(1).sum()))
+        return int(invalid.sum())
 
     bad = bad_pixels(poly, 0) if margin >= 0 else None
     local_ok = []
@@ -2604,7 +2617,153 @@ def coverage_check(pose, axis, depth, codes):
                 and bad_pixels(points, 2) == 0
             )
         )
-    return dict(margin_px=float(margin), bad_pixels=bad, visible=bad == 0, support=local_ok)
+    return dict(
+        margin_px=float(margin),
+        bad_pixels=bad,
+        bad_inset_mm=edge_mm,
+        outside_box=outside,
+        visible=bad == 0,
+        support=local_ok,
+    )
+
+
+PAPER_SEALS = [
+    "f942a2ba6de7e5967bdc29d81b04e3efe85cc18f9b2539d18efd13439625c55a",
+    "15386ee16c5aed40c6ba876f589c344e630eb350d9670c13b6ac6909daf31bed",
+    "cdd181de9f1e6cc6e99b8ef5274b5772cd8c176a6db1611ae31c5b50f5e96d01",
+    "65289687d3801c68337c366bb0a65ad4b7709ee20738284ffe9b6b3ba82e7d5f",
+    "75f9275b55541fcd8915b4d77dde1d588a41dd1095b42bc542d427d5f2fe525c",
+    "281e90a7d8d4821e73758f1ddc400b8412c29bdcdc1837ba95380535ffff273b",
+    "62b8980c3f28cf8a0dce8071fd836dad63ecbb057313be422655d821f7156f31",
+    "36e886b93197dc028deb699f7a8916507b3828a9a25133324ee78376f30cec76",
+]
+
+
+def paper_review():
+    public_root = Path("evaluation/out/p02_public")
+    index = public_root / "index.json"
+    archive = Path("perception/out/paper_pair")
+    pred = archive / "p02/predictions.jsonl"
+    source = Path("perception/paper_pair_scores.json")
+    require(digest(index) == "c1310ab71bddf88ed2ef9544f014e641a60a2a3f6d62ebf6669f593d3db16b86")
+    require(digest(pred) == "896ff3c559fdbe70161b9dd98410a54ebd5766dbbdbece7cc83d2d5d6ceaf31e")
+    require(digest(source) == "e10914d2544b0396a68072dc641797653617eb9dcf68654c36c386cc8a854fa0")
+    rows = json.loads(index.read_text())
+    estimates = [json.loads(line) for line in pred.read_text().splitlines()]
+    original = json.loads(source.read_text())
+    require(len(estimates) == len(rows) == len(original) == 8)
+    results = {}
+    for row, est in zip(rows, estimates, strict=True):
+        hashes = [frame["sha256"] for frame in row["frames"]]
+        require(est["frames"] == hashes and len(est["scans"]) == 2)
+        i = [x["wide"]["sha256"] for x in original].index(hashes[0])
+        require(i not in results)
+        base = archive / "p01" / f"{i:02d}"
+        require(digest(base / "sealed.json") == PAPER_SEALS[i])
+        truth = json.loads((base / "sealed.json").read_text())
+        require(digest(base / "prediction.json") == original[i]["prediction"])
+        header = json.loads((base / "prediction.json").read_text())
+        require(header["receipt"] == row["receipt"] and header["step"] == row["step"])
+        require(truth["trace"] == original[i]["trace"] and truth["predicted"] == original[i]["prediction"])
+        require(row["step"] + 1 == truth["trace"]["steps"] and row["receipt"]["status"] == "stopped")
+        rotation = np.array(truth["rotation"]).reshape(3, 3)
+        xyz = np.array(truth["center"])
+        sheets = np.array(truth["vertices"])
+        labels = ["SA18572643", "SA28371564"]
+        expected = [label for j, label in enumerate(labels) if (i % 4) & (1 << j)]
+        request = est["request"]
+        pose = request["pose"]
+        require(request["wide"]["geometry_step"] == row["step"] and request["wide"]["matched"])
+        yaw = np.degrees(np.arctan2(rotation[1, 0], rotation[0, 0]))
+        errors = [
+            1000 * np.linalg.norm([pose["x"] - xyz[0], pose["y"] - xyz[1]]),
+            abs(1000 * (pose["height"] - xyz[2]) - 30),
+            abs(1000 * pose["length"] - 60),
+            abs(1000 * pose["width"] - 60),
+            abs((pose["yaw"] - yaw + 45) % 90 - 45),
+        ]
+        scans = []
+        for shot, frame in enumerate(row["frames"], 1):
+            h = 1000 if shot == 3 else 800
+            file = public_root / (frame["sha256"] + ".npz")
+            require(digest(file) == frame["sha256"] == digest(base / f"{h}_{shot}.npz"))
+            require(frame["shot"] == shot and abs(frame["t"] - (row["step"] + 1) * DT) < 1e-8)
+            with np.load(file, allow_pickle=False) as z:
+                require(set(z.files) == {"depth", "rgb", "focal"} and z["rgb"].shape == (h, h * 8 // 5, 3))
+                depth = z["depth"]
+                focal = float(z["focal"])
+            require(depth.shape == (h, h * 8 // 5) and np.isfinite(depth).all() and (depth > 0).all())
+            require(
+                focal == frame["focal"] and abs(focal - h / 2 / np.tan(np.deg2rad(22.5 if shot == 1 else 5.75))) < 1e-6
+            )
+            if shot == 1:
+                require(frame["camera"] == "feed_top" and not request["wide"]["read"]["codes"])
+                continue
+            require(request["lens"] == frame["camera"])
+            axis = {"scan_0_0": 0, "scan_0_1": -0.18, "scan_0_2": 0.18}[frame["camera"]]
+            scan = est["scans"][shot - 2]
+            read = scan["read"]
+            codes = read["codes"]
+            check = coverage_check(pose, axis, depth, codes, (xyz, rotation))
+            cov = scan["coverage"]
+            require(abs(check["margin_px"] - cov["margin_px"]) < 1e-7 and cov["covered"] == (check["margin_px"] >= 0))
+            require(check["visible"] == cov["visible"] and check["support"] == cov["support"])
+            corners = []
+            for code in codes:
+                uv = np.array(code["corners"])
+                require(
+                    uv.shape == (4, 2)
+                    and np.issubdtype(uv.dtype, np.integer)
+                    and (uv >= 0).all()
+                    and (uv < [depth.shape[1], h]).all()
+                )
+                d = depth[uv[:, 1], uv[:, 0]].astype(float)
+                xy = (uv - (np.array(depth.shape[::-1]) - 1) / 2) * d[:, None] / focal * [1, -1] + [0, axis]
+                local = (np.column_stack((xy, 1.4 - d)) - xyz) @ rotation
+                matches = printed_quad(local, sheets)
+                corners.append(
+                    dict(
+                        text=code["text"],
+                        papers=matches,
+                        correct=code["text"] in expected and matches == [labels.index(code["text"])],
+                    )
+                )
+            texts = sorted(c["text"] for c in codes)
+            complete = (
+                texts == read["texts"] == expected
+                and not read["errors"]
+                and read["status"] == ["none", "ok", "conflict"][len(expected)]
+            )
+            correct = complete and all(c["correct"] for c in corners)
+            assoc = cov["associated"]
+            eligible = (
+                check["visible"]
+                and check["support"] == [True]
+                and read["status"] == "ok"
+                and not read["errors"]
+                and texts == read["texts"]
+            )
+            require(assoc == (texts if eligible else []))
+            scans.append(
+                dict(
+                    height=h,
+                    **check,
+                    corners=corners,
+                    errors=read["errors"],
+                    missing=sorted(set(expected) - set(texts)),
+                    complete=complete,
+                    associated=assoc,
+                    wrong=bool(assoc and (not correct or len(expected) != 1 or assoc != expected)),
+                    passed=bool(
+                        max(errors[:4]) <= 2
+                        and errors[4] <= 1
+                        and correct
+                        and assoc == (expected if len(expected) == 1 else [])
+                    ),
+                )
+            )
+        results[i] = dict(expected=expected, pose_errors=errors, scans=scans)
+    return dict(index=digest(index), predictions=digest(pred), cases=[results[i] for i in range(8)])
 
 
 if __name__ == "__main__":

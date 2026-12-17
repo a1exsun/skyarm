@@ -1,0 +1,632 @@
+{
+  "index": "c1310ab71bddf88ed2ef9544f014e641a60a2a3f6d62ebf6669f593d3db16b86",
+  "predictions": "896ff3c559fdbe70161b9dd98410a54ebd5766dbbdbece7cc83d2d5d6ceaf31e",
+  "cases": [
+    {
+      "expected": [],
+      "pose_errors": [
+        0.08143023997896678,
+        0.00019132263438592645,
+        1.055287015116619,
+        0.33233314431785743,
+        1.7053025658242404e-13
+      ],
+      "scans": [
+        {
+          "height": 800,
+          "margin_px": 296.17468416488197,
+          "bad_pixels": 354,
+          "bad_inset_mm": [
+            0.03772881588450308,
+            0.3367507120642377
+          ],
+          "outside_box": [
+            354
+          ],
+          "visible": false,
+          "support": [],
+          "corners": [],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": true
+        },
+        {
+          "height": 1000,
+          "margin_px": 370.71835520610244,
+          "bad_pixels": 884,
+          "bad_inset_mm": [
+            0.09147347661658464,
+            0.4379492354010875
+          ],
+          "outside_box": [
+            884
+          ],
+          "visible": false,
+          "support": [],
+          "corners": [],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "expected": [
+        "SA18572643"
+      ],
+      "pose_errors": [
+        0.08143023997896678,
+        0.00019132263438592645,
+        1.055287015116619,
+        0.33233314431785743,
+        1.7053025658242404e-13
+      ],
+      "scans": [
+        {
+          "height": 800,
+          "margin_px": 296.17468416488197,
+          "bad_pixels": 354,
+          "bad_inset_mm": [
+            0.03772881588450308,
+            0.3367507120642377
+          ],
+          "outside_box": [
+            354
+          ],
+          "visible": false,
+          "support": [
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA18572643",
+              "papers": [
+                0
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        },
+        {
+          "height": 1000,
+          "margin_px": 370.71835520610244,
+          "bad_pixels": 884,
+          "bad_inset_mm": [
+            0.09147347661658464,
+            0.4379492354010875
+          ],
+          "outside_box": [
+            884
+          ],
+          "visible": false,
+          "support": [
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA18572643",
+              "papers": [
+                0
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        }
+      ]
+    },
+    {
+      "expected": [
+        "SA28371564"
+      ],
+      "pose_errors": [
+        0.08143023997896678,
+        0.00019132263438592645,
+        1.055287015116619,
+        0.33233314431785743,
+        1.7053025658242404e-13
+      ],
+      "scans": [
+        {
+          "height": 800,
+          "margin_px": 296.17468416488197,
+          "bad_pixels": 354,
+          "bad_inset_mm": [
+            0.03772881588450308,
+            0.3367507120642377
+          ],
+          "outside_box": [
+            354
+          ],
+          "visible": false,
+          "support": [
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA28371564",
+              "papers": [
+                1
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        },
+        {
+          "height": 1000,
+          "margin_px": 370.71835520610244,
+          "bad_pixels": 884,
+          "bad_inset_mm": [
+            0.09147347661658464,
+            0.4379492354010875
+          ],
+          "outside_box": [
+            884
+          ],
+          "visible": false,
+          "support": [
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA28371564",
+              "papers": [
+                1
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        }
+      ]
+    },
+    {
+      "expected": [
+        "SA18572643",
+        "SA28371564"
+      ],
+      "pose_errors": [
+        0.08143023997896678,
+        0.00019132263438592645,
+        1.055287015116619,
+        0.33233314431785743,
+        1.7053025658242404e-13
+      ],
+      "scans": [
+        {
+          "height": 800,
+          "margin_px": 296.17468416488197,
+          "bad_pixels": 354,
+          "bad_inset_mm": [
+            0.03772881588450308,
+            0.3367507120642377
+          ],
+          "outside_box": [
+            354
+          ],
+          "visible": false,
+          "support": [
+            true,
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA18572643",
+              "papers": [
+                0
+              ],
+              "correct": true
+            },
+            {
+              "text": "SA28371564",
+              "papers": [
+                1
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": true
+        },
+        {
+          "height": 1000,
+          "margin_px": 370.71835520610244,
+          "bad_pixels": 884,
+          "bad_inset_mm": [
+            0.09147347661658464,
+            0.4379492354010875
+          ],
+          "outside_box": [
+            884
+          ],
+          "visible": false,
+          "support": [
+            true,
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA18572643",
+              "papers": [
+                0
+              ],
+              "correct": true
+            },
+            {
+              "text": "SA28371564",
+              "papers": [
+                1
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "expected": [],
+      "pose_errors": [
+        0.1759233623803001,
+        0.00019132263435750474,
+        0.25935762627076997,
+        0.25935762627076997,
+        1.6342482922482304e-13
+      ],
+      "scans": [
+        {
+          "height": 800,
+          "margin_px": -56.52394926427894,
+          "bad_pixels": null,
+          "bad_inset_mm": [],
+          "outside_box": [],
+          "visible": false,
+          "support": [],
+          "corners": [],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": true
+        },
+        {
+          "height": 1000,
+          "margin_px": -70.1549365803487,
+          "bad_pixels": null,
+          "bad_inset_mm": [],
+          "outside_box": [],
+          "visible": false,
+          "support": [],
+          "corners": [],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": true
+        }
+      ]
+    },
+    {
+      "expected": [
+        "SA18572643"
+      ],
+      "pose_errors": [
+        0.1759233623803001,
+        0.00019132263435750474,
+        0.25935762627076997,
+        0.25935762627076997,
+        1.6342482922482304e-13
+      ],
+      "scans": [
+        {
+          "height": 800,
+          "margin_px": -56.52394926427894,
+          "bad_pixels": null,
+          "bad_inset_mm": [],
+          "outside_box": [],
+          "visible": false,
+          "support": [],
+          "corners": [],
+          "errors": [
+            {
+              "format": "RMQRCode",
+              "corners": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "pass": "0",
+              "error": "FormatError (Invalid symbol size) @ QRDecoder.cpp:316"
+            }
+          ],
+          "missing": [
+            "SA18572643"
+          ],
+          "complete": false,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        },
+        {
+          "height": 1000,
+          "margin_px": -70.1549365803487,
+          "bad_pixels": null,
+          "bad_inset_mm": [],
+          "outside_box": [],
+          "visible": false,
+          "support": [],
+          "corners": [],
+          "errors": [
+            {
+              "format": "RMQRCode",
+              "corners": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "pass": "0",
+              "error": "FormatError (Invalid symbol size) @ QRDecoder.cpp:316"
+            }
+          ],
+          "missing": [
+            "SA18572643"
+          ],
+          "complete": false,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        }
+      ]
+    },
+    {
+      "expected": [
+        "SA28371564"
+      ],
+      "pose_errors": [
+        0.1759233623803001,
+        0.00019132263435750474,
+        0.25935762627076997,
+        0.25935762627076997,
+        1.6342482922482304e-13
+      ],
+      "scans": [
+        {
+          "height": 800,
+          "margin_px": -56.52394926427894,
+          "bad_pixels": null,
+          "bad_inset_mm": [],
+          "outside_box": [],
+          "visible": false,
+          "support": [
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA28371564",
+              "papers": [
+                1
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        },
+        {
+          "height": 1000,
+          "margin_px": -70.1549365803487,
+          "bad_pixels": null,
+          "bad_inset_mm": [],
+          "outside_box": [],
+          "visible": false,
+          "support": [
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA28371564",
+              "papers": [
+                1
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [],
+          "missing": [],
+          "complete": true,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        }
+      ]
+    },
+    {
+      "expected": [
+        "SA18572643",
+        "SA28371564"
+      ],
+      "pose_errors": [
+        0.1759233623803001,
+        0.00019132263435750474,
+        0.25935762627076997,
+        0.25935762627076997,
+        1.6342482922482304e-13
+      ],
+      "scans": [
+        {
+          "height": 800,
+          "margin_px": -56.52394926427894,
+          "bad_pixels": null,
+          "bad_inset_mm": [],
+          "outside_box": [],
+          "visible": false,
+          "support": [
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA28371564",
+              "papers": [
+                1
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [
+            {
+              "format": "RMQRCode",
+              "corners": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "pass": "0",
+              "error": "FormatError (Invalid symbol size) @ QRDecoder.cpp:316"
+            }
+          ],
+          "missing": [
+            "SA18572643"
+          ],
+          "complete": false,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        },
+        {
+          "height": 1000,
+          "margin_px": -70.1549365803487,
+          "bad_pixels": null,
+          "bad_inset_mm": [],
+          "outside_box": [],
+          "visible": false,
+          "support": [
+            true
+          ],
+          "corners": [
+            {
+              "text": "SA28371564",
+              "papers": [
+                1
+              ],
+              "correct": true
+            }
+          ],
+          "errors": [
+            {
+              "format": "RMQRCode",
+              "corners": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "pass": "0",
+              "error": "FormatError (Invalid symbol size) @ QRDecoder.cpp:316"
+            }
+          ],
+          "missing": [
+            "SA18572643"
+          ],
+          "complete": false,
+          "associated": [],
+          "wrong": false,
+          "passed": false
+        }
+      ]
+    }
+  ]
+}
