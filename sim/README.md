@@ -2,13 +2,13 @@
 
 MuJoCo 4.1.0 连续物理环境：双 UR5e 固定基座、左臂四杯负压、右臂 140 mm 等效平行夹爪、三段光电积放 `surfacevel` 输送带、出料台 A–D 和隔离台 Q、顶视/双腕/触发式底扫与侧扫相机、可贴标刚性箱。抓取只靠接触：没有 weld、mocap、物体附着、瞬移，不写包裹 `qpos`/`qvel`，不加 `xfrc_applied`。
 
-> **当前状态（2026-12-17）**：本机（Mac）已按协调者要求停止一切仿真和渲染。下文"已实测"一节的数字全部来自停机前的运行，标明对应提交。之后按 Fable 审计做的修改（扫掠预检、成功判据、漏气失力、F/T 掉件判据、料箱间距、高度计对齐、右臂停靠位等）**只过了静态检查和不步进的几何测试，没有跑过仿真**，需要在 PC 上按"PC 待执行清单"复测。
+> **当前状态（2026-12-17）**：全部在本机 Mac 串行实测（`nice -n 15`，单任务），下文数字都来自提交 16bb013 之后的运行。
 
 ## 文件
 
 | 文件 | 作用 |
 |---|---|
-| `pyproject.toml`、`uv.lock` | 隔离的 uv 环境，Python 3.12，mujoco 4.1.0、mink 1.4.0、zxing-cpp 3.2.2、numpy、pillow；锁文件含 macOS arm64 和 Windows x64 轮子 |
+| `pyproject.toml`、`uv.lock` | 隔离的 uv 环境，Python 3.12，mujoco 4.1.0、mink 1.4.0、zxing-cpp 3.2.2、numpy、pillow |
 | `fetch_assets.py`、`assets/menagerie_ur5e.sha256` | 按固定 commit 下载 Menagerie UR5e 并逐文件校验 SHA-256 |
 | `platform_probe.py` | 平台探针：版本、离屏 RGB、皮带正反转、停带、零摩擦 |
 | `scene.py` | MjSpec 场景构建，坐标系、尺寸、相机分辨率、面单绑定 |
@@ -18,49 +18,34 @@ MuJoCo 4.1.0 连续物理环境：双 UR5e 固定基座、左臂四杯负压、�
 | `skills.py` | 控制器技能，只读传感器：`Cell` 与序列函数 |
 | `experiments.py` | 场景、负例、步长敏感性、性能；`Monitor` 只用于评分 |
 | `check_reach.py` | 运动学可达性与扫掠余量表（不步进、不渲染） |
-| `check_label_faces.py` | 六面面单方向测试（要渲染，PC 上跑） |
+| `check_label_faces.py` | 六面面单方向测试：角标方向、镜像、空白面单无误检 |
 | `test_static.py` | 纯函数与静态几何测试（不步进） |
-| `examples/g1_frames.png` | 示例帧拼图（停机前 handover_220、flip_300、big_350 的运行） |
+| `examples/g1_frames.png` | 示例帧拼图（早期 handover_220、flip_300、big_350 运行，灯光调整前） |
 
 输出都写在被忽略的 `out/` 下。
 
 ## 安装与运行
 
-### macOS（仅说明，本机现在不运行仿真）
-
 ```sh
 cd sim
 uv sync --python 3.12
-.venv/bin/python fetch_assets.py          # 下载并校验 UR5e，24 个文件 ok
-.venv/bin/python -m unittest test_static -v
+.venv/bin/python fetch_assets.py                     # 下载并校验 UR5e，24 个文件 ok
+.venv/bin/python -m unittest test_static -v          # 纯函数和静态几何
+.venv/bin/python platform_probe.py
 .venv/bin/python check_reach.py
-```
-
-### Windows 原生 x64（PC 上执行）
-
-PowerShell，仓库根目录。需要 uv 和支持 OpenGL 的显卡驱动；`mujoco.Renderer` 在 Windows 上默认用 GLFW 隐藏窗口，不要设置 `MUJOCO_GL=egl`/`osmesa`。
-
-```powershell
-cd sim
-uv sync --python 3.12
-.venv\Scripts\python.exe fetch_assets.py
-.venv\Scripts\python.exe -m unittest test_static -v
-.venv\Scripts\python.exe platform_probe.py
-.venv\Scripts\python.exe check_reach.py
-.venv\Scripts\python.exe check_label_faces.py
-.venv\Scripts\python.exe experiments.py handover_220 big_350 flip_300
-.venv\Scripts\python.exe experiments.py neg_no_force neg_frictionless neg_offset neg_leak neg_leak_partial neg_valve_off neg_estop neg_estop_air neg_sweep_hit neg_centered_handover
-.venv\Scripts\python.exe experiments.py step_sensitivity
-.venv\Scripts\python.exe experiments.py perf
-.venv\Scripts\python.exe experiments.py --record flip_300
+.venv/bin/python check_label_faces.py
+nice -n 15 .venv/bin/python experiments.py handover_220 big_350 flip_300
+nice -n 15 .venv/bin/python experiments.py neg_no_force neg_frictionless neg_offset neg_leak neg_leak_partial \
+    neg_valve_off neg_estop neg_estop_air neg_sweep_hit neg_centered_handover
+nice -n 15 .venv/bin/python experiments.py step_sensitivity
+nice -n 15 .venv/bin/python experiments.py perf
+nice -n 15 .venv/bin/python experiments.py --record flip_300   # -> out/telemetry/flip_300_<git 短哈希>
 cd ..
-sim\.venv\Scripts\python.exe telemetry\reader.py sim\out\telemetry\flip_300
-sim\.venv\Scripts\python.exe telemetry\replay.py sim\out\telemetry\flip_300
+sim/.venv/bin/python telemetry/reader.py sim/out/telemetry/flip_300_<哈希>
+sim/.venv/bin/python telemetry/replay.py sim/out/telemetry/flip_300_<哈希>
 ```
 
-`--record` 会删除并重建 `out/telemetry/<场景名>`。要保留旧包先改名。代码只用 `pathlib`，没有写死分隔符；`os.getloadavg` 在 Windows 上不存在，性能报告里记为 `null`。
-
-每个场景写 `out/experiments/<名>/report.json`、`frames/`、`traj.npz`（50 Hz 的 qpos、皮带累计位移、ctrl、各杯真空）。退出码 0 表示全部成功；负例的"成功"指预期的失败确实发生并被传感器或事件发现。
+请串行运行，不要并发压测。`--record` 的目标目录带提交哈希，目录已存在时记录器拒绝写入，不会覆盖旧包。每个场景写 `out/experiments/<名>/report.json`、`frames/`、`traj.npz`（50 Hz 的 qpos、皮带累计位移、ctrl、各杯真空）。退出码 0 表示全部成功；负例的"成功"指预期的失败确实发生并被传感器或事件发现。
 
 ## 坐标系与接口
 
@@ -86,56 +71,59 @@ sim\.venv\Scripts\python.exe telemetry\replay.py sim\out\telemetry\flip_300
 | 扫掠预检 | 私有规划模型，机器人和持件包络对环境、另一臂、本臂上段连杆留 20 mm；持件关节运动中工具轴偏离端点插值 >20° 视为腕翻而拒绝；拒绝后试反向转底座，`move_via` 横移失败时改直线 |
 | 成功判据 | 技能全部成功、真值落入解码路由的出口、无非预期接触、无掉件事件、释放时箱底离台 ≤10 mm、目标台面连续支撑 ≥0.5 s |
 
-## 已实测（Mac，停机前）
+## 实测结果（本机 Mac，16bb013 之后）
 
-环境：macOS arm64，Python 3.12.11，MuJoCo 4.1.0。测时机器有其他负载，性能数字不能当作性能结论。
+环境：macOS arm64，Python 3.12.11，MuJoCo 4.1.0。测试时机器负载均值约 30–50（其他项目在跑），性能数字只代表这种负载下的情况。
 
-- 平台探针（1e5cd17）：皮带 ±0.3 m/s 时 1 kg 箱 2 s 后速度 ±0.300 m/s；停带 0；零摩擦 0.0002 m/s。离屏首帧 71.5 ms。运行时改带速前要置 `flg_surfacevel=1`。
-- 积放（452c753 后）：两件进料，末端停位，传感器测长与测高和真值一致（220 mm 测得 0.220 m）。
-- mink 1.4.0 在 4.1.0 上 IK 3 步收敛，`left_target` 估计与真值误差 <0.1 mm。
-- 三个场景，提交 0012087 加未提交的扫掠预检（停机前最后一次全部成功的版本）：
-  - handover_220（220×160×80，1 kg）：入料测长、四杯 44→55 kPa 全密封、底扫 3840×2880 读出 Code128 `SA20481733`，路由 C；右爪 100 N 跨 80 mm 高度交接，交接后静持 2 s 滑移 0.03 mm 以内；放到 C，被外送入箱。非预期接触 0。仿真 40.0 s，墙钟 6.0 s。
-  - big_350（350×250×200，2.5 kg）：顶吸，底扫读出 `SA77310429` 路由 D，交接按超行程被拒，左臂放 D。非预期接触 0。
-  - flip_300（300×220×110，1.5 kg）：底扫读出路由 A；交接；右臂俯仰 90° 时包裹在指间滑移约 5.6 mm、1°；左臂侧吸原底面、右臂松开、左臂再转 90°，原底面朝上（箱体 z 轴 −1.0）后放到 A。提交 0012087 时成功；居中侧吸修改后的最后一次运行在放 A 前被腕翻检查拒绝，随后加了 `move_via` 的直线横移回退，**未复测**。
-- 底扫解码：单帧渲染约 50–107 ms，解码约 105–200 ms（负载相关）。现在物理按固定 0.25 s 延迟推进，实测值写进 decode 事件，保证逐位可复现。
-- 录制：`--record flip_300` 生成自包含包（32259 步，64.5 s），`telemetry/reader.py` 无问题，`telemetry/replay.py` 131 个区间逐位重放一致。该包录于脏工作树，PC 上要用干净提交重录。
+**主路径三件**（全部成功：真值落入解码路由的出口、无掉件、无非预期接触、释放离台 ≤10 mm、支撑 ≥0.5 s）
 
-开发中发现并已修正的问题（都由仿真暴露）：单臂 180° 俯仰会让工具压到前臂；向上俯仰会让腕部撞出料台；IK 分支跳变让前臂扫到持件；右臂停靠位挡住大箱；出料台外送未登记导致重放发散；上游测高与光电不对齐（后件污染前件高度）；C、D、Q 料箱相互重叠，现已拉开到 12 mm 间隙。
+| 场景 | 读码（scan_bottom 3840×2880） | 出口 | 释放离台 | 支撑 | 仿真 / 墙钟 |
+|---|---|---|---|---|---|
+| handover_220（220×160×80，1 kg，吸具偏 25 mm，交接） | `SA20481733` ok | C | −0.25 mm | 4.25 s | 42.5 s / 3.8 s |
+| big_350（350×250×200，2.5 kg，交接按超行程拒绝） | `SA77310429` ok | D | −0.24 mm | 3.01 s | 28.4 s / 2.8 s |
+| flip_300（300×220×110，1.5 kg，交接、俯仰、侧吸、原底面朝上） | `SA51902866` ok | A | −0.25 mm | 3.19 s | 76.1 s / 7.7 s |
 
-## 负例（已编写，Mac 停机后未运行）
+flip_300 的修复（9e9465f）：取件抬升时持件包络从自身皮带上离开属于允许接触；侧吸时两个工具都可碰件；侧吸 IK 以最终朝下位姿只转 wrist 1 作为种子，左臂翻面后仍在标准 wrist 2 分支，去 A 不再需要腕翻。20 mm 扫掠余量和释放判据没有改。
 
-| 场景 | 条件 | 预期 |
-|---|---|---|
-| `neg_no_force` | 夹持力上限 3 N | 交接后滑落，右臂开口判据发 drop |
-| `neg_frictionless` | 包裹 μ=0（建模时声明） | 夹不住，掉落并发 drop |
-| `neg_offset` | 吸具偏 90 mm，两杯悬出箱边 | 未密封，拒绝抓取，件留在带上 |
-| `neg_leak` | 搬运中四杯全漏（60/s） | 真空降到唇边阈值以下，吸力归零，掉落，F/T 判据发 drop |
-| `neg_leak_partial` | 轻微漏气（2/s） | 低真空报警，仍持件，无 drop |
-| `neg_valve_off` | 搬运中关阀 | 立即掉落并发 drop |
-| `neg_estop` | 搬运中急停，保留气源 | 两臂保持、皮带停、件不掉 |
-| `neg_estop_air` | 急停并断气 | 真空衰减，测得持件时长后掉落 |
-| `neg_sweep_hit` | 放件后左臂（已关阀）被命令压到等待中的第二件 | 监视器记为非预期接触，附当时阶段、真空、密封和第二件位移 |
-| `neg_centered_handover` | 220 箱吸具居中 | 交接因杯指间隙 <10 mm 被拒 |
-| `step_sensitivity` | handover_220 在 0.5/1/2/4 ms | 全部成功，放置位置差 ≤5 mm |
-| `perf` | 60 s 三件积放，顶视 15 Hz、双腕 10 Hz 渲染 | 报告实时比和负载 |
+**负例**（10 项全部按预期失败并被发现）
 
-`check_reach.py` 已在 Mac 上跑过（纯运动学，约 0.6 s）：左臂对三类箱都能到 A、B、C、D、Q 且扫掠余量 ≥20 mm；右臂只能到 C（D 超出可达，Q 会让臂折到自身）。因此 `scene.RIGHT_OUTLETS = ("C",)`，其他去向由左臂放，大箱能到所有出口。
+| 场景 | 实测 |
+|---|---|
+| neg_no_force | 3 N 夹持，交接后滑落，开口判据在 24.1 s 发 drop |
+| neg_frictionless | μ=0：皮带 6 s 只带动 1.8 mm；件放在末端时，吸杯一压就把它推开 0.36 m，取件失败 |
+| neg_offset | 吸具向 −x 偏 90 mm：两杯 54.3 kPa 密封，两杯悬空 2.8 kPa、密封 0，拒绝取件，件留在带上。向 +x 偏会先被扫掠预检拒绝（杯沿离末端挡板 18.6 mm） |
+| neg_leak | 四杯全漏：52 ms 后腕部负载判据发 drop，件掉落 |
+| neg_leak_partial | 轻微漏气：只发低真空报警，件仍在吸盘上，无 drop |
+| neg_valve_off | 搬运中关阀：68 ms 后 drop，件掉落 |
+| neg_estop | 急停保气：TCP 漂移 2.6 mm，皮带全停，真空 54.6 kPa，件仍在吸盘上 |
+| neg_estop_air | 急停断气：376 ms 后真空降过唇边阈值、drop |
+| neg_sweep_hit | 放件后左臂（已关阀）被命令压进末端等待的第二件：32 个杯沿接触对记为 retreat 阶段非预期接触，峰值法向力约 3–6 N，首次接触时四杯 0 kPa；第二件位移 1.3 mm |
+| neg_centered_handover | 吸具居中：杯指间隙 <10 mm，交接被拒 |
 
-## PC 待执行清单
+**步长敏感性**（handover_220）：0.5、1、2、4 ms 全部成功、都落 C。放置位置相对 0.5 ms 的偏差为 0.86、2.94、7.14 mm。按 ≤5 mm 的标准 4 ms 超出，0.5–2 ms 合格；默认 2 ms。
 
-1. `uv sync`、`fetch_assets.py`、`test_static`、`platform_probe.py`，确认 Windows 下版本、离屏渲染和皮带。
-2. `check_label_faces.py`：六面都应 ok。不只看二维码能否读出。
-3. `experiments.py handover_220 big_350 flip_300`：三项 success，`release.release_gap_m ≤ 0.010`、`release.support_s ≥ 0.5`、`drops` 为空、`collisions` 为空。flip_300 的居中侧吸和直线横移回退是新的，要重点看。
-4. 全部负例，每项 `observed` 为 true。
-5. `step_sensitivity` 和 `perf`，记录机器负载。
-6. `--record flip_300` 在干净提交上重录到新目录（不要覆盖原包），再跑 reader 和 replay。
-7. 复现 Fable 的审计用例（`out/audit-g1/` 下的 probe 脚本）：高处释放必须判失败；D 落点 ±30 mm 应被扫掠预检拒绝或安全完成；料箱不再重叠；`leak_extra=25` 必须掉件；紧邻进料测高正确。
+**可达性**（`check_reach.py`）：17/17 通过。左臂对三类箱都能到 A–D 和 Q，扫掠余量 ≥20 mm；右臂只放 C。
+
+**六面面单**（`check_label_faces.py`）：六面方向都正确，无镜像，空白面单无误检。侧面和底面亮度约为顶面的 67%（绿色角标 86 对 189），所以判据用通道主导而不是固定亮度阈值。结果和原始角标颜色在 `out/label_faces/result.json`。
+
+**灯光与扫码**（d5ae36e，采用 perception/station_check 的建议值）：顶视 1920×1440 饱和像素 0.05%，取件区纸箱 (171,135,89)、地面 (161,161,157)。perception/station_check 在新灯光下 20 组读码 19 组 ok，唯一失败是顶视 110 mm Code128（1.32 px/模块，低于可读线，顶视只负责找标）；scan_side 改为 55° 后 70 mm Code128 为 2.56 px/模块。
+
+**多朝向侧扫**：`scan_bottom(..., yaw=…)` 在 0°、90°、−90°、180° 四个朝向各读出一面侧标。
+
+**性能**（`perf`，60 s 三件积放）：纯物理实时比 37；加顶视 15 Hz 1920×1440 和双腕 10 Hz 640×480 渲染后为 2.8。没有墙钟节拍器，实时比 >1 只说明能跟上实时。
+
+**录制包**：`out/telemetry/flip_300_16bb013`（38060 步，76.1 s，123 MB，含 decode 原始事件、哈希命名面单、出料台速度）。`telemetry/reader.py` 无问题，`telemetry/replay.py` 154 个区间逐位一致。manifest 记为 dirty，脏路径都在 cockpit/、evaluation/、render/（别人正在改），sim/ 是干净的。旧包 `out/telemetry/flip_300` 保留未动。
+
+**独立判分**：evaluation/grade.py 需要 cockpit 批次格式（telemetry、ops、frames、batch.json 和真值登记）。本目录的场景还没有按这个格式出批次，联合判分待与 evaluation 作者对接。
+
+开发中由仿真暴露并已修正的问题：单臂 180° 俯仰会让工具压到前臂；向上俯仰会让腕部撞出料台；IK 分支跳变让前臂扫到持件；右臂停靠位挡住大箱；出料台外送未登记导致重放发散；上游测高与光电不对齐（后件污染前件高度）；C、D、Q 料箱相互重叠，现已拉开到 12 mm 间隙；翻面后左臂停在另一腕分支。
 
 ## 限制
 
 - 吸盘是"杯沿多点接触 + adhesion 执行器 + 一阶气路"的等效模型，弯曲刚度和唇边阈值是假设值，没有对真实吸盘标定。夹爪是等效联动，不是 Robotiq 原厂模型。软袋、圆筒未建模。
 - 包裹偏航假设由护栏对正，没有估计偏航；长度来自进料编码器，按光电遮挡计，件与件间距小于约 6 cm 时会被并成一件。
 - 顶视相机在左臂待机位时被遮挡（示例帧 1），供感知参考。
+- 步长 4 ms 时放置偏差 7.1 mm，超出 5 mm 标准；只在 0.5–2 ms 下满足。
 - 脚本技能知道包裹类别和流程，不是盲测；路由由真实解码决定。
 - 没有墙钟节拍器：仿真比实时快时不等待，`perf` 只报告实时比。性能数字没有在空载机器上测，未验证实测性能。
 - 扫掠预检只看规划模型里的机器人、持件包络和静态环境，看不到带上等待的其他包裹；`neg_sweep_hit` 演示的正是这种情况由监视器事后发现。
