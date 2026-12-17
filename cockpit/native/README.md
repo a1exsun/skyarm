@@ -5,13 +5,20 @@
 ```sh
 mkdir -p out
 export TMPDIR="$PWD/out"
-nice -n 15 xcrun swift-format lint --strict Audit.swift Checks.swift Host.swift
+nice -n 15 xcrun swift-format lint --strict Audit.swift Checks.swift Host.swift Offscreen.swift
 nice -n 15 xcrun swiftc -warnings-as-errors -j 1 -module-cache-path out/cache Audit.swift Host.swift -o out/panel
 nice -n 15 xcrun swiftc -warnings-as-errors -j 1 -module-cache-path out/cache Audit.swift Checks.swift -o out/checks
 nice -n 15 out/checks
+nice -n 15 xcrun swiftc -warnings-as-errors -j 1 -module-cache-path out/cache -D OFFSCREEN Audit.swift Host.swift Offscreen.swift -o out/Offscreen
 ```
 
 受信启动方须先绑定本次合成 nero_panel 的随机回环端口并保持独占。Host 只接受该十进制端口，可选第二参数 `--audit`。页面入口固定为 HTTP 127.0.0.1 根路径，限首次 GET。临时网站数据、精确响应 CSP、导航代理及 WebKit 内容规则共同限制资源。页面沿用本地 fetch 和画布交互。端口及 CSP 不能认证服务进程，不可接收任意来源提供的端口。纯测只检查规则文本的匹配和响应策略，未验证 WebKit 运行时拦截效果。
+
+## 独立离屏核验
+
+只在已分配的串行时段单独运行离屏目标。它仅接收临时合成工位端口，不编入生产入口、专窗和输入处理。两种目标共用 PanelBrowser。离屏程序检查自身实际激活策略为 prohibited，拒绝任何挂窗视图。加载完成 3 秒后只取一次 1440 × 900 点网页视图快照，保存到本目录 out 下的唯一 PNG。15 秒超时。退出 0 仅说明快照已保存，须另核工位请求、两幅画布和回执。
+
+以 cockpit.test_nero_panel.Review 为合成样本，固定样本时钟，彩色背景取 RGB (45,65,78)，中央矩形取 (220,155,85)，与原样本深度区域相同。重新计算公开帧摘要后调用 publish 和 nero_panel.gateway。预期停带状态为 161 列、几何时刻 0.498 秒，复看版本 1。没有输入，操作回执列表应为空。纯测仅用内存请求模拟外源、越权路径、弹窗目标及下载，不能据此推断运行时攻击拦截结果。
 
 ## 可选诊断
 
@@ -24,3 +31,9 @@ window session registered_ns expires_ns pinned_sha256 commitment1 ... commitment
 按 [离线协议](../../evaluation/README.md) 由独立登记方预先生成、固定并保管登记及摘要。窗口只验证登记与所给摘要一致，不接收挑战、内层摘要、进程标识或网页令牌。1 至 30 件，首件编号 1。独立登记方在两件之间发一行 `next 2`，依次递增。不得据帧号或预测推断件序。接管发 `takeover`。EOF、未知行、失焦、件序异常或事件脱节停止诊断，不阻止页面操作。管道异步处理，跨界竞态须按独立时间窗核查，不能补录。
 
 正常退出时向专用标准输出写一份 JSON。无有效登记时无输出。registration 绑定整批，edges 按 order 记录左键按下与抬起，clicks 仅提取配对抬起，seq 从 1 连续。时间用 CLOCK_UPTIME_RAW 纳秒，坐标取内容视图左上原点，各轴按 floor(1024 × 局部位置 / 尺寸) 量化，限 0–1023。最多 8192 条边沿。保留整份诊断，停止、缺行、未配对或缺失独立流水不得当成完整记录。仅 clicks 可作为离线比较的窗口输入，不生成命令或会话动作。operator 恒为 unverified，不鉴别操作者，不接评分、授权或正式验收。
+
+### 2026-12-17 本机离屏记录
+
+macOS 27.2.1。首次 d88f2cb 在共用启动检查退出 2，无请求，未记录实际激活策略。修正 d7b97d3 后获准复测一次，初始与生效策略均为 prohibited（2），跳过设置，视图未挂窗。根页面、样式和脚本各一次，状态及 RGB 各六次，均返回 HTTP 200。没有深度请求和操作事件。截图显示双画布空白、失联禁止确认、回执未知。页面从 RGB 响应到深度请求之间未完成，具体失败点未证实。截图保存成功，工位验收失败。
+
+本机保留 [离屏截图](out/panel-30FA6AC2-4248-4FE3-99F7-5464EE44C7CC.png)，2880 × 1800 像素，SHA-256 为 `e213e0cd764c7c6647ad65945d222475a2f7bf30ae061ea5cb9a35ba396e843a`。
