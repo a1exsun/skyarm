@@ -38,9 +38,21 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("sim/feed_dock_trial.py", '("receive_C", "grade_C_0", "fixed_C")', '("receive_A",)'),
+            ("sim/nero_printed_trial.py", "actual.geom_contype[paper].any()", "False"),
+            ("sim/nero_printed.py", 'narrow["t"] != wide["t"]', "False"),
+            ("sim/nero_printed.py", 'lane == "Q"', "True"),
+            ("cockpit/j01_gateway.py", "len(codes) == 1", "True"),
+            ("cockpit/j01_gateway.py", 'self.phase != "moving"', "False"),
+            ("cockpit/j01_gateway.py", "digest(v) == PINS[k]", "True"),
+            ("validation/pick.py", "len(np.unique(points, axis=0)) == 4", "True"),
             ("sim/feed_tail.py", "not seam or rack_empty", "False"),
             ("sim/feed_tail.py", "lane != self.lane", "False"),
-            ("validation/pick.py", 'digest(path / "report.json") == J_REPORTS[name]', "True"),
+            (
+                "validation/pick.py",
+                'digest(path / "report.json") == (PRINT_REPORTS if printed else J_REPORTS)[name]',
+                "True",
+            ),
             ("validation/pick.py", "not np.diff(ctrl, axis=0).any()", "True"),
             ("cockpit/j01.js", "t.actual_lane !== requestedLane", "false"),
             ("cockpit/j01.js", "shown.fresh === true", "true"),

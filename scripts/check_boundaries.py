@@ -144,6 +144,11 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "evaluation/nero_routes.txt": "94a48df244d9a583f89ebb591eb19089c01b0a897c902d0133b83f11d7041e41",
+    "evaluation/test_nero_blind.py": "b90d0dc0ac973264bf5b39e574838cd0e486b95a896ae05abc5b17152c8a8e23",
+    "evaluation/nero_blind.py": "64a1aec59bd272270645bf9ab0dae05f5e75bd8b7b89bc2a9d3c2ad2426387e3",
+    "cockpit/test_j01_gateway.py": "6039af510fefdaa81b43ca186d2b7c5f56d25d78da21a02455a808f4a127f1b5",
+    "cockpit/j01_gateway.py": "defef85bed3c6c67e67c823202d239c8f2c282359457509d2745d8cff5ea7eab",
     "sim/test_nero_handover_analysis.py": "bed6c516918eae784d842dd1dbddee91bf33af4ca3b3f4188637ff66164d1aaa",
     "sim/nero_handover_analysis.py": "17c298368e1cab8f79b91708238618fd70eb4c4220a7113291c8929c1d465020",
     "sim/test_nero_soft_grip_static.py": "60ba0cf5c14cab7c58aa1a2e5badf86a017dc622655df9f6afddde670f454938",
@@ -240,8 +245,8 @@ EXPERIMENTS = {
     "runner/test_nero_station.py": "7b12ac845deb883bc36b42e313bfab613eea004790e39919e287c5dc3d0bc88f",
     "runner/nero_client.py": "9d69eeec2d3f2166f4cfb5545a71d35fe1421fc3a6da87d6d72a6408d2c7bc38",
     "runner/nero_station.py": "63b5d447c214a1832cbae73b46fdb237000dfebb0fb928172757795fc7a5a601",
-    "validation/test_pick.py": "4bcc5adc79512339d4c7161843ab16c6f8f216f6c89cb17f344d3a9a253368b9",
-    "validation/pick.py": "5c60a89eea3e16c950ddb1cc33989e76d0c227851a81f006eb49fc4c071d32b5",
+    "validation/test_pick.py": "df330117300ce9719daaa03891f28f1617a6d30e12d1af15105897b74d99eb2f",
+    "validation/pick.py": "c539b3ad926e19f35c59f6cc5ab2d43da4cb48b69a71f4ab425ac378b77dea8e",
     "cockpit/native/Host.swift": "dab49719474e56f4e63a6a96710111066c16adacc9a21f99b0b126bbd13c3248",
     "cockpit/native/Checks.swift": "958bf8f95e80f04b26609f6e3e69a97bdfe92fdd3263b5435374d67072a7b10a",
     "cockpit/native/Audit.swift": "c183be3c11ea62338a06726b3aea25dbbd1ec83146876a0a03049ab48b43e306",
