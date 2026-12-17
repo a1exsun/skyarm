@@ -113,3 +113,81 @@ class Adaptive(unittest.TestCase):
             self.assertLessEqual(max(speeds), 0.35)
             self.assertLess(np.max(np.abs(np.diff(speeds))) / g.dt, 1.32)
             self.assertLess(np.max(np.abs(np.diff(speeds, n=2))) / g.dt**2, 8.1)
+
+
+class Reobserve(unittest.TestCase):
+    def setUp(self):
+        self.visible = curtain(0)
+        self.empty = curtain(-1)
+        self.initial = dict(status="stopped", speed=0.0, velocity=0.0, target=0.0, center=0.0)
+        self.lost = self.initial | dict(status="lost")
+
+    def start(self):
+        return sense.ReturnWatch("run", 5, 1, 0.06, self.initial, self.visible)
+
+    def cycle(self, count=16):
+        w = self.start()
+        for phase in w.phases[1:]:
+            before = phase in ("ready", "hover", "reach", "close")
+            d = self.empty if phase in ("raise", "hold") else self.visible
+            gap = 0.1 if phase == "release" else 0.06
+            w.observe("run", w.step + 5, phase, self.initial if before else self.lost, d, gap, -5, True)
+        self.assertEqual(w.request(), "sampling")
+        for _ in range(count):
+            w.observe("run", w.step + 5, "rest", self.lost, self.visible, 0, 0, True)
+        return w
+
+    def test_return(self):
+        w = self.cycle()
+        self.assertEqual((w.lost_at, w.returned_at), (30, 40))
+        self.assertEqual(w.review("run", 145, 2, 0.292, 0.29, [(0.002, 0)]), "review")
+        self.assertEqual(self.lost["status"], "lost")
+        self.assertEqual(w.request(), "manual")
+
+    def test_stale_or_ambiguous(self):
+        for change in (
+            dict(session="other"),
+            dict(step=140),
+            dict(shot=1),
+            dict(t=np.nan),
+            dict(geometry_t=0.292),
+            dict(centers=[]),
+            dict(centers=[(0, 0), (0, 0)]),
+            dict(centers=[(0, 0.02)]),
+            dict(centers=[(np.inf, 0)]),
+        ):
+            args = dict(session="run", step=145, shot=2, t=0.292, geometry_t=0.29, centers=[(0, 0)])
+            self.assertEqual(self.cycle().review(**(args | change)), "manual")
+        self.assertEqual(self.cycle(15).review("run", 140, 2, 0.282, 0.28, [(0, 0)]), "manual")
+
+    def test_fault_latch(self):
+        for change in (
+            dict(step=15),
+            dict(session="other"),
+            dict(receipt=self.lost, distances=self.empty),
+            dict(receipt=self.initial | dict(status="timeout")),
+            dict(receipt=self.initial | dict(speed=0.1)),
+            dict(force=np.nan),
+            dict(ok=False),
+            dict(distances=np.maximum(self.visible, curtain(-0.2))),
+        ):
+            w = self.start()
+            args = dict(
+                session="run",
+                step=10,
+                phase="ready",
+                receipt=self.initial,
+                distances=self.visible,
+                gap=0.05,
+                force=0,
+                ok=True,
+            )
+            self.assertEqual(w.observe(**(args | change)), "manual")
+            self.assertEqual(w.observe(**args), "manual")
+        for gap, force in ((0, -5), (0.06, 0)):
+            w = self.start()
+            for phase in w.phases[1:5]:
+                w.observe("run", w.step + 5, phase, self.initial, self.visible, 0.06, -5, True)
+            self.assertEqual(w.observe("run", w.step + 5, "raise", self.lost, self.empty, gap, force, True), "manual")
+        w = self.cycle(10)
+        self.assertEqual(w.observe("run", w.step + 5, "rest", self.lost, curtain(0.015), 0, 0, True), "manual")
