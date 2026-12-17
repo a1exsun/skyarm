@@ -42,6 +42,7 @@ def main():
         seed_sha256=request["seed_sha256"],
         register_sha256=request["register_sha256"],
         seen_cmd_ids=request["seen"],
+        prior_codes=request["prior_codes"],
         batch_timeout=request["timeout"],
         heartbeat_s=5,
         plant_hook=inject if faults else None,

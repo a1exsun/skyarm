@@ -156,6 +156,7 @@ class Live(unittest.TestCase):
                     register_sha256=None,
                     seed_sha256=None,
                     seen=[],
+                    prior_codes=[],
                 )
                 batch.launch(run / name, request, True)
                 fired.extend(e["kind"] for e in batch.read(run / name / "plant.json") if "kind" in e)

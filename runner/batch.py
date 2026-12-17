@@ -223,9 +223,85 @@ def launch(folder, request, script, window=None):
     return operator.returncode if operator else None
 
 
+def published_codes(events):
+    """Use publication order, never the exposure timestamp or a retrospective scan history."""
+    by_item = {}
+    active = None
+    frames = {}
+    current = set()
+    for e in events:
+        kind, item = e["kind"], e.get("item_seq")
+        if kind == "item_start":
+            if active is not None or type(item) is not int or item != len(by_item) + 1:
+                raise ValueError("invalid item order")
+            active = item
+        elif kind == "item_end":
+            if active is None or item != active:
+                raise ValueError("unmatched item end")
+            by_item[item] = sorted(current)
+            active = None
+            current.clear()
+            frames.clear()
+        elif active is not None and item == active and kind in ("decode", "scan_public"):
+            frame = e["frame_id"]
+            if type(frame) is not int or frame <= 0:
+                raise ValueError("invalid scan frame")
+            if kind == "decode":
+                if frame in frames or not isinstance(e["texts"], list):
+                    raise ValueError("ambiguous decode")
+                frames[frame] = {t for t in e["texts"] if isinstance(t, str) and t}
+            elif frame in frames:
+                current.update(frames[frame])
+    if active is not None:
+        raise ValueError("unclosed item")
+    return by_item
+
+
+def replay_codes(run, plan, rows):
+    """Rebuild the prefix of this plan only. Never trust a previous process's cache."""
+    codes = set()
+    sessions = set()
+    if len(rows) > len(plan["segments"]):
+        raise ValueError("too many segments")
+    for i, row in enumerate(rows):
+        group = plan["segments"][i]
+        folder = run / f"{i:02d}" / "batch"
+        if row["index"] != i or group["index"] != i or Path(row["batch_dir"]) != folder:
+            raise ValueError("foreign or reordered segment")
+        raw = (folder / "ops.jsonl").read_bytes()
+        if hashlib.sha256(raw).hexdigest() != row["ops_sha256"]:
+            raise ValueError("handoff digest mismatch")
+        prev = "0" * 64
+        events = []
+        for seq, line in enumerate(raw.splitlines(keepends=True)):
+            event = json.loads(line)
+            if event["seq"] != seq or event["prev"] != prev:
+                raise ValueError("broken ops chain")
+            prev = hashlib.sha256(line).hexdigest()
+            events.append(event)
+        if not events or events[0]["kind"] != "session" or events[-1]["kind"] != "end":
+            raise ValueError("segment did not close")
+        session = events[0]
+        if (
+            not group["register_sha256"]
+            or session["register_sha256"] != group["register_sha256"]
+            or session.get("prior_codes") != sorted(codes)
+            or not session["challenge"]
+            or session["challenge"] in sessions
+            or any(e["kind"] in ("session", "end") for e in events[1:-1])
+            or hashlib.sha256(session["challenge"].encode()).hexdigest() != row["session_sha256"]
+        ):
+            raise ValueError("unregistered segment or inconsistent prior codes")
+        sessions.add(session["challenge"])
+        for texts in published_codes(events).values():
+            codes.update(texts)
+    return sorted(codes)
+
+
 def segments(run, plan, args, locked, private, rows, window):
     start = time.monotonic()
     seen, sessions = set(), set()
+    prior_codes = []
     for g in plan["segments"]:
         i = g["index"]
         smoke = args.mode == "smoke"
@@ -253,6 +329,7 @@ def segments(run, plan, args, locked, private, rows, window):
             register_sha256=g["register_sha256"],
             seed_sha256=plan["seed_sha256"],
             seen=sorted(seen),
+            prior_codes=prior_codes,
             timeout=timeout,
         )
         begin = time.monotonic_ns()
@@ -296,6 +373,7 @@ def segments(run, plan, args, locked, private, rows, window):
         if args.source != "script":
             # A path reserved for independent post-run evidence. Never synthesize it from ops.
             row["evidence"] = str(run / "evidence" / f"{i:02d}.json")
+        prior_codes = replay_codes(run, plan, [*rows, row])
         rows.append(row)
         write(folder / "handoff.json", row)
         # A stuck item cannot be removed by software. Preserve its failed segment and
@@ -331,6 +409,7 @@ def execute(run, args):
             port=args.port,
             window=args.window,
             result_hold=args.result_hold,
+            code_history="scan_public/v1",
             plan_sha256=plan["plan_sha256"],
             sha256={str(p): digest(p) for p in files},
             start_ns=time.monotonic_ns(),
