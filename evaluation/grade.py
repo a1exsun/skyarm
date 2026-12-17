@@ -150,6 +150,7 @@ def register(
         "reference_digest": reference_digest,  # telemetry/physbench frozen-physics reference, built before the run
         "plan_sha256": plan,
         "segment": None if seg is None else seg["index"],
+        "prompt_sha256": pl.get("prompt_sha256") if seg is not None else None,
         "items": None if seg is None else seg["names"],  # None: the whole truth set
     }
     if frozen and (rec["code"]["commit"] != frozen or rec["code"]["dirty"]):
@@ -1317,6 +1318,99 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
     return report
 
 
+def window_evidence(path, ops, prompt_hash, start_utc):
+    """Read-only comparison after capture. A visible window never proves who generated the actions."""
+    out = {"level": "none", "problems": [], "final_text": None, "system_verified": False}
+    try:
+        path = pathlib.Path(path).absolute()
+        ev = _json(path)
+        out["sha256"] = sha256_bytes(path.read_bytes())
+        session = ops[0]
+        out["source"] = session["source"]
+        if (
+            session["kind"] != "session"
+            or ops[-1]["kind"] != "end"
+            or ev["format"] != "skyarm-window-evidence-v1"
+            or ev["bundle"] != "com.openai.sky.dive"
+            or ev["title"] != "SkyArm 合成分拣台"
+            or ev["final_text"] is not None
+            or not re.fullmatch("[a-f0-9]{32}", ev["challenge"])
+            or ev["challenge"] != session["challenge"]
+        ):
+            raise ValueError("session, challenge or application mismatch")
+        if not re.fullmatch("[0-9a-f]{64}", prompt_hash or "") or ev["input_sha256"] != prompt_hash:
+            raise ValueError("instructions missing or different from the supplied digest")
+        if any(
+            type(ev[key]) is not int or ev[key] <= 0
+            for key in ("launcher_pid", "browser_pid", "window_id", "launcher_window_id")
+        ):
+            raise ValueError("invalid window identifiers")
+        if ev["browser_pid"] == ev["launcher_pid"] or ev["window_id"] == ev["launcher_window_id"]:
+            raise ValueError("windows not distinct")
+        commands = [o for o in ops if o["kind"] == "command"]
+        ids = [o["cmd"]["cmd_id"] for o in commands]
+        terminal = [
+            o for o in ops if o["kind"] == "receipt" and o["status"] in ("done", "failed", "dropped", "rejected")
+        ]
+        if not ids or len({x[-8:] for x in ids}) != len(ids) or sorted(ids) != sorted(o["cmd_id"] for o in terminal):
+            raise ValueError("missing or ambiguous command/receipt identity")
+        expected = [[x["seq"], x["cmd_id"][-8:], x["skill"], x["status"]] for x in terminal]
+        if ev["receipts"] != expected:
+            raise ValueError("visible terminal receipts differ from station history")
+        parse = datetime.datetime.fromisoformat
+        origin = parse(start_utc)
+        start, end = parse(ev["start_utc"]), parse(ev["end_utc"])
+
+        def stamp(o):
+            return origin + datetime.timedelta(seconds=(o["t_wall_ns"] - session["t_wall_ns"]) / 1e9)
+
+        slack = datetime.timedelta(seconds=2)  # manifest UTC rounded to seconds, session logged before recorder starts
+        if not (
+            0 <= (end - start).total_seconds() <= 245
+            and start <= stamp(commands[0]) + slack
+            and end >= stamp(terminal[-1]) - slack
+            and 1 <= len(ev["events"]) <= 16
+        ):
+            raise ValueError("capture does not span command activity")
+        history = {}
+        typed = working = False
+        previous = start
+        for i, event in enumerate(ev["events"]):
+            t = parse(event["utc"])
+            if not previous <= t <= end:
+                raise ValueError("unordered capture")
+            previous = t
+            for side in ("station", "launcher"):
+                image = event[side + "_image"]
+                file = path.with_suffix(".images") / f"{i:02d}-{side}.jpg"
+                if (
+                    file.resolve() != file
+                    or image["path"] != str(file.relative_to(path.parent))
+                    or not file.is_file()
+                    or file.stat().st_size > 1024**2
+                    or sha256_bytes(file.read_bytes()) != image["sha256"]
+                ):
+                    raise ValueError("missing or altered event image")
+                with Image.open(file) as shot:
+                    if shot.format != "JPEG" or max(shot.size) > 1280:
+                        raise ValueError("unexpected image format")
+                    shot.verify()
+            if event["input_visible"] is True and t <= stamp(commands[0]) + slack:
+                typed = True
+            if typed and event["launcher"] == "working" and t <= stamp(terminal[-1]) + slack:
+                working = True
+            for row in event["receipts"]:
+                if row not in expected or t < stamp(terminal[expected.index(row)]) - slack:
+                    raise ValueError("unexpected or premature receipt")
+                history[row[0]] = row
+        if not working or sorted(history.values()) != expected:
+            raise ValueError("missing visible input, Working state or receipts")
+        out.update(level="window_consistent", receipt_count=len(expected), events=len(ev["events"]))
+    except (OSError, ValueError, KeyError, IndexError, TypeError, OverflowError, AttributeError):
+        out["problems"].append("window evidence missing, incomplete or inconsistent")
+    return out
+
+
 def check_evidence(path, info, pkg) -> dict:
     """Post-run provenance evidence, collected outside the station (e.g. the operator app's own session view).
     Only facts the station also logged can be cross-checked: the per-session challenge shown on the page, the exact
@@ -1334,6 +1428,10 @@ def check_evidence(path, info, pkg) -> dict:
     if not isinstance(ev, dict):
         out["problems"].append("expected a session evidence object")
         return out
+    if ev.get("format") == "skyarm-window-evidence-v1":
+        return window_evidence(
+            path, info["ops"], (info.get("register") or {}).get("prompt_sha256"), info["manifest"].get("start_utc")
+        )
     session = next((o for o in info["ops"] if o.get("kind") == "session"), {})
     cmds = [(o.get("cmd") or {}).get("cmd_id") or o.get("cmd_id") for o in info["ops"] if o.get("kind") == "command"]
     p = out["problems"]
@@ -1364,6 +1462,8 @@ def check_evidence(path, info, pkg) -> dict:
 
 def provenance_text(reg, prov=None) -> str:
     s, level = reg.get("source"), (prov or {}).get("level")
+    if s == "skydive" and level == "window_consistent":
+        return "专窗输入摘要、工作状态和回执一致。缺最终会话文字，未证实操作者，不能作为 Skydive 成绩。"
     if s == "skydive" and level == "app_consistent":
         t = "在 Skydive 会话期间完成，应用内记录与会话记录一致，未做系统级来源验证。"
         return t + ("另有人工见证记录（单列，不提高核验等级）。" if (prov or {}).get("witness") else "")
@@ -1696,7 +1796,25 @@ def main(argv=None) -> int:
     sm.add_argument("reports", nargs="+")
     sm.add_argument("--registry", required=True)
     sm.add_argument("--seed-ledger")
+    ae = sub.add_parser("evidence")
+    ae.add_argument("batch")
+    ae.add_argument("--evidence", required=True)
+    ae.add_argument("--prompt-sha256", required=True)
     a = ap.parse_args(argv)
+    if a.cmd == "evidence":
+        b = pathlib.Path(a.batch)
+        ops, errors = read_ops(b / "ops.jsonl")
+        manifest = b / "telemetry/manifest.json"
+        if (
+            errors
+            or not ops
+            or not manifest.is_file()
+            or ops[-1].get("manifest_sha256") != sha256_bytes(manifest.read_bytes())
+        ):
+            ap.error("incomplete or unbound station log")
+        r = window_evidence(a.evidence, ops, a.prompt_sha256, _json(manifest).get("start_utc"))
+        print(json.dumps(r, ensure_ascii=False))
+        return int(r["level"] != "window_consistent")
     if a.cmd == "register":
         h, p = register(a.truth, a.source, a.clock, a.registry, reference_digest=a.reference_digest, plan=a.plan,
                         segment=a.segment, seed_ledger=a.seed_ledger)  # fmt: skip

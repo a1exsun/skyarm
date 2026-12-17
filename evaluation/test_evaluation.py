@@ -18,6 +18,7 @@ from unittest.mock import patch
 
 import mujoco
 import numpy as np
+from PIL import Image
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -391,6 +392,70 @@ class Integrity(unittest.TestCase):
         self.assertEqual(grade.check_evidence(p, info, pkg)["level"], "app_consistent")
         self.assertNotIn("已证明", t)
         self.assertIn("不是任何策略", grade.provenance_text({"source": "oracle_truth"}))
+
+    def test_window_receipts_never_upgrade_source(self):
+        path = self.tmp / "00.json"
+        folder = path.with_suffix(".images")
+        folder.mkdir()
+        start = "2026-12-17T00:00:00Z"
+        end = "2026-12-17T00:00:05Z"
+        session = {"kind": "session", "source": "unverified", "challenge": "1" * 32, "t_wall_ns": 0}
+        cmd = {"kind": "command", "cmd": {"cmd_id": "c-12345678", "skill": "pick"}, "t_wall_ns": 2000000000}
+        rec = {
+            "kind": "receipt",
+            "seq": 2,
+            "cmd_id": "c-12345678",
+            "skill": "pick",
+            "status": "done",
+            "t_wall_ns": 4000000000,
+        }
+        ops = [session, cmd, rec, {"kind": "end"}]
+        rows = [[2, "12345678", "pick", "done"]]
+        events = []
+        for i, t in enumerate([start, end]):
+            event = {
+                "utc": t,
+                "launcher": "working" if i else "idle",
+                "input_visible": not i,
+                "receipts": rows if i else [],
+            }
+            for side in ["launcher", "station"]:
+                file = folder / f"{i:02d}-{side}.jpg"
+                Image.new("RGB", (16, 16)).save(file)
+                event[side + "_image"] = {
+                    "path": str(file.relative_to(self.tmp)),
+                    "sha256": grade.sha256_bytes(file.read_bytes()),
+                }
+            events.append(event)
+        ev = {
+            "format": "skyarm-window-evidence-v1",
+            "challenge": session["challenge"],
+            "events": events,
+            "start_utc": start,
+            "end_utc": end,
+            "bundle": "com.openai.sky.dive",
+            "title": "SkyArm 合成分拣台",
+            "input_sha256": "b" * 64,
+            "window_id": 1,
+            "launcher_window_id": 2,
+            "browser_pid": 3,
+            "launcher_pid": 4,
+            "receipts": rows,
+            "final_text": None,
+        }
+
+        def check(data):
+            path.write_text(json.dumps(data))
+            return grade.window_evidence(path, ops, "b" * 64, start)
+
+        r = check(ev)
+        self.assertEqual(r["level"], "window_consistent")
+        self.assertEqual(r["source"], "unverified")
+        self.assertFalse(r["system_verified"])
+        for key, value in [("input_sha256", None), ("challenge", "2" * 32), ("receipts", []), ("events", events[:1])]:
+            self.assertEqual(check({**ev, key: value})["level"], "none")
+        (folder / "01-launcher.jpg").write_bytes(b"changed")
+        self.assertEqual(check(ev)["level"], "none")
 
     def test_unreadable_batch_keeps_the_denominator(self):
         dev = self.tmp / "dev"
