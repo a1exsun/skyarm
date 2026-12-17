@@ -73,6 +73,17 @@ nice -n 15 node cockpit/test_nero.mjs
 3. 请求后工位按原点自动复拍、复核路径并执行，任何拒绝以回执为准。放回后的复拍按下节处理。仿真安全停在工位允许时可抢占普通请求。失联清空画面，距离上次有效状态达到 2 秒时禁止普通操作。
 4. `terminal` 非空后所有操作锁定，保留工位原文和最近回执，继续轮询到服务退出。画面缺失或断连时只供核对已收到的结果。超时、失联和安全停不会转换成完成，`reviewed` 只表示放回后可复看。
 
+### 页面请求与诊断
+
+工位实现 `mapped_command` 时，网关在本次根页设置 `nero-mapping=1`。旧快照、离线面板和普通脚本沿用六键请求。映射版只在本页已有控件实际提交 `POST /review` 时附带一个 `click` 字段，整包上限 1024 字节。网关先核对回环来源和会话，再分离诊断与原命令。页面不监听键盘、其他窗口或全局输入，不生成原生边缘记录，不持久化点击。
+
+- `seq` 从 1 按提交顺序递增。用同一请求的 `session`、`id`、`frame`、`ack` 和原始 `point` 关联工位的接收尝试、即时回执和异步终态。拒绝时仍核对原命令，禁止用返回的点覆盖请求。响应丢失时，页面不能据本地点击推断已送达。
+- `target` 取 rgb、depth、confirm、clear、refresh、pick 或 stop。前两项对应 select，pick 对应 pick_place，stop 对应 estop。按钮坐标只说明点中了哪个控件，抓放仍使用先前确认的原图点。`visible_frame` 是当时已绘制的帧号，双图不可用时为 0。无可核对的指针事件时传 null，诊断缺失不阻断安全停。
+- `client` 为 CSS 视口左上原点的 x、y，向右、向下递增。`rect` 为点击当时元素的 left、top、width、height，左上含、右下不含。两者已处于同一视口坐标系，无需再加 `scroll` 或乘 `dpr`。两图均按 `floor((x-left)*1280/width)`、`floor((y-top)*800/height)` 还原原图整数列行，不裁边、不吸附。
+- `viewport` 记录布局视口宽高，`visual` 记录可见视口偏移、宽高与比例，`scroll` 记录页面滚动量，`dpr` 记录设备像素比。仅零偏移、比例 1、两视口等大、点位在视口和元素内且同帧同目标时允许几何匹配。`at_ms` 是本页事件时间戳，不能直接与原生纳秒时钟相减。独立核验另需事先绑定页面会话与原生注册，并逐项核对原生边缘、接收时钟与顺序。映射不授权动作、不改变评分或 `unverified` 等级。
+
+原有 `GET /state` 附带最多 512 字符的 `X-Nero-Poll`。本轮 seq、planned_ms、start_ms、visible 表示实际轮询序号、计划时间、发起时间与页面是否可见。周期计划取上次定时回调后 500 ms，提前触发时取当下，初次和操作后立即请求。previous 携带上次序号、状态解析完成 returned_ms、页面更新完成 drawn_ms、结束 end_ms 与阶段 stage。均为页面相对毫秒，未取得的时间为 null。页面更新不证明屏幕已呈现。首次 previous 为空，断连后末次记录可能无法送达。无额外请求或补心跳，服务端计时与 2 秒联锁独立。主图时间仅在显示时保留三位小数。
+
 ### p02 只读复拍
 
 工位在运动前建立 ReturnWatch，逐次记录光幕。首次 rest 样本后显式调用 `request_return(id, step)`，仅返回 True 时调用 `watch.request()`。再收至少 16 个连续样本，每样本跨 5 个 2 ms 几何步。新触发与末次采样同刻，工位用首末视觉结果检查中心与尺寸，调用 `watch.review`，随后传 `postcheck(id, watch=报告, **新观测)`。报告只含 session、step、shot、samples、status、reason、lost_at、returned_at、opened。session 为本次面板会话，step 为末帧几何步，samples 仅计请求后的样本。
