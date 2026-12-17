@@ -15,7 +15,7 @@ def camera(labels, cover=None):
     draw = ImageDraw.Draw(frame)
     draw.rounded_rectangle((10, 10, 470, 230), 12, "#ce995e")
     draw.rectangle((210, 11, 270, 229), "#e6b87a")
-    for x, value in zip([240] if len(labels) == 1 else [130, 350], labels):
+    for x, value in zip([240] if len(labels) == 1 else [130, 350], labels, strict=False):
         draw.rectangle((x - 100, 17, x + 100, 222), "white")
         draw.text((x - 88, 21), "SKY / EXPRESS    DEMO", fill="black")
         qr = qrcode.QRCode(box_size=4, border=4)
@@ -34,10 +34,7 @@ def camera(labels, cover=None):
 
 
 def decode(frame):
-    return [
-        b.bytes
-        for b in zxingcpp.read_barcodes(frame, formats=zxingcpp.BarcodeFormat.QRCode)
-    ]
+    return [b.bytes for b in zxingcpp.read_barcodes(frame, formats=zxingcpp.BarcodeFormat.QRCode)]
 
 
 def uri(frame):

@@ -1,20 +1,9 @@
 line-length = 120
 target-version = "py312"
-# Third-party clones are never linted. Legacy MVP files (merged at 55b6d55) are listed one by one so that every
-# new first-party Python file is covered by default. A leading ./ anchors each entry at the project root; a bare
-# name would also skip same-named files in subdirectories such as sim/probe.py.
+# Third-party clones are never linted; every first-party Python file is.
 extend-exclude = [
   "./research/clones",
   "./research/work",
-  "./benchmark.py",
-  "./demo.py",
-  "./expected.py",
-  "./probe.py",
-  "./qwen_policy.py",
-  "./station.py",
-  "./test_benchmark.py",
-  "./test_station.py",
-  "./vision.py",
 ]
 
 [lint]

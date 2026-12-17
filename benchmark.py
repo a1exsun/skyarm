@@ -23,11 +23,7 @@ def measure(policy, parcel):
         start = perf_counter()
         try:
             reply = policy(views, allowed)
-            if (
-                isinstance(reply, dict)
-                and set(reply) == {"skill"}
-                and reply["skill"] in allowed
-            ):
+            if isinstance(reply, dict) and set(reply) == {"skill"} and reply["skill"] in allowed:
                 entry.update(skill=reply["skill"], valid=True)
             return reply
         except Exception as exc:
@@ -51,8 +47,7 @@ def passed(row, expected):
     return (
         bool(row["calls"])
         and all(c["valid"] for c in row["calls"])
-        and (row["result"], row["reason"])
-        == ((expected, "正常") if ok else (BIN, expected))
+        and (row["result"], row["reason"]) == ((expected, "正常") if ok else (BIN, expected))
     )
 
 
@@ -90,17 +85,13 @@ def replay(data, report):
     images = {}
     for name, trace in data.items():
         for step in trace["steps"]:
-            step["images"] = {
-                k: images.setdefault(v, len(images)) for k, v in step["images"].items()
-            }
+            step["images"] = {k: images.setdefault(v, len(images)) for k, v in step["images"].items()}
         row = report["qwen"]["rows"][name]
         base = report["baseline"]["rows"][name]
         trace["audit"] = (
             "通过" if row["pass"] else "失败"
         ) + f" · 模型闭环 {row['ms']:.1f} ms · 基线 {base['ms']:.1f} ms"
-        trace["audit"] += " ｜ " + " → ".join(
-            f"{c.get('skill', '拒绝')} ({c['ms']:.0f} ms)" for c in row["calls"]
-        )
+        trace["audit"] += " ｜ " + " → ".join(f"{c.get('skill', '拒绝')} ({c['ms']:.0f} ms)" for c in row["calls"])
     script = "const png=" + json.dumps(list(images)) + ";\nconst data="
     page = Path(__file__).with_name("player.html").read_text()
     return (
@@ -132,7 +123,5 @@ if __name__ == "__main__":
     }
     destination = Path("out/initial" if args.initial else "out/benchmark")
     destination.mkdir(parents=True, exist_ok=True)
-    (destination / "metrics.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2)
-    )
+    (destination / "metrics.json").write_text(json.dumps(report, ensure_ascii=False, indent=2))
     (destination / "index.html").write_text(replay(data, report))

@@ -5,3 +5,4 @@ research/clones/
 research/work/
 sim/.venv/
 .ruff_cache/
+.cache/

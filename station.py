@@ -110,10 +110,8 @@ def run(p, choose=baseline):
                     raise Reject("非法载荷")
                 codes.add(raw.decode("ascii"))
             # Count white label headers on the calibrated synthetic face.
-            white = [
-                frame.getpixel((x, 18)) == (255, 255, 255) for x in range(frame.width)
-            ]
-            labels = sum(a and not b for a, b in zip(white, [False] + white))
+            white = [frame.getpixel((x, 18)) == (255, 255, 255) for x in range(frame.width)]
+            labels = sum(a and not b for a, b in zip(white, [False] + white, strict=False))
             if len(results) != labels and frame.getpixel((240, 120)) != (71, 85, 105):
                 raise Reject("面单未完整解码")
         except Reject:
@@ -138,11 +136,7 @@ def run(p, choose=baseline):
                 raise Reject("超时") from exc
             except Exception as exc:
                 raise Reject("模型接口错误") from exc
-            if (
-                type(reply) != dict
-                or set(reply) != {"skill"}
-                or reply["skill"] not in allowed
-            ):
+            if type(reply) is not dict or set(reply) != {"skill"} or reply["skill"] not in allowed:
                 raise Reject("非法技能")
             skill = reply["skill"]
             if skill in pending:

@@ -18,9 +18,7 @@ if __name__ == "__main__":
     (folder / "trace.json").write_text(payload)
     template = Path(__file__).with_name("player.html").read_text()
     mode = "本机模型接口" if options.model else "离线规则 · 未调用大模型"
-    (folder / "index.html").write_text(
-        template.replace("@MODE@", mode).replace("@DATA@", payload)
-    )
+    (folder / "index.html").write_text(template.replace("@MODE@", mode).replace("@DATA@", payload))
     for name, r in data.items():
         print(name, r["result"], r["reason"], len(r["steps"]))
     print((folder / "index.html").resolve())

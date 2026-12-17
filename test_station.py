@@ -19,25 +19,16 @@ class StationTests(unittest.TestCase):
                 self.assertEqual(r["result"], expected[name] if ok else BIN)
                 self.assertEqual(r["reason"], "正常" if ok else expected[name])
                 for s in r["steps"]:
-                    active = [
-                        k for k, v in s["arms"].items() if v not in ("待机", "等待")
-                    ]
+                    active = [k for k, v in s["arms"].items() if v not in ("待机", "等待")]
                     self.assertEqual(active, [s["owner"]] if s["owner"] else [])
                 self.assertIsNone(s["owner"])
                 self.assertEqual(s["position"], r["result"])
                 if name == "底标遮挡":
                     self.assertTrue(s["flipped"])
-                    self.assertFalse(
-                        any(t["codes"] for t in r["steps"] if not t["flipped"])
-                    )
+                    self.assertFalse(any(t["codes"] for t in r["steps"] if not t["flipped"]))
                     self.assertIn("换抓架", [t["position"] for t in r["steps"]])
                 if name == "双臂争用":
-                    self.assertTrue(
-                        any(
-                            t["arms"]["右"] == "等待" and t["owner"] == "左"
-                            for t in r["steps"]
-                        )
-                    )
+                    self.assertTrue(any(t["arms"]["右"] == "等待" and t["owner"] == "左" for t in r["steps"]))
 
     def test_pixels(self):
         self.assertFalse(decode(camera((A,), "fork")))
@@ -73,9 +64,7 @@ class StationTests(unittest.TestCase):
         conn = client.return_value
         response = conn.getresponse.return_value
         response.status = 200
-        response.read.return_value = json.dumps(
-            {"choices": [{"message": {"content": '{"skill":"side"}'}}]}
-        )
+        response.read.return_value = json.dumps({"choices": [{"message": {"content": '{"skill":"side"}'}}]})
         r = run(Parcel(side=(B,)), policy)
         self.assertEqual(r["steps"][1]["action"], "侧视扫码")
         self.assertEqual(r["reason"], "非法技能")
