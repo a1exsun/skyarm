@@ -141,6 +141,12 @@ def publish_args(frame, receipt, captured):
 
 
 class Cell:
+    source = "script"
+    snapshot = BEFORE
+
+    def make_panel(self):
+        return ObservedPanel(source="script", submit=self.box.submit)
+
     def __init__(self, folder, scene, drive):
         self.folder = folder
         compile_start = time.monotonic_ns()
@@ -148,7 +154,7 @@ class Cell:
         compile_end = time.monotonic_ns()
         self.gate = feed_sense.RampGate(**drive)
         self.box = Mailbox()
-        self.panel = ObservedPanel(source="script", submit=self.box.submit)
+        self.panel = self.make_panel()
         self.pace = Pace()
         channels = (
             "wall_ns end_ns t speed phase ctrl qpos qvel xpos xquat actuator_force warnings niter sample_step distances"
@@ -156,7 +162,7 @@ class Cell:
         self.log = {k: [] for k in channels.split()}
         self.hit = {k: [] for k in "step index geom flex elem vert dist pos frame force friction solref solimp".split()}
         self.report = dict(
-            source="script", score=False, identity="unverified", events=[], first_control=None, drive=drive
+            source=self.source, score=False, identity="unverified", events=[], first_control=None, drive=drive
         )
         self.baseline = None
         self.stable = True
@@ -411,7 +417,7 @@ class Cell:
         with io.BytesIO() as buf:
             np.savez_compressed(buf, **arrays)
             save(self.folder / "trace.npz", buf.getvalue())
-        drift = changed(BEFORE)
+        drift = changed(self.snapshot)
         self.report.update(
             clock=dict(
                 epoch_ns=self.pace.start,
