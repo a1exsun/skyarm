@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_feed_drum.py": "65cfedd4d0bdfa9a410342629adb627f4d32f7788b870c5e66da5943b4d70e39",
+    "sim/feed_drum.py": "3ee8b100f6279bf4a2cc92e881106cb11ba5cec518009960e29b88aa5930d0cd",
     "telemetry/test_pick_replay.py": "6f5a79bc97588d23b7c7eb52870b42c16872e89a33552bfb578670a3461c5fc1",
     "telemetry/pick_replay.py": "5c3be732e0af7acab3436622891d97b6c1f9fcafecaedc8f97a4c3fd00a38c38",
     "cockpit/native/Offscreen.swift": "886a14387c880ba7568d626d1a3996e936284fbfe8592bf7bf7570a439eb23ac",
@@ -230,6 +232,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/FEED_DRUM.md": (2145, "c345b128a59ef4c55c1a4cdf4cce9882af793ddf641d6b1a18e737306f107a6d"),
     "perception/UNDER_SCAN.md": (1776, "0c22f15a2d48c19c8041aa723697b3681c6ff1dcc381e3831dc8e1c4dde2ba09"),
     "perception/NERO_SCAN.md": (2414, "bc1ccfce5d56f5409484a15ea7fdc5b87e7ab7fbf11b71b9cedfd453b372f17a"),
     "sim/NERO_PICK.md": (2259, "02e0df74dc7daaecbca2c6d723942348a277a06cf2c802789d2a2fae458d0d9a"),

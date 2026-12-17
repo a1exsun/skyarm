@@ -68,6 +68,8 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+DRUM_BATCH_TEST = "sim/test_feed_drum.py"
+DRUM_BATCH = "sim/feed_drum.py"
 PICK_VERIFY_TEST = "telemetry/test_pick_replay.py"
 PICK_VERIFY = "telemetry/pick_replay.py"
 UNDER_SCORE = "perception/under_score.py"
@@ -155,6 +157,8 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (DRUM_BATCH_TEST, "audit"),
+    (DRUM_BATCH, "plant"),
     (PICK_VERIFY_TEST, "audit"),
     (PICK_VERIFY, "audit"),
     (UNDER_SCORE, "audit"),
@@ -393,6 +397,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    DRUM_BATCH_TEST: {"unittest", "sim"},
+    DRUM_BATCH: {"json", "pathlib", "shutil", "sys", "numpy", "sim"},
     PICK_VERIFY_TEST: {"numpy", "unittest", "pick_replay"},
     UNDER_SCORE: {"hashlib", "json", "pathlib"},
     UNDER_SCAN: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
@@ -447,6 +453,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    DRUM_BATCH_TEST: {DRUM_BATCH},
+    DRUM_BATCH: {CELL_FEED, ARRIVAL},
     PICK_VERIFY_TEST: {PICK_VERIFY},
     PICK_VERIFY: {PRESS_VERIFY, REINTEGRATE},
     UNDER_SCORE: set(),
