@@ -134,6 +134,23 @@ def outlet_of(st, name):
 class Interlocks(unittest.TestCase):
     """No simulator construction, only command responses and public sensor transitions."""
 
+    def test_continuous_layout_uses_registered_positions_without_repacking(self):
+        sizes = [(0.26, 0.18, 0.09)] * 30
+        yaws = [-0.03, 0.04] * 15
+        positions = scene.line_positions(sizes, yaws)
+        items = [
+            SimpleNamespace(size=size, yaw=yaw, pos=pos, name=str(i))
+            for i, (size, yaw, pos) in enumerate(zip(sizes, yaws, positions, strict=True))
+        ]
+        station.check_layout(items, line="continuous30_v1")
+        self.assertEqual([item.pos for item in items], positions)
+        with self.assertRaises(ValueError):
+            station.check_layout(items)
+        x, y, z = positions[-1]
+        items[-1].pos = (x + 0.01, y, z)
+        with self.assertRaises(ValueError):
+            station.check_layout(items, line="continuous30_v1")
+
     def test_continuous_line_requires_fresh_single_clock(self):
         load = [None] * 30
         for override in (
@@ -167,7 +184,7 @@ class Interlocks(unittest.TestCase):
         self.assertEqual(make.call_args.kwargs["line"], "continuous30_v1")
         self.assertIs(make.call_args.args[0], load)
         with (
-            patch.object(scene, "check_line_layout", create=True) as layout,
+            patch.object(scene, "check_line_layout") as layout,
             patch.object(station, "Sim", side_effect=InterruptedError) as sim,
             patch.object(station.pathlib, "Path"),
         ):
