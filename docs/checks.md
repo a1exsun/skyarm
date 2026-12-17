@@ -55,3 +55,32 @@ scripts/check.sh py policy       # 只跑指定分区
 - B8 只检查 git 能看到的批次目录，以及手动传入的 `--batch` 目录。批次通常写在被忽略的 `out/` 下，正式批次要手动跑 `python3 -I scripts/policy_lint.py --batch DIR`。报告格式尚未定稿，字段名按正则匹配。B6 的时钟、步号和 `belt_travel` 一致性不在这里。
 - B3 到 B7 尚无可检查的代码或数据，未实现。
 - MVP 回归中的 `trace.json` 哈希只在 macOS arm64 上成立，其他平台的 PNG 编码可能不同。
+
+## 提交换行重写（2026-12-17）
+
+513429f、fba711a、f2bfeac、febd9ba 的正文有超过 100 字符的行，commitlint 不通过。经协调者批准，只对这四条正文重新换行，内容不变。之后的提交只换了父提交，树、作者、提交者和时间都没变。原链永久保留在本地 ref `refs/archive/skyarm/pre-wrap-20261217`（指向 `cf3987e`），旧哈希仍可解析。
+
+证据里的旧哈希不改，都指向原链：
+
+- `telemetry/REPORT.md` 写的 `e35cd53`
+- `telemetry/sample/manifest.json` 的 `f4332f8`
+- 被忽略的 `telemetry/out/*/manifest.json` 里的 `febd9ba`
+
+这些轨迹来自旧链，对应的代码树与新链相同。
+
+| 旧 | 新 |
+|---|---|
+| `513429f` | `4eee124` |
+| `03df21c` | `8b39e9e` |
+| `fba711a` | `553d964` |
+| `f2bfeac` | `2703540` |
+| `febd9ba` | `f47aa0e` |
+| `df44fde` | `2d23564` |
+| `e398d61` | `5a0481b` |
+| `f894ce8` | `9470e77` |
+| `63cf362` | `4448f9b` |
+| `8fc2abd` | `6521deb` |
+| `a3e13ea` | `e9a5d92` |
+| `f4332f8` | `0d1d63d` |
+| `e35cd53` | `43982bf` |
+| `cf3987e` | `02dd7a8` |
