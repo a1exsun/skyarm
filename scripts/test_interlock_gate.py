@@ -1,0 +1,113 @@
+"""Static acceptance contracts. Parse only, including the intentional bad samples."""
+
+import ast
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(path):
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def station_errors(source):
+    tree = ast.parse(source)
+    methods = {
+        fn.name: fn
+        for cls in tree.body
+        if isinstance(cls, ast.ClassDef) and cls.name == "Station"
+        for fn in cls.body
+        if isinstance(fn, ast.FunctionDef)
+    }
+    errors = []
+    close = methods["_sk_item_done"]
+    # Required guards must precede the only successful close. A later unreachable check does not count.
+    if not all(
+        isinstance(stmt, ast.If)
+        and not stmt.orelse
+        and len(stmt.body) == 1
+        and ast.unparse(stmt.body[0]).startswith("return (False,")
+        for stmt in close.body[:-2]
+    ):
+        errors.append("unexpected item close path")
+    guards = {ast.unparse(stmt.test) for stmt in close.body[:-2] if isinstance(stmt, ast.If)}
+    if not {"not self._placed", "not self._stop_armed"} <= guards:
+        errors.append("placement and stop clearance must independently block closure")
+    if [ast.unparse(n) for n in close.body[-2:]] != ["self._close_item('operator')", "return (True, 'closed')"]:
+        errors.append("unexpected operator close")
+    expected = """if ok and cmd['skill'] == 'place' and cmd['item_seq'] == self.item_seq:
+        self._placed = True"""
+    if ast.unparse(ast.parse(expected)) not in [
+        ast.unparse(n) for n in ast.walk(methods["_execute"]) if isinstance(n, ast.If)
+    ]:
+        errors.append("placement must succeed on this item")
+    updates = [ast.unparse(n) for n in ast.walk(methods["_items"])]
+    for change in ("if not at_stop:\n    self._stop_armed = True", "self._stop_armed = False", "self._placed = False"):
+        if change not in updates:
+            errors.append("missing clearance edge or per-item latch reset")
+    if "picking.confirm_extent(self._gauge, extent)" not in [
+        ast.unparse(n) for n in ast.walk(methods["_sk_pick"]) if isinstance(n, ast.Call)
+    ]:
+        errors.append("pick missing gauge cross-check")
+    for key, var in (("receipts", "r"), ("scans", "s")):
+        fields = [
+            ast.unparse(value)
+            for node in ast.walk(methods["observe"])
+            if isinstance(node, ast.Dict)
+            for k, value in zip(node.keys, node.values, strict=True)
+            if isinstance(k, ast.Constant) and k.value == key
+        ]
+        if fields != [f"[{var} for {var} in self.{key} if {var}['item_seq'] == self.item_seq]"]:
+            errors.append(f"{key} must belong to the open item")
+    return errors
+
+
+def fault_errors(dataset, hook):
+    expected = [
+        {"kind": "leak", "leak_extra": 400.0, "rise_m": 0.10},
+        {"kind": "air_cut", "rise_m": 0.10},
+    ]
+    actual = [
+        ast.literal_eval(n.value)
+        for n in ast.walk(ast.parse(dataset))
+        if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "it['fault']"
+    ]
+    errors = [] if actual == expected else ["fault schedule changed"]
+    statements = {ast.unparse(n) for n in ast.walk(ast.parse(hook)) if isinstance(n, ast.Assign)}
+    for assignment in ("RESTORE_S = 0.5", "sim.leak_extra = f['leak_extra']", "sim.supply = False"):
+        if assignment not in statements:
+            errors.append(f"missing injection rule: {assignment}")
+    return errors
+
+
+class Contracts(unittest.TestCase):
+    def test_item_boundaries(self):
+        source = read("cockpit/station.py")
+        self.assertEqual(station_errors(source), [])
+        for before, after in (
+            ("if not at_stop:", "if True:"),
+            ("self._placed = False", "self._placed = True"),
+            ("self._stop_armed = False", "self._stop_armed = True"),
+            ("if not self._placed:", "if False:"),
+            ("if not self._stop_armed:", "if False:"),
+            ('if ok and cmd["skill"] == "place"', 'if cmd["skill"] == "place"'),
+            ('if r["item_seq"] == self.item_seq', "if True"),
+            ('if s["item_seq"] == self.item_seq', "if True"),
+            ("picking.confirm_extent(self._gauge, extent)", "pass"),
+        ):
+            with self.subTest(before=before):
+                self.assertIn(before, source)
+                self.assertTrue(station_errors(source.replace(before, after)))
+
+    def test_fault_parameters(self):
+        dataset, hook = read("evaluation/dataset.py"), read("evaluation/faults.py")
+        self.assertEqual(fault_errors(dataset, hook), [])
+        for before, after in (("400.0", "40.0"), ('"rise_m": 0.10', '"rise_m": 0.15')):
+            self.assertTrue(fault_errors(dataset.replace(before, after), hook))
+        for before, after in (("RESTORE_S = 0.5", "RESTORE_S = 0.1"), ("sim.supply = False", "sim.supply = True")):
+            self.assertTrue(fault_errors(dataset, hook.replace(before, after)))
+
+
+if __name__ == "__main__":
+    unittest.main()
