@@ -73,6 +73,9 @@ REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
 ENCLOSURE_TEST = "validation/test_enclosure.py"
+PAIR = "perception/drum_pair.py"
+SINGLE = "perception/drum_unwrap.py"
+SINGLE_TEST = "perception/test_drum_unwrap.py"
 DRUM = "perception/drum_calibration.py"
 DRUM_TEST = "perception/test_drum_calibration.py"
 VIS = "perception/visibility.py"
@@ -88,6 +91,9 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (PAIR, "audit"),
+    (SINGLE, "policy"),
+    (SINGLE_TEST, "policy"),
     (DRUM, "audit"),
     (DRUM_TEST, "audit"),
     (VIS, "audit"),
@@ -200,6 +206,9 @@ FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
 MIXED_TEST = "validation/test_mixed.py"
 INSTANCE_LIBS = {
+    PAIR: {"csv", "hashlib", "json", "pathlib", "sys", "numpy", "PIL", "perception"},
+    SINGLE: {"json", "pathlib", "numpy", "perception"},
+    SINGLE_TEST: {"unittest", "numpy", "perception"},
     DRUM: {"csv", "hashlib", "json", "pathlib", "numpy", "PIL", "perception"},
     DRUM_TEST: {"unittest", "numpy", "perception"},
     VIS: {"csv", "hashlib", "json", "pathlib", "numpy", "PIL", "perception"},
@@ -220,6 +229,9 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 OFFLINE_IMPORTS = {
+    PAIR: {DRUM, SENSOR},
+    SINGLE: {UNWRAP, "perception/decoder.py"},
+    SINGLE_TEST: {SINGLE},
     DELTA: set(),
     DELTA_TEST: {DELTA},
     DRUM: {VIS, SENSOR},
@@ -239,6 +251,7 @@ OFFLINE_IMPORTS = {
 }
 SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
+    PAIR: {"numpy", "PIL"},
     DRUM: {"numpy", "PIL"},
     VIS: {"numpy", "PIL"},
     SENSOR: {"numpy", "PIL"},
@@ -687,6 +700,19 @@ class Visitor(ast.NodeVisitor):
     def _module(self, node, dotted):
         parts = dotted.split(".")
         top = parts[0]
+        if self.path in {ENCLOSURE, ENCLOSURE_TEST} and top not in {
+            "argparse",
+            "hashlib",
+            "json",
+            "itertools",
+            "pathlib",
+            "xml",
+            "numpy",
+            "unittest",
+            "validation",
+        }:
+            self.hit(node, "D2", "offline geometry audit only")
+            return
         if self.path in INSTANCE_LIBS and top not in INSTANCE_LIBS[self.path]:
             self.hit(node, "D2", "unexpected camera experiment dependency")
             return
@@ -818,6 +844,53 @@ FEED_DRIVE = {
     "if model.nu:\n    data.ctrl[0] = load",
 }
 FEED_PRIVATE = PRIVATE_LABELS | {"truth", "route", "routes", "faults", "destination"}
+
+
+def single_frame_checks(visitor, tree):
+    """Packet numbers name files only. Pixel processing may not access audit modules or files."""
+    allowed = set()
+    for fn in tree.body:
+        if not isinstance(fn, ast.FunctionDef):
+            continue
+        if fn.name == "infer" and ast.unparse(fn.args) != "gray, depth, focal":
+            visitor.hit(fn, "B1", "single-camera inference accepts gray, depth and focal only")
+        for n in ast.walk(fn):
+            if (
+                isinstance(n, ast.Name)
+                and n.id in {"ROOT", "index", "path", "pathlib", "open", "getattr", "__import__"}
+                and fn.name not in {"main", "read_packet"}
+            ):
+                visitor.hit(n, "B1", "no file or frame identity in prediction")
+            if isinstance(n, ast.Call) and (fn.name, ast.unparse(n)) in {
+                ("read_packet", "np.load(path, allow_pickle=False)"),
+                ("infer", "decoder.decode(strip, None, None)"),
+            }:
+                allowed.add(n)
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and _attr(n.func) in {"load", "decode"} and n not in allowed:
+            visitor.hit(n, "B1", "only the anonymous packet and its unmodified strip may be read")
+        if (
+            isinstance(n, ast.Attribute)
+            and isinstance(n.value, ast.Name)
+            and n.value.id == "unwrap"
+            and n.attr not in {"fit", "basis", "complete"}
+        ):
+            visitor.hit(n, "D2", "use frozen geometry helpers only")
+        if (
+            isinstance(n, ast.Constant)
+            and isinstance(n.value, str)
+            and re.search(r"SA[0-9]{8}|drum_calibration|dual_scores|\.png|^truth$|^angle$|^kind$", n.value)
+        ):
+            visitor.hit(n, "B1", "no answer, pose or original readings in prediction")
+        if isinstance(n, ast.Attribute) and n.attr in {
+            "read_text",
+            "read_bytes",
+            "fromfile",
+            "loadtxt",
+            "genfromtxt",
+            "open",
+        }:
+            visitor.hit(n, "D2", "no auxiliary file inputs")
 
 
 def drum_checks(visitor, tree):
@@ -1259,6 +1332,10 @@ def check_source(path, src):
     if path == ENCLOSURE:
         for fn in tree.body:
             if not isinstance(fn, ast.FunctionDef) or fn.name not in {
+                "contact_weights",
+                "contact_moment",
+                "retained_forces",
+                "load_check",
                 "nearest_pair",
                 "point_audit",
                 "point_face",
@@ -1295,6 +1372,27 @@ def check_source(path, src):
                     for item in ast.walk(node.test)
                 ):
                     v.hit(node, "B1", "contact selection must not branch on filenames")
+    if path == PAIR:
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Attribute) and n.attr in {
+                "decoder",
+                "decode",
+                "decode_pixels",
+                "infer",
+                "capture",
+                "run",
+                "observation",
+                "dual_capture",
+            }:
+                v.hit(n, "B1", "pairing may not rerun inference or native decoding")
+            if (
+                isinstance(n, ast.Call)
+                and _attr(n.func) == "savez_compressed"
+                and ast.unparse(n) != "np.savez_compressed(packet, **values)"
+            ):
+                v.hit(n, "D2", "pairing must use the reviewed packet fields")
+    if path == SINGLE:
+        single_frame_checks(v, tree)
     if path == DRUM:
         drum_checks(v, tree)
     if path in {VIS, VIS_TEST}:

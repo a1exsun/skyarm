@@ -81,6 +81,33 @@ class StaticRules(unittest.TestCase):
 
 
 class PixelIsolation(unittest.TestCase):
+    def test_single_frame_has_no_access_to_pairing(self):
+        self.assertFalse(rules(pl.SINGLE, "from perception import decoder, unwrap"))
+        self.assertFalse(rules(pl.PAIR, "from perception import mixed_sensor, drum_calibration"))
+        for src in (
+            "from perception import drum_pair",
+            "from perception import drum_calibration",
+            "from perception import mixed_sensor",
+            "from perception import visibility",
+            "def infer(gray, depth, focal, angle): pass",
+            "def infer(gray, depth, focal): return index",
+            "unwrap.instances.assign()",
+            "decoder.decode(strip, None, expected)",
+            "np.load(path, allow_pickle=False)",
+            "path.read_text()",
+        ):
+            self.assertTrue(rules(pl.SINGLE, src), src)
+        for src in (
+            "from perception import drum_unwrap",
+            "m.decode_pixels(gray)",
+            "d.run()",
+            "np.savez_compressed(packet,gray=gray,angle=angle)",
+        ):
+            self.assertTrue(rules(pl.PAIR, src), src)
+        for path in (pl.DRUM, pl.UNWRAP, pl.SENSOR, "evaluation/grade.py", "cockpit/station.py"):
+            for name in ("drum_unwrap", "drum_pair"):
+                self.assertTrue(rules(path, f"from perception import {name}"))
+
     def test_independent_drum_frame(self):
         src = """for angle in angles:
     gray, texel = capture(angle, focal, texture)
@@ -326,7 +353,17 @@ class OfflineExperiments(unittest.TestCase):
 
     def test_no_sample_specific_peak(self):
         for condition in ("path.stem == key", "path.parent.name == group", "raw['truth']", "name == 'KP_rigid'"):
-            for fn in ("contact_audit", "point_audit", "prefix_check", "ccd_check", "matrix_check"):
+            for fn in (
+                "contact_audit",
+                "point_audit",
+                "prefix_check",
+                "ccd_check",
+                "matrix_check",
+                "contact_weights",
+                "retained_forces",
+                "contact_moment",
+                "load_check",
+            ):
                 src = f"def {fn}(path):\n    if {condition}: return 42"
                 self.assertTrue(rules(pl.ENCLOSURE, src))
         self.assertTrue(rules(pl.ENCLOSURE, "def matrix_check(path):\n    if path.stem == 'base': return True"))

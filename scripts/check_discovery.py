@@ -25,6 +25,10 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_drum_unwrap.DrumTests.test_projection_and_depth_rejection",
+        "test_drum_unwrap.DrumTests.test_no_inpainting",
+        "test_drum_unwrap.DrumTests.test_reject_metadata_and_focal",
+        "test_drum_unwrap.DrumTests.test_empty_depth_rejects",
         "test_drum_calibration.Calibration.test_axis",
         "test_drum_calibration.Calibration.test_off_axis_round_trip",
         "test_drum_calibration.Calibration.test_perspective",
@@ -51,6 +55,10 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_enclosure.Enclosure.test_contact_weights",
+        "test_enclosure.Enclosure.test_contact_moment",
+        "test_enclosure.Enclosure.test_missing_force",
+        "test_enclosure.Enclosure.test_misaligned_force",
         "test_enclosure.Enclosure.test_single_option",
         "test_enclosure.Enclosure.test_point_face",
         "test_enclosure.Enclosure.test_pair_witness",
