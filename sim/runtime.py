@@ -86,6 +86,7 @@ class Sim:
         eye = scene.EYES["eye_z2"]
         self.meter = interlocks.Meter(scene.GAUGE_UPSTREAM, scene.ZONES[2][1] - eye, scene.STOP_X - eye)
         self.pick_lock = False
+        self.last_gauge = self.vertical_pick = None
         self.pick_watch = None
         self.forks = forks.Forks(self) if support else None
         self.lengths: list[tuple[float, float]] = []  # FIFO of (length, height) measured at eye_z2
@@ -222,14 +223,24 @@ class Sim:
             self.pick_lock,
             self.model.opt.timestep,
         )
+        if self.meter.arrival is None or self.meter.fault:
+            self.last_gauge = None
         if self.meter.fault and not previous:
             self.lengths.clear()
             self.event("belt", data={"gauge_fault": self.meter.fault})
         if measurement:
+            self.last_gauge = measurement
             self.lengths[:] = [measurement]
             self.event("belt", data={"measured_length": measurement[0], "measured_height": measurement[1]})
         self.belt_cmd[:2] = BELT_SPEED if feed else 0.0
-        self.belt_cmd[2] = BELT_SPEED if run else 0.0
+        # Decelerate after the tail clears the transfer, before contacting the fixed stop.
+        approach = (
+            not feed
+            and self.meter.measurement is not None
+            and self.meter.measurement[1] < 0.026
+            and 0 <= stop < scene.EYE_STOP_IN + 0.05
+        )
+        self.belt_cmd[2] = (0.12 if approach else BELT_SPEED) if run else 0.0
 
     def _belts(self) -> None:
         dt = self.model.opt.timestep
@@ -356,6 +367,12 @@ class Sim:
                 self.forks.tick()
             self._arms()
             mujoco.mj_step(m, d)
+            guard = self.vertical_pick
+            if guard is not None and not self.estop:
+                # Plant clearance switch on the rim array above the flat, calibrated stop belt.
+                distance = min(d.geom_xpos[g, 2] for g in self.rim_geoms) - scene.CUP_RIM_SPHERE - scene.BELT_Z
+                if not guard.sample(float(distance), self.pick_lock, m.geom_surfacevel[self.belt_ids[2], 0] == 0):
+                    self.trigger_estop()
             self.belt_travel += m.geom_surfacevel[self.belt_ids, 0] * m.opt.timestep
             self.step_count += 1
             for every, fn in self._callbacks:

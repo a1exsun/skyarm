@@ -50,7 +50,15 @@ class Cell:
 
     def _sweep_ok(self, side: str, qs: np.ndarray, kind: str, q0: np.ndarray) -> bool:
         other = "right" if side == "left" else "left"
-        bad = self.sweep.check(side, qs, self.sim.arm_q(other), self.allow)
+        guard = getattr(self.sim, "vertical_pick", None)
+        if guard is not None:
+            if side != "left" or kind != "move_l":
+                return False
+            for q in [self.sim.data.ctrl[self.sim.arm_act[side]], *qs]:
+                xyz, rot = self.ik[side].fk(q)
+                if not guard.vertical(xyz[:2], np.linalg.norm(rot - ik.down()) < 0.003):
+                    return False
+        bad = self.sweep.check(side, qs, self.sim.arm_q(other), self.allow, vertical_pick=guard is not None)
         if bad is None and kind == "move_j" and self.held[side]:
             axes = np.array([self.ik[side].fk(q)[1][:, 2] for q in qs])
             z0, z1 = self.ik[side].fk(q0)[1][:, 2], axes[-1]
@@ -215,7 +223,15 @@ class Cell:
             return False, "pick_interlock exhausted"
         finally:
             sim.pick_watch = None
+            self._end_vertical()
             self.allow = []
+
+    def _end_vertical(self):
+        sim = self.sim
+        guard = sim.vertical_pick
+        sim.vertical_pick = None
+        if guard is not None and np.isfinite(guard.minimum):
+            sim.event("recheck", data={"minimum_rim_belt_m": guard.minimum, "failed": bool(guard.failed)})
 
     def _supported(self):
         s = self.sim.sensors()
@@ -230,7 +246,26 @@ class Cell:
     def _pick_attempt(self, est, offset_x, xy, top, R, empty, retry):
         sim = self.sim
         high = [*xy, top + 0.08]
-        contact = [*xy, top - 0.005]
+        compression = 0.005
+        if est.size[2] < 0.026:
+            ref = self.estimate_at_stop(*sim.last_gauge) if sim.last_gauge else None
+            if ref is None or abs(ref.size[1] - est.size[1]) > 0.002:
+                return False, "pick_interlock thin_gauge"
+            sim.vertical_pick = interlocks.VerticalPick.confirm(
+                sim.pick_lock,
+                sim.sensors()["belt_speed"][2] == 0,
+                self._supported(),
+                sim.last_gauge,
+                est.size,
+                est.centre,
+                ref.centre,
+                xy,
+                np.linalg.norm(R - ik.down()) < 1e-6,
+            )
+            if sim.vertical_pick is None:
+                return False, "pick_interlock thin_column"
+            compression = min(0.005, est.size[2] - 0.009)
+        contact = [*xy, top - compression]
         if not self._supported() or not self.move_l("left", contact, R, speed=0.10):
             return False, "pick_interlock descent"
         if not self._supported():
@@ -266,6 +301,7 @@ class Cell:
         sim.event("vacuum", arm="left", data={"proof_load_n": payload, "empty_load_n": empty})
         if watch.reason or not 0.15 <= payload <= 30:
             return False, "pick_interlock wrist"
+        self._end_vertical()
         sim.set_holding("left", True, empty)
         if sim.forks is not None:
             return self._assisted_pick(est, offset_x, xy, top, R, empty, float(payload), watch)
@@ -438,7 +474,11 @@ def scan_bottom(sim: Sim, cell: Cell, mon, est, offset_x, standoff=0.40, yaw=0.0
 
 def place_left(sim: Sim, cell: Cell, est, offset_x: float, outlet: str) -> bool:
     x, y, yaw = scene.OUTLETS[outlet]
-    zc = scene.BELT_Z + 0.006 + est.size[2] / 2
+    # Preserve the full 20 mm outlet clearance even when carrying a thin mailer.
+    gap = max(0.006, 0.0205 - est.size[2])
+    if gap > 0.009:
+        return False
+    zc = scene.BELT_Z + gap + est.size[2] / 2
     above, R = left_target(est, offset_x, [x, y, zc + 0.12], yaw)
     down_, _ = left_target(est, offset_x, [x, y, zc], yaw)
     sim.outlet_hold.add(outlet)

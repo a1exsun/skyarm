@@ -125,3 +125,35 @@ class VacuumWatch:
     def can_return(self, pressures):
         # Allow at most 3 s for guarded vertical descent. Keep 5 kPa above lip pressure.
         return self.reason == "decay" and min(pressures) >= 44 and min(pressures) + 3 * self.slope > 32.5
+
+
+class VerticalPick:
+    """One stationary, top-down column, valid through the first short proof lift only."""
+
+    def __init__(self, xy):
+        self.xy = xy
+        self.minimum = math.inf
+        self.failed = False
+
+    @classmethod
+    def confirm(cls, locked, stopped, present, gauge, size, centre, reference, xy, upright):
+        if not (locked and stopped and present and gauge and upright):
+            return None
+        length, width, height = size
+        if not (0.01 <= height < 0.026 and abs(height - gauge[1]) <= 0.0015 and abs(length - gauge[0]) <= 0.012):
+            return None
+        if not (
+            math.dist(centre, reference) <= 0.001
+            and abs(xy[0] - centre[0]) + 0.063 <= length / 2
+            and abs(xy[1] - centre[1]) + 0.053 <= width / 2
+        ):
+            return None
+        return cls(tuple(xy))
+
+    def vertical(self, xy, upright):
+        return not self.failed and upright and math.dist(self.xy, xy) <= 0.0002
+
+    def sample(self, distance, locked, stopped):
+        self.minimum = min(self.minimum, distance)
+        self.failed |= not (locked and stopped and math.isfinite(distance) and distance >= 0.006)
+        return not self.failed

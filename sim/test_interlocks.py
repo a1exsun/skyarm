@@ -2,7 +2,7 @@
 
 import unittest
 
-from interlocks import Meter, VacuumWatch, wrist_load
+from interlocks import Meter, VacuumWatch, VerticalPick, wrist_load
 
 
 class MeterTest(unittest.TestCase):
@@ -132,3 +132,45 @@ class PressureTest(unittest.TestCase):
             held = wrist_load((x, 0, z), [54.59] * 4, 0.020, 27.5)
             self.assertAlmostEqual(held - 8.44, weight, delta=1.0)
         self.assertEqual(wrist_load((0, 0, -8.44), [2.8] * 4, 0.020, 27.5), 8.44)
+
+
+class VerticalTest(unittest.TestCase):
+    def guard(self, **overrides):
+        values = dict(
+            locked=True,
+            stopped=True,
+            present=True,
+            gauge=(0.21, 0.012),
+            size=(0.21, 0.15, 0.012),
+            centre=(0.0, 0.0),
+            reference=(0.0, 0.0),
+            xy=(-0.025, 0.0),
+            upright=True,
+        )
+        return VerticalPick.confirm(**(values | overrides))
+
+    def test_require_stationary_confirmed_column(self):
+        for bad in (
+            dict(locked=False),
+            dict(stopped=False),
+            dict(present=False),
+            dict(gauge=None),
+            dict(gauge=(0.21, 0.021)),
+            dict(gauge=(0.28, 0.012)),
+            dict(reference=(0.003, 0.0)),
+            dict(upright=False),
+            dict(xy=(0.06, 0.0)),
+        ):
+            self.assertIsNone(self.guard(**bad))
+        g = self.guard()
+        self.assertTrue(g.vertical((-0.025, 0.0), True))
+        self.assertFalse(g.vertical((-0.023, 0.0), True))
+        self.assertFalse(g.vertical((-0.025, 0.0), False))
+
+    def test_tracking_error_latches(self):
+        g = self.guard()
+        self.assertTrue(g.sample(0.006, True, True))
+        self.assertFalse(g.sample(0.00599, True, True))
+        self.assertFalse(g.sample(0.009, True, True))
+        self.assertFalse(self.guard().sample(0.009, False, True))
+        self.assertFalse(self.guard().sample(0.009, True, False))

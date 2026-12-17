@@ -67,7 +67,7 @@ class Sweep:
         m.body_pos[b] = tcp.pos + Rt.reshape(3, 3) @ np.asarray(centre_tool, float)
         m.body_quat[b] = tcp.quat
 
-    def check(self, side: str, qs, q_other, allow=()) -> dict | None:
+    def check(self, side: str, qs, q_other, allow=(), vertical_pick=False) -> dict | None:
         """First violation along the sampled joint path `qs` of `side`, or None when clear."""
         m, d = self.m, self.cfg.data
         other = "right" if side == "left" else "left"
@@ -97,6 +97,15 @@ class Sweep:
                 ):
                     continue  # the shoulder always sits a few mm above its own pedestal
                 n1, n2 = self.names[g1], self.names[g2]
+                if (
+                    vertical_pick
+                    and c.dist >= 0.008
+                    and (
+                        (n1 == "belt_z3" and n2.startswith("left_cup") and "_rim" in n2)
+                        or (n2 == "belt_z3" and n1.startswith("left_cup") and "_rim" in n1)
+                    )
+                ):
+                    continue
                 if any(
                     (n1.startswith(a) and n2.startswith(b)) or (n1.startswith(b) and n2.startswith(a)) for a, b in allow
                 ):
