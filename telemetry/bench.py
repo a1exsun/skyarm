@@ -180,10 +180,10 @@ def cmd_cell(a):
     np.savez(ref, **render_from_checkpoint(runtime.Sim(parcels).model, pkg))
     deny = [HERE.parent / "sim" / "assets", labels, OUT / "cell"]
     profile = "(version 1)(allow default)" + "".join(f'(deny file-read* (subpath "{x}"))' for x in deny)
+    # shortcut: read denial exists only via macOS sandbox-exec; elsewhere the run is reported as not sandboxed
+    sandbox = ["sandbox-exec", "-p", profile] if sys.platform == "darwin" else []
     cmd = [
-        "sandbox-exec",
-        "-p",
-        profile,
+        *sandbox,
         sys.executable,
         str(HERE / "bench.py"),
         "indep",
@@ -193,7 +193,7 @@ def cmd_cell(a):
     ]
     out = subprocess.run(cmd, capture_output=True, text=True)
     r["independent_copy"] = json.loads(out.stdout) if out.returncode == 0 else {"error": out.stderr[-2000:]}
-    r["independent_copy"]["sandbox_denied_reads"] = [str(x) for x in deny]
+    r["independent_copy"]["sandbox_denied_reads"] = [str(x) for x in deny] if sandbox else []
     print(json.dumps(r, indent=1))
     return 0
 
@@ -226,8 +226,11 @@ def cmd_indep(a):
     ref = reader.load_npz(a.reference)
     got = render_from_checkpoint(m, pkg)
     bad = replay.replay(a.broken)
-    allowed = (str(pkg_dir), sys.prefix, sys.base_prefix, str(HERE), a.reference, "/dev/", "/System/", "/usr/")
-    outside = sorted({f for f in opened if f.startswith("/") and not f.startswith(allowed)})
+    system = ["/dev/", "/System/", "/usr/", os.environ.get("SYSTEMROOT", "/nonexistent")]
+    allowed = tuple(
+        os.path.normcase(x) for x in (str(pkg_dir), sys.prefix, sys.base_prefix, str(HERE), a.reference, *system)
+    )
+    outside = sorted({f for f in opened if os.path.isabs(f) and not os.path.normcase(f).startswith(allowed)})
     try:  # the sandbox must really be in force, or the result above proves nothing
         (HERE.parent / "sim" / "assets" / "menagerie_ur5e.sha256").read_bytes()
         blocked = False
@@ -269,7 +272,7 @@ def main():
     a = ap.parse_args()
     if a.cmd != "indep":
         OUT.mkdir(exist_ok=True)
-    print(f"# loadavg {os.getloadavg()}", file=sys.stderr)
+    print(f"# loadavg {getattr(os, 'getloadavg', lambda: None)()}", file=sys.stderr)
     return {"sample": cmd_sample, "load": cmd_load, "cell": cmd_cell, "indep": cmd_indep}[a.cmd](a) or 0
 
 

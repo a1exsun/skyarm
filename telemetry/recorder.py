@@ -12,6 +12,7 @@ import os
 import pathlib
 import platform
 import queue
+import re
 import shutil
 import subprocess
 import threading
@@ -77,6 +78,10 @@ def _git(*args) -> str | None:
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
+
+
+def _loadavg():
+    return list(os.getloadavg()) if hasattr(os, "getloadavg") else None  # Windows has no load average
 
 
 def _names(m, kind, n) -> np.ndarray:
@@ -224,7 +229,7 @@ class Recorder:
         if model_xml is not None:
             for t in ET.fromstring(model_xml).iter("texture"):
                 if t.get("file"):
-                    textures[t.get("name")] = pathlib.Path(t.get("file")).name
+                    textures[t.get("name")] = re.split(r"[\\/]", t.get("file"))[-1]  # Windows or POSIX path
         missing = sorted(set(textures.values()) - set(assets))
         if missing:
             raise ValueError(f"model textures not among asset_files: {missing}")
@@ -233,11 +238,17 @@ class Recorder:
             "version": VERSION,
             "complete": False,
             "git": {"commit": _git("rev-parse", "HEAD"), "dirty": bool(_git("status", "--porcelain"))},
+            # bitwise replay holds only on this triple; physbench refuses to claim it anywhere else
+            "platform": {
+                "mujoco": mujoco.__version__,
+                "system": platform.system(),
+                "machine": platform.machine().lower(),
+            },
             "packages": {"mujoco": mujoco.__version__, "numpy": np.__version__, "python": platform.python_version()},
             "machine": {
                 "platform": f"{platform.system()} {platform.release()} {platform.machine()}",
                 "ncpu": os.cpu_count(),
-                "loadavg_start": list(os.getloadavg()),
+                "loadavg_start": _loadavg(),
             },
             "model": {
                 "mjb_sha256": sha256_file(self.out / "model.mjb"),
@@ -500,7 +511,7 @@ class Recorder:
                 "steps_bytes": self._wbytes,
             },
         )
-        self.manifest["machine"]["loadavg_end"] = list(os.getloadavg())
+        self.manifest["machine"]["loadavg_end"] = _loadavg()
         self._write_manifest()
         return self.manifest
 

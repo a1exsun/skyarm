@@ -334,7 +334,9 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
             p.append(f"last step {last} != manifest {man['steps']['last']}")
     listed = {r["file"] for r in segs}
     extra = sorted(
-        str(x.relative_to(path)) for x in (path / "steps").glob("*") if str(x.relative_to(path)) not in listed
+        x.relative_to(path).as_posix()
+        for x in (path / "steps").glob("*")
+        if x.relative_to(path).as_posix() not in listed
     )
     if extra:
         p.append(f"unindexed files in steps/: {extra[:3]}")
