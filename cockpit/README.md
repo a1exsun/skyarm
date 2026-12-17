@@ -11,6 +11,7 @@
 | `protocol.py` | 协议 v1：命令精确字段、拒收原因、观测白名单 `check_obs`，只用标准库 | policy |
 | `server.py` | HTTP 网关，只持有五个回调：observe、frame、submit、beat、set_view；没有调试、文件、分数或真值端点 | policy |
 | `baseline.py` | 程序化基线，独立进程。像浏览器一样从页面取会话挑战，再走 `/api/state`、`/api/frame`、`/api/cmd` | policy |
+| `picking.py` | 顶视深度、量规、复试偏置及承托确认 | policy |
 | `station.py` | 唯一持有 `Sim` 的桥。负责物理线程、技能线程、渲染线程、解码进程、日志、`run_batch` 和 `main` | plant |
 | `web/` | 页面、脚本、样式 | Biome、html-validate |
 | `e2e.mjs`、`package.json` | 无头浏览器流程，用 playwright-core 1.66.0，装在 `cockpit/node_modules`（已忽略） | Biome |
@@ -37,6 +38,15 @@ nice -n 15 sim/.venv/bin/python cockpit/station.py --window --port 0 --source un
 ### 多段复用
 
 runner 在首段 ready 后用 `subprocess.Popen(["/usr/bin/swift", str(ROOT / "cockpit/window.swift"), str(port), "--segments"], stdin=subprocess.PIPE, cwd=ROOT)` 启动一次，末段后关 stdin 并 wait。中间各段共享同一端口，允许因挑战码失效重新加载。每段独立记录，禁止复用前段命令。分段不启用单件结束页。
+
+### 固定承托构型和连续工位
+
+`run_batch(support=True)` 为整批安装双叉，省略参数保留无叉版。工位将同一布尔值传给 `Sim`，在 `session.sim_kwargs.support` 留档。物理构型由注册计划固定。界面无切换开关，不能根据当前件或读码改变构型。
+
+- 带叉取件使用零偏航。测高低于 26 mm 时，点中顶面后按「量规纠偏吸取」，使用经深度复核的量规中心，偏置为零。此时直接点吸、非零偏航和偏移重试都不执行。两个外展轴各伸出 51 mm，空间不足时停机。其余件保持收拢。
+- 传感器区显示 `support.stage`、双叉法向力 `loads_n` 和五轴位置 `position_mm`，依次为 X、Y、Z、外展 A、外展 B。取件时核对承载事件和外展位置。退叉后五轴误差均须小于 0.4 mm，双叉载荷之和不超过 0.1 N。底扫前再次确认退叉。
+- 正常件收到 `held support=clear` 后继续找标。失压后必须有承载、接管、关阀、重启真空、复吸压力、持件与退叉确认。仅收到 `quarantine_required support=recovered` 成功回执时，带叉基线才跳过扫码直送 Q。真实掉件、未确认承载或复吸失败均停机。手动仍可选择所有出口，指令与结果照常记录。
+- `line=None` 使用原开发工位。`line="continuous30_v1"` 要求一次载入 30 件，由 `scene.check_line_layout` 核对布局，全程同一模型、时钟、挑战码和读码台账。拒绝导入前段指令或读码、待命、非实时、无记录和单件回复页选项。连续版在 `session.line` 与 `session.sim_kwargs.line` 登记同一标识。
 
 ### 只启动服务
 
@@ -195,6 +205,22 @@ A、B、C、D 和隔离 Q 在任何状态下都并列显示，顺序、样式和
 ## 6. 串行短测
 
 在当前目录的上一级运行。每次只启动一个工位。
+
+纯逻辑检查可独立运行，不构造物理模型。
+
+```sh
+nice -n 15 sim/.venv/bin/python -B -m unittest cockpit.test_station.Interlocks cockpit.test_protocol
+nice -n 15 sim/.venv/bin/python -IB runner/test_batch.py -v SupportConfig
+```
+
+以下联合测试需要另行安排物理窗口。分段冒烟只验证启动、交接和停机。连续开发批次须待模拟器、注册和评分均支持该布局后再运行。去掉 `--support` 可测无叉对照。
+
+```sh
+nice -n 15 sim/.venv/bin/python -IB runner/batch.py smoke --support
+nice -n 15 sim/.venv/bin/python -IB runner/batch.py run --line continuous30_v1 --support
+```
+
+单件联测可在以下脚本工位启动命令末尾加 `--support`，使用 HTTP 基线验证取件、退叉和底扫。
 
 ```sh
 nice -n 15 sim/.venv/bin/python -m unittest -v cockpit.test_protocol cockpit.test_server cockpit.test_station
