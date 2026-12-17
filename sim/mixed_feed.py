@@ -22,9 +22,8 @@ def vec(a):
     return " ".join(f"{v:.12g}" for v in a)
 
 
-def skin():
+def skin(dims=(4, 3, 2)):
     # Closed oriented triangular mesh. Gather the top seam into alternating folds.
-    dims = (4, 3, 2)
     grid = [
         ijk
         for ijk in product(*(range(n + 1) for n in dims))
@@ -235,10 +234,10 @@ def record(m, d, steps, speed):
         trace["nodes"][frame] = d.flexvert_xpos
         trace["xpos"][frame] = d.xpos
         trace["xquat"][frame] = d.xquat
-        if speed:
+        if speed and "drum" in trace["body_names"]:
             drum = d.body("drum")
             trace["spin"][frame] = drum.cvel[:3] @ drum.xmat.reshape(3, 3)[:, 2]
-        else:
+        elif m.nu:
             trace["force"][frame] = d.actuator_force[0]
             trace["ram_acc"][frame] = d.qacc[0]
             for j in np.flatnonzero((d.contact.geom == plate).any(axis=1)):
@@ -504,11 +503,12 @@ def main():
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--v2", action="store_true")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--layers", action="store_true")
     mode.add_argument("--split", choices=("screen", "full"))
     mode.add_argument("--press", choices=("flat", "balance"))
     mode.add_argument("--boundary", choices=("floor", "rails", "overlap", "cells"))
     args = parser.parse_args()
-    if (args.press or args.boundary) and not args.v2:
+    if (args.layers or args.split or args.press or args.boundary) and not args.v2:
         parser.error("v2 mode required")
     if not args.tag.isidentifier() or len(set(args.seeds)) != len(args.seeds):
         parser.error("use a new identifier and distinct seeds")
@@ -516,12 +516,18 @@ def main():
     if args.v2:
         folder = ROOT / "v2" / args.tag
         if not args.audit:
+            if args.layers:
+                layer_trials(folder)
+                return
             if args.split:
                 split_trials(folder, args.split)
                 return
             development(folder, args.press or args.boundary)
             return
     if args.audit:
+        if args.v2 and not (folder / "report.json").exists():
+            micro_review(folder)
+            return
         audit(folder)
         return
     folder.mkdir(parents=True, exist_ok=False)
@@ -847,6 +853,162 @@ def seam_audit(z, half, nx, ny):
         near_impulse_ns=seam_load.sum() * z["t"][1],
         peak_frame=int(load.argmax()),
     )
+
+
+def layer_mesh(kind, outer):
+    if outer:
+        _, faces = skin((6, 4, 1))
+        length, width = (0.315, 0.225) if kind == "PB" else (0.275, 0.2)
+        points = [
+            (
+                (i / 6 - 0.5) * (length - 0.001),
+                (j / 4 - 0.5) * (width - 0.001),
+                -0.0095 if k == 0 else 0.0095 - 0.0002 * ((i + j) % 2),
+            )
+            for i, j, k in product(range(7), range(5), range(2))
+        ]
+        return np.array(points), faces, 0.0005
+    # Nominal external dimensions include the round edge on the inner mid-surface.
+    length, width = (0.310, 0.222) if kind == "PB" else (0.165, 0.125)
+    points = [
+        ((i / 6 - 0.5) * (length - 0.017), (j / 4 - 0.5) * (width - 0.017), 0) for i, j in product(range(7), range(5))
+    ]
+    faces = []
+    for i, j in product(range(6), range(4)):
+        k = i * 5 + j
+        faces.extend([[k, k + 5, k + 6], [k, k + 6, k + 1]])
+    return np.array(points), faces, 0.0085
+
+
+def layer(root, kind, name, mass, rigid):
+    world = root.find("worldbody")
+    points, faces, radius = layer_mesh(kind, name == "outer")
+    center = np.array([-0.35, 0.03, 0.011])
+    if rigid:
+        b = free(world, "inner_shell", center)
+        inertia = mass * (np.sum(points**2) - np.sum(points**2, axis=0)) / len(points)
+        # Coplanar point masses satisfy the perpendicular-axis identity exactly.
+        inertia[2] = inertia[0] + inertia[1]
+        ET.SubElement(b, "inertial", pos="0 0 0", mass=str(mass), diaginertia=" ".join(map(str, inertia)))
+        bodies = "inner_shell"
+    else:
+        for i, p in enumerate(points):
+            b = ET.SubElement(world, "body", pos=vec(center + p), name=f"{name}{i}")
+            ET.SubElement(b, "inertial", pos="0 0 0", mass=str(mass / len(points)), diaginertia="1e-8 1e-8 1e-8")
+            for axis in np.eye(3):
+                ET.SubElement(b, "joint", type="slide", axis=vec(axis))
+            ET.SubElement(b, "site", name=f"{name}_n{i}", size=".0001")
+        bodies = " ".join(f"{name}{i}" for i in range(len(points)))
+        edges = {tuple(sorted((a, b))) for tri in faces for a, b in zip(tri, tri[1:] + tri[:1], strict=True)}
+        if name == "inner":
+            edges.update((i, i + 10) for i in range(25))
+            edges.update((i, i + 2) for i in range(35) if i % 5 < 3)
+        for a, b in sorted(edges):
+            length = np.linalg.norm(points[a] - points[b])
+            slack = 0.003 if name == "outer" else 0.0
+            t = ET.SubElement(
+                root.find("tendon"),
+                "spatial",
+                stiffness="250" if name == "outer" else "900",
+                damping=".16",
+                springlength=vec([length * (1 - slack), length * (1 + slack)]),
+            )
+            for i in (a, b):
+                ET.SubElement(t, "site", site=f"{name}_n{i}")
+    f = ET.SubElement(
+        root.find("deformable"),
+        "flex",
+        name=name,
+        dim="2",
+        body=bodies,
+        radius=str(radius),
+        vertex=vec((points if rigid else np.zeros_like(points)).ravel()),
+        element=vec(np.ravel(faces)),
+    )
+    if not rigid:
+        ET.SubElement(f, "edge", damping=".02")
+    ET.SubElement(f, "contact", selfcollide="auto", friction=".38 .002 .0001", solref=".001 1")
+
+
+def layer_xml(kind, rigid):
+    root = ET.Element("mujoco")
+    ET.SubElement(root, "option", timestep=".0005", integrator="implicitfast", cone="elliptic", fricmix="min")
+    w = ET.SubElement(root, "worldbody")
+    ET.SubElement(w, "geom", name="belt", type="box", pos="0 0 -.02", size="1 .35 .02", solref=".001 1")
+    ET.SubElement(
+        w, "geom", name="ridge", type="cylinder", pos="0 0 -.0465", size=".05 .32", quat="1 1 0 0", solref=".001 1"
+    )
+    ET.SubElement(root, "tendon")
+    ET.SubElement(root, "deformable")
+    layer(root, kind, "outer", 0.03, False)
+    layer(root, kind, "inner", 0.15 if kind == "PB" else 0.11, rigid)
+    return ET.tostring(root, encoding="unicode")
+
+
+def layer_stats(z):
+    outer, inner = z["nodes"][:, :70], z["nodes"][:, 70:]
+    offset = inner.mean(1) - outer.mean(1)
+    centered = inner - inner.mean(1)[:, None]
+    singular = np.linalg.svd(centered, compute_uv=False)
+    flexure = singular[:, -1] / math.sqrt(35)
+    travel = inner.mean(1)
+    hits = np.flatnonzero(travel[:, 0] >= 0.15)
+    return dict(
+        bend_rms_mm=flexure.max() * 1000,
+        bend_end_mm=flexure[-1] * 1000,
+        offset_mm=np.linalg.norm(offset - offset[0], axis=1).max() * 1000,
+        arrival_s=z["t"][hits[0]] if len(hits) else None,
+        end=travel[-1].tolist(),
+    )
+
+
+def layer_trials(folder):
+    folder.mkdir(parents=True, exist_ok=False)
+    cases = [("PB", False), ("PB", True), ("KP", True)]
+    ledger(folder, "layers", "rules", source=digest(Path(__file__)), cases=cases, depth_mm=1)
+    for kind, rigid in cases:
+        stem = kind + ("_rigid" if rigid else "_soft")
+        micro(folder, stem, layer_xml(kind, rigid), 0.5, 3000, layer_stats)
+
+
+def micro_review(folder):
+    for line in (folder / "ledger.jsonl").read_text().splitlines():
+        entry = json.loads(line)
+        stem = entry["stem"]
+        if entry["status"] == "failed":
+            print(stem, entry["error"])
+        if entry["status"] != "done":
+            continue
+        path = folder / f"{stem}.npz"
+        if digest(path) != entry["npz_sha256"]:
+            raise ValueError("trace digest changed")
+        with np.load(path, allow_pickle=False) as z:
+            failures = []
+            if stem.startswith("47_"):
+                stats = crossing(z, [0.051, 0.036, 0.020], skin()[1])
+                if stats["hit_frames"]:
+                    failures.append("skin_crossing")
+                stats.update(seam_audit(z, [0.051, 0.036, 0.020], 6, 4))
+                # In these 47 fixtures only, the last free body is the unactuated 320 g box.
+                if z["body_names"][-1] != "cargo":
+                    raise ValueError("expected cargo last")
+                dt = z["t"][1]
+                dp = 0.32 * np.diff(z["qvel"][:, -4])
+                vertical = dp / dt + 0.32 * 9.81
+                stats.update(
+                    vertical_peak_n=vertical.max(),
+                    vertical_impulse_ns=vertical.sum() * dt,
+                    momentum_delta_ns=dp.sum(),
+                    peak_step_ns=dp.max(),
+                )
+            else:
+                stats = layer_stats(z)
+                if stats["arrival_s"] is None:
+                    failures.append("missed_plane")
+            stats["depth_mm"] = -1000 * z["contacts"][:, 5].min()
+            if stats["depth_mm"] > 1:
+                failures.append("depth_over_1mm")
+            print(stem, json.dumps(dict(stats, failures=failures), allow_nan=False))
 
 
 if __name__ == "__main__":

@@ -108,3 +108,18 @@ class MixedFeed(unittest.TestCase):
                             for edge in (-1, 1):
                                 expected = half[k] * ((2 * index + 1 + edge) / n - 1)
                                 self.assertAlmostEqual(pos[k] + edge * size[k], expected, 11)
+
+    def test_layer_isolation(self):
+        from xml.etree import ElementTree as tree
+
+        for kind, rigid in (("PB", False), ("PB", True), ("KP", True)):
+            root = tree.fromstring(feed.layer_xml(kind, rigid))
+            for spring in root.findall("tendon/spatial"):
+                names = [node.get("site").split("_")[0] for node in spring]
+                self.assertIn(names, [["inner", "inner"], ["outer", "outer"]])
+            self.assertEqual(len(root.findall(".//freejoint")), int(rigid))
+            mass = sum(float(node.get("mass")) for node in root.findall(".//inertial"))
+            self.assertAlmostEqual(mass, 0.18 if kind == "PB" else 0.14)
+            for flex, count in zip(root.findall("deformable/flex"), (70, 35), strict=True):
+                self.assertEqual(len(flex.get("vertex").split()), 3 * count)
+                self.assertTrue(all(b.startswith(flex.get("name")) for b in flex.get("body").split()))
