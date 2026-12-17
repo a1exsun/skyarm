@@ -621,10 +621,16 @@ def feed_checks(visitor, tree):
         if fn.name == "record":
             # The belt setting comes from the run. The ram schedule depends only on the step index.
             schedule = "stroke = 0.0 if speed else min(0.07, max(0, min(i - 400, 1400 - i) * 0.00024))"
+            settings = {schedule, "i = frame // substeps", "substeps = round(DT / dt)", "dt = m.opt.timestep"}
+            allowed.update(n.target for n in ast.walk(fn) if isinstance(n, ast.comprehension))
             for n in ast.walk(fn):
-                if isinstance(n, ast.Assign) and ast.unparse(n) == schedule:
+                if isinstance(n, ast.Assign) and ast.unparse(n) in settings:
                     allowed.add(n.targets[0])
-                if isinstance(n, ast.Name) and n.id in {"speed", "stroke"} and isinstance(n.ctx, ast.Store):
+                if (
+                    isinstance(n, ast.Name)
+                    and n.id in {"speed", "stroke", "i", "substeps", "dt"}
+                    and isinstance(n.ctx, ast.Store)
+                ):
                     if n not in allowed:
                         visitor.hit(n, "B1", "review open-loop belt and plate schedule")
                 if isinstance(n, ast.Call) and ast.unparse(n) == "drive(m, d, speed, stroke)":

@@ -183,13 +183,18 @@ class MixedFeed(unittest.TestCase):
 
     def test_motion_cannot_select_drive(self):
         record = """def record(m, d, steps, speed):
-    for i in range(steps):
+    dt = m.opt.timestep
+    substeps = round(DT / dt)
+    for frame in range(steps):
+        i = frame // substeps
         stroke = 0.0 if speed else min(0.07, max(0, min(i - 400, 1400 - i) * 0.00024))
         drive(m, d, speed, stroke)
 """
         self.assertFalse(rules(pl.FEED, record))
         for src in (
             record.replace("if speed", "if d.ncon"),
+            record.replace("frame // substeps", "frame"),
+            record.replace("round(DT / dt)", "int(d.xpos[0, 1])"),
             record.replace("drive(", "stroke += d.time; drive("),
             record.replace("speed, stroke", "d.xpos[0, 0], stroke"),
             record.replace("stroke =", "speed = d.time; stroke ="),
