@@ -216,6 +216,15 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_latched_ranges_only(self):
+        for src in (
+            "load = data.sensordata",
+            "import mujoco",
+            "np.load('truth',allow_pickle=False)",
+            "from sim import feed_slope_trial",
+        ):
+            self.assertTrue(rules(pl.PARALLAX, src), src)
+
     def test_custody_callbacks(self):
         for src in (
             "from perception import private_fixture",

@@ -250,6 +250,8 @@ ROLL_QUERY = "sim/nero_soft_grip_roll.py"
 ROLL_TEST = "sim/test_nero_soft_grip_roll.py"
 BINDING = "telemetry/three_binding.py"
 BINDING_TEST = "telemetry/test_three_binding.py"
+PARALLAX = "sim/feed_parallax.py"
+PARALLAX_TEST = "sim/test_feed_parallax.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -508,6 +510,8 @@ ROLES = [
     (ROLL_TEST, "audit"),
     (BINDING, "audit"),
     (BINDING_TEST, "audit"),
+    (PARALLAX, "policy"),
+    (PARALLAX_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -781,6 +785,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    PARALLAX_TEST: {"numpy", "unittest", "sim"},
+    PARALLAX: {"numpy", "math"},
     BINDING_TEST: {"unittest", "numpy", "three_binding"},
     BINDING: {"hashlib", "json", "pathlib", "numpy", "three_replay"},
     ROLL_TEST: {"numpy", "unittest", "sim"},
@@ -997,6 +1003,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    PARALLAX_TEST: {PARALLAX},
+    PARALLAX: set(),
     BINDING_TEST: {BINDING},
     BINDING: {THREE_VERIFY},
     ROLL_TEST: {ROLL_QUERY},
@@ -3561,6 +3569,8 @@ def check_source(path, src):
         H07_RECORD_TEST,
         H07,
         H07_CASE,
+        PARALLAX,
+        PARALLAX_TEST,
         THREE_VERIFY_TEST,
         BINDING,
         BINDING_TEST,
@@ -4033,6 +4043,8 @@ def check_source(path, src):
                 OUTLINE_TEST,
                 ROUND_MOTION,
                 ROUND_MOTION_TEST,
+                PARALLAX,
+                PARALLAX_TEST,
                 COVERAGE,
                 JOIN_PLAN,
                 PRINT_PLAN,
