@@ -161,3 +161,28 @@ class MixedFeed(unittest.TestCase):
                 feed.solver_xml(alt, "cg")
         with self.assertRaises(ValueError):
             feed.solver_xml(xml, "both")
+
+    def test_grid_xml(self):
+        from xml.etree import ElementTree as tree
+
+        common = []
+        for coarse, n in ((False, 35), (True, 15)):
+            root = tree.fromstring(feed.grid_xml(coarse, 500))
+            fast = tree.fromstring(feed.grid_xml(coarse, 1000))
+            self.assertEqual(fast.find("option").get("timestep"), ".001")
+            fast.find("option").set("timestep", ".0005")
+            self.assertEqual(tree.tostring(root), tree.tostring(fast))
+            bodies = root.findall("worldbody/body")
+            self.assertEqual(len(bodies), 3 * n)
+            common.append([bodies[i].get("pos") for i in feed.common_ids(coarse)])
+            for f, count, mass in zip(root.findall("deformable/flex"), (2 * n, n), (0.03, 0.15), strict=True):
+                names = f.get("body").split()
+                self.assertEqual(len(names), count)
+                self.assertAlmostEqual(
+                    sum(float(b.find("inertial").get("mass")) for b in bodies if b.get("name") in names), mass
+                )
+                self.assertEqual(f.find("contact").get("selfcollide"), "auto")
+            for spring in root.findall("tendon/spatial"):
+                self.assertEqual(len({s.get("site").split("_")[0] for s in spring}), 1)
+        self.assertEqual(common[0], common[1])
+        self.assertEqual(len(set(common[0])), 27)

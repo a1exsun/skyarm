@@ -568,6 +568,7 @@ def main():
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--v2", action="store_true")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--grid-matrix", action="store_true")
     mode.add_argument("--solver-matrix", action="store_true")
     mode.add_argument("--engine", choices=("timers", "probe", "tolerance", "iterations", "tight-pb"))
     mode.add_argument("--profile", choices=("offline", "timed", "level", "witness"))
@@ -576,6 +577,11 @@ def main():
     mode.add_argument("--press", choices=("flat", "balance"))
     mode.add_argument("--boundary", choices=("floor", "rails", "overlap", "cells"))
     args = parser.parse_args()
+    if args.grid_matrix:
+        if not args.tag.isidentifier() or args.audit or args.v2:
+            parser.error("use a fresh grid tag")
+        grid_matrix(ROOT.parent / "grid_matrix" / args.tag)
+        return
     if args.solver_matrix:
         if not args.tag.isidentifier() or args.audit or args.v2:
             parser.error("use a fresh matrix tag")
@@ -941,34 +947,36 @@ def seam_audit(z, half, nx, ny):
     )
 
 
-def layer_mesh(kind, outer):
+def layer_mesh(kind, outer, coarse=False):
+    nx, ny = (4, 2) if coarse else (6, 4)
     if outer:
-        _, faces = skin((6, 4, 1))
+        _, faces = skin((nx, ny, 1))
         length, width = (0.315, 0.225) if kind == "PB" else (0.275, 0.2)
         points = [
             (
-                (i / 6 - 0.5) * (length - 0.001),
-                (j / 4 - 0.5) * (width - 0.001),
-                -0.0095 if k == 0 else 0.0095 - 0.0002 * ((i + j) % 2),
+                (i / nx - 0.5) * (length - 0.001),
+                (j / ny - 0.5) * (width - 0.001),
+                -0.0095 if k == 0 else 0.0095 - 0.0002 * abs((6 * i / nx + 4 * j / ny + 1) % 2 - 1),
             )
-            for i, j, k in product(range(7), range(5), range(2))
+            for i, j, k in product(range(nx + 1), range(ny + 1), range(2))
         ]
         return np.array(points), faces, 0.0005
     # Nominal external dimensions include the round edge on the inner mid-surface.
     length, width = (0.310, 0.222) if kind == "PB" else (0.165, 0.125)
     points = [
-        ((i / 6 - 0.5) * (length - 0.017), (j / 4 - 0.5) * (width - 0.017), 0) for i, j in product(range(7), range(5))
+        ((i / nx - 0.5) * (length - 0.017), (j / ny - 0.5) * (width - 0.017), 0)
+        for i, j in product(range(nx + 1), range(ny + 1))
     ]
     faces = []
-    for i, j in product(range(6), range(4)):
-        k = i * 5 + j
-        faces.extend([[k, k + 5, k + 6], [k, k + 6, k + 1]])
+    for i, j in product(range(nx), range(ny)):
+        k = i * (ny + 1) + j
+        faces.extend([[k, k + ny + 1, k + ny + 2], [k, k + ny + 2, k + 1]])
     return np.array(points), faces, 0.0085
 
 
-def layer(root, kind, name, mass, rigid):
+def layer(root, kind, name, mass, rigid, coarse=False):
     world = root.find("worldbody")
-    points, faces, radius = layer_mesh(kind, name == "outer")
+    points, faces, radius = layer_mesh(kind, name == "outer", coarse)
     center = np.array([-0.35, 0.03, 0.011])
     if rigid:
         b = free(world, "inner_shell", center)
@@ -987,8 +995,9 @@ def layer(root, kind, name, mass, rigid):
         bodies = " ".join(f"{name}{i}" for i in range(len(points)))
         edges = {tuple(sorted((a, b))) for tri in faces for a, b in zip(tri, tri[1:] + tri[:1], strict=True)}
         if name == "inner":
-            edges.update((i, i + 10) for i in range(25))
-            edges.update((i, i + 2) for i in range(35) if i % 5 < 3)
+            stride = 3 if coarse else 5
+            edges.update((i, i + 2 * stride) for i in range(len(points) - 2 * stride))
+            edges.update((i, i + 2) for i in range(len(points)) if i % stride < stride - 2)
         for a, b in sorted(edges):
             length = np.linalg.norm(points[a] - points[b])
             slack = 0.003 if name == "outer" else 0.0
@@ -1016,7 +1025,7 @@ def layer(root, kind, name, mass, rigid):
     ET.SubElement(f, "contact", selfcollide="auto", friction=".38 .002 .0001", solref=".001 1")
 
 
-def layer_xml(kind, rigid):
+def layer_xml(kind, rigid, coarse=False):
     root = ET.Element("mujoco")
     ET.SubElement(root, "option", timestep=".0005", integrator="implicitfast", cone="elliptic", fricmix="min")
     w = ET.SubElement(root, "worldbody")
@@ -1026,17 +1035,18 @@ def layer_xml(kind, rigid):
     )
     ET.SubElement(root, "tendon")
     ET.SubElement(root, "deformable")
-    layer(root, kind, "outer", 0.03, False)
-    layer(root, kind, "inner", 0.15 if kind == "PB" else 0.11, rigid)
+    layer(root, kind, "outer", 0.03, False, coarse)
+    layer(root, kind, "inner", 0.15 if kind == "PB" else 0.11, rigid, coarse)
     return ET.tostring(root, encoding="unicode")
 
 
 def layer_stats(z):
-    outer, inner = z["nodes"][:, :70], z["nodes"][:, 70:]
+    count = z["nodes"].shape[1] // 3
+    outer, inner = z["nodes"][:, : 2 * count], z["nodes"][:, 2 * count :]
     offset = inner.mean(1) - outer.mean(1)
     centered = inner - inner.mean(1)[:, None]
     singular = np.linalg.svd(centered, compute_uv=False)
-    flexure = singular[:, -1] / math.sqrt(35)
+    flexure = singular[:, -1] / math.sqrt(count)
     travel = inner.mean(1)
     hits = np.flatnonzero(travel[:, 0] >= 0.15)
     return dict(
@@ -1563,12 +1573,13 @@ SOLVER_LIMITS = dict(depth_mm=1.0, arrival_s=0.005, bend_mm=0.1, node_mm=2.0, pe
 
 def packet_metrics(z):
     nodes = z["nodes"]
-    moments = z["qvel"].reshape(len(nodes), 105, 3)
-    momentum = 0.03 * moments[:, :70].mean(1) + 0.15 * moments[:, 70:].mean(1)
+    count = nodes.shape[1] // 3
+    moments = z["qvel"].reshape(len(nodes), 3 * count, 3)
+    momentum = 0.03 * moments[:, : 2 * count].mean(1) + 0.15 * moments[:, 2 * count :].mean(1)
     c = z["contacts"]
     totals = np.bincount(c[:, 0].astype(int), weights=c[:, 6], minlength=len(nodes))
-    centered = nodes[:, 70:] - nodes[:, 70:].mean(1)[:, None]
-    bends = np.linalg.svd(centered, compute_uv=False)[:, -1] * 1000 / math.sqrt(35)
+    centered = nodes[:, 2 * count :] - nodes[:, 2 * count :].mean(1)[:, None]
+    bends = np.linalg.svd(centered, compute_uv=False)[:, -1] * 1000 / math.sqrt(count)
     stats = layer_stats(z)
     stats.update(
         peak_n=totals.max(),
@@ -1725,6 +1736,144 @@ def solver_matrix(folder):
         except (ValueError, RuntimeError) as exc:
             ledger(folder, case, "failed", error=str(exc))
             print(case, exc, flush=True)
+
+
+def grid_xml(coarse, micros):
+    if micros not in (500, 1000):
+        raise ValueError("unregistered timestep")
+    root = ET.fromstring(layer_xml("PB", False, coarse))
+    opt = root.find("option")
+    opt.set("ccd_tolerance", "1e-10")
+    if micros == 1000:
+        opt.set("timestep", ".001")
+    return ET.tostring(root, encoding="unicode")
+
+
+def common_ids(coarse):
+    nx, ny = (5, 3) if coarse else (7, 5)
+    ids = [i * ny + j for i, j in product((0, nx // 2, nx - 1), (0, ny // 2, ny - 1))]
+    return [2 * k + s for k in ids for s in (0, 1)] + [2 * nx * ny + k for k in ids]
+
+
+def grid_metrics(z, reference, coarse, stride):
+    stats, p = packet_metrics(z)
+    old, old_p = packet_metrics(reference)
+    x = z["nodes"][:, common_ids(coarse)]
+    y = reference["nodes"][::stride, common_ids(False)]
+    if not np.array_equal(x[0], y[0]) or not np.array_equal(z["t"], reference["t"][::stride]):
+        raise ValueError("common point or clock mismatch")
+    delta = 1000 * np.linalg.norm((x - x[0]) - (y - y[0]), axis=2)
+
+    def ends(data):
+        a, b, c = np.split(data["nodes"][1499 * round(0.001 / data["t"][1])], 3)
+        inner = c.mean(0)
+        return np.array([inner, (a.mean(0) + b.mean(0) + 10 * inner) / 12])
+
+    errors = dict(
+        depth_mm=stats["depth_mm"],
+        node_mm=delta.max(),
+        bend_mm=abs(stats["bend_rms_mm"] - old["bend_rms_mm"]),
+        peak_fraction=abs(stats["peak_n"] / old["peak_n"] - 1),
+        momentum_ns=np.linalg.norm(p - old_p[::stride], axis=1).max(),
+        arrival_s=None if stats["arrival_s"] is None else abs(stats["arrival_s"] - old["arrival_s"]),
+        end_mm=1000 * np.linalg.norm(ends(z) - ends(reference), axis=1).max(),
+    )
+    failures = [k for k, v in errors.items() if v is None or not math.isfinite(v) or v > GRID_LIMITS[k]]
+    rows = z["islands"]
+    caps = rows[:, 2] >= 100
+    unclear = (rows[:, 2] > 0) & ~caps & (rows[:, 3] >= 1e-8) & ~((rows[:, 4] > 0) & (rows[:, 4] < 1e-8))
+    if caps.any():
+        failures.append("iteration_cap")
+    return dict(
+        **stats,
+        errors=errors,
+        failures=failures,
+        max_iter=rows[:, 2].max(),
+        cap_frames=len(np.unique(rows[caps, 0])),
+        unclear_frames=len(np.unique(rows[unclear, 0])),
+    )
+
+
+GRID_LIMITS = dict(**SOLVER_LIMITS, end_mm=5.0)
+
+
+def grid_matrix(folder):
+    base = ROOT.parent / "solver_matrix/pb01/base.npz"
+    if (
+        digest(base) != "1f8fedcf48a84f4ef971b63d3bc260ebbebfeae1ae2859bd7a30b6573090d5d1"
+        or grid_xml(False, 500) != base.with_suffix(".xml").read_text()
+    ):
+        raise ValueError("changed reference")
+    folder.mkdir(parents=True, exist_ok=False)
+    with np.load(base, allow_pickle=False) as src:
+        reference = {k: src[k] for k in ("nodes", "t", "qvel", "contacts")}
+    ledger(
+        folder,
+        "grid",
+        "rules",
+        limits=GRID_LIMITS,
+        base=digest(base),
+        base_xml=digest(base.with_suffix(".xml")),
+        source=digest(Path(__file__)),
+        command=sys.argv,
+        mujoco=mj.__version__,
+        numpy=np.__version__,
+        python=sys.version,
+        platform=platform.platform(),
+        nice=os.getpriority(os.PRIO_PROCESS, 0),
+        stop="warning, broken clock, overlap, nonfinite state or archive cap",
+        reject="iteration cap; independent off-face >1mm",
+        fine_ids=common_ids(False),
+    )
+    plan = [("fine1000", False, 1000), ("coarse500", True, 500), ("coarse1000", True, 1000)]
+    for case, coarse, us in plan:
+        path = folder / f"{case}.xml"
+        path.write_text(grid_xml(coarse, us))
+        ledger(folder, case, "planned", xml_sha256=digest(path), ids=common_ids(coarse), steps=1500000 // us, speed=0.5)
+    for case, coarse, us in plan:
+        ledger(folder, case, "started", start_ns=time.time_ns())
+        m, d = start((folder / f"{case}.xml").read_text())
+        timing = dict(convergence=[])
+        try:
+            before = time.perf_counter_ns()
+            z = record(m, d, 1500000 // us, 0.5, timing=timing, witness=True)
+            wall = time.perf_counter_ns() - before
+            if not np.isfinite(z["qpos"]).all() or not np.isfinite(z["qvel"]).all():
+                raise ValueError("nonfinite trajectory")
+            z["islands"] = np.array([(k, *r) for k, rows in enumerate(timing.pop("convergence")) for r in rows])
+            z["timing"] = np.array(timing.pop("snapshots"))
+            z["warnings"] = d.warning.number.copy()
+            stats = grid_metrics(z, reference, coarse, us // 500)
+            path = folder / f"{case}.npz"
+            before = time.perf_counter_ns()
+            with io.BytesIO() as buf:
+                np.savez_compressed(buf, **z)
+                if sum(p.stat().st_size for p in folder.iterdir()) + buf.tell() + 2**20 > 250 * 2**20:
+                    raise ValueError("archive cap")
+                path.write_bytes(buf.getbuffer())
+            del z
+            ledger(
+                folder,
+                case,
+                "done",
+                **stats,
+                **timing,
+                wall_ns=wall,
+                write_ns=time.perf_counter_ns() - before,
+                size=path.stat().st_size,
+                npz_sha256=digest(path),
+                warnings=d.warning.number.tolist(),
+                nv=m.nv,
+                sparse=bool(mj.mj_isSparse(m)),
+                disableflags=m.opt.disableflags,
+                solref=m.flex_solref.tolist(),
+                last_B=np.unique(d.efc_KBIP[:, 1]).tolist(),
+                maxrss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            )
+            print(case, stats["failures"], flush=True)
+        except Exception as exc:
+            ledger(folder, case, "failed", error=str(exc), warnings=d.warning.number.tolist())
+            raise
 
 
 if __name__ == "__main__":
