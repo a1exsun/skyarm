@@ -83,7 +83,7 @@ BLENDER = {"bpy", "mathutils", "bpy_extras", "numpy"}
 FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.py", "calib.py", "test_render.py")}
 FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
 OFFLINE_ONLY = ("evaluation/", "render/")  # nothing outside these may import them: results must not feed back
-PACKAGES = {*SIM_ENV, "render", "deployment", "scripts", "research"}
+PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
 PRAGMA = re.compile(r"#\s*policy:(.*)")
 PRAGMA_FULL = re.compile(r"\s*allow\s+(B1|B2|B4)\s+(init|private|audit)\s+--\s+\S.*")
@@ -129,8 +129,6 @@ def env_of(path):
         return "sim", _declared(re.split(r"[=<>!~\[; ]", d)[0] for d in deps)
     if top in ("scripts", "research"):
         return "tools", set()  # python3 -I, stdlib only
-    if top == "deployment":
-        return "deployment", set()  # stdlib-only deployment tools; policy role (unlisted), so no truth either
     if top == "":
         return "root", _declared(_requirements("requirements.txt") | _requirements("requirements-mlx.txt"))
     return "unknown:" + top, set()

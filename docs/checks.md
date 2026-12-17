@@ -1,41 +1,21 @@
 # 工程检查
 
-`scripts/check.sh` 是门禁，不需要 git hook，不改全局配置，也不执行 `research/clones` 下的任何代码。工具都钉版本；工具缓存、MVP 虚拟环境和临时文件只放在项目根目录内（`.venv/`、`.cache/`，均被 git 忽略）。它要 bash：macOS、Linux，或 Windows 上的 Git Bash。
+`scripts/check.sh` 是门禁，不需要 git hook，不改全局配置，也不执行 `research/clones` 下的任何代码。工具都钉版本；工具缓存、MVP 虚拟环境和临时文件只放在项目根目录内（`.venv/`、`.cache/`，均被 git 忽略）。它要 bash。
 
 两个入口分开：
 
-- **`static`（默认，Mac 用）**：`py web sh text policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
-- **`full`（只在 PC 上跑）**：在 static 之后加 `mvp`（`demo.py` 回归）和 `tests`。`tests` 跑 sim、perception、telemetry、cockpit、evaluation 各自的测试，设 `SKYARM_RUN_SIM=1`，所以需要仿真的测试也会真跑。另外用 `BLENDER` 跑 `render/test_render.py`。
+- **`static`（默认）**：`py web sh text policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
+- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）和 `tests`。`tests` 含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation 各自的测试，设 `SKYARM_RUN_SIM=1`，所以需要仿真的测试也会真跑。另外用 `BLENDER` 跑 `render/test_render.py`。
 - **缺运行环境不能算过**：没有 `sim/.venv`、没有 `BLENDER`、仍有 skipped 的测试，或本平台没有 `trace.json` 基线，都列为 `UNTESTED`，门禁以“incomplete”结束，退出码 3。
 
 ```sh
 scripts/check.sh                 # = static，工作区：已提交内容加上别人尚未提交的文件
 scripts/check.sh --rev HEAD      # 已提交快照：导出到 .cache/snapshot/<sha> 后单独检查
 scripts/check.sh py policy       # 只跑指定分区
-scripts/check.sh full            # PC：全量
+nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
 ```
 
 每个分区独立运行并单独报告，最后汇总失败的分区。
-
-### PC（Windows x64，Python 3.12，Blender）待执行清单
-
-在 Git Bash 里，从项目根目录执行。脚本找 `python3`，找不到就用 `python`；虚拟环境的解释器用 `bin/python`，没有就用 `Scripts/python.exe`。
-
-```sh
-git config core.autocrlf                     # 有 .gitattributes 的 "* -text"，任何值都不会改写字节
-(cd sim && uv sync)                          # sim/.venv：sim perception telemetry cockpit evaluation 的测试都用它
-export BLENDER="/c/Program Files/Blender Foundation/Blender 5.3/blender.exe"
-scripts/check.sh full                        # 首次会列出 UNTESTED: demo trace.json hash
-export SKYARM_TRACE_SHA=<首次在本机生成的 trace.json 的 SHA-256>   # 记录为 PC 基线后再跑一次
-scripts/check.sh full
-```
-
-需要在 PC 上确认、Mac 上没有跑过的：
-
-- 各模块测试的实际结果，包括 `cockpit/test_station.py`、`evaluation/test_integration.py` 和 `telemetry/test_physbench.py`。
-- 能否在 Windows 上创建离屏 OpenGL 上下文。
-- render 测试的 Blender 调用方式：目前是 `--background --factory-startup --python-exit-code 1 --python render/test_render.py`，尚待渲染作者确认。
-- Git Bash 下 `shasum`、`comm`、`cmp` 是否可用。
 
 | 分区 | 内容 |
 |---|---|
@@ -76,7 +56,6 @@ scripts/check.sh full
 | sim（收窄） | 仅 `render/mjref.py` | mujoco、numpy、PIL、zxingcpp |
 | blender | 仅 `render/bundle.py`、`scene.py`、`calib.py`、`test_render.py` | bpy、mathutils、bpy_extras、numpy |
 | tools | `scripts/`、`research/` | 只用标准库 |
-| deployment | `deployment/`（计划中） | 只用标准库；未列入角色，按 policy 处理，不得读真值或导入仿真模块 |
 
 `render/` 下其他文件只能用标准库。环境按确切路径给，角色另行授予：`render/` 的文件在读过代码之前都按 policy 处理。
 
@@ -113,7 +92,7 @@ scripts/check.sh full
 - D3 只检查 Python。Node 脚本（如 `cockpit/e2e.mjs`）只过 Biome，npm 依赖的声明和安装位置不在这里检查。
 - B8 只检查 git 能看到的批次目录，以及手动传入的目录。批次通常写在被忽略的 `out/` 下，正式批次要手动跑 `python3 -I scripts/policy_lint.py --batch DIR [REPORT.json ...]`。报告还没有唯一的 schema，也没有由它唯一生成的展示页，字段名靠别名正则匹配，新别名会漏。`belt_travel` 一致性不在这里。
 - B3 到 B7 尚无可检查的代码或数据，未实现。
-- MVP 回归中的 `trace.json` 哈希只在 macOS arm64 上成立，其他平台的 PNG 编码可能不同。PC 用 `SKYARM_TRACE_SHA` 记录自己的基线，不设就是 UNTESTED。
+- MVP 回归中的 `trace.json` 哈希只在 macOS arm64 上成立，其他平台的 PNG 编码可能不同。其他平台用 `SKYARM_TRACE_SHA` 记录自己的基线，不设就是 UNTESTED。
 - `text` 只防 CR 换行，不检查文件编码；读写文本是否指定 `encoding="utf-8"` 也不在这里查。`scripts/` 已全部指定。
 
 ## 提交换行重写（2026-12-17）

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Local gate, runnable on its own: no git hook, no global config, nothing under research/clones executed.
 # Pinned tools, their caches, the MVP venv and every temp file stay inside the project root (.venv, .cache/).
-# Runs in bash: macOS, Linux or Git Bash on Windows.
+# Runs in bash.
 #
 # Usage: scripts/check.sh [--rev REV] [static | full | SECTION...]
 #   static (default) py web sh text policy html research commits negatives. Linters and pure unit tests only: never
 #                    starts a simulation, replay, Blender, demo.py or a server. This is the entry for the Mac.
-#   full             static, then mvp (demo.py regression) and tests (every module's own suite). PC only.
+#   full             static, then mvp (demo.py regression) and tests (every module's own suite, with physics and
+#                    rendering). The entry for a later full re-verification; run it alone, at low priority.
 #                    A suite whose runtime is missing is reported UNTESTED and the gate ends "incomplete", exit 3.
 #   --rev REV        check the committed snapshot REV, exported to .cache/snapshot/<sha>, not the working tree,
 #                    which also holds other people's uncommitted work; this separates the two results.

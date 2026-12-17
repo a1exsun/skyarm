@@ -170,7 +170,9 @@ class RenderEnvironments(unittest.TestCase):
         ):
             with self.subTest(path=path, src=src):
                 self.assertEqual(self.codes(path, src), ["D2"])
-        self.assertEqual(rules("render/mjref.py", "sys.path.insert(0, str(HERE.parent / 'sim'))\nimport scene\n"), [])
+        self.assertEqual(
+            rules("render/mjref.py", "sys.path.insert(0, str(HERE.parent / 'sim'))\nfrom sim import scene\n"), []
+        )
         self.assertEqual(rules("render/bundle.py", "from render import calib\n"), [])
 
 
@@ -227,23 +229,7 @@ class Dependencies(unittest.TestCase):
         self.assertEqual(rules("sim/x.py", "import mink\nfrom PIL import Image\n"), [])
 
 
-class Deployment(unittest.TestCase):
-    """deployment/: stdlib-only tools, policy role, no first-party simulation imports; Windows paths normalise."""
-
-    def test_stdlib_only_and_no_truth(self):
-        self.assertEqual(rules("deployment/pc.py", "import json\nimport subprocess\nimport pathlib\n"), [])
-        for src, code in (
-            ("import mujoco\n", "D3"),
-            ("import numpy\n", "D3"),
-            ("from sim import runtime\n", "D2"),
-            ("from scripts import policy_lint\n", "D2"),
-            ("x = d.xpos\n", "B1"),
-            ("x = st.sim\n", "B1"),
-        ):
-            with self.subTest(src):
-                self.assertEqual([r for r, _ in rules("deployment/pc.py", src)], [code])
-        self.assertEqual(pl.role("deployment/pc.py"), "policy")
-
+class WindowsPaths(unittest.TestCase):
     def test_backslash_paths_get_the_same_role_and_environment(self):
         self.assertEqual(pl.role("sim\\runtime.py"), "plant")
         self.assertEqual(pl.role("cockpit\\server.py"), "policy")
