@@ -102,6 +102,17 @@ nice -n 19 sim/.venv/bin/python -IB sim/nero_trial.py base
 
 left 与 right 互为镜像，结果只差舍入，不能当作两次独立重复。
 
+## 样包来源
+
+各包 `report.json` 记录了运行时两个源文件的摘要，已与下列提交逐字核对。相机的 RGB 输出和离屏缓冲在五轮结束后才加入（343d52f），不属于任何样包的来源。
+
+|样包|sim/nero.py|sim/nero_trial.py|
+|---|---|---|
+|base、left、right、left_mu03|b631216|2d66796|
+|left_parcel|b631216|78a9057|
+
+离线复现时用 `git archive` 把对应提交导出到新目录，再把 research/work 下的 agilex_nero 目录**复制**到同一相对路径，因为符号链接会被拒绝。前四包没有录终态和带速列，只能核到最后一行的积分前状态。
+
 ## 未做
 
 - 闭环控制、相机引导、运动平带上的停带抓取、重复性和随机来料。`Station.belt` 只有接口，没有动态试验。
