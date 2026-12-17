@@ -1,0 +1,179 @@
+[
+  {
+    "check": {
+      "steps": 15250,
+      "exposure": 8750,
+      "sha256": "c313e461340a2f2815ed797c5bf767735199d6f88ee7e7a8465377a35af27ede",
+      "support_gap_mm": 55.053592128615755,
+      "margin_px": 140.74476600046034,
+      "belt_entry_mm": 12.970649879078415,
+      "arm_gap_mm": 81.52545219586894,
+      "weak_px_mm": 7.917332894222954,
+      "bar_px": 3.2473435698961337,
+      "qr_px": 10.824478566320446
+    },
+    "read": {
+      "sha256": "c313e461340a2f2815ed797c5bf767735199d6f88ee7e7a8465377a35af27ede",
+      "status": "none",
+      "codes": [],
+      "texts": [],
+      "errors": [],
+      "ms": 34.11
+    },
+    "expected": "SA18572643",
+    "visible": true,
+    "correct": false
+  },
+  {
+    "check": {
+      "steps": 15250,
+      "exposure": 8750,
+      "sha256": "efe1ea2a35d10b623c5e94b7f9a99850c818761d7ae0f04b9a3f0312bb090267",
+      "support_gap_mm": 55.053592128615755,
+      "margin_px": 140.74476600046034,
+      "belt_entry_mm": 12.970649879078415,
+      "arm_gap_mm": 81.52545219586894,
+      "weak_px_mm": 7.917332894222954,
+      "bar_px": 3.2473435698961337,
+      "qr_px": 10.824478566320446
+    },
+    "read": {
+      "sha256": "efe1ea2a35d10b623c5e94b7f9a99850c818761d7ae0f04b9a3f0312bb090267",
+      "status": "ok",
+      "codes": [
+        {
+          "text": "SA75298143",
+          "format": "Code128",
+          "corners": [
+            [
+              713,
+              374
+            ],
+            [
+              2195,
+              374
+            ],
+            [
+              2151,
+              630
+            ],
+            [
+              757,
+              630
+            ]
+          ],
+          "pass": "0"
+        }
+      ],
+      "texts": [
+        "SA75298143"
+      ],
+      "errors": [],
+      "ms": 34.69
+    },
+    "expected": "SA75298143",
+    "visible": true,
+    "correct": true
+  },
+  {
+    "check": {
+      "steps": 15250,
+      "exposure": 8750,
+      "sha256": "588f56a89aec9aae6d547d92756ad12852770d562a3d2370557e43aa61c214ed",
+      "support_gap_mm": 55.053592128615755,
+      "margin_px": 140.74476600046034,
+      "belt_entry_mm": 12.970649879078415,
+      "arm_gap_mm": 81.52545219586894,
+      "weak_px_mm": 7.917332894222954,
+      "bar_px": 3.2473435698961337,
+      "qr_px": 10.824478566320446
+    },
+    "read": {
+      "sha256": "588f56a89aec9aae6d547d92756ad12852770d562a3d2370557e43aa61c214ed",
+      "status": "ok",
+      "codes": [
+        {
+          "text": "SA75298143",
+          "format": "Code128",
+          "corners": [
+            [
+              1830,
+              270
+            ],
+            [
+              1830,
+              697
+            ],
+            [
+              1000,
+              696
+            ],
+            [
+              1000,
+              269
+            ]
+          ],
+          "pass": "0"
+        }
+      ],
+      "texts": [
+        "SA75298143"
+      ],
+      "errors": [],
+      "ms": 34.42
+    },
+    "expected": "SA75298143",
+    "visible": true,
+    "correct": true
+  },
+  {
+    "check": {
+      "steps": 15250,
+      "exposure": 8750,
+      "sha256": "8fa228be9040e4ac13538d21ba7abae32264c8e824c9344f73625ba3cc60f559",
+      "support_gap_mm": 55.053592128615755,
+      "margin_px": 140.74476600046034,
+      "belt_entry_mm": 12.970649879078415,
+      "arm_gap_mm": 81.52545219586894,
+      "weak_px_mm": 7.917332894222954,
+      "bar_px": 3.2473435698961337,
+      "qr_px": 10.824478566320446
+    },
+    "read": {
+      "sha256": "8fa228be9040e4ac13538d21ba7abae32264c8e824c9344f73625ba3cc60f559",
+      "status": "none",
+      "codes": [],
+      "texts": [],
+      "errors": [],
+      "ms": 33.26
+    },
+    "expected": null,
+    "visible": true,
+    "correct": true
+  },
+  {
+    "check": {
+      "steps": 15250,
+      "exposure": 8750,
+      "sha256": "1ae5c831c282755a1c86da65d61b03993aace40144538cf1a4047ad389a2befc",
+      "support_gap_mm": 55.053592128615755,
+      "margin_px": 140.74476600046034,
+      "belt_entry_mm": 12.970649879078415,
+      "arm_gap_mm": 81.52545219586894,
+      "weak_px_mm": 7.917332894222954,
+      "bar_px": 3.2473435698961337,
+      "qr_px": 10.824478566320446
+    },
+    "read": {
+      "sha256": "1ae5c831c282755a1c86da65d61b03993aace40144538cf1a4047ad389a2befc",
+      "status": "none",
+      "codes": [],
+      "texts": [],
+      "errors": [],
+      "ms": 33.62
+    },
+    "expected": null,
+    "visible": true,
+    "correct": true
+  }
+]
