@@ -73,11 +73,12 @@ def advance(station, gate):
     return gate.receipt()
 
 
-def run(folder, drive=None):
+def run(folder, drive=None, *, adaptive=False):
     scene = (folder / "scene.xml").read_text()
     station = nero.Station(scene)
     model, data = station.model, station.data
-    gate = feed_sense.StopGate() if drive is None else feed_sense.RampGate(**drive)
+    controller = feed_sense.AdaptiveGate if adaptive else feed_sense.RampGate
+    gate = feed_sense.StopGate() if drive is None else controller(**drive)
     dt = model.opt.timestep
     every = round(feed_sense.PERIOD / dt)
     if dt != 0.002 or model.nflex:
@@ -153,6 +154,8 @@ def run(folder, drive=None):
             break
     arrays = {k: np.array(v) for k, v in log.items()} | {"contact_" + k: np.array(v) for k, v in hit.items()}
     if drive is not None:
+        if isinstance(gate, feed_sense.AdaptiveGate):
+            arrays |= dict(final_t=data.time, final_qpos=data.qpos, final_qvel=data.qvel, final_ctrl=data.ctrl)
         (folder / "receipts.json").write_text(json.dumps(receipts, allow_nan=False))
     path = folder / "trace.npz"
     with io.BytesIO() as buf:
@@ -181,6 +184,8 @@ def run(folder, drive=None):
         trace=digest(path),
         xml=digest(folder / "scene.xml"),
     )
+    if isinstance(gate, feed_sense.AdaptiveGate):
+        report["boost_sample"] = gate.boost
     (folder / "report.json").write_text(json.dumps(report, indent=1) + "\n")
     print(folder.name, gate.status, stop, path.stat().st_size, flush=True)
 
@@ -210,11 +215,22 @@ def main(tag):
             name: dict(target=target, cruise=speed)
             for name, target, speed in zip(cases, (0.0,) * 7 + (0.30,), speeds, strict=True)
         }
+    frozen = OUT / "a02"
+    if tag == "a03":
+        if digest(frozen / "plan.json") != "32289339462acb2070eae4227c99016918e6e8381837a7f8bca6a171ada60e6a":
+            raise ValueError("a02 manifest")
+        original = json.loads((frozen / "plan.json").read_text())
+        cases, drives = original["cases"], original["drives"]
     for name, (seed, kinds, material) in cases.items():
         folder = root / name
         folder.mkdir()
         path = folder / "scene.xml"
-        path.write_text(feed_cell.build(seed, kinds, material=material))
+        if tag == "a03":
+            path.write_bytes((frozen / name / "scene.xml").read_bytes())
+            if digest(path) != original["scenes"][name]:
+                raise ValueError("a02 scene")
+        else:
+            path.write_text(feed_cell.build(seed, kinds, material=material))
         scenes[name] = digest(path)
         if drives and name in CASES and scenes[name] != digest(OUT / "a01" / name / "scene.xml"):
             raise ValueError("changed frozen scene")
@@ -231,7 +247,7 @@ def main(tag):
     (root / "plan.json").write_text(json.dumps(plan, indent=1) + "\n")
     for name in cases:
         try:
-            run(root / name, drives.get(name))
+            run(root / name, drives.get(name), adaptive=tag == "a03")
         except Exception as e:
             (root / name / "failed.txt").write_text(str(e))
             raise

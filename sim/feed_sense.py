@@ -147,3 +147,29 @@ class RampGate(StopGate):
         return dict(
             status=self.status, speed=self.speed, target=self.target, center=self.previous, velocity=self.velocity
         )
+
+
+class AdaptiveGate(RampGate):
+    """One optional acceleration segment from observed lag. Same stop latch as a02."""
+
+    def __init__(self, target=0.0, cruise=0.30, dt=0.002):
+        super().__init__(target, cruise, dt)
+        self.boost = None
+
+    @property
+    def speed(self):
+        if self.boost is None:
+            return super().speed
+        u = (self.step - self.boost) * self.dt / RAMP
+        scale = 1.0 if self.brake is None else 1 - _rise((self.step - self.brake) * self.dt / RAMP)
+        return min(0.35, self.cruise + (0.35 - self.cruise) * _rise(u)) * scale
+
+    def update(self, distances):
+        state = super().update(distances)
+        t = self.step * self.dt
+        if state == "tracking" and self.boost is None and t >= 0.65 and len(self.history) == 16:
+            apparent = (self.previous - self.history[0]) / (15 * PERIOD)
+            remaining = self.target - self.previous
+            if 0 < apparent < 0.70 * self.speed and remaining > 0.18 and t + remaining / apparent + 0.41 > 5.8:
+                self.boost = self.step
+        return state

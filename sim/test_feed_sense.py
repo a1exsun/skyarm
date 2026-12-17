@@ -88,3 +88,28 @@ class Smooth(unittest.TestCase):
         self.assertEqual(g.status, "timeout")
         self.assertEqual(g.brake, 3000)
         self.assertEqual(g.speed, 0.0)
+
+
+def curtain(x, y=0.0):
+    d = np.full((2, len(sense.LONG_X)), -1.0)
+    d[:, np.abs(sense.LONG_X - x) < 0.031] = np.array([[sense.Y + y - 0.03], [sense.Y - y - 0.03]])
+    return d
+
+
+class Adaptive(unittest.TestCase):
+    def test_deadline(self):
+        for ratio, status in ((1, "stopped"), (0.33, "stopped"), (0.1, "timeout")):
+            g = sense.AdaptiveGate(cruise=0.20)
+            x = -0.49
+            speeds = []
+            for k in range(3600):
+                speeds.append(g.speed)
+                if k % g.every == 0:
+                    g.update(curtain(x))
+                x += g.dt * speeds[-1] * ratio
+                g.step += 1
+            self.assertEqual(g.status, status)
+            self.assertEqual(g.boost is None, ratio == 1)
+            self.assertLessEqual(max(speeds), 0.35)
+            self.assertLess(np.max(np.abs(np.diff(speeds))) / g.dt, 1.32)
+            self.assertLess(np.max(np.abs(np.diff(speeds, n=2))) / g.dt**2, 8.1)
