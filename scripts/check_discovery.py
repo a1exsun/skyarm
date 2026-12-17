@@ -98,6 +98,9 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_feed_read.TransferTest.test_offset",
+        "test_feed_read.TransferTest.test_pair",
+        "test_feed_read.TransferTest.test_reject",
         "test_top_read.SurfaceTest.test_large_stop",
         "test_top_read.SurfaceTest.test_sync",
         "test_top_read.SurfaceTest.test_blank",

@@ -79,6 +79,10 @@ SESSION = "runner/nero_session.py"
 SUPERVISOR = "runner/nero_supervisor.py"
 RACK_TEST = "sim/test_nero_index.py"
 RACK = "sim/nero_index.py"
+F01_CAPTURE = "perception/f01_capture.py"
+F01_SCORE = "perception/f01_score.py"
+FEED_READ = "perception/feed_read.py"
+FEED_READ_TEST = "perception/test_feed_read.py"
 H03_SCORE = "perception/h03_score.py"
 H03_PREDICT = "perception/h03_predict.py"
 H03_CAPTURE = "perception/h03_capture.py"
@@ -215,6 +219,10 @@ ROLES = [
     (SUPERVISOR, "audit"),
     (RACK_TEST, "plant"),
     (RACK, "plant"),
+    (F01_CAPTURE, "audit"),
+    (F01_SCORE, "audit"),
+    (FEED_READ, "policy"),
+    (FEED_READ_TEST, "policy"),
     (H03_SCORE, "audit"),
     (H03_PREDICT, "policy"),
     (H03_CAPTURE, "audit"),
@@ -458,6 +466,7 @@ ARM_LIBS = {
     HANDOVER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay", "transfer_replay"},
     RACK_TEST: {"unittest", "numpy", "sim"},
     RACK: {"json", "sys", "pathlib", "numpy", "mujoco", "sim"},
+    F01_CAPTURE: {"hashlib", "json", "pathlib", "time", "numpy", "mujoco", "sim", "perception"},
     H03_CAPTURE: {"hashlib", "json", "pathlib", "numpy", "mujoco", "sim", "perception"},
     INLET_RUN: {"json", "pathlib", "sys", "shutil", "xml", "numpy", "mujoco", "sim"},
     SOFT_RUN: {"hashlib", "json", "pathlib", "shutil", "time", "zipfile", "xml", "numpy", "mujoco", "sim"},
@@ -536,6 +545,9 @@ CELL_LIBS = {
         "sys",
         "time",
     },
+    F01_SCORE: {"hashlib", "json", "pathlib", "numpy"},
+    FEED_READ: {"math", "numpy", "perception"},
+    FEED_READ_TEST: {"unittest", "numpy", "perception"},
     H03_SCORE: {"hashlib", "json", "pathlib", "numpy"},
     H03_PREDICT: {"hashlib", "json", "pathlib", "numpy", "perception"},
     TOP_TEST: {"numpy", "unittest", "perception"},
@@ -642,6 +654,10 @@ OFFLINE_IMPORTS = {
     SUPERVISOR: set(),
     RACK_TEST: {RACK},
     RACK: {ARM, TRANSFER},
+    F01_CAPTURE: {FEED_READ, PAPER, ARM, TRANSFER, INLET, INLET_RUN, ARRIVAL},
+    F01_SCORE: set(),
+    FEED_READ: {TOP_READ, "perception/decoder.py"},
+    FEED_READ_TEST: {FEED_READ},
     H03_SCORE: set(),
     H03_PREDICT: {TOP_READ},
     H03_CAPTURE: {ARM, PAPER},
@@ -1998,6 +2014,31 @@ def arm_checks(v, tree):
             and not any(isinstance(op, ast.Call) and ast.unparse(op.func) == "m.MjData" for op in ast.walk(fn))
         ):
             v.hit(fn, "B2", "static poses must allocate private data in this function")
+        if v.path == F01_CAPTURE:
+            for op in ast.walk(fn):
+                if (
+                    fn.name == "observe"
+                    and isinstance(op, ast.Attribute)
+                    and op.attr in TRUTH | PRIVATE_FIELDS | {"model", "data"}
+                ):
+                    v.hit(op, "B1", "only paired public exposures and receipt may drive localization")
+                if isinstance(op, ast.Call):
+                    name = _attr(op.func)
+                    if name in {"advance", "step", "mj_step", "command", "belt"} and (
+                        fn.name != "run" or ast.unparse(op) != "feed_transfer_trial.advance(cell, gate)"
+                    ):
+                        v.hit(op, "B2", "only the original transfer curtain may advance the cell")
+                    if name in {"locate", "associate", "trigger"} and (
+                        fn.name != "observe"
+                        or ast.unparse(op)
+                        not in {
+                            "feed_read.locate(frame, receipt, step)",
+                            "feed_read.associate(result, scan)",
+                            "cell.trigger('feed_top', 1280, 800)",
+                            "cell.trigger(result['lens'], 1280, 800)",
+                        }
+                    ):
+                        v.hit(op, "B1", "only the public request selects a second camera")
         if v.path == SOFT_RUN:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Call) and _attr(op.func) in {"step", "command", "belt", "mj_step"}:
@@ -2329,7 +2370,7 @@ def check_source(path, src):
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")
             if path == PANEL and name == "HTTPServer" and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)":
                 v.hit(n, "D2", "review panel is loopback only")
-            if path in {SELECT, POSE, SENSE, PICK, INLET, LAYERS, TOP_READ} and name in {
+            if path in {SELECT, POSE, SENSE, PICK, INLET, LAYERS, TOP_READ, FEED_READ} and name in {
                 "load",
                 "save",
                 "savez",

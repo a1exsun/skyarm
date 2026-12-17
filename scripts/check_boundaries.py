@@ -144,6 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/f01_score.py": "d266b7d0df4768e187d697acacd29dacc4313ae36459c21024ed57a3dd943d4d",
+    "perception/f01_capture.py": "19c93935437be6699a935625c661f80e93602886597f4f291665fb13a6fcf31a",
+    "perception/test_feed_read.py": "c5e3d9c7f3aa7c7289f6d675f4fcaa12eb51ebd8e25550c286bb55d27cc04ba8",
+    "perception/feed_read.py": "78f4431bd6f9874366085e64d25185939d381ac735ab9f0a759e500ead8759a6",
     "runner/test_nero_foreground.py": "25b24875dec87efc9749ea0a7524d2c574e49998c1d26f15360a3c22d64bcc39",
     "runner/nero_foreground.py": "932512df43ffe94353bee7efaf40f020cc74b8612bf48012d574ae4a7fdb6e2f",
     "cockpit/native/Backdrop.swift": "52e1554e7b091de1c0472c991b0e1bf80fe2fa3a1a1b87c6321018d256e562b4",
@@ -281,6 +285,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "perception/F01_READ.md": (2584, "9292c4e5b0514791f08277b92996eeecd0254a19b5dd7b8b6a0da4ad2c9e2f1e"),
     "cockpit/native/SCHEDULING.md": (2295, "1236903b031573ea8cb889694bea46e30964fd5b99759feec11234cc6ebc12b8"),
     "validation/nero/S01.md": (1906, "e4675dca3bf8c18790148b2e249be499507815b4873b45bcea285226a73af2a4"),
     "sim/NERO_INDEX.md": (4508, "bf8ec248f4b0727e14ce49f619d40f0c09b2d361ec1a5566303396ff52dbde7d"),

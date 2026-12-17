@@ -38,6 +38,9 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("perception/f01_capture.py", "feed_transfer_trial.advance(cell, gate)", "receipts[k // 10]"),
+            ("perception/f01_score.py", "len(support) >= len(expected)", "True"),
+            ("perception/feed_read.py", 'wide["shot"] + 1', 'wide["shot"] + 2'),
             ("runner/nero_foreground.py", "allow_enable and not self.enabled", "True"),
             ("runner/nero_foreground.py", "stopped {self.release_token}", "stopped {self.enable_token}"),
             ("runner/nero_foreground.py", "and record == expected", "and True"),

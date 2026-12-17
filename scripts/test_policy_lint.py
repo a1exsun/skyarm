@@ -262,6 +262,18 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.INLET, "np.load(path)"))
         self.assertTrue(rules(pl.INLET_RUN, "from sim import feed_transfer_score"))
 
+    def test_transfer_observations(self):
+        for code in ("from sim import nero", "from perception import f01_score", "np.load(path)"):
+            self.assertTrue(rules(pl.FEED_READ, code))
+        self.assertTrue(rules(pl.F01_SCORE, "from perception import feed_read"))
+        for code in (
+            "cell.step()",
+            "cell.data.xpos",
+            "cell.trigger(private, 1280, 800)",
+            "feed_transfer_trial.advance(cell, gate)",
+        ):
+            self.assertTrue(rules(pl.F01_CAPTURE, f"def observe():\n    {code}"))
+
     def test_handover_observations(self):
         self.assertTrue(rules(pl.H03_CAPTURE, "def integrate():\n    d.ctrl[:] = z['ctrl'][k + 1]"))
         self.assertTrue(rules(pl.H03_PREDICT, "from perception import h03_score"))
