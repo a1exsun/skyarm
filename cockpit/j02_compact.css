@@ -1,0 +1,227 @@
+/* Standalone stylesheet for the registered J02 snapshot. */
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #101a24;
+  color: #f2f6fa;
+  font:
+    15px / 20px system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+header,
+.bar,
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+header {
+  background: #203549;
+  padding: 4px 12px;
+  flex-wrap: wrap;
+}
+strong,
+h2 {
+  font-size: 16px;
+  margin: 0;
+}
+small,
+header span,
+#gate,
+#groups {
+  color: #bed0df;
+  font-size: 14px;
+  font-weight: 400;
+}
+main {
+  padding: 0 12px 8px;
+}
+.bar {
+  padding: 6px 0;
+  flex-wrap: wrap;
+}
+output,
+#guide {
+  color: #ffd07b;
+  overflow-wrap: anywhere;
+}
+#phase {
+  color: #85e4d0;
+}
+.views,
+.desk {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+section {
+  background: #192a39;
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+canvas {
+  display: block;
+  width: min(100%, max(352px, calc(160vh - 774.4px)));
+  height: auto;
+  aspect-ratio: 8 / 5;
+  margin: 4px auto 0;
+  background: #0c131b;
+}
+#rgb {
+  cursor: crosshair;
+}
+.desk {
+  margin-top: 8px;
+  grid-template-columns: 44fr 26fr 30fr;
+  row-gap: 0;
+  grid-template-rows: 32px auto 1fr;
+}
+.desk > section:first-child {
+  display: contents;
+}
+.desk h2 {
+  color: #ade8d9;
+}
+.desk > section:first-child h2 {
+  padding: 8px 10px 4px;
+  background: #192a39;
+  border-radius: 8px 8px 0 0;
+}
+.desk > section:first-child h2:last-of-type {
+  grid-area: 1 / 1;
+}
+#rules {
+  grid-area: 2 / 1 / 4 / 2;
+  padding: 0 10px 8px;
+  background: #192a39;
+  border-radius: 8px;
+}
+.desk > section:first-child h2:first-of-type {
+  grid-area: 1 / 3;
+}
+
+#codes {
+  grid-area: 2 / 3;
+  padding: 0 10px 8px;
+  min-height: 48px;
+  border-radius: 8px;
+  background: #192a39;
+  font-weight: 600;
+}
+.desk > section:nth-child(2) {
+  grid-area: 1 / 2 / 4 / 3;
+}
+.desk > section:last-child {
+  grid-area: 3 / 3;
+  margin-top: 8px;
+}
+ol,
+pre {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    15px / 19px ui-monospace,
+    monospace;
+}
+li {
+  unicode-bidi: isolate;
+}
+#history {
+  margin-top: 6px;
+  font-size: 14px;
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  min-height: 42px;
+  min-width: 44px;
+  padding: 6px 2px;
+  border-radius: 6px;
+  border: 2px solid transparent;
+  background: #a0dbc9;
+  color: #102223;
+  cursor: pointer;
+}
+button:disabled {
+  background: #304556;
+  color: #becad3;
+  cursor: default;
+}
+button[aria-pressed="true"] {
+  border-color: #fff;
+  background: #156563;
+  color: #fff;
+}
+button:focus-visible {
+  outline: 3px solid #ffc35f;
+}
+#stop {
+  padding-inline: 12px;
+}
+#stop:enabled {
+  background: #bd263a;
+  color: #fff;
+}
+.actions {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 12px 0;
+}
+.actions button {
+  padding-inline: 0;
+  font-size: 14px;
+  flex: 1;
+  white-space: nowrap;
+}
+fieldset.actions {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+fieldset.actions::before {
+  content: "指定出口";
+  grid-column: 1 / -1;
+  font-weight: 600;
+}
+#execute {
+  width: 100%;
+}
+#guide {
+  margin: 10px 0 0;
+}
+#guide::after {
+  display: block;
+  margin-top: 8px;
+  color: #bed0df;
+  content: "实际接收以落道核验为准";
+}
+@media (max-width: 1099px) {
+  .desk {
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 32px auto auto auto;
+  }
+  .desk > section:first-child h2:first-of-type {
+    grid-area: 3 / 1;
+  }
+  #codes {
+    grid-area: 4 / 1;
+  }
+  #rules {
+    grid-area: 2 / 1;
+  }
+  .desk > section:nth-child(2) {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+  .desk > section:last-child {
+    grid-area: 3 / 2 / 5 / 3;
+  }
+}
