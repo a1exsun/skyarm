@@ -124,6 +124,17 @@ class MixedFeed(unittest.TestCase):
             with self.subTest(path=path, src=src):
                 self.assertTrue(any(r in {"D2", "D3"} for r, _ in rules(path, src)))
 
+    def test_independent_review(self):
+        self.assertFalse(rules(pl.MIXED_TEST, "from validation.mixed import validate"))
+        for path in (pl.MIXED, pl.MIXED_TEST):
+            self.assertEqual(pl.role(path), "audit")
+            self.assertFalse(rules(path, "import numpy as np; frames = trace['xpos']"))
+            for src in ("import mujoco", "import sim.mixed_feed", "from validation import bench", "import cockpit"):
+                with self.subTest(path=path, src=src):
+                    self.assertTrue(rules(path, src))
+        self.assertTrue(rules("validation/bench.py", "from validation import mixed"))
+        self.assertTrue(rules("validation/other.py", "import validation.test_mixed"))
+
     def test_open_loop_only(self):
         good = """def drive(model, data, speed, load):
     model.flg_surfacevel = 1

@@ -71,6 +71,8 @@ ROLES = [
     ("cockpit/picking.py", "policy"),  # calibrated depth, public gauge and pressure only
     ("cockpit/baseline.py", "policy"),  # scripted operator: same inputs as Skydive
     ("validation/__init__.py", "audit"),  # empty package for independent acceptance fixtures
+    ("validation/mixed.py", "audit"),  # independent trace analysis only
+    ("validation/test_mixed.py", "audit"),  # synthetic traces
     ("validation/reach.py", "audit"),  # private forward kinematics, no station commands
     ("validation/bench.py", "audit"),  # stand-alone instrumented mechanical fixtures
     ("validation/test_validation.py", "audit"),  # synthetic tolerances
@@ -144,7 +146,15 @@ FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.p
 FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
 FEED = "sim/mixed_feed.py"
 FEED_TEST = "sim/test_mixed_feed.py"
-SIM_LIMITS = {NERO: {"mujoco", "numpy"}, FEED: {"mujoco", "numpy"}, FEED_TEST: set()}
+MIXED = "validation/mixed.py"
+MIXED_TEST = "validation/test_mixed.py"
+SIM_LIMITS = {
+    NERO: {"mujoco", "numpy"},
+    FEED: {"mujoco", "numpy"},
+    FEED_TEST: set(),
+    MIXED: {"numpy"},
+    MIXED_TEST: {"numpy"},
+}
 ISOLATED = ("evaluation/", "render/", "runner/", "validation/")  # never feed private data back to the operator
 PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
@@ -455,6 +465,10 @@ class Visitor(ast.NodeVisitor):
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
         elif NERO in (self.path, target):
             self.hit(node, "D2", "stock model probe must run in isolation")
+        elif self.path == MIXED_TEST and target == MIXED:
+            return
+        elif self.path in {MIXED, MIXED_TEST} or target in {MIXED, MIXED_TEST}:
+            self.hit(node, "D2", "offline mixed-feed audit accepts only data files, not project imports")
         elif self.path == FEED_TEST and target == FEED:
             return
         elif self.path in {FEED, FEED_TEST} or target in {FEED, FEED_TEST}:
@@ -630,7 +644,7 @@ def check_source(path, src):
             line in fk and func == "static_fk" and msg == "write to qpos" and p and p.group(2) == "private"
         ):
             p = None
-        if path not in {FEED, FEED_TEST} and p and p.group(1) == rule:
+        if path not in {FEED, FEED_TEST, MIXED, MIXED_TEST} and p and p.group(1) == rule:
             kind = p.group(2)
             if kind == "init" and not (rule != "B1" and v.role == "plant" and func and INIT_FUNC.fullmatch(func)):
                 out.add((line, "EX", "init exemption only covers B2/B4 inside an init/reset function of a plant file"))
