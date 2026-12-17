@@ -39,7 +39,7 @@ def conveyor(name, travel):
     return mat
 
 
-def build(scene, m, meshes, visuals, boxes, travel):
+def build(scene, m, meshes, visuals, boxes, travel, tape=True):
     parts = []
     cache = {}
     for g, key in {**dict(enumerate(boxes)), **visuals}.items():
@@ -52,7 +52,7 @@ def build(scene, m, meshes, visuals, boxes, travel):
                 elif key.startswith("post"):
                     mat = sc.mat_paint(key, (0.15, 0.19, 0.235), 0.34, metal=0.65, coat=0.14)
                 elif key == "feed_000":
-                    mat = sc.mat_cardboard(key)
+                    mat = sc.mat_cardboard(key, tape=tape)
                 else:
                     mat = sc.mat_cardboard(key, tape=False) if g else feed_scene.studio_material("belt", None)
             else:
@@ -173,7 +173,7 @@ def movie_labels(frame, log):
     ]
 
 
-def movie(scene, cut, out, data, log):
+def movie(scene, cut, out, data, log, selected=None):
     poses, z, m, meshes, visuals = data
     nr.check(0 <= cut < len(VIEWS), "cut")
     timeline = nr.timeline(z, log)
@@ -185,7 +185,12 @@ def movie(scene, cut, out, data, log):
     studio(scene, "overview", (0, 0, 0))
     mat = scene.objects["receive_C"].data.materials[0]
     offset = mat.node_tree.nodes[mat["travel"]].inputs[1]
-    for frame in timeline["frames"][nr.CUTS[cut] : nr.CUTS[cut + 1]]:
+    frames = (
+        timeline["frames"][nr.CUTS[cut] : nr.CUTS[cut + 1]]
+        if selected is None
+        else [timeline["frames"][j] for j in selected]
+    )
+    for frame in frames:
         stem = f"frame_{frame['frame']:04d}"
         path = out / (stem + ".png")
         scene.sequence_editor_clear()
@@ -203,20 +208,38 @@ def movie(scene, cut, out, data, log):
         log["images"].append(dict(**frame, camera=camera, world_error_m=error, labels=[line[0] for line in lines]))
 
 
+def handover_view(scene, log, row):
+    target, eye, width = log["views"][row["view"]]
+    studio(scene, "overview", target)
+    cam = scene.camera
+    cam.location = Vector(target) + Vector(eye) * 3
+    cam.rotation_euler = (-Vector(eye)).to_track_quat("-Z", "Y").to_euler()
+    cam.data.ortho_scale = width
+    return dict(target=target, eye=list(cam.location), width=width)
+
+
 def main(tag, shots):
+    handover = shots == ["h03"]
+    compare = shots == ["reframe"]
     is_movie = len(shots) == 2 and shots[0] == "film"
-    if is_movie:
-        cut = int(shots[1])
+    if is_movie or compare:
+        cut = 0 if compare else int(shots[1])
         shots = []
-    transfer = is_movie or bool(set(shots) & nr.TRANSFER_SHOTS.keys())
+    transfer = is_movie or compare or bool(set(shots) & nr.TRANSFER_SHOTS.keys())
     plan = nr.TRANSFER_SHOTS if transfer else nr.SHOTS
-    nr.check(is_movie or shots and set(shots) <= plan.keys() and len(set(shots)) == len(shots), "shot list")
-    poses, z, m, meshes, visuals, log = nr.load_run(transfer)
+    if handover:
+        plan = {f"h03_{i:05d}": i for i in nr.H03_REVIEW}
+        shots = list(plan)
+    nr.check(compare or is_movie or shots and set(shots) <= plan.keys() and len(set(shots)) == len(shots), "shot list")
+    data = nr.load_run(transfer, handover=handover)
+    poses, z, m, meshes, visuals, log = data
+    if handover:
+        rows = {r["step"]: r for r in nr.handover_plan(data)["keys"]}
     out = feed.output(tag)
     log["images"] = []
-    if is_movie:
+    if is_movie or compare:
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        movie(bpy.context.scene, cut, out, (poses, z, m, meshes, visuals), log)
+        movie(bpy.context.scene, cut, out, (poses, z, m, meshes, visuals), log, (0, 243) if compare else None)
     for stem in shots:
         i = plan[stem]
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -224,9 +247,12 @@ def main(tag, shots):
         sc.setup_render(scene, "full", "CYCLES", "METAL", 24, 2, 0)
         scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1920, 1080, 100
         travel = float(z["travel"][i]) if transfer else 0.0
-        parts = build(scene, m, meshes, visuals, log.get("boxes", ["belt", "parcel"]), travel)
+        if handover:
+            scene.render.resolution_x, scene.render.resolution_y = 1600, 900
+            scene.cycles.samples = 12
+        parts = build(scene, m, meshes, visuals, log.get("boxes", ["belt", "parcel"]), travel, tape=not handover)
         error = place(parts, poses[i])
-        camera = studio(scene, stem, tuple(poses[i, 1, :3, 3]))
+        camera = handover_view(scene, log, rows[i]) if handover else studio(scene, stem, tuple(poses[i, 1, :3, 3]))
         path = out / (stem + ".png")
         scene.render.image_settings.file_format = "PNG"
         scene.render.filepath = str(path)
@@ -236,6 +262,24 @@ def main(tag, shots):
             (f"左臂夹持   ·   仿真 {z['t'][i]:.3f} s", 0.978, 0.95, "RIGHT", 25),
             ("180 g   ·   稳持期间仍有滑移", 0.022, 0.05, "LEFT", 23),
         ]
+        if handover:
+            titles = (
+                "交载",
+                "右臂独持",
+                "空中翻转",
+                "首次进入 5°",
+                "翻转段末",
+                "触带前一步",
+                "带面开始承重",
+                "最后触指",
+            )
+            title = titles[nr.H03_REVIEW.index(i)]
+            lines = [
+                ("H03   /   离线开发仿真 · 180 g", 0.022, 0.95, "LEFT", 23),
+                (f"{title}   ·   #{i}   ·   {z['t'][i]:.3f} s", 0.978, 0.95, "RIGHT", 22),
+                ("完整持握位移及转角超线", 0.022, 0.05, "LEFT", 21),
+                (f"计划轴 −Y   /   原底距朝上 {rows[i]['up_error_deg']:.3f}°", 0.978, 0.05, "RIGHT", 21),
+            ]
         if transfer:
             title = {"overview": "双臂工位", "raise": "起升段", "cross": "跨带段", "place": "释放后"}[stem]
             note = f"大箱试验失败   ·   搬运滑移 {max(log['wrist_slip_mm']):.2f} mm"

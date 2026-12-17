@@ -394,8 +394,12 @@ def orientation(pose, view):
     )
 
 
-def handover_plan():
-    data = load_run(handover=True)
+H03_REVIEW = (8500, 10499, 11500, 12263, 12999, 14090, 14091, 14931)
+
+
+def handover_plan(data=None):
+    if data is None:
+        data = load_run(handover=True)
     poses, z, m, _, _, report = data
     wide = envelope(data, H03_WIDE)
     check(wide.min() > 90, "overview safe area")
@@ -451,7 +455,7 @@ def diagram(report):
     print('<text x="32" y="38">H03　箱体正交投影　·　仅示方向，未计算遮挡</text>')
     print('<text x="32" y="72" fill="#64daef">青色虚线　计划轴 −Y</text>')
     print('<text x="365" y="72" fill="#ffc25e">橙色　原底面与实测外法向　·　角度为距朝上误差</text>')
-    keys = [r for r in report["keys"] if r["step"] in (8500, 10499, 11500, 12263, 12999, 14090, 14091, 14931)]
+    keys = [r for r in report["keys"] if r["step"] in H03_REVIEW]
     for j, r in enumerate(keys):
         x, y = 20 + 295 * (j % 4), 94 + 375 * (j // 4)
         print(f'<rect x="{x}" y="{y}" width="275" height="352" rx="10" fill="#1c3244"/>')
