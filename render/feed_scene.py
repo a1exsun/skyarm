@@ -141,7 +141,7 @@ def frame_objects(scene, r, i, studio):
     feed.check(np.max(abs(got - r.z["nodes"][i])) < 1e-6, "skin drift")
 
 
-def view(scene, r, i, shot, studio):
+def view(scene, r, i, shot, studio, cut):
     pts = r.z["nodes"][i]
     if shot == "compare":
         # Frozen world target of feed47/04_bag, independent of the new centre of mass.
@@ -164,6 +164,14 @@ def view(scene, r, i, shot, studio):
         centers = np.array([r.pose(i, k)[0] for k in r.geoms if r.geoms[k][0] != 0])
         aim = ((centers[:, 0].min() + centers[:, 0].max()) / 2, 0, 0.065)
         eye, width = (0.06, -1, 1.03), max(2.36, np.ptp(centers[:, 0]) + 0.76)
+    if cut is not None:
+        if shot == "queue":
+            eye = (0.09, -1, 2.35)
+            width = max(width, 2.55)
+        elif shot == "bag":
+            width = 0.68
+        elif shot == "drum":
+            width = 0.90
     target = Vector(aim)
     cam = add(scene, "camera", bpy.data.cameras.new("lens"))
     cam.location = target + Vector(eye) * 3
@@ -208,13 +216,16 @@ def compose(scene, path, lines):
     bpy.ops.render.render(write_still=True)
 
 
-def still(r, t, shot, out, stem, samples, studio):
+def still(r, t, shot, out, stem, samples, studio, cut):
     frame = r.frame(t)
     i = frame["frame"]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     sc.setup_render(scene, "full", "CYCLES", "METAL", samples, 2, 0)
     scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1440, 810, 100
+    if cut is not None:
+        scene.render.resolution_x, scene.render.resolution_y = 1920, 1080
+        feed.check(frame["frame"] == round(t * 1000) and abs(frame["t"] - t) < 1e-9, "cut clock")
     if shot == "compare":
         feed.check(
             not studio and r.case in ("v2/dev/47_soft_1000us", "v2/cells/47_soft_1000us") and i == 631, "comparison"
@@ -222,7 +233,7 @@ def still(r, t, shot, out, stem, samples, studio):
     if "cargo_half_m" in r.metrics or shot == "compare":
         frame["edge_crossings"] = r.crossings(i)
     frame_objects(scene, r, i, studio)
-    frame["camera"] = view(scene, r, i, shot, studio)
+    frame["camera"] = view(scene, r, i, shot, studio, cut)
     path = out / (stem + ".png")
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = str(path)
@@ -250,6 +261,11 @@ def still(r, t, shot, out, stem, samples, studio):
             ("离线开发试验 · 材料未标定", 0.022, 0.945, "LEFT", 21),
             (f"仿真 {frame['t']:.3f} s", 0.978, 0.945, "RIGHT", 20),
         ]
+    if cut is not None:
+        lines = [
+            ("离线仿真开发试验 · 材料未标定", 0.022, 0.95, "LEFT", 27),
+            (feed.caption(cut, frame["t"]), 0.978, 0.95, "RIGHT", 26),
+        ]
     compose(scene, path, lines)
     return dict(frame=frame, shot=shot, file=stem + ".jpg", labels=[x[0] for x in lines])
 
@@ -258,14 +274,23 @@ def main(argv):
     p = argparse.ArgumentParser()
     p.add_argument("tag")
     p.add_argument("case")
-    p.add_argument("frames", nargs="+", help="queue:0.02 side:0.02 drum:0.631 bag:0.4 press:1.05")
+    p.add_argument("frames", nargs="*", help="queue:0.02 side:0.02 drum:0.631 bag:0.4 press:1.05")
     p.add_argument("--samples", type=int, default=12)
     p.add_argument("--studio", action="store_true")
+    p.add_argument("--cut", type=int)
     a = p.parse_args(argv)
+    if a.cut is not None:
+        feed.check(not a.frames, "unexpected frame list")
+        a.studio = True
+        frames = feed.cut_frames(a.cut, a.case)
+    else:
+        feed.check(a.frames, "missing frame list")
+        frames = [spec.split(":") for spec in a.frames]
     r = feed.read(a.case)
     out = feed.output(a.tag)
     log = dict(
         case=r.case,
+        cut=a.cut,
         hashes=r.hashes,
         status=r.status,
         dt=r.dt,
@@ -280,13 +305,12 @@ def main(argv):
         blender=bpy.app.version_string,
         images=[],
     )
-    for j, spec in enumerate(a.frames):
-        shot, t = spec.split(":")
+    for j, (shot, t) in enumerate(frames):
         feed.check(
             shot in ("queue", "side", "bag", "drum", "press", "compare") and (shot == "press") == ("plate" in r.geoms),
             "view",
         )
-        log["images"].append(still(r, float(t), shot, out, f"{j:02d}_{shot}", a.samples, a.studio))
+        log["images"].append(still(r, float(t), shot, out, f"{j:02d}_{shot}", a.samples, a.studio, a.cut))
     with (out / "index.json").open("x", encoding="utf-8") as f:
         json.dump(log, f, indent=1, allow_nan=False, ensure_ascii=False)
 

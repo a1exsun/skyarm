@@ -44,6 +44,26 @@ def record(z):
 
 
 class TestFeed(unittest.TestCase):
+    def test_cut_clock(self):
+        previous = {}
+        times = []
+        for i, (seed, shot, _, stride, count) in enumerate(feed.CUTS):
+            frames = feed.cut_frames(i, f"v2/cells/{seed}_soft_1000us")
+            self.assertEqual(len(frames), count)
+            for k, (name, t) in enumerate(frames):
+                ms = round(t * 1000)
+                self.assertEqual(name, shot)
+                self.assertGreater(ms, previous.get(seed, -1))
+                if k:
+                    self.assertEqual(ms - previous[seed], stride)
+                previous[seed] = ms
+                times.append((seed, ms))
+        self.assertEqual(len(times), 162)
+        self.assertIn((47, 510), times)
+        self.assertIn((101, 1701), times)
+        with self.assertRaisesRegex(ValueError, "wrong cut"):
+            feed.cut_frames(1, "v2/dev/47_soft_1000us")
+
     def test_cells(self):
         half = np.array([0.0085, 0.009, 0.02])
         cells = {

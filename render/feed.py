@@ -16,6 +16,29 @@ ROOT = Path(__file__).resolve().parent
 SOURCE = ROOT.parent / "sim/out/mixed_feed"
 
 
+# Seed, shot, first recorded millisecond, stride in ms, output frames at 24 fps.
+CUTS = (
+    (47, "queue", 0, 10, 30),
+    (47, "drum", 318, 16, 30),
+    (101, "bag", 0, 8, 24),
+    (101, "queue", 200, 24, 24),
+    (101, "drum", 821, 40, 30),
+    (101, "queue", 2021, 40, 24),
+)
+
+
+def cut_frames(index, case):
+    check(0 <= index < len(CUTS), "cut index")
+    seed, shot, start, stride, count = CUTS[index]
+    check(case == f"v2/cells/{seed}_soft_1000us", "wrong cut source")
+    return [(shot, (start + k * stride) / 1000) for k in range(count)]
+
+
+def caption(index, t):
+    seed, _, _, stride, _ = CUTS[index]
+    return f"{seed} 组   ·   {t:.3f} s   ·   {stride * 24 / 1000:.3f}×"
+
+
 def check(valid, msg):
     if not valid:
         raise ValueError(msg)
