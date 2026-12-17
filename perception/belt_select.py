@@ -100,3 +100,9 @@ def select(rgb, depth, focal, click, receipt):
             reasons.append("arrival_unconfirmed")
         return dict(click=click, pose=pose, confirmed=interior and match, reasons=reasons)
     return result
+
+
+def synchronized(t, geometry_t):
+    return (
+        type(t) is float and type(geometry_t) is float and 0 <= geometry_t < t and abs(t - geometry_t - 0.002) <= 1e-8
+    )

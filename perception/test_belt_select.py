@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 
 from perception.belt_pose import FOCAL
-from perception.belt_select import clicks, select
+from perception.belt_select import clicks, select, synchronized
 
 
 class SelectTest(unittest.TestCase):
@@ -52,3 +52,9 @@ class SelectTest(unittest.TestCase):
     def test_long_curtain(self):
         self.receipt["distances"] = np.pad(self.d, ((0, 0), (0, 70)), constant_values=-1)
         self.assertFalse(self.pick(640)["confirmed"])
+
+    def test_timestamp(self):
+        self.assertTrue(synchronized(1.002, 1.0))
+        for value in (float("nan"), float("inf"), -1.0, 1.003):
+            self.assertFalse(synchronized(value, 1.0))
+            self.assertFalse(synchronized(1.002, value))
