@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_handover_h07_run.py": "336f4118c240e1e1b509b7b97af4bf662db4810ef7bb161b58323ce4c05c7ad1",
+    "sim/nero_handover_h07_run.py": "0665415e42fcc0394b74f0d1a46f39c3b75214ace9f7d27ada23327e87a8921b",
     "sim/test_nero_round.py": "fa85f42679b5d73dabf4c7ee2853c95a58a9fd67d83ecf322c2ae6f28f2add4b",
     "sim/nero_round.py": "71afecfc73b6ef7d5aa38ca8bf17b03eecbb66df58a67a0b9f5775e14cce6e46",
     "perception/test_paper_coverage.py": "92fbb8d959b3731540f28eb970ec07442bede4fa3805bed011b25655b7c6d12d",
@@ -393,7 +395,7 @@ EXPERIMENTS = {
 PROTOCOLS = {
     "sim/NERO_ROUND.md": (1461, "ea50d8095c3129fd5ccf9f28158ded3537349b60b0d7c62e6f799d444b3da476"),
     "perception/PAPER_COVERAGE.md": (4620, "e4f80d4cd3ebed4c87cafbe16ef31e394b4f38411620355a618ae3c09cd719f4"),
-    "sim/NERO_HANDOVER_H07.md": (3982, "328c7dfa5a8064b8031c3089d89b508f5237088de51aeff255698aeb8f6fbc35"),
+    "sim/NERO_HANDOVER_H07.md": (7139, "8e573a976f0890a574377a7318764f630f83c3761ea8e33287d83d05482225e3"),
     "sim/FEED_BRAKE.md": (3084, "58a520d310fc40647a96e65cf311db0c5ae5663ae76e95a9c1196677c7632d28"),
     "sim/NERO_SOFT_GRIP_BEADS.md": (1833, "11a7e0d57b322e7cb68ba67324263f34acc318f2e785f8d5ce8ca6667a91ed05"),
     "perception/PAPER_PAIR.md": (2512, "44aac2087dadb185c87c624bcd9363b1504bcb1ae13d0be350389ecc2d2137f4"),

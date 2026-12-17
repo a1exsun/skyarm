@@ -225,6 +225,8 @@ COVERAGE = "perception/paper_coverage.py"
 COVERAGE_TEST = "perception/test_paper_coverage.py"
 ROUND_PLAN = "sim/nero_round.py"
 ROUND_PLAN_TEST = "sim/test_nero_round.py"
+H07_RUN = "sim/nero_handover_h07_run.py"
+H07_RECORD_TEST = "sim/test_nero_handover_h07_run.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -458,6 +460,8 @@ ROLES = [
     (COVERAGE_TEST, "audit"),
     (ROUND_PLAN, "plant"),
     (ROUND_PLAN_TEST, "audit"),
+    (H07_RUN, "plant"),
+    (H07_RECORD_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -650,6 +654,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    H07_RUN: {"numpy", "mujoco", "io", "json", "pathlib", "sys", "sim"},
     ROUND_PLAN: {"pathlib", "numpy", "mujoco", "sim"},
     BRAKE_RUN: {"hashlib", "io", "json", "pathlib", "numpy", "sim"},
     P01_CAPTURE: {"hashlib", "json", "pathlib", "time", "numpy", "perception", "sim"},
@@ -724,6 +729,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    H07_RECORD_TEST: {"unittest", "numpy", "sim"},
     ROUND_PLAN_TEST: {"unittest", "numpy", "sim"},
     COVERAGE_TEST: {"unittest", "numpy", "perception"},
     COVERAGE: {"math", "numpy"},
@@ -922,6 +928,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H07_RECORD_TEST: {H07_RUN},
+    H07_RUN: {H06_STATIC, H06_RUN, H07, TRIAL},
     ROUND_PLAN_TEST: {ROUND_PLAN},
     ROUND_PLAN: {SENSE, OUTFEED, PRESS},
     COVERAGE_TEST: {COVERAGE},
@@ -2762,13 +2770,25 @@ def arm_checks(v, tree):
                     "write_bytes",
                 }:
                     v.hit(op, "B2", "static drum geometry only")
-        if v.path == H06_RUN:
+        if v.path in {H06_RUN, H07_RUN}:
             allowed = set()
             for op in ast.walk(fn):
+                if (
+                    v.path == H07_RUN
+                    and isinstance(op, (ast.Assign, ast.Return))
+                    and (fn.name, ast.unparse(op))
+                    in {
+                        ("__init__", "self.gate = control.Commands(phases, rows)"),
+                        ("next_command", "return self.gate.next_command(self.delivered, self.emergency)"),
+                    }
+                ):
+                    allowed.update(ast.walk(op))
                 if fn.name != "run":
                     continue
                 if isinstance(op, (ast.Assign, ast.Expr)) and ast.unparse(op) in {
-                    "program = plant.Commands('normal')",
+                    "program = plant.Commands('normal')"
+                    if v.path == H06_RUN
+                    else "program = Delivery(case, *plant.plan())",
                     "packet = None",
                     "index, command = program.next_command(packet)",
                     "data.ctrl[:] = command",
@@ -2807,7 +2827,7 @@ def arm_checks(v, tree):
                     "geom_surfacevel",
                     "flg_surfacevel",
                 }:
-                    v.hit(op, "B1", "H06 feedback only through the preceding sensor packet")
+                    v.hit(op, "B1", "handover feedback only through the preceding sensor packet")
                 if (
                     isinstance(op, ast.Name)
                     and isinstance(op.ctx, ast.Store)
@@ -3260,7 +3280,18 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
-    if path in {H06, H06_STATIC, H06_TEST, H06_PREFIX, H07, H07_CASE, ROUND_PLAN_TEST, PRIVATE_FIXTURE, PRIVATE_CASE}:
+    if path in {
+        H06,
+        H06_STATIC,
+        H06_TEST,
+        H06_PREFIX,
+        H07_RECORD_TEST,
+        H07,
+        H07_CASE,
+        ROUND_PLAN_TEST,
+        PRIVATE_FIXTURE,
+        PRIVATE_CASE,
+    }:
         forbidden = TRUTH | {"MjData", "ctrl", "step", "trigger", "run", "Renderer", "geom_surfacevel"}
         for item in ast.walk(tree):
             if isinstance(item, ast.Attribute) and (item.attr in forbidden or item.attr.startswith("mj_")):

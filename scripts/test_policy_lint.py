@@ -333,6 +333,16 @@ class CellIsolation(unittest.TestCase):
         for expr in ("Image.open(path)", "open(path)", "Image.open(io.BytesIO(other))", "import subprocess"):
             self.assertTrue(rules(pl.FILM, "def batch_frames():\n    " + expr))
 
+    def test_h07_sensor_boundary(self):
+        for line in (
+            "program = plant.Commands('normal')",
+            "packet = data.qpos",
+            "gate(data.contact)",
+            "data.ctrl[:] = next_row",
+        ):
+            self.assertTrue(rules(pl.H07_RUN, "def run():\n    " + line))
+        self.assertTrue(rules(pl.H06_RUN, "def run():\n    program = Delivery(case, *plant.plan())"))
+
     def test_h06_previous_packet(self):
         for code in (
             "packet = data.qpos",
