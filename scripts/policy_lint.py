@@ -197,6 +197,11 @@ THREE_TEST = "evaluation/test_nero_three.py"
 ISOLATED_RUN = "sim/feed_isolated_trial.py"
 ISOLATED_SCORE = "sim/feed_isolated_score.py"
 ISOLATED_CASE = "sim/test_feed_isolated.py"
+H06 = "sim/nero_handover_h06.py"
+H06_STATIC = "sim/nero_handover_h06_trial.py"
+H06_TEST = "sim/test_nero_handover_h06.py"
+PRIVATE_FIXTURE = "perception/private_fixture.py"
+PRIVATE_CASE = "perception/test_private_fixture.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -401,6 +406,11 @@ ROLES = [
     (ISOLATED_RUN, "plant"),
     (ISOLATED_SCORE, "audit"),
     (ISOLATED_CASE, "audit"),
+    (H06, "policy"),
+    (H06_STATIC, "plant"),
+    (H06_TEST, "audit"),
+    (PRIVATE_FIXTURE, "plant"),
+    (PRIVATE_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -591,6 +601,8 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    PRIVATE_FIXTURE: {"hashlib", "json", "math", "re", "xml", "mujoco", "numpy", "zxingcpp", "perception", "sim"},
+    H06_STATIC: {"numpy", "mujoco", "sim"},
     ISOLATED_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     WAIT_MORE: {"json", "time", "pathlib", "numpy", "sim"},
     STRIP_RUN: {"json", "io", "pathlib", "hashlib", "numpy", "mujoco", "sim"},
@@ -659,6 +671,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    PRIVATE_CASE: {"numpy", "unittest", "perception"},
+    H06_TEST: {"unittest", "numpy", "sim"},
+    H06: {"numpy"},
     ISOLATED_CASE: {"unittest", "pathlib"},
     ISOLATED_SCORE: {"numpy", "json", "hashlib", "pathlib"},
     THREE_TEST: {"json", "sys", "unittest", "pathlib", "nero_blind", "nero_three"},
@@ -835,6 +850,11 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    PRIVATE_CASE: {PRIVATE_FIXTURE},
+    PRIVATE_FIXTURE: {FEED_READ, RACK, TRANSFER, TRIAL, "perception/labels.py"},
+    H06_TEST: {H06, H06_STATIC},
+    H06_STATIC: {ARM, H05, H06, PRESS},
+    H06: set(),
     ISOLATED_CASE: set(),
     ISOLATED_SCORE: set(),
     ISOLATED_RUN: {PAIR_POLICY, DOCK_RUN, DOCK, TAIL, ARRIVAL, INLET_RUN, INLET, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
@@ -1056,6 +1076,8 @@ SIM_LIMITS = {
     SENSOR: {"numpy", "PIL"},
     **{path: {"mujoco", "numpy"} for path in STOCK | ARM_LIBS.keys()},
     B7: {"mujoco", "numpy", "scipy"},
+    PRIVATE_FIXTURE: {"numpy", "mujoco", "zxingcpp"},
+    PRIVATE_CASE: {"numpy"},
     PAPER: {"numpy", "mujoco", "PIL"},
     SCAN_CAM: {"numpy", "mujoco", "PIL"},
     SCAN: {"numpy", "PIL"},
@@ -2939,6 +2961,11 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
+    if path in {H06, H06_STATIC, H06_TEST, PRIVATE_FIXTURE, PRIVATE_CASE}:
+        forbidden = TRUTH | {"MjData", "ctrl", "step", "trigger", "run", "Renderer", "geom_surfacevel"}
+        for item in ast.walk(tree):
+            if isinstance(item, ast.Attribute) and (item.attr in forbidden or item.attr.startswith("mj_")):
+                v.hit(item, "B1", "static assembly and synthetic sensor packets only")
     if path in CELL_LIBS:
         if path in {
             FACE_AUDIT,

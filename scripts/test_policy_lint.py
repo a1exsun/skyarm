@@ -295,6 +295,18 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_passive_assembly(self):
+        for path in (pl.H06, pl.H06_STATIC, pl.H06_TEST, pl.PRIVATE_FIXTURE, pl.PRIVATE_CASE):
+            for code in (
+                "data.qpos[:] = start",
+                "read(data.sensordata)",
+                "m.MjData(model)",
+                "m.mj_step(m, d)",
+                "station.step()",
+            ):
+                self.assertTrue(rules(path, code))
+        self.assertTrue(rules(pl.FEED_READ, "from perception import private_fixture"))
+
     def test_strip_trace_only(self):
         for name in ("qpos", "qvel", "sensordata"):
             self.assertTrue(rules(pl.STRIP, f"return_value = data.{name}"))
