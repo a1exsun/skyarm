@@ -7,6 +7,15 @@ struct Checks {
       precondition(Panel(bad) == nil)
     }
     let panel = Panel("53001")!
+    let root = URLRequest(url: URL(string: panel.root)!)
+    precondition(panel.permits(root, initial: true, main: true, download: false))
+    precondition(!panel.permits(root, initial: true, main: false, download: false))
+    precondition(!panel.permits(root, initial: false, main: true, download: false))
+    precondition(!panel.permits(root, initial: true, main: true, download: true))
+    for url in ["https://example.invalid/", panel.root + "review", "http://127.0.0.1:53002/"] {
+      let request = URLRequest(url: URL(string: url)!)
+      precondition(!panel.permits(request, initial: true, main: true, download: false))
+    }
     let rules =
       try JSONSerialization.jsonObject(with: Data(panel.rules.utf8)) as! [[String: [String: Any]]]
     precondition(rules.first?["action"]?["type"] as? String == "block")

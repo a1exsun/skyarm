@@ -1,140 +1,158 @@
 import AppKit
 import WebKit
 
-private func now() -> Int64 {
-  Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
-}
-
-private final class Station: NSWindow {
-  var audit: Audit?
-  var ready = false
-  private var sealed = false
-
-  func endCapture() {
-    sealed = true
-    audit?.stop()
+#if !OFFSCREEN
+  private func now() -> Int64 {
+    Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
   }
 
-  func control(_ line: String) {
-    guard !sealed else { return }
-    if audit != nil {
-      audit?.advance(line)
-    } else if !ready, let reg = Registration.pinned(line, now: now()) {
-      audit = Audit(reg)
-    } else {
-      endCapture()
+  private final class Station: NSWindow {
+    var audit: Audit?
+    var ready = false
+    private var sealed = false
+
+    func endCapture() {
+      sealed = true
+      audit?.stop()
+    }
+
+    func control(_ line: String) {
+      guard !sealed else { return }
+      if audit != nil {
+        audit?.advance(line)
+      } else if !ready, let reg = Registration.pinned(line, now: now()) {
+        audit = Audit(reg)
+      } else {
+        endCapture()
+      }
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+      defer { super.sendEvent(event) }
+      guard event.type == .leftMouseDown || event.type == .leftMouseUp, event.window === self,
+        let view = contentView as? WKWebView
+      else { return }
+      guard ready, isKeyWindow, audit?.stopped == false else { return }
+      let received = now()
+      let p = view.convert(event.locationInWindow, from: nil)
+      let b = view.bounds
+      guard view.visibleRect.contains(p),
+        let point = Audit.point(
+          p.x - b.minX, view.isFlipped ? p.y - b.minY : b.maxY - p.y, b.width, b.height)
+      else {
+        if audit?.edges.last?.down == true { endCapture() }
+        return
+      }
+      audit?.receive(down: event.type == .leftMouseDown, ns: received, point: point)
     }
   }
 
-  override func sendEvent(_ event: NSEvent) {
-    defer { super.sendEvent(event) }
-    guard event.type == .leftMouseDown || event.type == .leftMouseUp, event.window === self,
-      let view = contentView as? WKWebView
-    else { return }
-    guard ready, isKeyWindow, audit?.stopped == false else { return }
-    let received = now()
-    let p = view.convert(event.locationInWindow, from: nil)
-    let b = view.bounds
-    guard view.visibleRect.contains(p),
-      let point = Audit.point(
-        p.x - b.minX, view.isFlipped ? p.y - b.minY : b.maxY - p.y, b.width, b.height)
-    else {
-      if audit?.edges.last?.down == true { endCapture() }
-      return
-    }
-    audit?.receive(down: event.type == .leftMouseDown, ns: received, point: point)
-  }
-}
+  @main @MainActor
+  private final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let browser: PanelBrowser
+    private let station = Station(
+      contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
+      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
+    init(_ panel: Panel) { browser = PanelBrowser(panel) }
 
-@main @MainActor
-private final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKUIDelegate,
-  WKNavigationDelegate
-{
+    static func main() {
+      guard #available(macOS 27.0, *) else { exit(2) }
+      let args = CommandLine.arguments
+      guard args.count == 2 || (args.count == 3 && args[2] == "--audit"),
+        let panel = Panel(args[1])
+      else { exit(2) }
+      let app = NSApplication.shared
+      let host = Host(panel)
+      app.delegate = host
+      app.setActivationPolicy(.regular)
+      if args.count == 3 { host.listen() }
+      withExtendedLifetime(host) { app.run() }
+    }
+
+    private func listen() {
+      var info = stat()
+      guard fstat(STDIN_FILENO, &info) == 0, info.st_mode & S_IFMT == S_IFIFO else { return }
+      DispatchQueue.global(qos: .utility).async { [station] in
+        var line = [UInt8]()
+        var byte: UInt8 = 0
+        var remaining = 31
+        while remaining > 0 && read(STDIN_FILENO, &byte, 1) == 1 {
+          if byte == 10 {
+            let value = String(decoding: line, as: UTF8.self)
+            DispatchQueue.main.async { station.control(value) }
+            line.removeAll()
+            remaining -= 1
+          } else if line.count < 2304 && (32...126).contains(byte) {
+            line.append(byte)
+          } else {
+            break
+          }
+        }
+        DispatchQueue.main.async { station.endCapture() }
+      }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+      browser.finished = { [station] in station.ready = true }
+      browser.invalidated = { [station] in station.endCapture() }
+      browser.open(frame: .zero) { [station] view in
+        station.isReleasedWhenClosed = false
+        station.delegate = self
+        station.title = "NERO · 合成复看 · unverified"
+        station.contentView = view
+        station.center()
+        station.makeKeyAndOrderFront(nil)
+      }
+    }
+
+    func windowDidResignKey(_ notification: Notification) { station.endCapture() }
+    func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
+    func applicationWillTerminate(_ notification: Notification) {
+      if let audit = station.audit, let data = try? JSONEncoder().encode(audit) {
+        print(String(decoding: data, as: UTF8.self))
+      }
+    }
+
+  }
+#endif
+
+@MainActor
+final class PanelBrowser: NSObject, WKUIDelegate, WKNavigationDelegate {
   private let panel: Panel
-  private let station = Station(
-    contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800),
-    styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: true)
   private var initial = true
+  var finished: () -> Void = {}
+  var invalidated: () -> Void = {}
 
   init(_ panel: Panel) { self.panel = panel }
 
-  static func main() {
-    guard #available(macOS 27.0, *) else { exit(2) }
-    let args = CommandLine.arguments
-    guard args.count == 2 || (args.count == 3 && args[2] == "--audit"),
-      let panel = Panel(args[1])
-    else { exit(2) }
-    let app = NSApplication.shared
-    let host = Host(panel)
-    app.delegate = host
-    app.setActivationPolicy(.regular)
-    if args.count == 3 { host.listen() }
-    withExtendedLifetime(host) { app.run() }
-  }
-
-  private func listen() {
-    var info = stat()
-    guard fstat(STDIN_FILENO, &info) == 0, info.st_mode & S_IFMT == S_IFIFO else { return }
-    DispatchQueue.global(qos: .utility).async { [station] in
-      var line = [UInt8]()
-      var byte: UInt8 = 0
-      var remaining = 31
-      while remaining > 0 && read(STDIN_FILENO, &byte, 1) == 1 {
-        if byte == 10 {
-          let value = String(decoding: line, as: UTF8.self)
-          DispatchQueue.main.async { station.control(value) }
-          line.removeAll()
-          remaining -= 1
-        } else if line.count < 2304 && (32...126).contains(byte) {
-          line.append(byte)
-        } else {
-          break
-        }
-      }
-      DispatchQueue.main.async { station.endCapture() }
-    }
-  }
-
-  func applicationDidFinishLaunching(_ notification: Notification) {
+  func open(frame: CGRect, attach: @escaping (WKWebView) -> Void) {
     WKContentRuleListStore.default().compileContentRuleList(
       forIdentifier: "SkyarmPanel", encodedContentRuleList: panel.rules
     ) { [self] rules, error in
       guard let rules, error == nil else {
-        NSApp.terminate(nil)
-        return
+        exit(3)
       }
       let config = WKWebViewConfiguration()
       config.websiteDataStore = .nonPersistent()
       config.preferences.javaScriptCanOpenWindowsAutomatically = false
       config.allowsAirPlayForMediaPlayback = false
       config.userContentController.add(rules)
-      let view = WKWebView(frame: .zero, configuration: config)
+      let view = WKWebView(frame: frame, configuration: config)
       view.uiDelegate = self
       view.navigationDelegate = self
       view.allowsLinkPreview = false
-      station.isReleasedWhenClosed = false
-      station.delegate = self
-      station.title = "NERO · 合成复看 · unverified"
-      station.contentView = view
-      station.center()
-      station.makeKeyAndOrderFront(nil)
+      attach(view)
       view.load(URLRequest(url: URL(string: panel.root)!))
-    }
-  }
-
-  func windowDidResignKey(_ notification: Notification) { station.endCapture() }
-  func windowWillClose(_ notification: Notification) { NSApp.terminate(nil) }
-  func applicationWillTerminate(_ notification: Notification) {
-    if let audit = station.audit, let data = try? JSONEncoder().encode(audit) {
-      print(String(decoding: data, as: UTF8.self))
     }
   }
 
   func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction) async
     -> WKNavigationActionPolicy
   {
-    guard initial, action.targetFrame?.isMainFrame == true, !action.shouldPerformDownload,
-      action.request.httpMethod == "GET", action.request.url?.absoluteString == panel.root
+    guard
+      panel.permits(
+        action.request, initial: initial, main: action.targetFrame?.isMainFrame == true,
+        download: action.shouldPerformDownload)
     else { return .cancel }
     initial = false
     return .allow
@@ -153,12 +171,12 @@ private final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate, WKU
     _ view: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!
   ) {
     view.stopLoading()
-    station.endCapture()
+    invalidated()
   }
   func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
-    station.ready = view.url?.absoluteString == panel.root
+    if view.url?.absoluteString == panel.root { finished() } else { invalidated() }
   }
-  func webViewWebContentProcessDidTerminate(_ view: WKWebView) { station.endCapture() }
+  func webViewWebContentProcessDidTerminate(_ view: WKWebView) { invalidated() }
   func webView(_ view: WKWebView, didReceive challenge: URLAuthenticationChallenge) async -> (
     URLSession.AuthChallengeDisposition, URLCredential?
   ) {

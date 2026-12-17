@@ -7,6 +7,11 @@ struct Panel {
     guard let port = UInt16(value), port >= 1024, String(port) == value else { return nil }
     root = "http://127.0.0.1:\(port)/"
   }
+  func permits(_ request: URLRequest, initial: Bool, main: Bool, download: Bool) -> Bool {
+    initial && main && !download && request.httpMethod == "GET"
+      && request.url?.absoluteString == root
+  }
+
   static let policy =
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; "
     + "frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
