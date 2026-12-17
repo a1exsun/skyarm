@@ -83,6 +83,8 @@ INSTANCES = "perception/instances.py"
 INSTANCES_TEST = "perception/test_instances.py"
 SENSOR = "perception/mixed_sensor.py"
 SENSOR_TEST = "perception/test_mixed_sensor.py"
+DELTA = "telemetry/contact_delta.py"
+DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
@@ -96,6 +98,8 @@ ROLES = [
     (INSTANCES_TEST, "policy"),
     (SENSOR, "audit"),
     (SENSOR_TEST, "audit"),
+    (DELTA, "audit"),
+    (DELTA_TEST, "audit"),
     (CODEC, "audit"),
     (CODEC_TEST, "audit"),
     (ENCLOSURE, "audit"),
@@ -211,7 +215,13 @@ CODEC_LIBS = {
     CODEC: {"argparse", "hashlib", "json", "math", "resource", "tempfile", "time", "zlib", "pathlib", "numpy"},
     CODEC_TEST: {"json", "tempfile", "unittest", "pathlib", "numpy", "mixed_codec", "telemetry"},
 }
+DELTA_LIBS = {
+    DELTA: {"argparse", "hashlib", "json", "resource", "tempfile", "time", "zlib", "pathlib", "numpy", "mujoco"},
+    DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
+}
 OFFLINE_IMPORTS = {
+    DELTA: set(),
+    DELTA_TEST: {DELTA},
     DRUM: {VIS, SENSOR},
     DRUM_TEST: {DRUM},
     VIS: {SENSOR},
@@ -235,6 +245,7 @@ SIM_LIMITS = {
     **{path: {"mujoco", "numpy"} for path in STOCK},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
+    DELTA: {"numpy", "mujoco"},
     REPLAY: {"numpy", "mujoco"},
     REPLAY_TEST: {"numpy"},
     MIXED: {"numpy"},
@@ -466,6 +477,41 @@ class Visitor(ast.NodeVisitor):
                 return self.generic_visit(node)
             if not any(kw.arg == "allow_pickle" and ast.unparse(kw.value) == "False" for kw in node.keywords):
                 self.hit(node, "D2", "experiment archives must explicitly disable pickle")
+        if self.path in DELTA_LIBS:
+            if name in {
+                "eval",
+                "exec",
+                "__import__",
+                "import_module",
+                "DataSource",
+                "loadtxt",
+                "genfromtxt",
+                "fromfile",
+                "popen",
+                "system",
+            }:
+                self.hit(node, "D2", "no external sources or execution in contact archive")
+            if name in {"mj_step", "mj_forward", "MjData", "from_xml_string"} and (
+                self.path != DELTA or self.funcs != ["predictions"]
+            ):
+                self.hit(node, "D2", "only the offline contact predictor can initialize or step")
+            if self.path == DELTA:
+                if name in {
+                    "write_bytes",
+                    "write_text",
+                    "save",
+                    "savez",
+                    "savez_compressed",
+                    "unlink",
+                    "tofile",
+                } and self.funcs != ["encode"]:
+                    self.hit(node, "D2", "only encode may write the experimental archive")
+                if name == "open" and ast.unparse(node) != "path.open('rb')":
+                    self.hit(node, "D2", "contact archive opens only local read-only files")
+                if name == "predict" and ast.unparse(node) != "predict(xml, a['speed'], a['stroke'])":
+                    self.hit(node, "B2", "contact prediction takes only XML and two commands")
+                if self.funcs == ["decode"] and name in {"source_data", "bench", "encode"}:
+                    self.hit(node, "D2", "restore from archive alone")
         if self.path in CODEC_LIBS:
             if name in {
                 "eval",
@@ -643,6 +689,9 @@ class Visitor(ast.NodeVisitor):
         top = parts[0]
         if self.path in INSTANCE_LIBS and top not in INSTANCE_LIBS[self.path]:
             self.hit(node, "D2", "unexpected camera experiment dependency")
+            return
+        if self.path in DELTA_LIBS and top not in DELTA_LIBS[self.path]:
+            self.hit(node, "D2", "independent contact archive dependencies only")
             return
         if self.path in CODEC_LIBS and top not in CODEC_LIBS[self.path]:
             self.hit(node, "D2", "codec may only use reviewed local byte-processing libraries")

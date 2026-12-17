@@ -142,6 +142,14 @@ def replay_errors(source):
 MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555aebf"
 
 
+# These experiments must remain isolated from the normal decoder and the direct byte codec.
+EXPERIMENTS = {
+    "perception/drum_calibration.py": "afea8a23804c2001bb3448778e124d4429b7088195efffa8292b2a12d470de98",
+    "telemetry/contact_delta.py": "a49b8f4e105aa80d1ad6051d423cae6d63ff38eee91c0396af13b5e10597b9b6",
+    "telemetry/mixed_codec.py": "502df6f4696f7a002fc4ded3e35191ada105f202c2892b864fd64f50d45f3a40",
+}
+
+
 def main():
     errors = runner_errors((ROOT / "runner/batch.py").read_text(encoding="utf-8"))
     errors.extend(window_errors((ROOT / "cockpit/window.swift").read_bytes()))
@@ -150,6 +158,10 @@ def main():
         errors.append("review mixed replay initialization, command-only stepping and exact state comparisons")
     else:
         errors.extend(replay_errors(verifier.read_text()))
+    for name, expected in EXPERIMENTS.items():
+        path = ROOT / name
+        if not path.is_file() or path.resolve() != path or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            errors.append(f"review independent experiment boundaries: {name}")
     for name in WITNESS:
         path = ROOT / "evaluation" / name
         if path.is_symlink() or path.resolve() != path or not path.is_file():

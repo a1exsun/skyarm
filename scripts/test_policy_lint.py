@@ -275,6 +275,33 @@ class StockProbe(unittest.TestCase):
 
 
 class OfflineExperiments(unittest.TestCase):
+    def test_contact_predictor_is_offline_only(self):
+        self.assertFalse(rules(pl.DELTA_TEST, "import contact_delta as cd"))
+        for target in (
+            pl.CODEC,
+            pl.REPLAY,
+            pl.FEED,
+            pl.MESH,
+            "telemetry/recorder.py",
+            "cockpit/station.py",
+            "evaluation/grade.py",
+        ):
+            for src in ("import contact_delta", "from telemetry import contact_delta"):
+                self.assertTrue(rules(target, src), target)
+        for src in (
+            "import socket",
+            "import sim.runtime",
+            "from telemetry import mixed_replay",
+            "def decode(): return source_data(case)",
+            "def decode(): mj.mj_step(m,d)",
+            "predict(xml,a['qpos'],a['stroke'])",
+            "d.qvel[:] = prior",
+            "np.load(path)",
+            "np.savez(path,**z)",
+            "open(path,'wb')",
+        ):
+            self.assertTrue(rules(pl.DELTA, src), src)
+
     def test_codec_has_no_replay_or_network_fallback(self):
         self.assertFalse(rules(pl.CODEC_TEST, "import mixed_codec as codec"))
         self.assertFalse(rules(pl.CODEC, "import zlib, numpy; data = f.read_bytes()"))

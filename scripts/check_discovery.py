@@ -91,6 +91,9 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_contact_delta.Delta.test_residual",
+        "test_contact_delta.Delta.test_damage",
+        "test_contact_delta.Delta.test_version",
         "test_mixed_replay.Checks.test_rehashed_ledger",
         "test_mixed_replay.Checks.test_partition_inertia",
         "test_mixed_replay.Checks.test_missing",
