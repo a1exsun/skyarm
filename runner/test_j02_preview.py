@@ -120,3 +120,13 @@ class PreviewTest(unittest.TestCase):
         for forbidden in (dict(result, complete=True), dict(result, status="completed")):
             with self.assertRaises(ValueError):
                 preview.incomplete(forbidden, public)
+
+    def test_both_interruptions_survive_rotation(self):
+        retained = [preview.INTERRUPTED, preview.HANDOFF_INTERRUPTED]
+        names = ["j02-handoff-interact-" + str(i) * 32 for i in range(6)]
+
+        def read(parts, modified=False):
+            return 1 if modified else retained + names
+
+        with patch.object(preview, "read", read), patch.object(preview, "project", lambda name: name):
+            self.assertEqual(preview.json.loads(preview.payload()), [preview.BASE, *retained, *names[-4:]])

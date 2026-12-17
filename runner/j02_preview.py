@@ -157,8 +157,10 @@ def canonical_hash(data):
 
 
 INTERRUPTED = "j02-compact-interact-925432a43e332a61d092c078a5c04ef4"
+HANDOFF_INTERRUPTED = "j02-handoff-interact-d62d60e1b6689e0d147bc277dd77d533"
 FIXED = {
     BASE: "db1b6f7eecd4770219b3b30741838739396c671bf7e754e797d0c052d8e47a20",
+    HANDOFF_INTERRUPTED: "1cde547bd8d03c80cfad865147970b1c7154c189bfb163219afed61fed9db139",
     INTERRUPTED: "b583465bbbe7232b450a7993e9f77ae50a8cc55d07fee483fbf683461eddbc31",
 }
 
@@ -391,11 +393,10 @@ def payload():
             sealed.append((read(("out", name, "controller.json"), modified=True), name))
         except (OSError, ValueError):
             continue
-    # Keep the fixed interrupted archive even after newer trials rotate.
-    candidates = sorted(entry for entry in sealed if entry[1] != INTERRUPTED)[-4:]
-    if INTERRUPTED in names:
-        candidates.insert(0, (0, INTERRUPTED))
-    for _, name in candidates:
+    # Retain both pinned interruptions when the latest four trials rotate.
+    candidates = [n for n in (INTERRUPTED, HANDOFF_INTERRUPTED) if n in names]
+    candidates.extend(n for _, n in sorted(entry for entry in sealed if entry[1] not in FIXED)[-4:])
+    for name in candidates:
         try:
             runs.append(project(name))
         except Exception:
