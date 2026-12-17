@@ -16,13 +16,13 @@ if __name__ == "__main__":
 
 from runner import nero_supervisor as base
 
-BACKDROP = "cockpit/native/out/Backdrop-v2"
-BACKDROP_SHA = "175a32cc2f013609d7238788ee9abeede2f304d506b4b9d83d3768e811ee4088"
+BACKDROP = "cockpit/native/out/Backdrop-v3"
+BACKDROP_SHA = "8dee1383020c7534b0dca45820a19594ee8ec9813475ac4aac1ed7632270faf5"
 EXTRA = {"runner/nero_foreground.py", "cockpit/native/Backdrop.swift"}
 
 
 def assemble():
-    files, policy = base.assemble()
+    files, policy = base.assemble(foreground=True)
     source = base.read(base.ROOT / "scripts/check_boundaries.py", policy)
     (pins,) = [
         ast.literal_eval(n.value)
@@ -72,6 +72,9 @@ def receive(fd):
 
 
 class Foreground(base.Local):
+    foreground = True
+    pending = b""
+
     def __init__(self, folder):
         super().__init__(folder, None)
         self.background = None
@@ -111,6 +114,10 @@ class Foreground(base.Local):
             raise InterruptedError("background_closed")
         if self.cancelled:
             raise InterruptedError("takeover")
+        if "ready_received_ns" in self.diagnostics and (
+            "yield_requested_ns" not in self.diagnostics or "registered_host_ns" in self.diagnostics
+        ):
+            base.check(self.next_line() is None and not self.pending, "unexpected_background_status")
         msg = self.incoming()
         if msg is None:
             return False
@@ -124,23 +131,61 @@ class Foreground(base.Local):
             return True
         raise InterruptedError("invalid_control")
 
-    def ready(self):
-        reply = receive(self.background.stdout.fileno())
-        if reply is None:
+    def background_bytes(self):
+        return receive(self.background.stdout.fileno())
+
+    def next_line(self):
+        if b"\n" not in self.pending:
+            raw = self.background_bytes()
+            if raw is None:
+                return None
+            base.check(raw and len(self.pending) + len(raw) <= 128, "background_protocol")
+            self.pending += raw
+        line, sep, rest = self.pending.partition(b"\n")
+        if not sep:
+            return None
+        self.pending = rest
+        if line == b"inactive":
+            self.stamp("background_inactive_ns")
+            raise InterruptedError("background_inactive")
+        return line
+
+    def expect(self, expected):
+        line = self.next_line()
+        if line is None:
             return False
-        base.check(reply == b"ready\n", "background_protocol")
+        base.check(line == expected, "unexpected_background_status")
         return True
 
+    def phase(self, expected, seconds):
+        deadline = self.now() + seconds
+        while self.now() < deadline:
+            self.watch()
+            if self.expect(expected):
+                return
+            self.sleep(0.05)
+        raise TimeoutError(expected.decode("ascii"))
+
     def prepare(self):
+        base.check(self.background is None, "duplicate background")
         self.stamp("launch_ns")
         self.start_background()
         self.stamp("spawned_ns")
+        self.announce(f"BACKGROUND {self.background.pid} awaiting_activation")
+        self.stamp("background_notice_ns")
         try:
-            self.wait_for("background", 15, self.ready)
+            self.phase(b"prepared", 15)
+            self.stamp("prepared_ns")
+            self.announce(f"PREPARED {self.background.pid}")
+            self.phase(b"activating", 180)
+            self.stamp("activating_ns")
+            self.wait_for("background", 15, lambda: self.expect(b"ready"))
+            base.check(not self.pending, "unexpected_background_status")
         except TimeoutError:
             self.stamp("ready_timeout_ns")
             raise
         self.stamp("ready_received_ns")
+        self.watch()
         self.announce(f"READY {self.background.pid} {self.enable_token}")
         super().wait_for("enable", 180, lambda: self.watch(True))
         self.watch()
@@ -167,10 +212,68 @@ class Foreground(base.Local):
         base.seal(self.folder / "binding.json", self.bound)
 
     def start_host(self, port):
+        base.check(self.enabled and self.host is None, "invalid handoff")
         self.watch()
         super().start_host(port)
+        self.notify_host(self.host)
+
+    def notify_host(self, child):
+        base.check(
+            self.enabled
+            and child is self.host
+            and child is not None
+            and child.pid != self.background.pid
+            and child.poll() is None
+            and "host_notice_ns" not in self.diagnostics,
+            "invalid handoff",
+        )
+        self.announce(f"HOST {child.pid} awaiting_activation")
+        self.diagnostics["host_pid"] = child.pid
+        self.stamp("host_notice_ns")
+
+    def host_prepared(self):
+        with (self.folder / "host.stderr").open("rb") as stream:
+            line = stream.readline(32)
+        return self.prepared_line(line)
+
+    @staticmethod
+    def prepared_line(line):
+        base.check(b"prepared\n".startswith(line), "host_protocol")
+        return line == b"prepared\n"
+
+    def handoff(self, child):
+        base.check(
+            child is self.host
+            and child is not None
+            and child.poll() is None
+            and self.enabled
+            and "host_notice_ns" in self.diagnostics
+            and "host_prepared_ns" in self.diagnostics
+            and "yield_requested_ns" not in self.diagnostics
+            and child.args[0] == str(self.snapshot / base.HOST_V3)
+            and child.pid == self.diagnostics["host_pid"],
+            "invalid handoff",
+        )
+        base.check(self.next_line() is None and not self.pending, "early handoff")
+        self.stamp("yield_requested_ns")
+        base.check(base.send(self.background, f"yield {child.pid}\n".encode("ascii")), "yield_failed")
 
     def online(self):
+        if "yield_requested_ns" not in self.diagnostics:
+            if not self.host_prepared():
+                return False
+            self.stamp("host_prepared_ns")
+            self.handoff(self.host)
+            return False
+        if "registered_host_ns" not in self.diagnostics:
+            if not self.expect(b"yielded"):
+                return False
+            base.check(self.next_line() is None and not self.pending, "duplicate handoff")
+            self.stamp("yielded_ns")
+            self.watch()
+            base.check(base.send(self.host, base.handshake(self.reg)), "registration_failed")
+            self.stamp("registered_host_ns")
+            return False
         if not super().online():
             return False
         base.check(self.host.poll() is None and self.station.poll() is None, "premature_exit")
@@ -329,7 +432,7 @@ def main():
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, driver.cancel)
     for name, raw in files.items():
-        base.seal(driver.snapshot / name, raw, 0o500 if name in (base.HOST, BACKDROP) else 0o400)
+        base.seal(driver.snapshot / name, raw, 0o500 if name in (base.HOST_V3, BACKDROP) else 0o400)
     base.seal(driver.snapshot / "sources.json", base.canonical({name: manifest[name] for name in base.SOURCES}))
     return session(driver, manifest, policy)
 

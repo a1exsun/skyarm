@@ -16,6 +16,12 @@ ROOT = Path(__file__).resolve().parents[1]
 PYTHON = ROOT / "sim/.venv/bin/python"
 HOST = "cockpit/native/out/Host-supervised"
 HOST_SHA = "e8ff148f7774572b449b22d92241816eaa2d3c77db2dd0c54e1e04afc22b3267"
+HOST_SOURCE = "cockpit/native/Host.swift"
+LEGACY_SOURCE = "cockpit/native/out/Host-v2.swift"
+LEGACY_SOURCE_SHA = "f9d6e698433b6586d32ada17310c5dc2b4af7dced94df2a65fdaedbf0e8b5a15"
+HOST_V3_SOURCE_SHA = "dab49719474e56f4e63a6a96710111066c16adacc9a21f99b0b126bbd13c3248"
+HOST_V3 = "cockpit/native/out/Host-v3"
+HOST_V3_SHA = "fb613d41229f6329caeafad97c493fa08ea61e66a39ddd51fcc226949a50b1d2"
 STOCK = "research/work/grip8e1/a/mujoco/agilex_arm/agilex_nero"
 A02 = "sim/out/feed_arrival/a02"
 PLAN = "32289339462acb2070eae4227c99016918e6e8381837a7f8bca6a171ada60e6a"
@@ -59,7 +65,12 @@ def read(path, expected):
     return raw
 
 
-def assemble():
+def host_artifact(foreground=False):
+    check(type(foreground) is bool, "invalid host mode")
+    return (HOST_V3, HOST_V3_SHA) if foreground else (HOST, HOST_SHA)
+
+
+def assemble(*, foreground=False):
     """Read all inputs once. Never execute repository policy or discover arbitrary files."""
     check(sys.executable == str(PYTHON) and sys.version_info[:2] == (3, 12), "use sim/.venv/bin/python")
     policy = (ROOT / "scripts/check_boundaries.py").read_bytes()
@@ -72,8 +83,14 @@ def assemble():
         and n.targets[0].id == "EXPERIMENTS"
     ]
     check(len(entries) == 1 and REVIEWED <= entries[0].keys(), "review registration incomplete")
-    files = {name: read(ROOT / name, entries[0][name]) for name in sorted(REVIEWED)}
-    files[HOST] = read(ROOT / HOST, HOST_SHA)
+    host, pin = host_artifact(foreground)
+    files = {name: read(ROOT / name, entries[0][name]) for name in sorted(REVIEWED - {HOST_SOURCE})}
+    if foreground:
+        check(entries[0][HOST_SOURCE] == HOST_V3_SOURCE_SHA, "wrong foreground source")
+        files[HOST_SOURCE] = read(ROOT / HOST_SOURCE, HOST_V3_SOURCE_SHA)
+    else:
+        files[HOST_SOURCE] = read(ROOT / LEGACY_SOURCE, LEGACY_SOURCE_SHA)
+    files[host] = read(ROOT / host, pin)
     files["research/nero.sha256"] = read(ROOT / "research/nero.sha256", MANIFEST)
     for line in files["research/nero.sha256"].decode().splitlines():
         expected, relative = line.split()
@@ -221,6 +238,8 @@ class Supervisor:
 
 
 class Local(Supervisor):
+    foreground = False
+
     def __init__(self, folder, reg):
         super().__init__()
         self.folder = folder
@@ -271,8 +290,9 @@ class Local(Supervisor):
         seal(self.folder / "binding.json", self.bound)
 
     def start_host(self, port):
-        binary = self.snapshot / HOST
-        read(binary, HOST_SHA)
+        host, pin = host_artifact(self.foreground)
+        binary = self.snapshot / host
+        read(binary, pin)
         with (self.folder / "native.json").open("xb") as out, (self.folder / "host.stderr").open("xb") as err:
             self.host = subprocess.Popen(
                 [str(binary), str(port), "--audit", "--supervised"],
@@ -283,7 +303,8 @@ class Local(Supervisor):
                 stderr=err,
                 start_new_session=True,
             )
-        check(send(self.host, handshake(self.reg)), "registration_failed")
+        if not self.foreground:
+            check(send(self.host, handshake(self.reg)), "registration_failed")
 
     def online(self):
         return (self.snapshot / "online").is_file()
