@@ -111,6 +111,8 @@ swift() {
   "${checker[@]}" -parse-as-library -D BACKDROP_CHECKS cockpit/native/Backdrop.swift
   "${checker[@]}" cockpit/native/Audit.swift cockpit/native/Host.swift
   "${checker[@]}" cockpit/native/Audit.swift cockpit/native/Checks.swift
+  "${checker[@]}" -D HOST_V3 cockpit/native/Audit.swift cockpit/native/Host.swift
+  "${checker[@]}" -D HOST_V3 -D OFFSCREEN cockpit/native/Audit.swift cockpit/native/Host.swift cockpit/native/Checks.swift
   "${checker[@]}" -D OFFSCREEN cockpit/native/Audit.swift cockpit/native/Host.swift cockpit/native/Offscreen.swift
 }
 
