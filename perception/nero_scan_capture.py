@@ -62,7 +62,7 @@ def check(base, printed, count):
             if isinstance(original, np.ndarray):
                 current = getattr(other, key)
                 np.testing.assert_array_equal(original, current[keep] if key.startswith("geom_") else current)
-    for field in ("qpos", "qvel", "qacc", "qfrc_bias", "qfrc_constraint", "qM", "actuator_force"):
+    for field in ("qpos", "qvel", "qacc", "qfrc_bias", "qfrc_constraint", "M", "actuator_force"):
         np.testing.assert_array_equal(getattr(state, field), getattr(data, field))
 
 
