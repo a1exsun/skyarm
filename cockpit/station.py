@@ -178,6 +178,20 @@ class PublicReads:
                     self.first.setdefault(code, item_seq)
 
 
+LINE = "continuous30_v1"
+
+
+def _check_line(line, parcels, prior_codes, seen_cmd_ids, standby, record, realtime):
+    if line is None:
+        if len(parcels) == 30:
+            raise ValueError("30 items require an explicit continuous line")
+        return
+    if type(line) is not str or line != LINE or len(parcels) != 30:
+        raise ValueError("continuous30_v1 requires exactly 30 items")
+    if prior_codes or seen_cmd_ids or standby or not record or realtime != 1.0:
+        raise ValueError("continuous line requires a fresh recorded session at real time")
+
+
 class Station:
     def __init__(
         self,
@@ -197,9 +211,14 @@ class Station:
         prior_codes=(),
         standby=False,
         support=False,
+        line=None,
     ):
         if type(support) is not bool:
             raise ValueError("support must be boolean")
+        _check_line(line, parcels, prior_codes, seen_cmd_ids, standby, record, realtime)
+        check_layout(parcels, line=line)
+        self.line = line
+        line_kwargs = {} if line is None else {"line": line}
         self.support = support
         self._bearing = None
         if source not in SOURCES:
@@ -211,10 +230,9 @@ class Station:
         self.routes = {str(k): str(v) for k, v in routes.items()}
         self.source, self.realtime, self.heartbeat_s, self.item_timeout = source, realtime, heartbeat_s, item_timeout
         self.plant_hook = plant_hook
-        check_layout(parcels)
         self._count = len(parcels)
         self.challenge = os.urandom(16).hex()
-        self.sim = sim = Sim(parcels, seed_sha256=seed_sha256, clock="continuous", support=support)
+        self.sim = sim = Sim(parcels, seed_sha256=seed_sha256, clock="continuous", support=support, **line_kwargs)
         self.cell = skills.Cell(sim)
         self.m, self.dt = sim.model, sim.model.opt.timestep
         self.ops = OpsLog(self.out / "ops.jsonl")
@@ -251,7 +269,9 @@ class Station:
                 "grip_force": scene.GRIP_FORCE,
                 "leak_extra": sim.leak_extra,
                 "support": support,
+                **line_kwargs,
             },
+            **line_kwargs,
             **({"support": True} if support else {}),
             parcels=[_parcel_spec(p) for p in parcels],
         )
@@ -404,6 +424,7 @@ class Station:
             "estops": self.estops,
             "items": self.item_seq,
             "support": self.support,
+            "line": self.line,
             "steps": self.sim.step_count,
             "t_sim": self.sim.t,
             "wall_s": time.monotonic() - (self.wall_start or time.monotonic()),
@@ -1307,12 +1328,16 @@ def run_batch(
     result_hold_s=0.0,
     ax_reply=False,
     support=False,
+    line=None,
 ):
     """Run one batch behind the HTTP gateway until every parcel had an item and it closed, the batch times out, or
     no new item opens for idle_end_s after the last one closed. Operators (browser, Skydive, baseline.py) all use
     the same HTTP endpoints. on_ready(url) is called once the gateway listens. Returns batch.json as a dict."""
     if type(support) is not bool:
         raise ValueError("support must be boolean")
+    _check_line(line, parcels, prior_codes, seen_cmd_ids, standby, record, realtime)
+    if line is not None and (ax_reply or result_hold_s):
+        raise ValueError("continuous line cannot use single-window result options")
     import server
 
     if ax_reply and (not record or source != "unverified" or result_hold_s != 45 or len(parcels) != 1 or not standby):
@@ -1334,6 +1359,7 @@ def run_batch(
         prior_codes=prior_codes,
         standby=standby,
         support=support,
+        line=line,
     )
     httpd = server.serve(st.observe, st.frame, st.submit, st.beat, st.set_view, port=port)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
@@ -1385,9 +1411,13 @@ def run_batch(
     return result
 
 
-def check_layout(parcels):
-    """Refuse a belt load that cannot be real: parcels off the belt or overlapping along it (e.g. a whole 30-parcel
-    plan dropped on at once). Segmenting a larger plan is the runner's job."""
+def check_layout(parcels, line=None):
+    """Check the supplied layout without moving or reordering the load."""
+    if line is not None:
+        if line != LINE or len(parcels) != 30:
+            raise ValueError("invalid continuous layout")
+        scene.check_line_layout(parcels, line)
+        return
     span = sorted((p.pos[0] - p.size[0] / 2, p.pos[0] + p.size[0] / 2, p.name) for p in parcels)
     lo, hi = scene.ZONES[0][1], scene.STOP_X
     for a, b in zip(span, span[1:], strict=False):
@@ -1410,7 +1440,7 @@ def load_input(path):
         ]
         kw = {k: p[k] for k in ("yaw", "friction") if k in p}
         if "pos" not in p:
-            raise ValueError(f"parcel {p['name']} has no pos: lay out a segment of at most 3 parcels first (runner)")
+            raise ValueError(f"parcel {p['name']} has no pos: supply the registered runner layout first")
         out.append(scene.Parcel(p["name"], tuple(p["size"]), p["mass"], tuple(p["pos"]), labels=labels, **kw))
     return out
 
@@ -1447,6 +1477,7 @@ def main(argv=None):
     ap.add_argument("--window", action="store_true", help="macOS isolated app window for one standby demo")
     ap.add_argument("--ax-reply", action="store_true", help="local reply after sealing a window demo")
     ap.add_argument("--result-hold", type=float, default=0.0, help="seconds to show read-only single demo history")
+    ap.add_argument("--line", choices=[LINE], help="single continuous registered input of 30 items")
     ap.add_argument("--support", action="store_true", help="fit instrumented forks for the entire run")
     ap.add_argument("--single", action="store_true", help="one labelled demo parcel")
     ap.add_argument("--standby", action="store_true", help="wait for start before feeding")
@@ -1462,6 +1493,17 @@ def main(argv=None):
     ap.add_argument("--seed-sha256")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out or ROOT / "cockpit" / "out" / "batches" / time.strftime("%Y%m%d-%H%M%S"))
+    if a.line and (
+        not a.station_input
+        or not a.routes
+        or a.single
+        or a.standby
+        or a.window
+        or a.no_record
+        or a.result_hold
+        or a.ax_reply
+    ):
+        ap.error("--line requires --station-input and --routes without demo or standby options")
     if a.ax_reply and (not a.window or a.source != "unverified" or a.result_hold != 45 or a.no_record):
         ap.error("--ax-reply needs a recorded --window --source unverified --result-hold 45")
     if a.window:
@@ -1504,6 +1546,7 @@ def main(argv=None):
             port=a.port,
             standby=a.standby,
             support=a.support,
+            line=a.line,
             result_hold_s=a.result_hold,
             ax_reply=a.ax_reply,
             source=a.source,

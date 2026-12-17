@@ -134,6 +134,55 @@ def outlet_of(st, name):
 class Interlocks(unittest.TestCase):
     """No simulator construction, only command responses and public sensor transitions."""
 
+    def test_continuous_line_requires_fresh_single_clock(self):
+        load = [None] * 30
+        for override in (
+            {"line": None},
+            {"line": "continuous"},
+            {"line": True},
+            {"prior_codes": ["SA00000001"]},
+            {"seen_cmd_ids": ["old"]},
+            {"standby": True},
+            {"record": False},
+            {"realtime": 2},
+            {"result_hold_s": 45},
+            {"ax_reply": True},
+        ):
+            with (
+                self.subTest(override=override),
+                patch.object(station, "Station") as make,
+                self.assertRaises(ValueError),
+            ):
+                station.run_batch(load, {}, None, **({"line": "continuous30_v1"} | override))
+            make.assert_not_called()
+        for count in (1, 29, 31):
+            with self.assertRaises(ValueError):
+                station.run_batch([None] * count, {}, None, line="continuous30_v1")
+        with (
+            patch.object(station, "Station", side_effect=InterruptedError) as make,
+            self.assertRaises(InterruptedError),
+        ):
+            station.run_batch(load, {}, None, line="continuous30_v1", support=True)
+        make.assert_called_once()
+        self.assertEqual(make.call_args.kwargs["line"], "continuous30_v1")
+        self.assertIs(make.call_args.args[0], load)
+        with (
+            patch.object(scene, "check_line_layout", create=True) as layout,
+            patch.object(station, "Sim", side_effect=InterruptedError) as sim,
+            patch.object(station.pathlib, "Path"),
+        ):
+            layout.side_effect = ValueError("bad spacing")
+            with self.assertRaisesRegex(ValueError, "bad spacing"):
+                station.Station(load, {}, None, line="continuous30_v1")
+            sim.assert_not_called()
+            layout.side_effect = None
+            with self.assertRaises(InterruptedError):
+                station.Station(load, {}, None, line="continuous30_v1", support=True)
+            layout.assert_called_with(load, "continuous30_v1")
+            sim.assert_called_once_with(
+                load, seed_sha256=None, clock="continuous", support=True, line="continuous30_v1"
+            )
+
     def test_fixed_support_configuration(self):
         for value in (1, 0, "true", None):
             for entry in (station.Station, station.run_batch):
