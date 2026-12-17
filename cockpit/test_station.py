@@ -134,6 +134,41 @@ def outlet_of(st, name):
 class Interlocks(unittest.TestCase):
     """No simulator construction, only command responses and public sensor transitions."""
 
+    def test_continuous_tail_requires_every_outlet_stopped_for_half_a_second(self):
+        st = SimpleNamespace(
+            line="continuous30_v1",
+            dt=0.002,
+            _outlet_stop_step=None,
+            _outlet_still_s=0.0,
+            sim=Mock(estop=False),
+            _terminal=None,
+            _abort=False,
+            busy=False,
+            _q=[],
+        )
+        stopped = dict.fromkeys(station.protocol.OUTLETS, True)
+
+        def sample(step, states):
+            st.sim.step_count = step
+            st.sim.sensors.return_value = {"outlet_stopped": states}
+            station.Station._sample_outlets(st)
+            return station.Station._outlets_ready(st)
+
+        self.assertFalse(sample(0, dict(stopped, Q=False)))
+        self.assertFalse(sample(1500, dict(stopped, Q=False)))  # 3 seconds is too early
+        self.assertFalse(sample(1925, stopped))
+        self.assertFalse(sample(2174, stopped))
+        self.assertTrue(sample(2175, stopped))
+        for states in (None, {}, {"A": True}, dict(stopped, B=1), *(dict(stopped, **{key: False}) for key in stopped)):
+            start = st.sim.step_count + 1
+            self.assertFalse(sample(start, states))
+            self.assertFalse(sample(start + 1, stopped))
+            self.assertFalse(sample(start + 250, stopped))
+            self.assertTrue(sample(start + 251, stopped))
+        st.sim.estop = True
+        self.assertFalse(station.Station._outlets_ready(st))
+        self.assertTrue(station.Station._outlets_ready(SimpleNamespace(line=None)))
+
     def test_continuous_layout_uses_registered_positions_without_repacking(self):
         sizes = [(0.26, 0.18, 0.09)] * 30
         yaws = [-0.03, 0.04] * 15

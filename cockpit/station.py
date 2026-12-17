@@ -218,6 +218,8 @@ class Station:
         _check_line(line, parcels, prior_codes, seen_cmd_ids, standby, record, realtime)
         check_layout(parcels, line=line)
         self.line = line
+        self._outlet_stop_step = None
+        self._outlet_still_s = 0.0
         line_kwargs = {} if line is None else {"line": line}
         self.support = support
         self._bearing = None
@@ -395,6 +397,9 @@ class Station:
 
     def stop(self, reason="complete"):
         """End the batch: close the open item, mark the end in telemetry, close the recorder, then the ops log."""
+        if reason == "complete" and not self._outlets_ready():
+            self._terminal = self._terminal or "outlets_unsettled"
+            reason = self._terminal
         if self.item_open:
             self._close_item("batch_end")
         if self.lag["invalid"] and reason == "complete":
@@ -423,6 +428,7 @@ class Station:
             "lag_max_s": self.lag["max_s"],
             "paused_s": self.paused_s,
             "belt_stopped_s": self.belt_stopped_s,
+            **({"outlet_still_s": self._outlet_still_s} if self.line else {}),
             "estops": self.estops,
             "items": self.item_seq,
             "support": self.support,
@@ -532,9 +538,36 @@ class Station:
                 while self._q:
                     self._receipt(self._q.popleft(), "dropped", "estop")
             self._skill_abort = self.busy
+        if self.line and self.item_seq == self._count and not self.item_open:
+            self._sample_outlets()
         if self._waiters:
             with self._cv:
                 self._cv.notify_all()
+
+    def _sample_outlets(self):
+        # Physics thread, every recorded step after the last closure. A single
+        # moving sample between HTTP polls invalidates the whole quiet interval.
+        stopped = self.sim.sensors().get("outlet_stopped")
+        if (
+            self.sim.estop
+            or self._terminal
+            or self.busy
+            or self._q
+            or not isinstance(stopped, dict)
+            or stopped.keys() != set(protocol.OUTLETS)
+            or not all(value is True for value in stopped.values())
+        ):
+            self._outlet_stop_step = None
+            self._outlet_still_s = 0.0
+            return
+        if self._outlet_stop_step is None:
+            self._outlet_stop_step = self.sim.step_count
+        self._outlet_still_s = (self.sim.step_count - self._outlet_stop_step) * self.dt
+
+    def _outlets_ready(self):
+        return self.line is None or (
+            self._outlet_still_s >= 0.5 and not self.sim.estop and not self._abort and not self._terminal
+        )
 
     def _lag(self, lag, now):
         L = self.lag
@@ -1383,7 +1416,7 @@ def run_batch(
                 last_close = time.monotonic()
             elif st.item_seq >= len(parcels):
                 # Keep the final receipt available to polling clients while the takeaway belt clears.
-                if time.monotonic() - last_close >= 3.0:
+                if time.monotonic() - last_close >= 3.0 and st._outlets_ready():
                     break
             elif time.monotonic() - last_close > idle_end_s:
                 reason = "idle"

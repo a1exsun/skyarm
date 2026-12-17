@@ -47,6 +47,7 @@ runner 在首段 ready 后用 `subprocess.Popen(["/usr/bin/swift", str(ROOT / "c
 - 传感器区显示 `support.stage`、双叉法向力 `loads_n` 和五轴位置 `position_mm`，依次为 X、Y、Z、外展 A、外展 B。取件时核对承载事件和外展位置。退叉后五轴误差均须小于 0.4 mm，双叉载荷之和不超过 0.1 N。底扫前再次确认退叉。
 - 正常件收到 `held support=clear` 后继续找标。失压后必须有承载、接管、关阀、重启真空、复吸压力、持件与退叉确认。仅收到 `quarantine_required support=recovered` 成功回执时，带叉基线才跳过扫码直送 Q。真实掉件、未确认承载或复吸失败均停机。手动仍可选择所有出口，指令与结果照常记录。
 - `line=None` 使用原开发工位。`line="continuous30_v1"` 要求一次载入 30 件，由 `scene.check_line_layout` 核对布局，全程同一模型、时钟、挑战码和读码台账。拒绝导入前段指令或读码、待命、非实时、无记录和单件回复页选项。连续版在 `session.line` 与 `session.sim_kwargs.line` 登记同一标识。
+- 末件关件后保留原有 3 秒回执窗口。连续版还会逐物理步检查五路 `outlet_stopped`，全部明确停稳满 0.5 秒仿真时间才可正常结束。缺读、重新运动或急停都会打断计时。末次连续停稳时长写入 `batch.json` 的 `outlet_still_s`。
 
 ### 只启动服务
 
