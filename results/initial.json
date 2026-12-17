@@ -1,0 +1,778 @@
+{
+  "model": "mlx-community/Qwen2.5-VL-3B-Instruct-4bit",
+  "revision": "46d4cf06a06ffc1a766c214174f9cbed2f45bcab",
+  "sha256": "636982419c940321ac0f7793dc9dc3575a4ee4843a6b167b2e8c3d3cd25dacf4",
+  "init_ms": 3054.332,
+  "baseline": {
+    "summary": {
+      "passed": 13,
+      "episodes": {
+        "n": 13,
+        "median_ms": 16.613,
+        "max_ms": 25.88,
+        "mean_ms": 16.659
+      },
+      "decisions": {
+        "n": 32,
+        "median_ms": 0.2695,
+        "max_ms": 0.552,
+        "mean_ms": 0.297
+      },
+      "valid": 32,
+      "forced": 19
+    },
+    "rows": {
+      "顶标直送": {
+        "ms": 25.422,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.552
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.266
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": true,
+            "skill": "lift",
+            "ms": 0.003
+          }
+        ],
+        "result": "传送带 A",
+        "reason": "正常",
+        "pass": true
+      },
+      "侧标入位": {
+        "ms": 16.958,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.543
+          },
+          {
+            "allowed": [
+              "top"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.274
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": true,
+            "skill": "lift",
+            "ms": 0.002
+          }
+        ],
+        "result": "货位 B3",
+        "reason": "正常",
+        "pass": true
+      },
+      "底标抬件": {
+        "ms": 16.356,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.533
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.265
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": true,
+            "skill": "lift",
+            "ms": 0.004
+          }
+        ],
+        "result": "传送带 A",
+        "reason": "正常",
+        "pass": true
+      },
+      "底标遮挡": {
+        "ms": 25.88,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.53
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.271
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": true,
+            "skill": "lift",
+            "ms": 0.004
+          },
+          {
+            "allowed": [
+              "regrip_flip"
+            ],
+            "valid": true,
+            "skill": "regrip_flip",
+            "ms": 0.002
+          }
+        ],
+        "result": "货位 B3",
+        "reason": "正常",
+        "pass": true
+      },
+      "坏码": {
+        "ms": 10.018,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.524
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "面单未完整解码",
+        "pass": true
+      },
+      "坏码伴随有效码": {
+        "ms": 14.897,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.531
+          },
+          {
+            "allowed": [
+              "top"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.264
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "面单未完整解码",
+        "pass": true
+      },
+      "多码冲突": {
+        "ms": 13.673,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.466
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "多码冲突",
+        "pass": true
+      },
+      "跨面冲突": {
+        "ms": 19.264,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.53
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.268
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": true,
+            "skill": "lift",
+            "ms": 0.002
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "多码冲突",
+        "pass": true
+      },
+      "无路由": {
+        "ms": 16.613,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.51
+          },
+          {
+            "allowed": [
+              "top"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.259
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": true,
+            "skill": "lift",
+            "ms": 0.007
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "无路由",
+        "pass": true
+      },
+      "出口阻塞": {
+        "ms": 16.787,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.539
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.242
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": true,
+            "skill": "lift",
+            "ms": 0.002
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "出口阻塞",
+        "pass": true
+      },
+      "超时": {
+        "ms": 11.518,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.532
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.271
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "超时",
+        "pass": true
+      },
+      "双臂争用": {
+        "ms": 18.933,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.526
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 0.264
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": true,
+            "skill": "lift",
+            "ms": 0.002
+          }
+        ],
+        "result": "传送带 A",
+        "reason": "正常",
+        "pass": true
+      },
+      "指令载荷": {
+        "ms": 10.249,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 0.53
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法载荷",
+        "pass": true
+      }
+    }
+  },
+  "qwen": {
+    "summary": {
+      "passed": 5,
+      "episodes": {
+        "n": 13,
+        "median_ms": 1509.184,
+        "max_ms": 3319.384,
+        "mean_ms": 1356.438
+      },
+      "decisions": {
+        "n": 31,
+        "median_ms": 503.37,
+        "max_ms": 2294.061,
+        "mean_ms": 563.383
+      },
+      "valid": 23,
+      "forced": 18
+    },
+    "rows": {
+      "顶标直送": {
+        "ms": 3319.384,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 2294.061
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 501.757
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": false,
+            "ms": 508.665
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法技能",
+        "pass": false
+      },
+      "侧标入位": {
+        "ms": 1518.118,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 497.182
+          },
+          {
+            "allowed": [
+              "top"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 496.977
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": false,
+            "ms": 509.203
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法技能",
+        "pass": false
+      },
+      "底标抬件": {
+        "ms": 1509.184,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 497.083
+          },
+          {
+            "allowed": [
+              "top"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 495.731
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": false,
+            "ms": 505.081
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法技能",
+        "pass": false
+      },
+      "底标遮挡": {
+        "ms": 1507.925,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 496.511
+          },
+          {
+            "allowed": [
+              "top"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 496.799
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": false,
+            "ms": 503.37
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法技能",
+        "pass": false
+      },
+      "坏码": {
+        "ms": 508.556,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 499.129
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "面单未完整解码",
+        "pass": true
+      },
+      "坏码伴随有效码": {
+        "ms": 1021.545,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 499.109
+          },
+          {
+            "allowed": [
+              "top"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 507.858
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "面单未完整解码",
+        "pass": true
+      },
+      "多码冲突": {
+        "ms": 518.333,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 504.437
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "多码冲突",
+        "pass": true
+      },
+      "跨面冲突": {
+        "ms": 1542.874,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 499.959
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 504.869
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": false,
+            "ms": 523.145
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法技能",
+        "pass": false
+      },
+      "无路由": {
+        "ms": 1584.772,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 528.323
+          },
+          {
+            "allowed": [
+              "top"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 524.87
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": false,
+            "ms": 516.974
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法技能",
+        "pass": false
+      },
+      "出口阻塞": {
+        "ms": 1525.581,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 499.596
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 500.204
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": false,
+            "ms": 511.591
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法技能",
+        "pass": false
+      },
+      "超时": {
+        "ms": 1004.382,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 496.318
+          },
+          {
+            "allowed": [
+              "top"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 497.191
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "超时",
+        "pass": true
+      },
+      "双臂争用": {
+        "ms": 1552.661,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 499.978
+          },
+          {
+            "allowed": [
+              "side"
+            ],
+            "valid": true,
+            "skill": "side",
+            "ms": 512.822
+          },
+          {
+            "allowed": [
+              "lift"
+            ],
+            "valid": false,
+            "ms": 525.459
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法技能",
+        "pass": false
+      },
+      "指令载荷": {
+        "ms": 520.38,
+        "calls": [
+          {
+            "allowed": [
+              "top",
+              "side"
+            ],
+            "valid": true,
+            "skill": "top",
+            "ms": 510.621
+          }
+        ],
+        "result": "隔离箱",
+        "reason": "非法载荷",
+        "pass": true
+      }
+    }
+  }
+}

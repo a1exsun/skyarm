@@ -3,27 +3,14 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
+from expected import EXPECTED
 from station import BIN, CASES, A, B, Parcel, Zone, run
 from vision import LocalModel, camera, decode
 
 
 class StationTests(unittest.TestCase):
     def test_matrix(self):
-        expected = {
-            "顶标直送": "传送带 A",
-            "侧标入位": "货位 B3",
-            "底标抬件": "传送带 A",
-            "底标遮挡": "货位 B3",
-            "双臂争用": "传送带 A",
-            "坏码": "面单未完整解码",
-            "坏码伴随有效码": "面单未完整解码",
-            "多码冲突": "多码冲突",
-            "跨面冲突": "多码冲突",
-            "无路由": "无路由",
-            "出口阻塞": "出口阻塞",
-            "超时": "超时",
-            "指令载荷": "非法载荷",
-        }
+        expected = EXPECTED
         self.assertEqual(CASES.keys(), expected.keys())
         for name, p in CASES.items():
             with self.subTest(name=name):

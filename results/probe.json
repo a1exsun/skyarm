@@ -1,0 +1,118 @@
+{
+  "baseline": [
+    {
+      "pair": 10,
+      "label": "top",
+      "chosen": "top",
+      "ms": 0.559,
+      "pass": true
+    },
+    {
+      "pair": 10,
+      "label": "side",
+      "chosen": "side",
+      "ms": 0.551,
+      "pass": true
+    },
+    {
+      "pair": 11,
+      "label": "top",
+      "chosen": "top",
+      "ms": 0.559,
+      "pass": true
+    },
+    {
+      "pair": 11,
+      "label": "side",
+      "chosen": "side",
+      "ms": 0.533,
+      "pass": true
+    },
+    {
+      "pair": 12,
+      "label": "top",
+      "chosen": "top",
+      "ms": 0.54,
+      "pass": true
+    },
+    {
+      "pair": 12,
+      "label": "side",
+      "chosen": "side",
+      "ms": 0.526,
+      "pass": true
+    },
+    {
+      "pair": 13,
+      "label": "top",
+      "chosen": "top",
+      "ms": 0.52,
+      "pass": true
+    },
+    {
+      "pair": 13,
+      "label": "side",
+      "chosen": "side",
+      "ms": 0.517,
+      "pass": true
+    }
+  ],
+  "qwen": [
+    {
+      "pair": 10,
+      "label": "top",
+      "chosen": "top",
+      "ms": 2748.151,
+      "pass": true
+    },
+    {
+      "pair": 10,
+      "label": "side",
+      "chosen": "side",
+      "ms": 512.301,
+      "pass": true
+    },
+    {
+      "pair": 11,
+      "label": "top",
+      "chosen": "top",
+      "ms": 546.433,
+      "pass": true
+    },
+    {
+      "pair": 11,
+      "label": "side",
+      "chosen": "side",
+      "ms": 537.885,
+      "pass": true
+    },
+    {
+      "pair": 12,
+      "label": "top",
+      "chosen": "top",
+      "ms": 531.35,
+      "pass": true
+    },
+    {
+      "pair": 12,
+      "label": "side",
+      "chosen": "side",
+      "ms": 526.154,
+      "pass": true
+    },
+    {
+      "pair": 13,
+      "label": "top",
+      "chosen": "top",
+      "ms": 526.468,
+      "pass": true
+    },
+    {
+      "pair": 13,
+      "label": "side",
+      "chosen": "side",
+      "ms": 521.944,
+      "pass": true
+    }
+  ]
+}
