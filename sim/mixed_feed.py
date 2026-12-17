@@ -568,6 +568,7 @@ def main():
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--v2", action="store_true")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--solver-matrix", action="store_true")
     mode.add_argument("--engine", choices=("timers", "probe", "tolerance", "iterations", "tight-pb"))
     mode.add_argument("--profile", choices=("offline", "timed", "level", "witness"))
     mode.add_argument("--layers", action="store_true")
@@ -575,6 +576,11 @@ def main():
     mode.add_argument("--press", choices=("flat", "balance"))
     mode.add_argument("--boundary", choices=("floor", "rails", "overlap", "cells"))
     args = parser.parse_args()
+    if args.solver_matrix:
+        if not args.tag.isidentifier() or args.audit or args.v2:
+            parser.error("use a fresh matrix tag")
+        solver_matrix(ROOT.parent / "solver_matrix" / args.tag)
+        return
     if args.engine:
         if not args.tag.isidentifier() or args.v2 or args.audit:
             parser.error("use fresh engine tag")
@@ -1550,6 +1556,175 @@ def solver_xml(xml, case):
     else:
         raise ValueError("unknown solver case")
     return ET.tostring(root, encoding="unicode")
+
+
+SOLVER_LIMITS = dict(depth_mm=1.0, arrival_s=0.005, bend_mm=0.1, node_mm=2.0, peak_fraction=0.1, momentum_ns=0.01)
+
+
+def packet_metrics(z):
+    nodes = z["nodes"]
+    moments = z["qvel"].reshape(len(nodes), 105, 3)
+    momentum = 0.03 * moments[:, :70].mean(1) + 0.15 * moments[:, 70:].mean(1)
+    c = z["contacts"]
+    totals = np.bincount(c[:, 0].astype(int), weights=c[:, 6], minlength=len(nodes))
+    centered = nodes[:, 70:] - nodes[:, 70:].mean(1)[:, None]
+    bends = np.linalg.svd(centered, compute_uv=False)[:, -1] * 1000 / math.sqrt(35)
+    stats = layer_stats(z)
+    stats.update(
+        peak_n=totals.max(),
+        peak_frame=int(totals.argmax()),
+        depth_mm=-1000 * c[:, 5].min(),
+        bend_frame=int(bends.argmax()),
+        worst=c[c[:, 5].argmin()].tolist(),
+        contact_count=len(c),
+    )
+    return stats, momentum
+
+
+def reduce_witness(z):
+    # Row order and all identities survive. Hash complete unrounded bases and local wrenches per frame.
+    bases = z.pop("contact_frame")
+    loads = z.pop("contact_force")
+    c = z["contacts"]
+    offsets = np.searchsorted(c[:, 0], np.arange(len(z["t"]) + 1))
+    keep = []
+    hashes = []
+    for i, (a, b) in enumerate(zip(offsets[:-1], offsets[1:], strict=True)):
+        h = hashlib.sha256(bases[a:b].tobytes())
+        h.update(loads[a:b].tobytes())
+        hashes.append(h.hexdigest())
+        if b > a:
+            keep.extend((a + c[a:b, 5].argmin(), a + c[a:b, 6].argmax()))
+            if i == 2411:
+                keep.extend(range(a, b))
+    ids = np.unique(np.array(keep, dtype=int))
+    z.update(kept_rows=ids, kept_frame=bases[ids], kept_force=loads[ids], frame_sha256=np.array(hashes))
+    world = np.einsum("ni,nij->nj", loads[:, :3], bases)
+    z["external_n"] = np.stack(
+        [np.bincount(c[:, 0].astype(int), weights=(c[:, 1] >= 0) * axis, minlength=len(z["t"])) for axis in world.T],
+        axis=1,
+    )
+
+
+def solver_run(xml, reference, case):
+    model, data = start(xml)
+    if (model.opt.timestep, model.opt.iterations, model.opt.tolerance, model.opt.ccd_tolerance) != (
+        0.0005,
+        100,
+        1e-8,
+        1e-10,
+    ):
+        raise ValueError("unexpected compiled limits")
+    if not (np.array_equal(data.qpos, reference["qpos"][0]) and np.array_equal(data.qvel, reference["qvel"][0])):
+        raise ValueError("unexpected initial state")
+    timing = dict(convergence=[], initial=signature(data), sparse=bool(mj.mj_isSparse(model)), nv=model.nv)
+    begin = time.perf_counter_ns()
+    z = record(model, data, 3000, 0.5, timing=timing, witness=True)
+    timing.update(wall_ns=time.perf_counter_ns() - begin, final=signature(data))
+    rows = np.array([(k, *row) for k, frame in enumerate(timing.pop("convergence")) for row in frame])
+    z["islands"] = rows
+    z["timing"] = np.array(timing.pop("snapshots"))
+    if not all(np.array_equal(z[k], reference[k]) for k in ("t", "speed", "stroke")):
+        raise ValueError("drive or clock mismatch")
+    caps = rows[:, 2] >= model.opt.iterations
+    gradient = rows[:, 3] < model.opt.tolerance
+    improvement = (rows[:, 4] > 0) & (rows[:, 4] < model.opt.tolerance)
+    unknown = (rows[:, 2] > 0) & ~caps & ~gradient & ~improvement
+    stats, p = packet_metrics(z)
+    old, old_p = packet_metrics(reference)
+    deviations = np.linalg.norm(z["nodes"] - reference["nodes"], axis=2) * 1000
+    errors = dict(
+        depth_mm=stats["depth_mm"],
+        node_mm=deviations.max(),
+        bend_mm=abs(stats["bend_rms_mm"] - old["bend_rms_mm"]),
+        peak_fraction=abs(stats["peak_n"] / old["peak_n"] - 1),
+        momentum_ns=np.linalg.norm(p - old_p, axis=1).max(),
+        arrival_s=None if stats["arrival_s"] is None else abs(stats["arrival_s"] - old["arrival_s"]),
+    )
+    failures = [k for k, v in errors.items() if v is None or not math.isfinite(v) or v > SOLVER_LIMITS[k]]
+    if caps.any():
+        failures.append("iteration_cap")
+    if unknown.any() and case == "cg":
+        failures.append("unconfirmed_cg_stop")
+    if case == "base" and any(not np.array_equal(z[k], reference[k]) for k in reference):
+        failures.append("baseline_drift")
+    stats.update(
+        errors=errors,
+        failures=failures,
+        cap_frames=len(np.unique(rows[caps, 0])),
+        unclear_frames=len(np.unique(rows[unknown, 0])),
+        max_iterations=rows[:, 2].max(),
+        mean_iterations=z["timing"][:, -1].mean(),
+        **timing,
+    )
+    reduce_witness(z)
+    return z, stats
+
+
+def solver_matrix(folder):
+    folder.mkdir(parents=True, exist_ok=False)
+    source = ROOT / "engine" / "tight_pb" / "PB_soft.xml"
+    if (
+        digest(source) != "42211aaedeca0f83ebfd0b590b0f47e239a737b824cd3de97e9765eaf69de072"
+        or digest(source.with_suffix(".npz")) != "ff7e50e2bc8b6657b706bff24d65cbf8fe5331eba084a4a9ef8a4cc3ad5c10b2"
+    ):
+        raise ValueError("changed PB source")
+    with np.load(source.with_suffix(".npz"), allow_pickle=False) as src:
+        reference = dict(src)
+    plan = {case: solver_xml(source.read_text(), case) for case in ("base", "cg", "dense")}
+    ledger(
+        folder,
+        "matrix",
+        "rules",
+        cases=list(plan),
+        limits=SOLVER_LIMITS,
+        command=sys.argv,
+        source=digest(Path(__file__)),
+        reference=digest(source.with_suffix(".npz")),
+        xml=digest(source),
+        mujoco=mj.__version__,
+        numpy=np.__version__,
+        python=sys.version,
+        nice=os.getpriority(os.PRIO_PROCESS, 0),
+        platform=platform.platform(),
+        cap_reject=True,
+        unknown_cg_reject=True,
+    )
+    for case, xml in plan.items():
+        path = folder / f"{case}.xml"
+        path.write_text(xml)
+        ledger(folder, case, "planned", xml_sha256=digest(path), steps=3000, speed=0.5)
+    for case, xml in plan.items():
+        ledger(folder, case, "started", start_ns=time.time_ns())
+        try:
+            _, bare = benchmark(xml, 3000, 0.5, True)
+            ledger(folder, case, "bare", **bare)
+            z, stats = solver_run(xml, reference, case)
+            if bare["final"] != stats["final"]:
+                stats["failures"].append("bare_mismatch")
+            path = folder / f"{case}.npz"
+            before = time.perf_counter_ns()
+            with io.BytesIO() as buf:
+                np.savez_compressed(buf, **z)
+                used = sum(p.stat().st_size for p in folder.iterdir())
+                if used + buf.tell() + 2**20 > 250 * 2**20:
+                    raise ValueError("archive cap")
+                path.write_bytes(buf.getbuffer())
+            del z
+            ledger(
+                folder,
+                case,
+                "done",
+                **stats,
+                write_ns=time.perf_counter_ns() - before,
+                npz_sha256=digest(path),
+                size=path.stat().st_size,
+                maxrss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            )
+            print(case, stats["failures"], flush=True)
+        except (ValueError, RuntimeError) as exc:
+            ledger(folder, case, "failed", error=str(exc))
+            print(case, exc, flush=True)
 
 
 if __name__ == "__main__":
