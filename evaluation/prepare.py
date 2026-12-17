@@ -15,7 +15,7 @@ def write(path, data):
     path.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
 
 
-def prepare(dataset_dir, registry, out, source, prompt_sha256, seed_ledger=None, layout_only=False):
+def prepare(dataset_dir, registry, out, source, prompt_sha256, seed_ledger=None, layout_only=False, support=False):
     root = pathlib.Path(dataset_dir).resolve()
     truth_path = root / "truth" / "truth.json"
     truth = json.loads(truth_path.read_bytes())
@@ -48,6 +48,7 @@ def prepare(dataset_dir, registry, out, source, prompt_sha256, seed_ledger=None,
         prompt_sha256=prompt_sha256,
         seed_ledger=seed_ledger,
         layout_only=layout_only,
+        support=support,
     )
     plan = rec if layout_only else json.loads(rec.read_bytes())
     plan["plan_sha256"] = plan_hash
@@ -60,7 +61,7 @@ def prepare(dataset_dir, registry, out, source, prompt_sha256, seed_ledger=None,
         write(folder / "faults.json", grade.fault_spec(truth, names))
         seg["register_sha256"] = None
         if not layout_only:
-            digest = grade.build_reference(station, names, folder / "reference")
+            digest = grade.build_reference(station, names, folder / "reference", support=support)
             seg["register_sha256"], _ = grade.register(
                 truth_path,
                 source,
@@ -69,6 +70,7 @@ def prepare(dataset_dir, registry, out, source, prompt_sha256, seed_ledger=None,
                 reference_digest=digest,
                 plan=plan_hash,
                 segment=seg["index"],
+                support=support,
                 seed_ledger=seed_ledger,
             )
     write(out / "plan.json", plan)
@@ -83,6 +85,7 @@ if __name__ == "__main__":
     parser.add_argument("--source", required=True, choices=grade.SCORED)
     parser.add_argument("--prompt-sha256", required=True)
     parser.add_argument("--seed-ledger")
+    parser.add_argument("--support", action="store_true")
     parser.add_argument("--layout-only", action="store_true")
     result = prepare(**vars(parser.parse_args()))
     print(json.dumps({"plan_sha256": result["plan_sha256"], "segments": len(result["segments"])}))

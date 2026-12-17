@@ -29,6 +29,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "telemetry"), str(ROOT / "evaluation")]
 import reader  # noqa: E402
 import replay  # noqa: E402
+import support_audit  # noqa: E402
 
 from perception import decoder  # noqa: E402
 
@@ -108,7 +109,16 @@ def seed_record(t, truth_sha, ledger):
 
 
 def register(
-    truth_path, source, clock, registry, batch_id=None, reference_digest=None, plan=None, segment=None, seed_ledger=None
+    truth_path,
+    source,
+    clock,
+    registry,
+    batch_id=None,
+    reference_digest=None,
+    plan=None,
+    segment=None,
+    seed_ledger=None,
+    support=False,
 ) -> tuple[str, pathlib.Path]:
     """Pre-register one batch. Post-run evidence (who operated it) is never asserted here: it is checked after the
     run by grade(..., evidence=...). With plan/segment the batch is one segment of a pre-registered plan."""
@@ -119,6 +129,8 @@ def register(
     truth_b = pathlib.Path(truth_path).read_bytes()
     t = json.loads(truth_b)
     frozen = seed_record(t, sha256_bytes(truth_b), seed_ledger)
+    if type(support) is not bool or (support and not re.fullmatch("[0-9a-f]{64}", reference_digest or "")):
+        raise ValueError("support requires a frozen reference digest")
     seg = None
     if plan is not None:
         pl = find_plan(registry, plan)
@@ -126,6 +138,8 @@ def register(
             raise ValueError(f"plan {plan[:12]} is not in the registry")
         if (pl["truth_sha256"], pl["source"], pl["clock"]) != (sha256_bytes(truth_b), source, clock):
             raise ValueError("segment registration differs from its plan (truth, source or clock)")
+        if pl.get("support", False) is not support or (support and pl.get("support_rules") != support_audit.RULES):
+            raise ValueError("support model differs from plan")
         if segment is None or not 0 <= segment < len(pl["segments"]):
             raise ValueError("invalid plan segment")
         seg = pl["segments"][segment]
@@ -153,6 +167,12 @@ def register(
         "prompt_sha256": pl.get("prompt_sha256") if seg is not None else None,
         "items": None if seg is None else seg["names"],  # None: the whole truth set
     }
+    if support:
+        rec.update(
+            support=True,
+            support_rules=support_audit.RULES,
+            support_audit_sha256=sha256_bytes(pathlib.Path(support_audit.__file__).read_bytes()),
+        )
     if frozen and (rec["code"]["commit"] != frozen or rec["code"]["dirty"]):
         raise ValueError("unseen registration requires the clean frozen commit")
     path = pathlib.Path(registry) / f"{rec['batch_id']}.json"
@@ -233,13 +253,14 @@ def plan(
     prompt_sha256=None,
     seed_ledger=None,
     layout_only=False,
+    support=False,
 ):
     """Pre-register a whole batch run as contiguous segments in infeed order. Segment edges come from public sizes
     only: parcels are packed greedily while they still fit on the belt (dataset.to_parcels), at most segment_size.
     Never reorders; a parcel that does not fit even alone rejects the whole plan."""
     import dataset
 
-    if not 1 <= segment_size <= 3 or source not in SCORED or clock != "continuous":
+    if type(support) is not bool or not 1 <= segment_size <= 3 or source not in SCORED or clock != "continuous":
         raise ValueError("segment size 1-3, a scored source and the continuous clock are required")
     truth_b = pathlib.Path(truth_path).read_bytes()
     t = json.loads(truth_b)
@@ -288,6 +309,12 @@ def plan(
         "segment_size": segment_size,
         "segments": [{"index": k, "names": g, "batch_id": f"{plan_id}_s{k:02d}"} for k, g in enumerate(segs)],
     }
+    if support:
+        rec.update(
+            support=True,
+            support_rules=support_audit.RULES,
+            support_audit_sha256=sha256_bytes(pathlib.Path(support_audit.__file__).read_bytes()),
+        )
     if frozen and (rec["code"]["commit"] != frozen or rec["code"]["dirty"] or layout_only):
         raise ValueError("unseen plan requires the clean frozen commit")
     if layout_only:
@@ -301,7 +328,7 @@ def fault_spec(truth, names) -> dict:
     return {it["name"]: it["fault"] for it in truth["items"] if it["name"] in set(names) and "fault" in it}
 
 
-def build_reference(station_dir, names, out) -> str:
+def build_reference(station_dir, names, out, support=False) -> str:
     """Frozen-physics reference for one batch: a clean Sim of the same parcels as the station gets, before its first
     step, in this process (not the station's). Returns the digest to register."""
     sys.path[:0] = [str(ROOT / "sim")]
@@ -309,7 +336,9 @@ def build_reference(station_dir, names, out) -> str:
     import physbench
     from runtime import Sim
 
-    sim = Sim(dataset.to_parcels(station_dir, names=names), clock="continuous")
+    sim = Sim(dataset.to_parcels(station_dir, names=names), clock="continuous", support=support)
+    if errors := support_audit.model_errors(sim.model, support):
+        raise ValueError(errors)
     ref = physbench.Reference.from_live(sim.model, sim.data, sim.spec.to_xml(), sim.meta()["belts"])
     return ref.save(out)
 
@@ -391,6 +420,8 @@ def integrity(batch, truth, registry, partial) -> tuple[dict, list[str]]:
             p.append("telemetry seed_sha256 differs from the registration")
         if man.get("start_utc", "") < reg["registered_utc"]:
             p.append("registered after the run started")
+        if not support_audit.configuration(reg.get("support", False), session, session.get("sim_kwargs", {})):
+            p.append("session support differs from registration")
         if reg["source"] in SCORED:
             if session.get("dt") != 0.002:
                 p.append("station dt != 0.002")
@@ -540,6 +571,8 @@ class Physics:
                 z = "conveyor"
             elif n == "floor":
                 z = "floor"
+            elif n.startswith("support_"):
+                z = "fixture"
             elif b != "world" and mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, b) >= 0:
                 z = "parcel"  # free bodies other than robot parts
             else:
@@ -552,6 +585,8 @@ class Physics:
         # file them under row i-1 so contacts and poses describe the same instant
         keep, self.c_row = contact_rows(segs)
         self.c_geom = np.concatenate([s["contact_geom"] for s in segs]).reshape(-1, 2)[keep]
+        if "support_fork_a" in gname:
+            self.c_normal = np.concatenate([s["contact_normal"] for s in segs]).reshape(-1, 3)[keep]
         self.c_fn = np.maximum(np.concatenate([s["contact_force"] for s in segs]).reshape(-1, 6)[:, 0], 0.0)[keep]
         self.depth = -np.concatenate([s["contact_dist"] for s in segs])[keep] * 1000
         self.end_stop = gname.index("end_stop") if "end_stop" in gname else -1
@@ -1080,6 +1115,19 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
         m = mujoco.MjModel.from_binary_path(str(pathlib.Path(reference) / "model.mjb"))  # facts from the reference
     elif reg.get("source") in SCORED:
         problems.append(f"no frozen-physics check: {strict.get('why')}")
+    support = reg.get("support", False)
+    support_errors = support_audit.model_errors(m, support)
+    if support:
+        if reg.get("support_rules") != support_audit.RULES or reg.get("support_audit_sha256") != sha256_bytes(
+            pathlib.Path(support_audit.__file__).read_bytes()
+        ):
+            support_errors.append("support rules changed after registration")
+        if strict.get("physics_benchmark") != "pass":
+            support_errors.append("missing frozen support verification")
+        elif not support_errors:
+            support_errors.extend(support_audit.replay_contacts(pkg, m))
+        strict["support_contacts_verified"] = not support_errors
+    problems.extend(support_errors)
     cp, present = model_consistency(m, pkg, truth, partial)
     problems += cp
     ph = Physics(pkg, m)
@@ -1171,6 +1219,14 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
                 reasons.append("dropped")
             if not res["real_decode"]:
                 reasons.append("no_attributed_decode_before_release")
+        if support:
+            check = (
+                {"ok": False, "reasons": ["support_model_unverified"]}
+                if support_errors
+                else support_audit.audit(ph, f, it, r, horizon, depths)
+            )
+            res["support"] = check
+            reasons.extend(check["reasons"])
         if res["timed_out"]:
             reasons.append("timeout")
         res["reasons"] = reasons
@@ -1186,8 +1242,11 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
                 res["outcome"], res["reasons"] = "fail", [*res["reasons"], "batch_invalid"]
     collisions = ph.collisions({f["body"] for f in facts.values()})
     dangerous = sum(v["steps"] for v in collisions.values() if v["dangerous"])
+    if support:
+        strict["support_ok"] = bool(items) and all(x.get("support", {}).get("ok") for x in items)
     strict["accepted"] = bool(
         strict.get("frozen_certified")
+        and strict.get("support_ok", True)
         and strict["contact_depth_ok"]
         and not dangerous
         and not reg["code"]["dirty"]
@@ -1562,6 +1621,9 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
     if not any(x["kind"] == "plan" and x["register_sha256"] == sj.get("plan_sha256") for x in ledger):
         problems.append("plan missing from ledger")
     expected = [g["index"] for g in pl["segments"]]
+    support = pl.get("support", False)
+    if not support_audit.configuration(support, sj, *sj.get("segments", []), explicit="support" in sj):
+        problems.append("segment handoff support differs from plan")
     sequence = [x["index"] for x in sj.get("segments", [])]
     if sequence != expected:
         problems.append("missing, repeated or reordered segments")
@@ -1592,6 +1654,8 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         else:
             ops, _ = read_ops(log)
             session = ops[0] if ops else {}
+            if not support_audit.configuration(support, session.get("sim_kwargs", {}), explicit="support" in sj):
+                problems.append(f"segment {g['index']} simulator support differs from plan")
             if sj.get("code_history") == "scan_public/v1" or "prior_codes" in session:
                 if session.get("prior_codes") != sorted(prior_codes):
                     problems.append(f"segment {g['index']} prior code mismatch")
@@ -1632,6 +1696,8 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         start = next(iter(reports.values())).get("start_utc") or ""
         for g in pl["segments"]:
             path = pathlib.Path(registry) / (g["batch_id"] + ".json")
+            if path.exists() and _json(path).get("support", False) is not support:
+                problems.append("segment support differs from plan")
             if path.exists() and _json(path)["code"]["commit"] != pl["code"]["commit"]:
                 problems.append("segment registered under a different commit")
             if path.exists() and _json(path)["registered_utc"] > start:
@@ -1754,8 +1820,12 @@ def summarize(paths, registry, seed_ledger=None) -> dict:
     if sorted(got) != sorted(want) or len(set(got)) != len(got):
         missing, extra = sorted(set(want) - set(got)), sorted(set(got) - set(want))
         raise ValueError(f"summary must cover the whole ledger once: missing {missing}, unregistered {extra}")
+    variants = set()
     for r in reps:
         entry = _json(pathlib.Path(registry) / (r["batch_id"] + ".json"))
+        variants.add(entry.get("support", False))
+        if len(variants) > 1:
+            raise ValueError("mixed support variants")
         field = "plan_sha256" if "plan_id" in entry else "register_sha256"
         digest = sha256_bytes((pathlib.Path(registry) / (r["batch_id"] + ".json")).read_bytes())
         if r.get(field) != digest or r.get("seed_sha256") != entry["seed_sha256"]:
@@ -1840,7 +1910,9 @@ def main(argv=None) -> int:
     rg.add_argument("--plan")
     rg.add_argument("--segment", type=int)
     rg.add_argument("--reference-digest")
+    rg.add_argument("--support", action="store_true")
     rf = sub.add_parser("reference")
+    rf.add_argument("--support", action="store_true")
     rf.add_argument("--station", required=True)
     rf.add_argument("--names", nargs="*")
     rf.add_argument("--out", required=True)
@@ -1854,6 +1926,7 @@ def main(argv=None) -> int:
     gr.add_argument("--evidence", help="post-run provenance evidence (skydive), never part of the registration")
     pl = sub.add_parser("plan")
     pl.add_argument("--truth", required=True)
+    pl.add_argument("--support", action="store_true")
     pl.add_argument("--station", required=True)
     pl.add_argument("--source", required=True, choices=SCORED)
     pl.add_argument("--clock", default="continuous")
@@ -1896,12 +1969,22 @@ def main(argv=None) -> int:
         return int(r["level"] != "window_consistent")
     if a.cmd == "register":
         h, p = register(a.truth, a.source, a.clock, a.registry, reference_digest=a.reference_digest, plan=a.plan,
-                        segment=a.segment, seed_ledger=a.seed_ledger)  # fmt: skip
+                        segment=a.segment, seed_ledger=a.seed_ledger, support=a.support)  # fmt: skip
         print(json.dumps({"register_sha256": h, "path": str(p), "seed_sha256": _json(p)["seed_sha256"],
                           "batch_id": _json(p)["batch_id"]}))  # fmt: skip
         return 0
     if a.cmd == "plan":
-        h, p = plan(a.truth, a.station, a.source, a.clock, a.registry, a.segment_size, a.prompt_sha256, a.seed_ledger)
+        h, p = plan(
+            a.truth,
+            a.station,
+            a.source,
+            a.clock,
+            a.registry,
+            a.segment_size,
+            a.prompt_sha256,
+            a.seed_ledger,
+            support=a.support,
+        )
         print(json.dumps({"plan_sha256": h, "path": str(p)}))
         return 0
     if a.cmd == "faults":
@@ -1915,7 +1998,11 @@ def main(argv=None) -> int:
         print(json.dumps({"report": str(out / "report.json"), "valid": r["valid"], **r["gate"]}, ensure_ascii=False))
         return 0 if r["valid"] else 1
     if a.cmd == "reference":
-        print(json.dumps({"reference_digest": build_reference(a.station, a.names, a.out), "path": a.out}))
+        print(
+            json.dumps(
+                {"reference_digest": build_reference(a.station, a.names, a.out, support=a.support), "path": a.out}
+            )
+        )
         return 0
     if a.cmd == "summarize":
         print(json.dumps(summarize(a.reports, a.registry, a.seed_ledger), indent=1))

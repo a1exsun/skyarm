@@ -18,6 +18,7 @@ class FaultHook:
     def __init__(self, sim, faults: dict):
         m = sim.model
         self.sim = sim
+        self.support = "support_fork_a" in _names(m)
         self.rims = np.array(sorted(sim.rim_geoms), int)
         self.target = {m.geom(n).id: (n, dict(f)) for n, f in faults.items() if n in _names(m)}
         self.fired: dict[str, float] = {}  # name -> t fired
@@ -39,6 +40,8 @@ class FaultHook:
                     t0 = self.free_since.setdefault(name, sim.t)
                     if sim.t - t0 >= RESTORE_S:
                         sim.leak_extra, sim.supply, self.active = 0.0, True, None
+                        if self.support:
+                            sim.event("mode", data={"support_fault": name, "phase": "restore"})
                         self.log.append({"t": sim.t, "parcel": name, "restored": True})
                 elif g in held:
                     self.free_since.pop(name, None)
@@ -54,6 +57,8 @@ class FaultHook:
                 else:
                     sim.supply = False
                 self.fired[name], self.active = sim.t, name
+                if self.support:
+                    sim.event("mode", data={"support_fault": name, "phase": f["kind"]})
                 self.log.append({"t": sim.t, "parcel": name, "kind": f["kind"]})
 
 

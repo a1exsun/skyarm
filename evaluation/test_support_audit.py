@@ -1,13 +1,16 @@
 """Pure array fixtures. No model, station, sensors or dynamics."""
 
+import json
 import pathlib
 import sys
+import tempfile
 import unittest
 
 import numpy as np
 
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "telemetry")]
+import grade  # noqa: E402
 import support_audit as audit  # noqa: E402
 
 
@@ -49,6 +52,66 @@ def trace(kind="leak"):
 
 
 class Support(unittest.TestCase):
+    def test_configuration(self):
+        self.assertTrue(audit.configuration(False, {}, {"support": False}))
+        self.assertFalse(audit.configuration(False, {}, explicit=True))
+        self.assertTrue(audit.configuration(True, {"support": True}, explicit=True))
+        for other in ({}, {"support": 1}, {"support": False}):
+            self.assertFalse(audit.configuration(True, {"support": True}, other))
+
+    def test_each_fork_and_exit(self):
+        x = trace()
+        x["load"][390, 0] = 0.0
+        x["fork_contact"] = np.repeat(x["contact"][:, None], 2, axis=1)
+        self.assertIn("fork_reload_a", audit.evaluate(**x)["reasons"])
+        self.assertNotIn("fork_recontact_a", audit.evaluate(**x)["reasons"])
+        x["fork_contact"][390, 0] = False
+        self.assertIn("fork_recontact_a", audit.evaluate(**x)["reasons"])
+        x = trace()
+        x["rims"][401] = False
+        self.assertFalse(audit.evaluate(**x)["ok"])
+        x = trace()
+        x.update(fault=None, markers=[])
+        self.assertFalse(audit.evaluate(**x)["ok"])
+        x["rims"][:470] = True
+        x["pull"][:470] = 64.0
+        self.assertTrue(audit.evaluate(**x)["ok"])
+
+    def test_registration(self):
+        (HERE / "out").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=HERE / "out") as tmp:
+            truth = pathlib.Path(tmp) / "truth.json"
+            truth.write_text(
+                json.dumps(
+                    dict(
+                        split="dev",
+                        seed_sha256="x",
+                        station_input_sha256="y",
+                        routes_sha256="z",
+                        n_normal=1,
+                        n_abnormal=1,
+                    )
+                )
+            )
+            args = (truth, "script", "continuous", pathlib.Path(tmp) / "registry")
+            with self.assertRaises(ValueError):
+                grade.register(*args, support=True)
+            _, path = grade.register(*args, support=True, reference_digest="a" * 64)
+            rec = json.loads(path.read_text())
+            self.assertTrue(rec["support"])
+            self.assertEqual(rec["support_rules"], audit.RULES)
+            _, old = grade.register(*args)
+            self.assertNotIn("support", json.loads(old.read_text()))
+
+    def test_rim_brush_resets_detach_timer_only(self):
+        x = trace("air_cut")
+        x["rims"][92:96] = True
+        self.assertFalse(audit.evaluate(**x)["ok"])
+        x["markers"][1] = (347, "restore")
+        self.assertTrue(audit.evaluate(**x)["ok"])
+        x["load"][94] = 0
+        self.assertFalse(audit.evaluate(**x)["ok"])
+
     def test_direct_signed_force(self):
         pairs = np.array([[3, 1], [1, 4], [3, 1], [1, 3], [2, 4], [1, 5]])
         normals = np.zeros((6, 3))
