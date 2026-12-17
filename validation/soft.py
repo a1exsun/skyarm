@@ -3,6 +3,7 @@
 import hashlib
 import json
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import numpy as np
 
@@ -324,3 +325,156 @@ def lift():
     result = {name: audit(SOFT / name) for name in ("press", "zero")}
     result["equal"] = {key: result["press"][key] == result["zero"][key] for key in ("prefix", "model", "goals")}
     return result
+
+
+def span(r, size):
+    if len(size) == 3:
+        return abs(r) @ size
+    axis = abs(r[:, :, 2])
+    return axis * size[1] + np.sqrt(np.maximum(0, 1 - axis**2)) * size[0]
+
+
+def chords(pos, r, size):
+    """Intersect a world y line with local box slabs or finite cylinder."""
+    x, z = np.meshgrid(np.arange(-280, 19) * 0.005, [0.005, 0.035, 0.09, 0.16, 0.225])
+    p = (np.stack((x, np.zeros_like(x), z), 2) - pos) @ r
+    v = r[1]
+    lo, hi = np.full_like(x, -np.inf), np.full_like(x, np.inf)
+    for i in [2] if len(size) == 2 else range(3):
+        a = size[-1] if i == 2 else size[i]
+        if abs(v[i]) < 1e-12:
+            lo[abs(p[:, :, i]) > a] = np.inf
+        else:
+            mid = -p[:, :, i] / v[i]
+            lo = np.maximum(lo, mid - a / abs(v[i]))
+            hi = np.minimum(hi, mid + a / abs(v[i]))
+    if len(size) == 2:
+        a = v[:2] @ v[:2]
+        b = p[:, :, :2] @ v[:2]
+        c = (p[:, :, :2] ** 2).sum(2) - size[0] ** 2
+        if a < 1e-20:
+            lo[c > 0] = np.inf
+        else:
+            disc = b * b - a * c
+            delta = np.sqrt(np.maximum(0, disc))
+            lo = np.maximum(lo, (-b - delta) / a)
+            hi = np.minimum(hi, (-b + delta) / a)
+            lo[disc < 0] = np.inf
+    return np.where((lo <= hi)[:, None], np.stack((0.359 + lo, 0.359 - hi), 1), np.inf)
+
+
+def echoes(channels, observed):
+    near = np.min(channels, axis=0)
+    owner = np.argmin(channels, axis=0)
+    seen = observed >= 0
+    good = np.isclose(near, np.where(seen, observed, np.inf), rtol=0, atol=1e-7)
+    take = seen & good
+    mixed = take.all(1) & (owner[:, 0] != owner[:, 1])
+    return int((~good).sum()), int(mixed.sum()), len(np.unique(owner[take]))
+
+
+def arrival(folder):
+    report = json.loads((folder / "report.json").read_text())
+    for file in ("scene.xml", "trace.npz", "public.npz", "receipts.json"):
+        check(digest(folder / file) == report["hashes"][file])
+    with np.load(folder / "trace.npz", allow_pickle=False) as z:
+        d = dict(z)
+    with np.load(folder / "public.npz", allow_pickle=False) as z:
+        obs = dict(z)
+    receipts = json.loads((folder / "receipts.json").read_text())
+    n = len(d["t"])
+    steps = obs["geometry_step"]
+    check(np.allclose(d["t"], np.arange(n) * 0.002, atol=1e-10, rtol=0) and abs(d["final_t"] - n * 0.002) < 1e-10)
+    check(np.array_equal(steps, np.arange(0, n, 10)) and len(steps) == len(receipts))
+    check(np.array_equal(obs["speed"], d["speed"][steps]))
+    check(report["zero"] + 381 == n and not d["speed"][report["zero"] + 1 :].any())
+    check(np.array_equal([v["speed"] for v in receipts[:-1]], d["speed"][steps[:-1] + 1]))
+    check(receipts[-1]["status"] == report["status"])
+    stop = [int(k) for k, row in zip(steps, receipts, strict=True) if row["status"] == "stopped"]
+    start = stop[0] if stop else report["zero"]
+    g = d["contact_geom"]
+    t = d["contact_step"]
+    belt = report["belt"]
+    check(belt == 0 and report["receiver"] == 1 and t.min() >= 0 and t.max() < n)
+    items = []
+    channels = []
+    tree = ET.parse(folder / "scene.xml")
+    belt_xml = tree.find("worldbody/geom[@name='feed_belt']")
+    check(np.array_equal(np.fromstring(belt_xml.get("size"), sep=" "), [10.045, 0.36, 0.02]))
+    check(np.array_equal(np.fromstring(belt_xml.get("pos"), sep=" "), [-9.955, 0, -0.02]))
+    bodies = tree.findall("worldbody/body")
+    for i, body in enumerate(bodies):
+        size = np.fromstring(body.find("geom").get("size"), sep=" ")
+        geom = report["geoms"].index(body.get("name"))
+        q = np.vstack([d["qpos"], d["final_qpos"]])[:, 7 * i : 7 * i + 7]
+        v = np.vstack([d["qvel"], d["final_qvel"]])[:, 6 * i : 6 * i + 3]
+        r = rotations(q[:, 3:])
+        extent = span(r, size)
+        x, y = q[:, 0], q[:, 1]
+        front = x + extent[:, 0]
+        margin = np.minimum.reduce((0.09 - front, 0.36 - abs(y) - extent[:, 1], x - extent[:, 0] + 20))
+        hits = (g == geom).any(1) & (g == belt).any(1)
+        force = world_wrench(
+            d["contact_frame"][hits].reshape(-1, 3, 3), d["contact_force"][hits], (g[hits, 1] == geom).astype(int)
+        )[0]
+        load = np.bincount(t[hits], weights=force[:, 2], minlength=n)
+        initial = first(load > 0)
+        check(initial is not None)
+        check(np.allclose(q[:-1, :3], d["xpos"][:, i + 1], rtol=0, atol=1e-10))
+        items.append(
+            dict(
+                name=body.get("name"),
+                start_N=load[start],
+                start_margin_mm=1000 * margin[start],
+                start_mm=1000 * x[start],
+                end_mm=1000 * x[-1],
+                front_mm=1000 * front.max(),
+                margin_mm=1000 * margin.min(),
+                post_margin_mm=1000 * margin[start:].min(),
+                first_support=initial,
+                gaps=int((load[initial:] <= 0).sum()),
+                post_gaps=int((load[start:] <= 0).sum()),
+                post_min_N=load[start:].min(),
+                post_mm=1000 * np.ptp(x[start:]),
+                end_speed_mm_s=1000 * np.linalg.norm(v[-126:], axis=1).max(),
+                drift_y_mm=1000 * abs(y - y[0]).max(),
+            )
+        )
+        if len(bodies) > 1:
+            channels.append([chords(q[k, :3], r[k], size) for k in steps])
+    trace = [echoes(c, obs["distances"][j]) for j, c in enumerate(zip(*channels, strict=True))]
+    errors = [
+        abs(row["center"] - d["qpos"][k, 0])
+        for row, k in zip(receipts, steps, strict=True)
+        if row["center"] is not None and row["status"] in ("tracking", "braking", "settling", "stopped")
+    ]
+    foreign = ~(g == belt).any(1)
+    target = 0 if folder.name in ("00", "03") else -300
+    return dict(
+        report=digest(folder / "report.json"),
+        items=items,
+        zero=report["zero"],
+        first=stop[0] if stop else None,
+        last=receipts[-1]["status"],
+        stopped=len(stop),
+        revoked=bool(stop and len(stop) != int((steps >= start).sum())),
+        bad_stop=bool(stop and (int(folder.name) >= 6 or len(items) > 1 or abs(items[0]["start_mm"] - target) > 20)),
+        error_mm=1000 * max(errors) if errors else None,
+        foreign=int(foreign.sum()),
+        receiver=int((g == 1).any(1).sum()),
+        depth_mm=-1000 * d["contact_dist"].min(),
+        warnings=int(d["warnings"].max()),
+        cap=int((d["niter"] >= report["limit"]).sum()),
+        rays=dict(
+            disagree=sum(a for a, b, c in trace),
+            mixed=sum(b for a, b, c in trace),
+            multiple=sum(c > 1 for a, b, c in trace),
+            frames=len(trace),
+        )
+        if trace
+        else None,
+    )
+
+
+def feed():
+    return {f"{i:02}": arrival(FEED / f"{i:02}") for i in range(12)}
