@@ -6,12 +6,14 @@ from validation.pick import (
     bits,
     blocked_fixed,
     contact_breaks,
+    coverage_check,
     delivered,
     inactive,
     layer_points,
     owned_touch,
     paired_pose,
     paper_index,
+    printed_quad,
     public,
     relative_motion,
     runs,
@@ -26,6 +28,22 @@ from validation.pick import (
 
 
 class Pick(unittest.TestCase):
+    def test_wrong_paper(self):
+        sheet = np.array([[0.0, 0.0, 0.0], [0.028, 0, 0], [0.028, 0.028, 0], [0, 0.028, 0]])
+        points = sheet * 0.5 + 0.005
+        points[:, 2] = 0
+        self.assertEqual(printed_quad(points, [sheet + [0.029, 0, 0], sheet]), [1])
+        self.assertEqual(printed_quad(points[[1, 0, 2, 3]], [sheet]), [])
+        self.assertEqual(printed_quad(points + [0, 0, 0.0011], [sheet]), [])
+
+    def test_local_only(self):
+        depth = np.full((800, 1280), 1.34)
+        depth[330, 640] = 1.4
+        code = dict(corners=[[620, 400], [640, 380], [660, 400], [640, 420]])
+        row = coverage_check(dict(x=0, y=0, length=0.06, width=0.06, yaw=0, height=0.06), 0, depth, [code])
+        self.assertEqual(row["support"], [True])
+        self.assertFalse(row["visible"])
+
     def test_stop_tail(self):
         pos = np.zeros((501, 3))
         vel = np.zeros_like(pos)

@@ -2542,5 +2542,70 @@ def isolated_pair(brake=False):
     return out
 
 
+def printed_quad(points, sheets):
+    """Return paper indices containing all four measured corners in local metres."""
+    require(points.shape == (4, 3) and np.isfinite(points).all())
+    found = []
+    for idx, sheet in enumerate(sheets):
+        axes = np.stack((sheet[1] - sheet[0], sheet[3] - sheet[0])) / 0.028
+        same(axes @ axes.T, np.eye(2), "paper axes")
+        uv = (points - sheet[0]) @ axes.T
+        edges = np.roll(uv, -1, axis=0) - uv
+        bend = np.linalg.det(np.stack((edges, np.roll(edges, -1, axis=0)), axis=1))
+        if not ((bend > 0).all() or (bend < 0).all()):
+            continue
+        offset = points - sheet[0] - uv @ axes
+        if uv.min() >= 0 and uv.max() <= 0.028 and np.linalg.norm(offset, axis=1).max() <= 0.001:
+            found.append(idx)
+    return found
+
+
+def coverage_check(pose, axis, depth, codes):
+    h, w = depth.shape
+    focal = h / 2 / np.tan(np.deg2rad(5.75))
+    z = 1.4 - pose["height"]
+    half = np.array([pose["length"], pose["width"]]) / 2
+    theta = np.deg2rad(pose["yaw"])
+    c, s = np.cos(theta), np.sin(theta)
+    rot = np.array([[c, s], [-s, c]])
+    center = np.array([pose["x"], pose["y"] - axis])
+    origin = np.array([w, h]) / 2 - 0.5
+
+    def local(pixels):
+        return ((pixels - origin) * [z / focal, -z / focal] - center) @ rot.T
+
+    guard = 0.003 + 2 * np.linalg.norm(half + 0.001) * np.sin(np.deg2rad(0.5))
+    size = abs(center) + (half + guard) @ abs(rot)
+    margin = (origin + 0.5 - size * focal / (z - 0.002)).min() - 2
+    corners = center + np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]]) * half @ rot
+    poly = origin + corners * [focal / z, -focal / z]
+
+    def bad_pixels(vertices, pad):
+        low = np.maximum(0, np.floor(vertices.min(0) - pad)).astype(int)
+        high = np.minimum([w, h], np.ceil(vertices.max(0) + pad) + 1).astype(int)
+        y, x = np.mgrid[low[1] : high[1], low[0] : high[0]]
+        mask = np.ones_like(x, bool)
+        for a, b in zip(vertices, np.roll(vertices, -1, axis=0), strict=True):
+            dx, dy = b - a
+            side = dx * (vertices[:, 1].mean() - a[1]) - dy * (vertices[:, 0].mean() - a[0])
+            mask &= np.sign(side) * (dx * (y - a[1]) - dy * (x - a[0])) >= -pad * np.hypot(dx, dy)
+        require(mask.any())
+        return int((abs(depth[y[mask], x[mask]] - z) > 0.002).sum())
+
+    bad = bad_pixels(poly, 0) if margin >= 0 else None
+    local_ok = []
+    for code in codes:
+        points = np.asarray(code["corners"], float)
+        local_ok.append(
+            bool(
+                (half - abs(local(points))).min() >= 0.002
+                and (points >= 2).all()
+                and (points < [w - 2, h - 2]).all()
+                and bad_pixels(points, 2) == 0
+            )
+        )
+    return dict(margin_px=float(margin), bad_pixels=bad, visible=bad == 0, support=local_ok)
+
+
 if __name__ == "__main__":
     print(json.dumps(dict(p01=pick(), live02=live()), indent=2, allow_nan=False))
