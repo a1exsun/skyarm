@@ -110,6 +110,8 @@ ROLES = [
     ("evaluation/test_evaluation.py", "audit"),  # read: grading rules on fixtures, no simulation
     ("evaluation/test_integration.py", "audit"),  # read: runs cockpit run_batch, then grades it against truth
     ("cockpit/test_station.py", "audit"),  # read: runs the real bridge and checks it against truth
+    ("render/feed.py", "audit"),  # numeric reconstruction only
+    ("render/test_feed.py", "audit"),  # synthetic arrays, no Blender
     ("render/test_render.py", "audit"),  # synthetic bundle tampering and interpolation tests
     ("render/bundle.py", "audit"),  # read: verifies a recorded package into a bundle; no MuJoCo, no sim/
     ("render/scene.py", "audit"),  # read: offline Blender re-render from the bundle only
@@ -146,6 +148,10 @@ SIM_ENV = ("sim", "perception", "telemetry", "cockpit", "evaluation", "runner", 
 BLENDER = {"bpy", "mathutils", "bpy_extras", "numpy"}
 FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.py", "calib.py", "test_render.py")}
 FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
+MESH = "render/feed.py"
+MESH_TEST = "render/test_feed.py"
+MESH_IMPORTS = {MESH: set(), MESH_TEST: {MESH}}
+FILE_ENVS[MESH] = FILE_ENVS[MESH_TEST] = ("blender", {"numpy"})
 FEED = "sim/mixed_feed.py"
 FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
@@ -368,9 +374,43 @@ class Visitor(ast.NodeVisitor):
             self._private_key(node, node.args[0])
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
-        if self.path in {MIXED, MIXED_TEST, FEED} and name == "load" and ast.unparse(f) != "json.load":
+        if self.path in {MIXED, MIXED_TEST, FEED, MESH, MESH_TEST} and name == "load" and ast.unparse(f) != "json.load":
             if not any(kw.arg == "allow_pickle" and ast.unparse(kw.value) == "False" for kw in node.keywords):
                 self.hit(node, "D2", "experiment archives must explicitly disable pickle")
+        if self.path in MESH_IMPORTS and name in {
+            "mj_step",
+            "mj_forward",
+            "mj_resetData",
+            "mj_setState",
+            "open",
+            "unlink",
+            "rename",
+            "replace",
+            "save",
+            "savez",
+            "savez_compressed",
+            "tofile",
+            "truncate",
+            "exec",
+            "eval",
+            "system",
+            "popen",
+            "write_text",
+            "write_bytes",
+            "touch",
+            "rmdir",
+            "reset",
+            "reset_state",
+        }:
+            self.hit(node, "B2", "offline mesh reconstruction must not modify recordings or start physics")
+        if (
+            self.path in MESH_IMPORTS
+            and name == "mkdir"
+            and not (
+                self.path == MESH and self.funcs == ["output"] and ast.unparse(node) == "folder.mkdir(exist_ok=False)"
+            )
+        ):
+            self.hit(node, "B2", "only a new output directory is permitted")
         aliases = self._aliases()
         live = node.args and (isinstance(node.args[0], ast.Name) and node.args[0].id in ("d", "data"))
         live = live or node.args and _attr(node.args[0]) == "data"
@@ -456,6 +496,9 @@ class Visitor(ast.NodeVisitor):
     def _module(self, node, dotted):
         parts = dotted.split(".")
         top = parts[0]
+        if self.path in MESH_IMPORTS and top in {"subprocess", "ctypes", "os", "shutil", "pickle", "runpy", "socket"}:
+            self.hit(node, "D2", "offline mesh reader may not launch programs or alter inputs")
+            return
         if self.path in STOCK and top not in (sys.stdlib_module_names | self.deps):
             self.hit(node, "D2", "stock model probe may not import project code")
             return
@@ -482,6 +525,9 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
+        elif self.path in MESH_IMPORTS or target in MESH_IMPORTS:
+            if target not in MESH_IMPORTS.get(self.path, set()):
+                self.hit(node, "D2", "offline feed reconstruction may only import reviewed helpers")
         elif self.path in STOCK or target in STOCK:
             self.hit(node, "D2", "stock model probe must run in isolation")
         elif self.path == MIXED_TEST and target == MIXED:
@@ -676,7 +722,7 @@ def check_source(path, src):
             line in fk and func == "static_fk" and msg == "write to qpos" and p and p.group(2) == "private"
         ):
             p = None
-        if (path not in SIM_LIMITS or path == NERO) and p and p.group(1) == rule:
+        if path not in MESH_IMPORTS and (path not in SIM_LIMITS or path == NERO) and p and p.group(1) == rule:
             kind = p.group(2)
             if kind == "init" and not (rule != "B1" and v.role == "plant" and func and INIT_FUNC.fullmatch(func)):
                 out.add((line, "EX", "init exemption only covers B2/B4 inside an init/reset function of a plant file"))

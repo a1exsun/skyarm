@@ -293,6 +293,29 @@ class RenderEnvironments(unittest.TestCase):
     def codes(self, path, src):
         return [r for r, _ in rules(path, src)]
 
+    def test_numeric_mesh_reconstruction(self):
+        self.assertFalse(rules(pl.MESH_TEST, "from render import feed"))
+        for path in (pl.MESH_TEST, pl.MESH):
+            self.assertFalse(rules(path, "import numpy as np; np.load(raw, allow_pickle=False)"))
+            for src in (
+                "import mujoco",
+                "import subprocess",
+                "from sim import mixed_feed",
+                "import bpy",
+                "import render.scene",
+                "import render.mjref",
+                "import telemetry.replay",
+                "m.mj_step(model, data)",
+                "m.mj_resetData(model, data)",
+                "source.write_bytes(raw)",
+                "np.savez(path, nodes=nodes)",
+                "source.unlink()",
+                "open(path, 'wb')",
+                "out.mkdir(exist_ok=True)",
+            ):
+                with self.subTest(path=path, src=src):
+                    self.assertTrue(rules(path, src))
+
     def test_exact_file_environments(self):
         blender = "import bpy\nimport bpy_extras\nimport mathutils\nimport numpy\n"
         for n in ("bundle.py", "scene.py", "calib.py", "test_render.py"):
