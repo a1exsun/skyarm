@@ -144,6 +144,11 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_feed_slope_score.py": "be42c00830a41069171a553efb5da92e0f3adbe4e8ee43c01fd7519d2a250acc",
+    "sim/feed_slope_score.py": "80ac6a02f422c8419ef250eefacf5ab81d23d9517f790bb5c0b609131c647a9d",
+    "sim/feed_slope_trial.py": "88194ea24b306d011ed63beeee11eed18d72ba511264c8a97fe6e736fc71a85a",
+    "sim/test_feed_slope.py": "f0f89cdfd6596e2e5974a55f28e18f3a2879272adc0db692eabbb80e8cdc56fb",
+    "sim/feed_slope.py": "d182a806f5e95d9b6064b2e64928672d79d8d901b03ee3fe801f8f01bda9c653",
     "telemetry/test_three_replay.py": "5ecb47f7c5c114f86bcc48e6afa97bf2cf8ed3096493e594b1caa08a8cfb6c50",
     "telemetry/three_replay.py": "84756d19d4963a722f7e7360cda99a0454f9c92b11a25eb744f5efcdc24e49ba",
     "perception/test_paper_mount.py": "8d89debeccbb7bcf111f9372803a63d048dec3c45920583f18fcb74c5676173d",
@@ -398,6 +403,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/FEED_SLOPE.md": (3946, "a3a0244a60a3adc4472c8759308719aaecec83a022b3d94808b83910c543ce3d"),
     "sim/NERO_ROUND.md": (1461, "ea50d8095c3129fd5ccf9f28158ded3537349b60b0d7c62e6f799d444b3da476"),
     "perception/PAPER_COVERAGE.md": (4620, "e4f80d4cd3ebed4c87cafbe16ef31e394b4f38411620355a618ae3c09cd719f4"),
     "sim/NERO_HANDOVER_H07.md": (7139, "8e573a976f0890a574377a7318764f630f83c3761ea8e33287d83d05482225e3"),

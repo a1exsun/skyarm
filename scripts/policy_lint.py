@@ -232,6 +232,11 @@ P02_MOUNT = "perception/paper_mount.py"
 P02_TEST = "perception/test_paper_mount.py"
 THREE_VERIFY = "telemetry/three_replay.py"
 THREE_VERIFY_TEST = "telemetry/test_three_replay.py"
+SLOPE = "sim/feed_slope.py"
+SLOPE_CASE = "sim/test_feed_slope.py"
+SLOPE_RUN = "sim/feed_slope_trial.py"
+SLOPE_SCORE = "sim/feed_slope_score.py"
+SLOPE_TEST = "sim/test_feed_slope_score.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -472,6 +477,11 @@ ROLES = [
     (P02_TEST, "audit"),
     (THREE_VERIFY, "audit"),
     (THREE_VERIFY_TEST, "audit"),
+    (SLOPE, "policy"),
+    (SLOPE_CASE, "audit"),
+    (SLOPE_RUN, "plant"),
+    (SLOPE_SCORE, "audit"),
+    (SLOPE_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -664,6 +674,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    SLOPE_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
     THREE_VERIFY: {"hashlib", "io", "json", "math", "pathlib", "numpy", "mujoco", "zxingcpp"},
     P02_MOUNT: {"math", "numpy", "mujoco", "sim", "perception"},
     H07_RUN: {"numpy", "mujoco", "io", "json", "pathlib", "sys", "sim"},
@@ -741,6 +752,10 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    SLOPE_TEST: {"unittest", "numpy", "sim"},
+    SLOPE_SCORE: {"hashlib", "json", "pathlib", "numpy"},
+    SLOPE_CASE: {"math", "unittest", "numpy", "sim"},
+    SLOPE: {"math", "numpy", "sim"},
     THREE_VERIFY_TEST: {"unittest", "numpy", "three_replay"},
     P02_TEST: {"unittest", "numpy", "perception"},
     P02_READ: {"hashlib", "json", "pathlib", "numpy", "perception"},
@@ -943,6 +958,11 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    SLOPE_TEST: {SLOPE_SCORE},
+    SLOPE_SCORE: set(),
+    SLOPE_RUN: {DOCK, DOCK_RUN, SLOPE, TAIL, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
+    SLOPE_CASE: {SLOPE},
+    SLOPE: {DOCK, PAIR_POLICY, TAIL},
     THREE_VERIFY_TEST: {THREE_VERIFY},
     THREE_VERIFY: set(),
     P02_TEST: {P02_MOUNT, P02_READ},
@@ -2957,6 +2977,62 @@ def arm_checks(v, tree):
                     and op.id == "command"
                 ):
                     v.hit(op, "B1", "only fixed home and recorded camera observations")
+        if v.path == SLOPE_RUN:
+            allowed = set()
+            if fn.name == "build":
+                for op in ast.walk(fn):
+                    if (
+                        isinstance(op, ast.Expr)
+                        and ast.unparse(op) == "np.testing.assert_array_equal(getattr(model, attr), getattr(ref, attr))"
+                    ):
+                        allowed.update(ast.walk(op))
+            for op in ast.walk(fn):
+                if (
+                    fn.name == "build"
+                    and isinstance(op, ast.Assign)
+                    and ast.unparse(op)
+                    in {"model.flg_surfacevel = 1", "spec.body('feed_000').pos = [1.12, -0.6, 0.0302]"}
+                ):
+                    allowed.update(ast.walk(op))
+                if (
+                    fn.name == "run"
+                    and isinstance(op, (ast.Assign, ast.Expr, ast.keyword))
+                    and ast.unparse(op)
+                    in {
+                        "arm = planner.home(planner.press.Arm())",
+                        "data.ctrl[:] = np.r_[arm, 0.0]",
+                        "model.geom_surfacevel[receivers, 0] = watch.speed",
+                        "log['speed'].append(model.geom_surfacevel[receivers, 0].copy())",
+                        "station.step()",
+                        "enc = data.sensordata.copy()",
+                        "watch.update(k, enc, ranges)",
+                        "final_qpos=data.qpos",
+                        "final_qvel=data.qvel",
+                        "final_ctrl=data.ctrl",
+                        "final_qacc_warmstart=data.qacc_warmstart",
+                        "log[key].append(getattr(data, key).copy())",
+                    }
+                ):
+                    allowed.update(ast.walk(op))
+            for op in ast.walk(fn):
+                if op not in allowed and (
+                    isinstance(op, ast.Attribute)
+                    and op.attr
+                    in TRUTH
+                    | {
+                        "ctrl",
+                        "qacc_warmstart",
+                        "mj_step",
+                        "step",
+                        "trigger",
+                        "command",
+                        "geom_surfacevel",
+                        "flg_surfacevel",
+                    }
+                    or isinstance(op, ast.Name)
+                    and op.id in {"arm", "getattr"}
+                ):
+                    v.hit(op, "B1", "only public slope sensors and fixed home controls")
         if v.path == BRAKE_RUN:
             allowed = set()
             for op in ast.walk(fn):
@@ -3411,6 +3487,7 @@ def check_source(path, src):
             DOCK_SCORE,
             PAIR_SCORE,
             ISOLATED_SCORE,
+            SLOPE_SCORE,
             BRAKE_SCORE,
             P01_SCORE,
             STRIP_SCORE,
@@ -3792,6 +3869,7 @@ def check_source(path, src):
                 PAIR_POLICY,
                 STRIP,
                 STRIP_TEST,
+                SLOPE,
                 BRAKE,
                 BEADS,
                 HINGE,

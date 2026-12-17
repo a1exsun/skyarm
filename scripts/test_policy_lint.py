@@ -300,6 +300,17 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.CUSTODY, "def checkpoint(self):\n    np.load(self.fd)"))
         self.assertTrue(rules(pl.CUSTODY, "def checkpoint(self):\n    load(path)"))
 
+    def test_slope_inputs(self):
+        for line in (
+            "arm = data.qpos",
+            "watch.update(k,data.qvel,ranges)",
+            "station.trigger()",
+            "data.ctrl[:] = ctrl",
+            "model.geom_surfacevel[0, 0] = 1",
+        ):
+            self.assertTrue(rules(pl.SLOPE_RUN, "def run():\n    " + line))
+        self.assertTrue(rules(pl.SLOPE, "from sim import feed_slope_score"))
+
     def test_latched_brake(self):
         for code in (
             "decide(data.qpos)",
