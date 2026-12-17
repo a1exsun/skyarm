@@ -65,7 +65,11 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 # listed by exact path only after its code was read; directory grants exist only for telemetry/ and tools.
 NERO = "research/nero_probe.py"
 STOCK = {NERO, "research/openarm_probe.py", "research/omy_probe.py"}
+REPLAY = "telemetry/mixed_replay.py"
+REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ROLES = [
+    (REPLAY, "audit"),
+    (REPLAY_TEST, "audit"),
     *((path, "plant") for path in STOCK),  # isolated stock models only
     ("cockpit/protocol.py", "policy"),  # pinned: the browser-facing gateway never sees truth
     ("cockpit/server.py", "policy"),
@@ -163,6 +167,8 @@ SIM_LIMITS = {
     **{path: {"mujoco", "numpy"} for path in STOCK},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
+    REPLAY: {"numpy", "mujoco"},
+    REPLAY_TEST: {"numpy"},
     MIXED: {"numpy"},
     MIXED_TEST: {"numpy"},
 }
@@ -377,7 +383,11 @@ class Visitor(ast.NodeVisitor):
             self._private_key(node, node.args[0])
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
-        if self.path in {MIXED, MIXED_TEST, FEED, MESH, MESH_TEST} and name == "load" and ast.unparse(f) != "json.load":
+        if (
+            self.path in {MIXED, MIXED_TEST, FEED, MESH, MESH_TEST, REPLAY, REPLAY_TEST}
+            and name == "load"
+            and ast.unparse(f) != "json.load"
+        ):
             if not any(kw.arg == "allow_pickle" and ast.unparse(kw.value) == "False" for kw in node.keywords):
                 self.hit(node, "D2", "experiment archives must explicitly disable pickle")
         if self.path in MESH_IMPORTS and name in {
@@ -433,7 +443,19 @@ class Visitor(ast.NodeVisitor):
         live = node.args and (isinstance(node.args[0], ast.Name) and node.args[0].id in ("d", "data"))
         live = live or node.args and _attr(node.args[0]) == "data"
         # shortcut: a copy is judged by its destination's name; copies into dst/d2/self.d count as private
-        if name in STATE_SETTERS and (name != "mj_copyData" or live):
+        if self.path in {REPLAY, REPLAY_TEST} and name in {
+            "save",
+            "savez",
+            "savez_compressed",
+            "write_text",
+            "write_bytes",
+            "unlink",
+            "rename",
+        }:
+            self.hit(node, "B2", "verification may not rewrite a recording")
+        if self.path == REPLAY and name == "open" and ast.unparse(node) != "path.open('rb')":
+            self.hit(node, "B2", "verification requires read-only files")
+        if name in STATE_SETTERS and (name != "mj_copyData" or live or self.path in SIM_LIMITS):
             self.hit(node, "B2", f"{name} overwrites the simulation state")
         first = _write_base(node.args[0], aliases) if node.args else None
         if (name == "copyto" or name and name.startswith("mju_")) and first:
@@ -543,6 +565,10 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
+        elif self.path == REPLAY_TEST and target == REPLAY:
+            return
+        elif self.path in {REPLAY, REPLAY_TEST} or target in {REPLAY, REPLAY_TEST}:
+            self.hit(node, "D2", "only synthetic tests may import the standalone verifier")
         elif self.path in MESH_IMPORTS or target in MESH_IMPORTS:
             if target not in MESH_IMPORTS.get(self.path, set()):
                 self.hit(node, "D2", "offline feed reconstruction may only import reviewed helpers")
@@ -760,7 +786,17 @@ def check_source(path, src):
             line in fk and func == "static_fk" and msg == "write to qpos" and p and p.group(2) == "private"
         ):
             p = None
-        if path not in MESH_IMPORTS and (path not in SIM_LIMITS or path == NERO) and p and p.group(1) == rule:
+        fixture = (
+            path == REPLAY_TEST
+            and msg == f"{B2_WORD.pattern} in a string"
+            and func == f"test_{B2_WORD.pattern}_and_nested_cargo"
+        )
+        if (
+            path not in MESH_IMPORTS
+            and (path not in SIM_LIMITS or path == NERO or fixture)
+            and p
+            and p.group(1) == rule
+        ):
             kind = p.group(2)
             if kind == "init" and not (rule != "B1" and v.role == "plant" and func and INIT_FUNC.fullmatch(func)):
                 out.add((line, "EX", "init exemption only covers B2/B4 inside an init/reset function of a plant file"))

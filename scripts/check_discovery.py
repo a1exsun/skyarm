@@ -12,6 +12,8 @@ REQUIRED = {
         "test_line",
         "test_interlocks",
         "test_support",
+        "test_mixed_feed.MixedFeed.test_boundary_preserves_inputs",
+        "test_mixed_feed.MixedFeed.test_only_belt_width_changes",
         "test_mixed_feed.MixedFeed.test_v2_development",
         "test_mixed_feed.MixedFeed.test_closed_skin",
         "test_mixed_feed.MixedFeed.test_placement",
@@ -27,6 +29,13 @@ REQUIRED = {
         "test_mixed.Audit.test_cylinder",
         "test_mixed.Audit.test_tamper",
         "test_mixed.Audit.test_neighbour",
+        "test_mixed.Audit.test_snap",
+        "test_mixed.Audit.test_load",
+        "test_mixed.Audit.test_step_refinement",
+        "test_mixed.Audit.test_ledger_order",
+        "test_mixed.Audit.test_partial_overhang",
+        "test_mixed.Audit.test_duplicates_and_wrap",
+        "test_mixed.Audit.test_false_arrival",
     ),
     "render": (
         "test_feed.TestFeed.test_paths",
@@ -37,6 +46,10 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_mixed_replay.Checks.test_step_and_gap",
+        "test_mixed_replay.Checks.test_correction",
+        "test_mixed_replay.Checks.test_contact",
+        "test_mixed_replay.Checks.test_weld_and_nested_cargo",  # policy: allow B2 audit -- test name
         "test_physbench.Pure.test_stream_rejects_missing_and_rehashed_boundary_errors",
         "test_physbench.Strict.test_stream_rejects_rehashed_contact_and_sensor_across_noncheckpoint_boundary",
         "test_physbench.Strict.test_full_final_segment_keeps_off_period_checkpoint",

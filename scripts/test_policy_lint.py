@@ -134,6 +134,26 @@ class StockProbe(unittest.TestCase):
                 self.assertIn("B2", [r for r, _ in rules(pl.NERO, src)])
 
 
+class ReplayIsolation(unittest.TestCase):
+    def test_cannot_restore_intermediate_states(self):
+        self.assertFalse(rules(pl.REPLAY, "import numpy, mujoco; d.ctrl[0] = z['stroke'][k]"))
+        self.assertFalse(rules(pl.REPLAY_TEST, "from telemetry import mixed_replay"))
+        self.assertTrue(rules("telemetry/replay.py", "from telemetry import mixed_replay"))
+        self.assertTrue(rules(pl.REPLAY_TEST, "import mujoco"))
+        for src in (
+            "import sim.mixed_feed",
+            "import validation.mixed",
+            "mj.mj_copyData(dst, m, recorded)",
+            "mj.mj_setState(m, d, state, mask)",
+            "d.qpos[:] = z['qpos'][k]  # policy: allow B2 audit -- fake",
+            "np.copyto(d.qvel, z['qvel'][k])",
+            "np.savez(path, **trace)",
+            "path.open('wb')",
+        ):
+            with self.subTest(src=src):
+                self.assertTrue(rules(pl.REPLAY, src))
+
+
 class MixedFeed(unittest.TestCase):
     def test_exact_import_boundary(self):
         self.assertEqual(pl.role(pl.FEED), "plant")

@@ -93,9 +93,16 @@ def runner_errors(source):
     return errors
 
 
+# Re-review the complete verifier, including the paths before and after integrate().
+MIXED_REPLAY_SHA = "ee8d2876cdadf1ec280545eccf1a0b1f84add19dfeb12a1f5c6d14f4a86b98c8"
+
+
 def main():
     errors = runner_errors((ROOT / "runner/batch.py").read_text(encoding="utf-8"))
     errors.extend(window_errors((ROOT / "cockpit/window.swift").read_bytes()))
+    verifier = ROOT / "telemetry/mixed_replay.py"
+    if verifier.resolve() != verifier or hashlib.sha256(verifier.read_bytes()).hexdigest() != MIXED_REPLAY_SHA:
+        errors.append("review mixed replay initialization, command-only stepping and exact state comparisons")
     for name in WITNESS:
         path = ROOT / "evaluation" / name
         if path.is_symlink() or path.resolve() != path or not path.is_file():

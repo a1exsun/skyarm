@@ -132,6 +132,10 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 第二轮进料固定按 `frame // substeps` 计算毫秒，检查驱动表达式和几何姿态回写。独立审计核对命令、载荷、速度积分和记录的姿态。离线读取 NPZ 必须显式 `allow_pickle=False`。`render/feed.py` 和 `render/test_feed.py` 仅允许标准库子集与 NumPy，测试可导入读取器。纯测入口为 `nice -n 19 sim/.venv/bin/python -IB -m unittest discover -s render -t render -p test_feed.py -v`，只使用合成数组，不启动 Blender。
 
+`render/feed_scene.py` 仅可复用 `feed` 与 `scene`，读取已保存的节点和三角形，输出在新建目录中，图像之外仅独占创建 `index.json`。Blender 清空的是自身场景。禁止启动仿真、写回轨迹或从操作台补数据。
+
+`telemetry/mixed_replay.py` 独立加载 XML 并新建状态。核对初态后每步只提交已校验的带速和压板指令，实录位置和速度仅用于逐步比较。该入口禁止状态恢复和行级豁免，`boundaries` 固定审过的源码摘要。仅 `telemetry/test_mixed_replay.py` 可导入它，合成反例不需物理引擎。静态通过不能替代完整轨迹的实际核验。
+
 这些检查解析 Python 语法树和字面量，不能证明实际生成的模型没有隐式约束或实际发生了接触。仍需单独检查生成模型和接触记录。
 
 ## 静态检查的边界
