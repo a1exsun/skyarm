@@ -2,10 +2,43 @@ import unittest
 
 import numpy as np
 
-from validation.pick import bits, layer_points, public, relative_motion, runs, section, surface, trigger
+from validation.pick import (
+    bits,
+    inactive,
+    layer_points,
+    paired_pose,
+    public,
+    relative_motion,
+    runs,
+    section,
+    sole_lane,
+    surface,
+    trigger,
+)
 
 
 class Pick(unittest.TestCase):
+    def test_square_confirmation(self):
+        a = np.array([0, 0, 0.06, 0.06, 0.06, 0])
+        self.assertTrue(paired_pose(a, a + [0, 0, 0, 0, 0, 90]))
+        self.assertFalse(paired_pose(a, a + [0.0015, 0.0015, 0, 0, 0, 0]))
+        self.assertFalse(paired_pose(a, a + [0, 0, 0, 0, 0, 87]))
+
+    def test_mixed_support(self):
+        a = np.zeros((4, 5))
+        a[0, 0] = a[1, 0] = 1
+        a[1:3, 4] = 1
+        self.assertEqual(sole_lane(a, 4).tolist(), [False, False, True, False])
+
+    def test_rejected_motion(self):
+        goal, ctrl, speed = np.zeros((3, 16)), np.ones((3, 17)), np.zeros((3, 5))
+        ctrl[:, -1] = 0
+        self.assertTrue(inactive(goal, ctrl, speed))
+        for x in (goal, ctrl, speed):
+            x[1, 0] += 1
+            self.assertFalse(inactive(goal, ctrl, speed))
+            x[1, 0] -= 1
+
     def test_disjoint_grips(self):
         self.assertEqual(runs([True, True, False, True]).tolist(), [[0, 2], [3, 4]])
         self.assertEqual(runs([False]).tolist(), [])

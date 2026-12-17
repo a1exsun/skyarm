@@ -1318,5 +1318,401 @@ def handover():
     return out
 
 
+J01 = OUT / "nero_integrated/j01"
+LANES = "ABCDQ"
+J_REPORTS = {
+    "normal": "8ef72520f44c83bf5b225ac7686c7592cf6de9b7783028a7250736597386d224",
+    "hold": "08e2d212eca9e83bc3899085f9f4cae19684e90ce35e67530ae77091fe783915",
+    "wrong": "40f4dbfa79ada8eaacbd475106fe3703e252d710e5f44ad63e9fe475ab681dd9",
+    "reject": "294696a21c53b64d8f88aa7728b343d04e83d115ea4810b6ce1023be9c6448de",
+}
+
+
+def paired_pose(a, b):
+    delta = np.subtract(a, b)
+    return bool(
+        np.linalg.norm(delta[:2]) <= 0.002 and abs(delta[2:5]).max() <= 0.002 and abs((delta[5] + 45) % 90 - 45) <= 2
+    )
+
+
+def sole_lane(load, lane):
+    return (load[:, lane] > 0) & (np.delete(load, lane, axis=1) <= 0).all(1)
+
+
+def inactive(goal, ctrl, speed):
+    return not goal.any() and not speed.any() and not ctrl[:, -1].any() and not np.diff(ctrl, axis=0).any()
+
+
+def j_views(path, report, d, pos, r):
+    receipts = json.loads((path / "receipts.json").read_text())
+    require(len(receipts) == len(d["distances"]))
+    feed = d["feed"]
+    zero = int(np.flatnonzero(feed > 0)[-1] + 1)
+    # The first fully stopped control tick may precede the sampled zero receipt.
+    first = report["timings"][0]["step"]
+    require(abs(first - 380 - zero) <= 1 and first % 10 == 0)
+    stop = next(10 * i for i, v in enumerate(receipts) if v["status"] == "stopped")
+    require(not feed[stop:].any() and all(v["status"] == "stopped" and v["speed"] == 0 for v in receipts[stop // 10 :]))
+    poses = []
+    shots = []
+    click = report["point"]
+    u, v = click
+    require(all(type(i) is int for i in click) and 0 <= u < 1280 and 0 <= v < 800)
+    for j, event in enumerate(report["timings"]):
+        k = first + j * 3000
+        require(k == event["step"])
+        receipt = receipts[k // 10]
+        beams = d["distances"][k // 10, 0]
+        ids = np.flatnonzero((beams >= 0).all(0))
+        bounds = [
+            ids.min() * 0.005 - 1.4025,
+            ids.max() * 0.005 - 1.3975,
+            beams[0, ids].min() - 0.359,
+            0.359 - beams[1, ids].min(),
+        ]
+        same(bounds, receipt["bounds"], "curtain")
+        with np.load(path / f"frame{j + 1}.npz", allow_pickle=False) as frame:
+            require(
+                frame["camera"].item() == "feed_top" and frame["shot"] == j + 1 and frame["depth"].shape == (800, 1280)
+            )
+            same(frame["t"], (k + 1) * DT, "frame")
+            focal = float(frame["focal"])
+            same(focal, 400 / np.tan(np.pi / 8), "lens")
+            depth = float(frame["depth"][v, u])
+        xyz = np.array([(u - 639.5) * depth / focal, (399.5 - v) * depth / focal, 1.4 - depth])
+        local = r[k].T @ (xyz - pos[k])
+        hit = bool(abs(local).max() < 0.031 and abs(xyz[2] - pos[k, 2] - 0.03) < 0.001)
+        shot = dict(step=k, point_mm=(1000 * xyz).tolist(), hit=hit, box_mm=(1000 * pos[k]).tolist())
+        shots.append(shot)
+        if not report["views"]:
+            require(not hit and click == [0, 0])
+            continue
+        require(
+            click
+            == [round(639.5 + np.mean(bounds[:2]) * focal / 1.27), round(399.5 - np.mean(bounds[2:]) * focal / 1.27)]
+        )
+        view = report["views"][j]
+        require(
+            hit and view["click"] == click and view["geometry_step"] == k and view["matched"] and not view["associated"]
+        )
+        p = view["pose"]
+        pose = np.array([p[q] for q in ("x", "y", "height", "length", "width", "yaw")])
+        require(p["period"] == 90 and abs(pose[:2]).max() <= 0.025 and abs(pose[2:5] - 0.06).max() <= 0.005)
+        direction = r[k, :2, np.argmax(abs(r[k, 0]))]
+        yaw = np.degrees(np.arctan2(direction[1], direction[0]))
+        shot.update(
+            pose=pose.tolist(),
+            xy_mm=1000 * np.linalg.norm(pose[:2] - pos[k, :2]),
+            yaw_deg=abs((yaw - pose[5] + 45) % 90 - 45),
+        )
+        poses.append(pose)
+    require(len(receipts) * 10 == shots[-1]["step"] + 10)
+    if poses:
+        require(len(poses) == 2 and paired_pose(*poses) and report["side"] == (0 if poses[1][1] >= 0 else 8))
+    return dict(zero=zero, stop=stop, click=click, shots=shots)
+
+
+def j_model(path, d):
+    ref = OUT / "nero_index/i01/A/model.npz"
+    require(digest(ref) == "b08b4c461924a2a70e1d0b664befe382651d976880608c344b3b3a150da4d17a")
+    require(digest(path / "initial.xml") == "67f587c884688161e92daa34a54d56132e5e205302bfa0d9e88fdf500ce97e09")
+    require(digest(path / "rack.xml") == "85f25aa0f1dd0f84b706e19566eaec181a1a33c1531f39664ddd9b0ce32ef7a1")
+    with np.load(path / "model.npz", allow_pickle=False) as z:
+        m = dict(z)
+    with np.load(ref, allow_pickle=False) as base:
+        for key in base:
+            a = base[key]
+            if key.startswith("body_") and key in ("body_pos", "body_quat", "body_invweight0"):
+                a[2] = m[key][2]
+            if key in ("dof_M0", "dof_invweight0"):
+                a[1:7] = m[key][1:7]
+            require(np.array_equal(a, m[key]))
+    q = d["qpos"]
+    same(m["body_pos"][2], q[0, 1:4], "initial center")
+    same(m["body_quat"][2], q[0, 4:8], "initial attitude")
+    same(m["qpos0"], q[0], "initial")
+    same(
+        q[0],
+        np.r_[
+            0,
+            -0.5049928701478148,
+            -0.008820977123579821,
+            0.0302,
+            0.08969140939519821,
+            -0.08969140939519819,
+            0.7013953600364796,
+            -0.7013953600364797,
+            np.zeros(18),
+        ],
+        "f01",
+    )
+    ids = m["actuator_trnid"][:, 0]
+    same(d["ctrl"], np.clip(d["ctrl"], *m["actuator_ctrlrange"].T), "commands")
+    force = (d["ctrl"] - q[:, m["jnt_qposadr"][ids]]) * m["actuator_gainprm"][:, 0] + d["qvel"][
+        :, m["jnt_dofadr"][ids]
+    ] * m["actuator_biasprm"][:, 2]
+    same(np.clip(force, *m["actuator_forcerange"].T), d["actuator_force"], "limits")
+    arm = np.r_[2:9, 11:18]
+    enc = d["sensordata"]
+    same(enc[:, ::2], q[:, m["jnt_qposadr"][np.r_[0, arm]]], "encoder")
+    same(enc[:, 1::2], d["qvel"][:, m["jnt_dofadr"][np.r_[0, arm]]], "rate")
+    return m
+
+
+def j_case(path, name):
+    require(digest(path / "report.json") == J_REPORTS[name])
+    report = json.loads((path / "report.json").read_text())
+    for file in (
+        "model.npz",
+        "initial.xml",
+        "rack.xml",
+        "trace.npz",
+        "receipts.json",
+        "frame1.npz",
+        *(() if name == "reject" else ("frame2.npz",)),
+    ):
+        require(digest(path / file) == report["sha256"][file])
+    with np.load(path / "trace.npz", allow_pickle=False) as z:
+        d = dict(z)
+    m = j_model(path, d)
+    q = d["qpos"]
+    n = len(q)
+    same(d["t"], np.arange(n) * DT, "ticks")
+    same(d["final_t"], n * DT, "end")
+    x = d["xpos"][:, [2, 10, 11, 12, 20, 21, 22]]
+    r = rotations(d["xquat"][:, [2, 10, 11, 12, 20, 21, 22]].reshape(-1, 4)).reshape(n, 7, 3, 3)
+    pos = x[:, 0]
+    same(pos, q[:, 1:4], "center")
+    same(r[:, 0], rotations(q[:, 4:8]), "orientation")
+    views = j_views(path, report, d, pos, r[:, 0])
+    lane = LANES.index(report["lane"])
+    require(lane == (4 if name == "wrong" else 0))
+    dest = (2 - lane) * 0.6
+    ids = np.arange(4, 14, 2)
+    same(ids, report["receivers"], "receivers")
+    require([report["geoms"][i] for i in ids] == ["receive_" + i for i in LANES])
+    # Map the five receiving belts to the common contact classifier, retaining actual IDs separately.
+    pairs = d["contact_geom"]
+    require((pairs == 14).any(1).all())
+    finger = [36, 38, 60, 62]
+    require(list(m["geom_bodyid"][finger]) == [11, 12, 21, 22])
+    mapping = np.full(len(m["geom_bodyid"]), 99)
+    mapping[ids] = 1
+    mapping[0] = 0
+    mapping[14] = 4
+    mapping[finger] = [26, 28, 50, 52]
+    right = int(report["side"] == 8)
+    fingers = [right * 2, right * 2 + 1]
+    _, t, other, f, tau, push, lift, valid, bad = grasp(
+        d | dict(xpos=x, contact_geom=mapping[pairs]), r, fingers, False
+    )
+
+    def zload(g):
+        return np.bincount(t, weights=f[:, 2] * (pairs == g).any(1), minlength=n)
+
+    load = np.column_stack([zload(i) for i in ids])
+    feed = zload(0)
+    v = np.vstack([d["qvel"], d["final_qvel"]])
+    same(np.diff(np.vstack([pos, d["final_qpos"][1:4]]), axis=0), DT * v[1:, 1:4], "position")
+    dp = 0.18 * (np.diff(v[:, 1:4], axis=0) + [0, 0, DT * 9.81])
+    rot = rotations(np.vstack([q[:, 4:8], d["final_qpos"][4:8]]))
+    dh = np.diff(np.einsum("tij,tj->ti", rot, v[:, 4:7] * m["body_inertia"][2]), axis=0)
+    np.add.at(dp, t, -DT * f)
+    np.add.at(dh, t, -DT * (tau + np.cross(d["contact_pos"] - pos[t], f)))
+    rail = q[:, [15, 16, 24, 25]] * [1, -1, 1, -1]
+    same(d["final_ctrl"], d["ctrl"][-1], "end control")
+    same(
+        np.diff(np.vstack([q[:, np.r_[0, 8:26]], d["final_qpos"][np.r_[0, 8:26]]]), axis=0),
+        DT * v[1:, np.r_[0, 7:25]],
+        "joint clock",
+    )
+    out = dict(
+        report=digest(path / "report.json"),
+        trace=report["sha256"]["trace.npz"],
+        lane=report["lane"],
+        views=views,
+        steps=n,
+        error=report["error"],
+        warnings=int(d["warnings"].max()),
+        iterations=int(d["niter"].max()),
+        bad=bad,
+        invalid=int((~valid).sum()),
+        rail_mm=[1000 * rail.min(), 1000 * rail.max()],
+        depth_mm=-1000 * d["contact_dist"].min(),
+        dp=np.linalg.norm(dp, axis=1).max(),
+        dh=np.linalg.norm(dh, axis=1).max(),
+        positive_steps=(load > 0).sum(0).tolist(),
+        belt_mm=(d["speed"].sum(0) * 2).tolist(),
+        peak_torque_Nm=abs(d["actuator_force"][:, np.r_[0:7, 8:15]]).max(),
+    )
+    base = views["shots"][-1]["step"] + 1
+    require((feed[views["stop"] : base] > 0).all())
+    if name == "reject":
+        require(n == base and report["error"] == [n - 1, "point not confirmed"] and not report["phases"])
+        out.update(
+            inactive=inactive(d["goal"], d["ctrl"], d["speed"]),
+            rack_mm=1000 * abs(q[:, 0]).max(),
+            non_feed=int((other != 0).sum()),
+            arm_rad=abs(q[:, np.r_[8:15, 17:24]]).max(),
+        )
+        return out
+    require(not report["error"] and not d["goal"][:base].any())
+    require(not np.diff(d["ctrl"][:base, :16], axis=0).any())
+    require(np.flatnonzero(d["goal"].any(1))[0] == base)
+    expected = [1500, 1000, 750, 625, 5000 if name == "hold" else 0, 800, 875, 750, 250, 1000, 1500, 1250, 250]
+    phases = report["phases"]
+    cursor = base
+    for label, size in zip(
+        "approach near close raise hold transfer lower release settle leave retreat convey stop".split(),
+        expected,
+        strict=True,
+    ):
+        require(phases[label] == [cursor, cursor + size])
+        cursor += size
+    require(cursor == n)
+    start = phases["raise"][0]
+    end = phases["lower"][1]
+    settle = phases["settle"][0]
+    convey = n - 1500
+    extent = abs(r[:, 0]) @ np.full(3, 0.03)
+    bottom = pos[:, 2] - extent[:, 2]
+    robot = np.bincount(t[other > 1], minlength=n) > 0
+    grip = (push[:, fingers] > 0).all(1)
+    landing = int(np.flatnonzero(load[:, lane] > 0)[0])
+    last = int(np.flatnonzero(robot)[-1])
+    room = np.minimum.reduce(
+        [
+            pos[:, 0] - extent[:, 0] - 0.11,
+            1.31 - pos[:, 0] - extent[:, 0],
+            0.27 - abs(pos[:, 1] - q[:, 0] + dest) - extent[:, 1],
+        ]
+    )
+    enc = d["sensordata"]
+    aligned = (abs(enc[:, 0] - dest) <= 0.001) & (abs(enc[:, 1]) <= 0.002)
+    parked = (abs(enc[:, 2::2]).max(1) < 0.015) & (abs(enc[:, 3::2]).max(1) < 0.025)
+    occupied = d["ranges"].min(2) < 0.554
+    sent = np.flatnonzero(d["speed"].any(1))
+    gate = occupied[(sent - 1) // 25]
+    wrist = 1 + right * 3
+    local = np.einsum("tji,tj->ti", r[:, wrist], pos - x[:, wrist])
+
+    def window(a, b):
+        slip = 1000 * np.linalg.norm(local[a:b] - local[a], axis=1)
+        fail = np.flatnonzero(slip > 1)
+        return dict(steps=b - a, max_mm=slip.max(), first=int(a + fail[0]) if len(fail) else None)
+
+    hold = None
+    if name == "hold":
+        a, b = phases["hold"]
+        hold = window(a, b)
+        hold.update(
+            min_mm=1000 * bottom[a:b].min(),
+            tilt_deg=np.degrees(np.arccos(np.clip(abs(r[a:b, 0, 2]).max(1).min(), 0, 1))),
+            weight_error=abs(lift[b - 250 : b].sum(1) / 1.7658 - 1).max(),
+            loss=int((~grip[a:b]).sum()),
+            table=int((feed[a:b] > 0).sum()),
+        )
+    alone = sole_lane(load, lane) & ~robot
+    air = slice(int(np.flatnonzero(feed > 0)[-1] + 1), landing)
+    missing = (load[:, lane] <= 0) & (np.arange(n) >= landing)
+    over = (pos[:, 0] + extent[:, 0] >= 0.09) & (pos[:, 0] - extent[:, 0] <= 0.11)
+    curve = np.zeros_like(d["speed"])
+    time = (np.arange(1250) + 1) * DT
+    u = np.clip(np.minimum(time, 2.5 - time) / 0.5, 0, 1)
+    curve[convey : convey + 1250, lane] = 0.15 * u**3 * (10 - 15 * u + 6 * u * u)
+    same(d["speed"], curve, "convey")
+    check_index = views["shots"][0]["step"] + 1
+    same(phases["index"], [check_index + 500, check_index + 2500], "rack")
+    require(not d["ctrl"][: check_index + 500, -1].any() and parked[check_index - 1 : base].all())
+    require(np.all((d["ranges"] >= 0) & (d["ranges"] <= 0.556)))
+    require(np.isclose(d["ctrl"][base:, -1], dest).all())
+    same(np.unique(d["contact_friction"][:, :2]), [0.52], "mu")
+    out.update(
+        air=[air.start, air.stop],
+        min_vertical_N=lift[air].sum(1).min(),
+        mean_vertical_N=lift[air].sum(1).mean(),
+        grip_N=push[air][:, fingers].min(0).tolist(),
+        gap_min_mm=1000 * bottom[over].min(),
+        partial=[
+            dict(
+                step=int(i), pressure_N=push[i, fingers].tolist(), vertical_N=lift[i].sum(), bottom_mm=1000 * bottom[i]
+            )
+            for i in np.flatnonzero(missing & ~grip)
+        ],
+        gaps_no_grip=int((missing & ~grip).sum()),
+        gaps_no_touch=int((missing & ~robot).sum()),
+        max_rad_s=abs(enc[:, 3::2]).max(),
+        max_m_s=abs(v[:, [14, 15, 23, 24]]).max(),
+        active_rail_mm=[1000 * rail[:, fingers].min(), 1000 * rail[:, fingers].max()],
+        idle_rail_mm=[1000 * np.delete(rail, fingers, axis=1).min(), 1000 * np.delete(rail, fingers, axis=1).max()],
+        rack_peak_N=abs(d["actuator_force"][:, -1]).max(),
+        rack_error_mm=1000 * abs(enc[base:, 0] - dest).max(),
+        command_rate=abs(np.diff(d["ctrl"][:, :16], axis=0) / DT).max(),
+        rack_travel=abs(q[:, 0]).max(),
+        arm="right" if right else "left",
+        hold=hold,
+        full=window(start, end),
+        before_touch=window(start, landing),
+        airborne_loss=int((~grip[start:landing] & (feed[start:landing] <= 0)).sum()),
+        first_contact=landing,
+        gaps=int((load[landing:, lane] <= 0).sum()),
+        last_touch=last,
+        last_mm=1000 * bottom[last],
+        continuous=int(np.flatnonzero(load[:, lane] <= 0)[-1] + 1),
+        settle=int(alone[settle : settle + 250].sum()),
+        stop=int(alone[-250:].sum()),
+        min_load_N=load[settle:, lane].min(),
+        post_faults=int((~alone[settle:]).sum()),
+        margin_mm=1000 * room[settle:].min(),
+        locked=bool(aligned[base - 125 :].all()),
+        empty=bool(not occupied[: (base - 1) // 25 + 1].any()),
+        permit=bool(
+            parked[sent - 1].all()
+            and gate[:, lane].all()
+            and (gate.sum(1) == 1).all()
+            and sent.min() >= convey
+            and sent.max() < n - 250
+        ),
+        moved_mm=1000 * (d["final_qpos"][1] - pos[convey, 0]),
+        end_speed_mm_s=1000 * np.linalg.norm(v[-251:, 1:4], axis=1).max(),
+    )
+    checks = dict(
+        slip=out["full"]["max_mm"] <= 1,
+        airborne=not out["airborne_loss"] and out["min_vertical_N"] > 0,
+        faces=out["invalid"] == 0,
+        depth=out["depth_mm"] <= 1,
+        solver=not out["warnings"] and out["iterations"] < 100,
+        lane=not np.delete(load, lane, axis=1).any() and out["min_load_N"] > 0,
+        release=not out["post_faults"] and out["last_mm"] <= 10 and out["margin_mm"] >= 0,
+        send=out["permit"]
+        and out["empty"]
+        and out["locked"]
+        and abs(out["moved_mm"] - 300) <= 10
+        and out["end_speed_mm_s"] <= 10,
+        rail=out["rail_mm"][0] >= 0 and out["rail_mm"][1] <= 50,
+        balance=out["dp"] <= 1e-6 and out["dh"] <= 1e-5,
+    )
+    if hold is not None:
+        checks["hold"] = (
+            hold["max_mm"] <= 1
+            and hold["min_mm"] >= 50
+            and hold["tilt_deg"] <= 5
+            and hold["weight_error"] <= 0.05
+            and not hold["loss"]
+            and not hold["table"]
+        )
+    out["failed"] = [k for k, v in checks.items() if not v]
+    return out
+
+
+def integrated():
+    names = ("normal", "hold", "wrong", "reject")
+    folders = [J01 / name / "trial" for name in names]
+    require(all((path / "report.json").is_file() for path in folders))
+    size = sum(p.stat().st_size for p in J01.rglob("*") if p.is_file())
+    require(size <= 150 * 2**20)
+    return dict(total_bytes=size, cases={name: j_case(path, name) for name, path in zip(names, folders, strict=True)})
+
+
 if __name__ == "__main__":
     print(json.dumps(dict(p01=pick(), live02=live()), indent=2, allow_nan=False))
