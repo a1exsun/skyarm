@@ -90,11 +90,11 @@ def find_parcel(rgb):
     return float(np.median(xs)) / (w - 1), float(np.median(ys) + band[0] + 0.031 * h) / (h - 1)
 
 
-def route(scans, table):
+def route(scans, table, prior_codes=()):
     if any(s["status"] not in ("ok", "none") for s in scans):
         return "Q"
     texts = {t for s in scans for t in s["texts"]}
-    if len(texts) != 1 or not ID.fullmatch(next(iter(texts))):
+    if len(texts) != 1 or not texts.isdisjoint(prior_codes) or not ID.fullmatch(next(iter(texts))):
         return "Q"
     return table.get(next(iter(texts)), "Q")
 
@@ -182,7 +182,7 @@ def handle_item(c, mode, log):
                 complete = scan(0)
             obs = c.state()
         if complete:
-            outlet = route(obs["scans"], obs["routes"]["table"])
+            outlet = route(obs["scans"], obs["routes"]["table"], obs["prior_codes"])
         if grip_lost or obs["estop"] or obs["alarms"]:
             return c.send("estop")
     if mode.startswith("fixed:") and not quarantine:

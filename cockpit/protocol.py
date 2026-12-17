@@ -156,6 +156,7 @@ OBS = {
     "queue": [_STR],
     "receipts": [_RECEIPT],
     "scans": [_SCAN],
+    "prior_codes": [_STR],
     "routes": {"table": {}, "outlets": [_STR]},
 }
 

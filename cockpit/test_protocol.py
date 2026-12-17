@@ -140,6 +140,7 @@ OBS = {
             "t_sim": 0.018,
         }
     ],
+    "prior_codes": ["SA00000003"],
     "scans": [
         {"frame_id": 2, "item_seq": 1, "camera": "scan_bottom", "status": "ok", "texts": ["SA00000001"], "t_sim": 0.0}
     ],
@@ -161,6 +162,7 @@ class Observation(unittest.TestCase):
             (("scans", 0, "correct"), True),
             (("receipts", 0, "score"), 1),
             (("routes", "answer"), "A"),
+            (("prior_codes", 0), {"outlet": "Q"}),
         ]:
             o = copy.deepcopy(OBS)
             node = o

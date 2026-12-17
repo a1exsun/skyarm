@@ -149,6 +149,34 @@ class OpsLog:
             self.f.close()
 
 
+class PublicReads:
+    """Only frames first exposed during an open item enter this batch's history."""
+
+    def __init__(self, prior_codes):
+        if isinstance(prior_codes, (str, bytes)):
+            raise ValueError("expected a collection of codes")
+        self.first = {}
+        for code in prior_codes:
+            if not isinstance(code, str) or not code:
+                raise ValueError("invalid prior code")
+            self.first[code] = 0
+        self.published = set()
+
+    def before(self, item_seq):
+        return sorted(code for code, first in self.first.items() if first == 0 or first < item_seq)
+
+    def publish(self, item_seq, scans, ops):
+        for scan in scans:
+            key = (item_seq, scan["frame_id"])
+            if scan["item_seq"] != item_seq or key in self.published:
+                continue
+            ops.write("scan_public", item_seq=item_seq, frame_id=scan["frame_id"])
+            self.published.add(key)
+            for code in scan["texts"]:
+                if code:
+                    self.first.setdefault(code, item_seq)
+
+
 class Station:
     def __init__(
         self,
@@ -165,10 +193,12 @@ class Station:
         register_sha256=None,
         plant_hook=None,
         seen_cmd_ids=(),
+        prior_codes=(),
         standby=False,
     ):
         if source not in SOURCES:
             raise ValueError(f"source must be one of {SOURCES}, got {source!r}")
+        self.reads = PublicReads(prior_codes)
         self.out = pathlib.Path(out)
         self.out.mkdir(parents=True, exist_ok=False)
         (self.out / "frames").mkdir()
@@ -206,6 +236,7 @@ class Station:
             register_sha256=register_sha256,
             seed_sha256=seed_sha256,
             routes=self.routes,
+            prior_codes=self.reads.before(0),
             identity=self.identity,
             # what a grader needs to rebuild the same Sim for a clean physics reference (telemetry physbench)
             sim_kwargs={"dt": self.dt, "grip_force": scene.GRIP_FORCE, "leak_extra": sim.leak_extra},
@@ -519,9 +550,9 @@ class Station:
                 self._gauge = sim.lengths.pop(0) if sim.lengths else None
                 self.scans = []
                 self.alarms = []
-            self.ops.write(
-                "item_start", item_seq=self.item_seq, item_token=self.item_token, step=sim.step_count, t_sim=sim.t
-            )
+                self.ops.write(
+                    "item_start", item_seq=self.item_seq, item_token=self.item_token, step=sim.step_count, t_sim=sim.t
+                )
             self.rec and self.rec.event("mode", data={"item": "start", "item_seq": self.item_seq})
 
     def _close_item(self, reason):
@@ -1050,7 +1081,7 @@ class Station:
             scan = {k: row[k] for k in ("frame_id", "item_seq", "camera", "status", "texts", "t_sim")}
             with self._lock:
                 self._jpeg.setdefault(fid, {})[cam] = thumb
-                if item_seq == self.item_seq:  # a late result never lands in a newer item's view
+                if self.item_open and item_seq == self.item_seq:  # a late result never lands in a newer item's view
                     self.scans.append(scan)
 
     # ---- gateway-facing reads ------------------------------------------------------------------------------
@@ -1079,11 +1110,19 @@ class Station:
                 "queue": [c["cmd_id"] for c in self._q],
                 # only this item's receipts: an old "done" must never look like the answer to a new click
                 "receipts": [r for r in self.receipts if r["item_seq"] == self.item_seq],
-                "scans": [s for s in self.scans if s["item_seq"] == self.item_seq],
+                "scans": [
+                    s
+                    for s in self.scans
+                    if s["item_seq"] == self.item_seq
+                    and (self.item_open or (self.item_seq, s["frame_id"]) in self.reads.published)
+                ],
+                "prior_codes": self.reads.before(self.item_seq),
                 "routes": {"table": dict(self.routes), "outlets": list(protocol.OUTLETS)},
                 **self.status,
             }
-        protocol.check_obs(obs)
+            protocol.check_obs(obs)
+            if self.item_open:
+                self.reads.publish(self.item_seq, obs["scans"], self.ops)
         return obs
 
     def _vacuum_low(self):
@@ -1152,6 +1191,7 @@ def run_batch(
     plant_hook=None,
     on_ready=None,
     seen_cmd_ids=(),
+    prior_codes=(),
     standby=False,
     result_hold_s=0.0,
 ):
@@ -1173,6 +1213,7 @@ def run_batch(
         register_sha256=register_sha256,
         plant_hook=plant_hook,
         seen_cmd_ids=seen_cmd_ids,
+        prior_codes=prior_codes,
         standby=standby,
     )
     httpd = server.serve(st.observe, st.frame, st.submit, st.beat, st.set_view, port=port)

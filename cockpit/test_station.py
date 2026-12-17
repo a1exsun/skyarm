@@ -132,6 +132,27 @@ def outlet_of(st, name):
 class Interlocks(unittest.TestCase):
     """No simulator construction, only command responses and public sensor transitions."""
 
+    def test_public_reads_across_items_and_segments(self):
+        code, other = "SA00000123", "SA00000456"
+        table = {code: "A", other: "B"}
+        reads = station.PublicReads([])
+        ops = Mock()
+        frames = [{"item_seq": 1, "frame_id": n, "texts": [code], "status": "ok"} for n in (2, 5)]
+        for _ in range(2):
+            reads.publish(1, frames, ops)
+        self.assertEqual(ops.write.call_count, 2)
+        ops.write.assert_called_with("scan_public", item_seq=1, frame_id=5)
+        self.assertEqual(reads.before(1), [])
+        self.assertEqual(baseline.route(frames, table, reads.before(1)), "A")
+        reads.publish(2, [{"item_seq": 1, "frame_id": 7, "texts": [other]}], ops)
+        self.assertEqual(reads.before(2), [code])
+        self.assertEqual(ops.write.call_count, 2)
+        self.assertEqual(baseline.route(frames, table, reads.before(2)), "Q")
+        carried = station.PublicReads(reads.before(2))
+        self.assertEqual(baseline.route(frames, table, carried.before(1)), "Q")
+        self.assertEqual(baseline.route([dict(frames[0], texts=[other])], table, carried.before(1)), "B")
+        self.assertEqual(baseline.route(frames, table, station.PublicReads([]).before(1)), "A")
+
     def test_stop_connected_depth_cross_check(self):
         # Numerical range samples only. Camera reads 1.05 m at the belt.
         camera = (np.array([-0.10, 0.0, 1.80]), np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]]), 45)
@@ -349,6 +370,7 @@ class Scenario(unittest.TestCase):
             self.assertEqual(op.run("item_done")[1]["reason"], "still_holding")
             old = op.cmd("scan", {"yaw_deg": 0})
             scan = st.submit(old)
+            op.wait(lambda: len(st.observe()["scans"]) >= 2)
             place = st.submit(op.cmd("place", {"arm": "left", "outlet": "B"}))
             done = st.submit(op.cmd("item_done"))
             behind = st.submit(op.cmd("place", {"arm": "left", "outlet": "A"}))
@@ -364,6 +386,7 @@ class Scenario(unittest.TestCase):
             self.assertEqual(
                 st.submit(op.cmd("scan", {"yaw_deg": 0}, frame_id=old["frame_id"]))["reason"], "frame_from_other_item"
             )
+            self.assertIn(code, o2["prior_codes"])
             self.assertTrue(all(s["item_seq"] == 2 for s in o2["scans"]))
             self.assertTrue(all(r["item_seq"] == 2 for r in o2["receipts"]))
             self.assertEqual(op.run("home", {"arm": "left"})[1]["status"], "done")
