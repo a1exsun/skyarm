@@ -385,6 +385,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/FEED_BRAKE.md": (3084, "58a520d310fc40647a96e65cf311db0c5ae5663ae76e95a9c1196677c7632d28"),
     "sim/NERO_SOFT_GRIP_BEADS.md": (1833, "11a7e0d57b322e7cb68ba67324263f34acc318f2e785f8d5ce8ca6667a91ed05"),
     "perception/PAPER_PAIR.md": (2512, "44aac2087dadb185c87c624bcd9363b1504bcb1ae13d0be350389ecc2d2137f4"),
     "perception/PRIVATE_FIXTURE.md": (4882, "61feb5bdb5acb9df30eed00f432cb78f7b682033976fe1b244aa8e870b18860a"),
