@@ -166,7 +166,7 @@ def _item(rng, ids, kind, face, rejected, cls=None):
         return c, size, mass, labs, path
 
 
-def build(seed: bytes, out: pathlib.Path, split: str, seed_sha256: str) -> dict:
+def build(seed: bytes, out: pathlib.Path, split: str, seed_sha256: str, *, persist_truth=True) -> dict:
     """Generate one set into `out` (must not exist or be empty). Returns the truth dict."""
     out = pathlib.Path(out)
     if out.exists() and any(out.iterdir()):
@@ -243,7 +243,8 @@ def build(seed: bytes, out: pathlib.Path, split: str, seed_sha256: str) -> dict:
     items[dup]["duplicate_of_seq"] = src_pos
 
     (out / "station" / "labels").mkdir(parents=True)
-    (out / "truth").mkdir(mode=0o700)
+    if persist_truth:
+        (out / "truth").mkdir(mode=0o700)
     routes = {}
     parcels, truth_items = [], []
     for seq, i in enumerate(order):
@@ -315,7 +316,8 @@ def build(seed: bytes, out: pathlib.Path, split: str, seed_sha256: str) -> dict:
             "soft bags are rigid boxes; reachability is a static geometric rule set, not a physics proof",
         ],
     }
-    (out / "truth" / "truth.json").write_text(json.dumps(truth, indent=1, ensure_ascii=False) + "\n")
+    if persist_truth:
+        (out / "truth" / "truth.json").write_text(json.dumps(truth, indent=1, ensure_ascii=False) + "\n")
     return truth
 
 

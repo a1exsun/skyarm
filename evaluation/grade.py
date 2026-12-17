@@ -112,7 +112,7 @@ def seed_record(t, truth_sha, ledger):
 LINE = "continuous30_v1"
 
 
-def line_fields(t, line, prompt_sha256):
+def line_fields(t, line, prompt_sha256, *, sealed=False):
     import dataset
 
     order = [x["name"] for x in t["items"]]
@@ -126,7 +126,9 @@ def line_fields(t, line, prompt_sha256):
         or not re.fullmatch("[0-9a-f]{64}", prompt_sha256 or "")
     ):
         raise ValueError("expected a complete continuous30_v1 batch and prompt commitment")
-    if t["split"] != "dev":
+    if sealed and t["split"] == "unseen":
+        return dict(line=line, order=order, replicate=None, prompt_sha256=prompt_sha256)
+    if t["split"] != "dev" or sealed:
         raise ValueError("continuous unseen requires a sealed in-memory registration")
     seeds = [sha256_bytes(dataset.dev_seed(i)) for i in range(5)]
     replicate = seeds.index(t["seed_sha256"])
@@ -146,6 +148,7 @@ def register(
     support=False,
     line=None,
     prompt_sha256=None,
+    sealed_inputs=None,
 ) -> tuple[str, pathlib.Path]:
     """Pre-register one batch. Post-run evidence (who operated it) is never asserted here: it is checked after the
     run by grade(..., evidence=...). With plan/segment the batch is one segment of a pre-registered plan."""
@@ -153,7 +156,16 @@ def register(
         raise ValueError(f"source must be one of {SOURCES}")
     if clock not in ("continuous", "paused"):
         raise ValueError("clock must be continuous or paused")
-    truth_b = pathlib.Path(truth_path).read_bytes()
+    sealed = sealed_inputs is not None
+    if sealed and (
+        not isinstance(truth_path, bytes)
+        or line != LINE
+        or source != "script"
+        or set(sealed_inputs) != {"input_sha256", "faults_sha256"}
+        or not all(re.fullmatch("[0-9a-f]{64}", v) for v in sealed_inputs.values())
+    ):
+        raise ValueError("invalid sealed registration")
+    truth_b = truth_path if sealed else pathlib.Path(truth_path).read_bytes()
     t = json.loads(truth_b)
     frozen = seed_record(t, sha256_bytes(truth_b), seed_ledger)
     if type(support) is not bool or (support and not re.fullmatch("[0-9a-f]{64}", reference_digest or "")):
@@ -212,7 +224,9 @@ def register(
         "items": None if seg is None else seg["names"],  # None: the whole truth set
     }
     if line is not None:
-        rec.update(line_fields(t, line, prompt_sha256))
+        rec.update(line_fields(t, line, prompt_sha256, sealed=sealed))
+        if sealed:
+            rec.update(sealed_inputs)
     if support:
         rec.update(
             support=True,
@@ -462,7 +476,9 @@ def integrity(batch, truth, registry, partial) -> tuple[dict, list[str]]:
         p.append("station challenge differs from telemetry")
     if not any(e["kind"] == "mode" and e["data"].get("batch") == "end" for e in events):
         p.append("telemetry has no batch-end event")
-    truth_sha = sha256_bytes(pathlib.Path(truth["_path"]).read_bytes())
+    truth_sha = sha256_bytes(
+        truth["_path"] if isinstance(truth["_path"], bytes) else pathlib.Path(truth["_path"]).read_bytes()
+    )
     if reg is not None:
         for k, want in (
             ("truth_sha256", truth_sha),
@@ -1673,6 +1689,8 @@ def check_evidence(path, info, pkg) -> dict:
             p.append("evidence time window does not cover the run")
     except (KeyError, TypeError, ValueError, OverflowError):
         p.append("invalid evidence timestamps")
+    if (info.get("register") or {}).get("line"):
+        p.append("continuous application evidence protocol not certified")
     if not p and (info.get("register") or {}).get("source") == "skydive":
         out["level"] = "app_consistent"
     w = ev.get("witness")
@@ -1918,6 +1936,11 @@ def summarize(paths, registry, seed_ledger=None) -> dict:
         for x in read_ledger(registry)
         if x.get("source") == track and x.get("split") == split and not x.get("plan_sha256")
     ]
+    if split == "unseen" and pathlib.Path(registry).resolve() == ROOT / "runner/out/registry":
+        slots = ROOT / "evaluation/out/sealed-ledger" / track
+        for slot in slots.glob("*"):
+            if not (slot / "registered.json").is_file() or _json(slot / "registered.json")["batch_id"] not in want:
+                raise ValueError("unaccounted sealed attempt, including a crash before registration")
     got = [r["batch_id"] for r in reps]
     if sorted(got) != sorted(want) or len(set(got)) != len(got):
         missing, extra = sorted(set(want) - set(got)), sorted(set(got) - set(want))

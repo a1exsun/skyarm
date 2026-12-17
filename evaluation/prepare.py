@@ -133,7 +133,9 @@ def prepare(
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", required=True, dest="dataset_dir")
+    parser.add_argument("--dataset", dest="dataset_dir")
+    parser.add_argument("--sealed-stdin", action="store_true")
+    parser.add_argument("--freeze-tag")
     parser.add_argument("--registry", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--source", required=True, choices=grade.SCORED)
@@ -142,7 +144,14 @@ if __name__ == "__main__":
     parser.add_argument("--line", choices=[grade.LINE])
     parser.add_argument("--support", action="store_true")
     parser.add_argument("--layout-only", action="store_true")
-    result = prepare(**vars(parser.parse_args()))
+    args = vars(parser.parse_args())
+    if args.pop("sealed_stdin"):
+        import sealed
+
+        raise SystemExit(sealed.main(args))
+    if args.pop("freeze_tag") is not None or not args["dataset_dir"]:
+        parser.error("development requires --dataset without --freeze-tag")
+    result = prepare(**args)
     if result.get("line"):
         print(json.dumps({"register_sha256": result["register_sha256"], "line": result["line"]}))
     else:
