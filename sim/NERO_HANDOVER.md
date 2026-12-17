@@ -56,3 +56,7 @@ nice -n 19 sim/.venv/bin/python -B -m sim.nero_handover
 nice -n 19 sim/.venv/bin/python -B -m unittest sim.test_nero_handover
 python3 -B scripts/policy_lint.py sim/nero_handover.py sim/test_nero_handover.py
 ```
+
+## H01 连续取件预登记
+
+仅本机，原小件单列合法朝面 x、y、z 各 60、100、80 mm，180 g，静止置于整面带中心，底隙 0.2 mm。沿用 ±640 共用座、两根 130 方柱和 C 对接面，带停。小件摩擦 0.52，priority 1，solref 0.004 1。两爪均沿 x 夹，工具从竖直向中心倾 60°，指面中心分居 y=±18 mm，高 40 mm。先验空臂进入、左抓举升 100 mm、右抓、左松撤、右独持、原处落放。另查持件绕 y 翻面关节行程，不以未翻面替代翻面。若网格、关节、静态控制余量或爪间 10 mm 不满足则记录拒绝，修订另列。静态后再冻结动力学。
