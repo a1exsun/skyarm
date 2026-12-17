@@ -42,6 +42,29 @@ class Transfer(unittest.TestCase):
                 self.assertFalse(plan["press"].any())
                 self.assertFalse(plan["ctrl"][h, 7 if name == "left" else 15].any())
 
+    def test_revision(self):
+        for name in tr.CASES:
+            phases, a = tr.plan(name, "t02")
+            original, b = tr.plan(name)
+            start = phases["raise" if name in tr.nero.SIDES else "release"][0]
+            np.testing.assert_array_equal(a["ctrl"][:start], b["ctrl"][:start])
+            for stage in ("hold", "release", "settle", "convey", "stop"):
+                self.assertEqual(np.diff(phases[stage])[0], np.diff(original[stage])[0])
+            speed = abs(np.diff(a["goal"], axis=0) / tr.DT).reshape(-1, 8)
+            self.assertLess(speed[:, :7].max(), 5)
+            self.assertLess(speed[:, 7].max(), 3)
+            if name in tr.nero.SIDES:
+                np.testing.assert_allclose(a["carry"][slice(*phases["hold"])], 0.18 * 9.81)
+                self.assertFalse(a["press"].any())
+            else:
+                self.assertEqual(phases, original)
+                target = a["goal"][phases["settle"][0], :7]
+                before = b["goal"][phases["settle"][0], :7]
+                arm = tr.press.Arm()
+                np.testing.assert_allclose(arm.pose(target)[0] - arm.pose(before)[0], [0.01, 0, 0], atol=1e-6)
+        points = np.array([[0, -0.005, 0], [0, -0.018061, 0], [0, -0.015555, 0]])
+        np.testing.assert_array_equal(tr.pad(points, np.tile([0, 0, -1], (3, 1))), [True, False, False])
+
 
 if __name__ == "__main__":
     unittest.main()

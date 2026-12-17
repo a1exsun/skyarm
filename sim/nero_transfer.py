@@ -1,4 +1,4 @@
-"""t01 nominal transfers to stationary C, with an open-loop departure. See NERO_TRANSFER.md."""
+"""t01 and t02 nominal transfers to stationary C, with an open-loop departure. See NERO_TRANSFER.md."""
 
 import hashlib
 import io
@@ -51,8 +51,10 @@ def smooth(u):
     return u**3 * (10 - 15 * u + 6 * u * u)
 
 
-def program(name):
+def program(name, batch="t01"):
     """Return phases with static knot records [18 joint angles, pressure fraction, weight fraction]."""
+
+    revised = batch == "t02"
 
     def angles(samples):
         return np.array([row[0] for row in samples])
@@ -76,11 +78,11 @@ def program(name):
         yield phase("approach", 3, q[:61])
         yield phase("near", 2, q[60:77])
         yield phase("close", 1.5, q[[76, 81]])
-        yield phase("raise", 2, q[81:98])
-        yield phase("hold", 10, q[97])
-        yield phase("transfer", 3, q[97:138])
-        yield phase("lower", 2, q[137:154])
-        yield phase("release", 1.5, q[[153, 158]])
+        yield phase("raise", 1.25 if revised else 2, q[81:98], load=np.minimum(np.arange(17) / 4, 1) if revised else 0)
+        yield phase("hold", 10, q[97], load=int(revised))
+        yield phase("transfer", 1.6 if revised else 3, q[97:138], load=int(revised))
+        yield phase("lower", 1.75 if revised else 2, q[137:154], load=int(revised))
+        yield phase("release", 1.5, q[[153, 158]], load=[int(revised), 0])
         yield phase("settle", 0.5, q[158])
         yield phase("leave", 2, q[158:175])
         yield phase("retreat", 3, q[174:])
@@ -100,23 +102,29 @@ def program(name):
         yield phase("transfer", 6, q[38:167], 1, 1)
         yield phase("lower", 3, q[166:193], 1, 1)
         yield phase("unload", 1, q[192], 1, [1, 0])
-        yield phase("release", 1.5, q[192], [1, 0])
-        yield phase("settle", 0.5, q[192])
-        yield phase("leave", 2, q[192:])
+        clear = 194 if revised else 192
+        if revised:
+            yield phase("release", 1.5, q[192:195], [1, 0.5, 0])
+        else:
+            yield phase("release", 1.5, q[192], [1, 0])
+        yield phase("settle", 0.5, q[clear])
+        yield phase("leave", 2, q[clear:])
         yield phase("retreat", 5, back)
         home = back[-1]
     yield phase("convey", 2.5, home)
     yield phase("stop", 0.5, home)
 
 
-def plan(name):
+def plan(name, batch="t01"):
     """Interpolate static feedforward and uncompensated joint targets, with no station in scope."""
     arm = press.Arm()
     mass = parcel(name)[3]
+    single = name in nero.SIDES
+    supported = mass * press.G / (1 if single else 2)
     rows = []
     phases = {}
     start = 0
-    for label, duration, knots in program(name):
+    for label, duration, knots in program(name, batch):
         n = round(duration / DT)
         phases[label] = [start, start + n]
         start += n
@@ -125,7 +133,13 @@ def plan(name):
         for row, (_, push, load) in enumerate(knots[:, -3:]):
             for i in (0, 8):
                 _, _, jac, bias = arm.pose(targets[row, i : i + 7])
-                force = np.array([-push * press.PRESS, 0, load * mass * press.G / 2])
+                force = np.array([-push * press.PRESS, 0, load * supported])
+                if single:
+                    if nero.SIDES[i // 8] != name:
+                        force = np.zeros(3)
+                    # The nominal center is 5 mm up the inclined pad and 11 mm below the pad reference.
+                    offset = np.array([0.005 * np.sin(np.pi / 3), 0, -0.0085])
+                    bias = bias + jac[3:].T @ np.cross(offset, force)
                 commands[row, i : i + 7] += (bias + jac[:3].T @ force) / arm.gain
         t = (np.arange(n) + 1) * DT
         u = smooth(np.minimum(1, t / (duration * 0.8))) * (len(knots) - 1)
@@ -143,7 +157,7 @@ def plan(name):
         goal=all_rows[:, :16],
         ctrl=cmd,
         press=all_rows[:, 32] * press.PRESS,
-        carry=all_rows[:, 33] * mass * press.G / 2,
+        carry=all_rows[:, 33] * supported,
         speed=all_rows[:, 34],
     )
 
@@ -153,7 +167,7 @@ def digest(file):
 
 
 def write(folder, name, blob):
-    used = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file())
+    used = sum(f.stat().st_size for f in folder.parent.rglob("*") if f.is_file())
     if used + len(blob) > LIMIT:
         raise ValueError("200 MiB evidence cap")
     with (folder / name).open("xb") as f:
@@ -167,8 +181,8 @@ def save(folder, name, arrays):
 
 
 def run(name):
-    phases, planned = plan(name)
-    folder = OUT / name
+    phases, planned = plan(name, "t02")
+    folder = OUT.parent / "t02" / name
     folder.mkdir(parents=True)
     xml = scene(name)
     write(folder, "scene.xml", xml.encode())
@@ -191,6 +205,7 @@ def run(name):
     ]
     report = dict(
         name=name,
+        batch="t02",
         phases=phases,
         mounts=MOUNTS,
         parcel=parcel(name),
@@ -265,9 +280,9 @@ def run(name):
     print(name, report["warnings"], sum(f.stat().st_size for f in folder.iterdir()))
 
 
-def measure(name):
+def measure(name, batch="t01"):
     """Read sealed records only. No result from this function enters program() or run()."""
-    folder = OUT / name
+    folder = OUT.parent / batch / name
     meta = json.loads((folder / "report.json").read_text())
     for f in ("model.npz", "scene.xml", "trace.npz"):
         if digest(folder / f) != meta["sha256"][f]:
@@ -324,6 +339,8 @@ def measure(name):
             direction = np.einsum("nji,nj->ni", rot[j][time], normal[ids])
             if single:
                 ok = (abs(local[:, 2]) <= 0.001) & (-direction[:, 2] >= np.cos(np.deg2rad(5)))
+                if batch == "t02":
+                    ok &= pad(local, direction)
             else:
                 near = np.clip(local, press.FACE[:, 0], press.FACE[:, 1])
                 ok = (np.linalg.norm(local - near, axis=1) <= press.FACE_SLACK) & (
@@ -384,7 +401,137 @@ def measure(name):
     print(json.dumps(result, default=lambda v: v.tolist(), allow_nan=False))
 
 
+def pad(local, direction):
+    """Stock inner polygon, 10 micrometre tolerance, same convention as validation/pick.py."""
+    width = np.interp(-local[:, 1], [0, 0.005501196, 0.010022178], [0.01, 0.011686926, 0.012714881])
+    return (
+        (abs(local[:, 2]) < 1e-5)
+        & (abs(local[:, 0]) <= width + 1e-5)
+        & (local[:, 1] >= -0.010033)
+        & (local[:, 1] <= 1e-5)
+        & (direction[:, 2] <= -np.cos(np.deg2rad(5)))
+    )
+
+
+def mv(matrix, v):
+    return np.einsum("nij,nj->ni", matrix, v)
+
+
+def back(matrix, v):
+    return np.einsum("nji,nj->ni", matrix, v)
+
+
+def analyze(batch, name):
+    folder = Path(__file__).resolve().parent / "out/nero_transfer" / batch / name
+    report = json.loads((folder / "report.json").read_text())
+    trace = folder / "trace.npz"
+    if hashlib.sha256(trace.read_bytes()).hexdigest() != report["sha256"][trace.name]:
+        raise ValueError("changed trace")
+    with np.load(trace, allow_pickle=False) as f:
+        a = {key: f[key] for key in f.files}
+    spans = report["phases"]
+    x = a["xpos"]
+    rot = [nero_trial.rotations(a["xquat"][:, i]) for i in range(x.shape[1])]
+    n = len(x)
+    t = a["contact_step"]
+    names = np.array(report["geoms"])[a["contact_geom"]]
+    sign = np.where(names[:, 1] == "feed_000", 1, -1)
+    other = np.where(sign == 1, names[:, 0], names[:, 1])
+    axes = a["contact_frame"].reshape(-1, 3, 3)
+    normal = axes[:, 0] * sign[:, None]
+    force = back(axes, a["contact_force"][:, :3]) * sign[:, None]
+    on_c = other == "receive_C"
+    c = np.bincount(t[on_c], weights=force[on_c, 2], minlength=n)
+    landed = int(np.flatnonzero(c > 0)[0]) if np.any(c > 0) else n
+    on_hand = np.char.find(other, "gripper_link") >= 0
+    z = np.bincount(t[on_hand], weights=force[on_hand, 2], minlength=n)
+    load = np.bincount(t[on_hand], weights=a["contact_force"][on_hand, 0], minlength=n)
+    settle = slice(*spans["settle"])
+    full = slice(spans["raise"][0], spans["lower"][1])
+    qvel = abs(a["qvel"][:, 6:].reshape(n, 2, 9))
+    v = np.linalg.norm(a["qvel"][:, :3], axis=1)
+    out = dict(
+        landing=landed,
+        impact_N=c.max(),
+        joint_rad_s=qvel[:, :, :7].max(),
+        finger_m_s=qvel[:, :, 7:].max(),
+        torque_Nm=abs(a["actuator_force"].reshape(-1, 8)[:, :7]).max(),
+        grip_N=abs(a["actuator_force"][:, [7, 15]]).max(),
+        peak_m_s=v[full].max(),
+        settle_N=[c[settle].min(), c[settle].max(), z[settle].min(), z[settle].max(), load[settle].max()],
+        downward_N=z[landed : settle.stop].min(initial=0.0),
+    )
+    if landed < n:
+        out["landing_m_s"] = a["qvel"][landed, :3].tolist()
+    intervals = {k: spans[k] for k in ("raise", "hold", "transfer")}
+    intervals["lower_air"] = [spans["lower"][0], min(landed, full.stop)]
+    intervals["lower_touch"] = [max(landed, spans["lower"][0]), full.stop]
+    sides = [name] if name in ("left", "right") else ["left", "right"]
+    for side in sides:
+        wrist = report["bodies"].index(side + "_link7")
+        rel = back(rot[wrist], x[:, 0] - x[:, wrist])
+        orientation = rot[wrist].transpose(0, 2, 1) @ rot[0]
+        weighted = np.zeros(n)
+        total = np.zeros(n)
+        for j in (wrist + 1, wrist + 2):
+            ids = np.flatnonzero((other == report["bodies"][j]) & (t > 0))
+            step = t[ids]
+            p = a["contact_pos"][ids]
+            if len(sides) == 1:
+                local = back(rot[j][step], p - normal[ids] * a["contact_dist"][ids, None] / 2 - x[step, j])
+                bad = ~pad(local, back(rot[j][step], normal[ids]))
+                if bad.any():
+                    times = step[bad]
+                    out[report["bodies"][j]] = dict(
+                        count=len(times),
+                        first=int(times.min()),
+                        last=int(times.max()),
+                        before_C=int(sum(times < landed)),
+                        min_y_mm=float(local[bad, 1].min() * 1000),
+                        peak_N=a["contact_force"][ids[bad], 0].max(),
+                    )
+
+            def previous(body, step=step, p=p):
+                anchor = back(rot[body][step], p - x[step, body])
+                return x[step - 1, body] + mv(rot[body][step - 1], anchor)
+
+            delta = previous(j) - previous(0)
+            tangent = np.linalg.norm(mv(axes[ids], delta)[:, 1:], axis=1)
+            weights = a["contact_force"][ids, 0]
+            np.add.at(weighted, step, tangent * weights)
+            np.add.at(total, step, weights)
+        sliding = np.divide(weighted, total, where=total > 0, out=np.zeros(n))
+        detail = {}
+        for label, (start, end) in intervals.items():
+            if end <= start:
+                continue
+            turn = orientation[start:end] @ orientation[start].T
+            angle = np.rad2deg(np.arccos(np.clip((np.trace(turn, axis1=1, axis2=2) - 1) / 2, -1, 1)))
+            detail[label] = [
+                float(round(v, 5))
+                for v in (
+                    1000 * np.linalg.norm(rel[start:end] - rel[start], axis=1).max(),
+                    angle.max(),
+                    1000 * sliding[start:end].sum(),
+                    v[start:end].max(),
+                )
+            ]
+        out[side] = detail
+    return out
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 3 or sys.argv[1] not in ("run", "measure") or sys.argv[2] not in CASES:
-        raise SystemExit("run|measure left|right|b7|large")
-    (run if sys.argv[1] == "run" else measure)(sys.argv[2])
+    if len(sys.argv) == 3 and sys.argv[1] == "measure" and sys.argv[2] in CASES:
+        measure(sys.argv[2])
+        raise SystemExit(0)
+    if len(sys.argv) != 4 or sys.argv[2] not in ("t01", "t02") or sys.argv[3] not in CASES:
+        raise SystemExit("run|measure|analyze t01|t02 left|right|b7|large")
+    action, batch, name = sys.argv[1:]
+    if action == "run" and batch == "t02":
+        run(name)
+    elif action == "measure":
+        measure(name, batch)
+    elif action == "analyze":
+        print(json.dumps(analyze(batch, name), allow_nan=False))
+    else:
+        raise SystemExit("only t02 may be run")
