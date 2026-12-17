@@ -1,9 +1,12 @@
 """Synthetic, no solver required."""
 
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
@@ -26,6 +29,10 @@ class Checks(unittest.TestCase):
         for key in ("qpos", "nodes", "t", "speed"):
             with self.assertRaises(replay.Divergence):
                 replay.schedule(z | {key: z[key][1:]}, 0.0, 1)
+        z["spin"][3] = 1e-12
+        with self.assertRaisesRegex(replay.Divergence, "spin"):
+            replay.schedule(z, 0.0, 1)
+        z["spin"][3] = 0
         z["t"][10] = z["t"][9]
         with self.assertRaises(replay.Divergence):
             replay.schedule(z, 0.0, 1)
@@ -48,6 +55,39 @@ class Checks(unittest.TestCase):
         for key in ("qpos", "qvel", "xpos", "xquat", "nodes"):
             with self.assertRaisesRegex(replay.Divergence, "step 5 " + key):
                 replay.equal(5, key, [0.0, 1.0], [0.0, np.nextafter(1.0, 2.0)])
+
+    def test_rehashed_ledger(self):
+        for group, stem in (("cells", "47_soft_1000us"), ("layers_exact", "PB_soft")):
+            raw = json.dumps(
+                dict(stem=stem, status="planned", xml_sha256=hashlib.sha256(b"modified").hexdigest())
+            ).encode()
+            with patch.object(Path, "read_bytes", return_value=raw):
+                with self.assertRaisesRegex(replay.Divergence, "frozen ledger"):
+                    replay.plan(Path(group), stem)
+
+    def test_partition_inertia(self):
+        root = replay.ET.fromstring('<mujoco><worldbody><body name="cargo"><freejoint/></body></worldbody></mujoco>')
+        b = root.find("worldbody/body")
+        inertial = replay.ET.SubElement(
+            b, "inertial", pos="0 0 0", mass=".32", diaginertia=".000180906666667 .000320106666667 .00041568"
+        )
+        for i in range(6):
+            for j in range(4):
+                replay.ET.SubElement(
+                    b,
+                    "geom",
+                    name=f"cell_{i}_{j}",
+                    type="box",
+                    size=".0085 .009 .02",
+                    pos=f"{(2 * i - 5) * 0.0085} {(2 * j - 3) * 0.009} 0",
+                )
+        replay.partition(root, "47_soft_1000us")
+        inertial.set("diaginertia", "1 1 1")
+        with self.assertRaisesRegex(replay.Divergence, "inertia"):
+            replay.partition(root, "47_soft_1000us")
+        b.remove(b.find("geom"))
+        with self.assertRaisesRegex(replay.Divergence, "ownership"):
+            replay.partition(root, "47_soft_1000us")
 
     def test_contact(self):
         c = SimpleNamespace(

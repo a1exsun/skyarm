@@ -15,6 +15,11 @@ from pathlib import Path
 import numpy as np
 
 CASE = re.compile(r"(press|[0-9]+)_(soft|rigid)_(1000|500|250)us")
+LAYERS = {"PB_soft", "PB_rigid", "KP_rigid"}
+PINS = {
+    "cells": "c9d63d2e653d932dfad0f48f5fc5b81a7ceaaf1803684b1d027a4e8ec85d8036",
+    "layers_exact": "c2103b16dd707aef7ec5a90e0748c88e563a3b6b4799546571a9e6b59e7f6ff8",
+}
 FREE = {"box", "letter", "large", "upright", "drum"}
 NODES = [f"v{i}" for i in range(54)]
 
@@ -79,8 +84,85 @@ def topology(xml, soft, press, dt):
         require(actuators[0].get("joint") == "stroke" and named["ram"].find("joint").get("name") == "stroke", "ram")
 
 
-def schedule(z, speed, sub):
+def vector(element, key):
+    return np.array(element.attrib[key].split(), float)
+
+
+def geometry(actual, expected, label):
+    # Only for decimal rounding in serialized MJCF geometry, never for trajectory data.
+    require(np.allclose(actual, expected, rtol=1e-10, atol=1e-15), label)
+
+
+def partition(root, stem):
+    cargo = root.find("worldbody/body[@name='cargo']")
+    half = np.array([0.051, 0.036, 0.020] if stem.startswith("47_") else [0.041, 0.029, 0.016])
+    part = half / [6, 4, 1]
+    require(len(cargo.findall("geom")) == 24 and cargo.find("freejoint") is not None, "cargo ownership")
+    for i in range(6):
+        for j in range(4):
+            g = cargo.find(f"geom[@name='cell_{i}_{j}']")
+            require(g is not None and g.get("type") == "box", "cell ownership")
+            geometry(vector(g, "size"), part, "cell dimensions")
+            geometry(vector(g, "pos"), part * [2 * i - 5, 2 * j - 3, 0], "cell position")
+    inertial = cargo.find("inertial")
+    require(float(inertial.get("mass")) == 0.32, "cargo mass")
+    geometry(vector(inertial, "pos"), np.zeros(3), "center of mass")
+    geometry(vector(inertial, "diaginertia"), 0.32 * (half @ half - half**2) / 3, "cargo inertia")
+
+
+def layers(root, stem):
+    require(not any(root.findall(".//" + tag) for tag in ("equality", "actuator", "include", "plugin")), "attachment")
+    bodies = {b.get("name"): b for b in root.findall("worldbody/body")}
+    require(
+        len(bodies) == len(root.findall(".//body")) and not any(b.get("mocap") for b in bodies.values()), "nested body"
+    )
+    require(len(root.findall("deformable/flex")) == 2, "layer count")
+    owner = {}
+    expected = set()
+    for name, count, mass in (("outer", 70, 0.03), ("inner", 35, 0.11 if stem.startswith("KP") else 0.15)):
+        flex = root.find(f"deformable/flex[@name='{name}']")
+        points = vector(flex, "vertex").reshape(count, 3)
+        names = flex.get("body").split()
+        expected.update(names)
+        if name == "inner" and stem.endswith("rigid"):
+            require(names == ["inner_shell"], "shell ownership")
+            b = bodies["inner_shell"]
+            require(len(b.findall("freejoint")) == 1 and not b.findall("joint"), "shell freedom")
+            inertia = b.find("inertial")
+            require(float(inertia.get("mass")) == mass, "shell mass")
+            geometry(vector(inertia, "pos"), points.mean(0), "shell center")
+            tensor = mass / count * (np.sum(points**2) * np.eye(3) - points.T @ points)
+            geometry(tensor, np.diag(vector(inertia, "diaginertia")), "shell inertia")
+            continue
+        require(names == [name + str(i) for i in range(count)] and not points.any(), "node ownership")
+        for i, key in enumerate(names):
+            b = bodies[key]
+            joints = b.findall("joint")
+            require(
+                len(joints) == 3 and all(j.get("type") == "slide" and "range" not in j.attrib for j in joints),
+                "node freedom",
+            )
+            equal(0, key, [vector(j, "axis") for j in joints], np.eye(3))
+            inertia = b.find("inertial")
+            require(float(inertia.get("mass")) == mass / count, "node mass")
+            geometry(vector(inertia, "diaginertia"), [1e-8] * 3, "node inertia")
+            site = f"{name}_n{i}"
+            require([x.get("name") for x in b.findall("site")] == [site], "node site")
+            owner[site] = name
+    require(expected == bodies.keys(), "extra body")
+    for t in root.findall("tendon/*"):
+        require(t.tag == "spatial" and len(t) == 2 and all(x.tag == "site" for x in t), "unexpected tendon")
+        require(len({owner[x.attrib["site"]] for x in t}) == 1, "cross-layer tether")
+
+
+def pin(group, raw):
+    require(hashlib.sha256(raw).hexdigest() == PINS[group], "frozen ledger hash")
+
+
+def schedule(z, speed, sub, layered=False):
     n = (math.ceil(3.05 / (speed * 0.001)) if speed else 1900) * sub
+    if layered:
+        n = 3000
     frames = np.arange(n)
     equal(0, "t", frames * (0.001 / sub), z["t"])
     equal(0, "speed", np.full(n, speed), z["speed"])
@@ -89,23 +171,44 @@ def schedule(z, speed, sub):
     equal(0, "stroke", load, z["stroke"])
     for k in ("qpos", "qvel", "xpos", "xquat", "nodes", "speed", "stroke", "t", "force", "spin"):
         require(z[k].dtype == np.float64 and len(z[k]) == n, f"invalid or incomplete {k}")
+    if not speed or layered:
+        equal(0, "spin", np.zeros(n), z["spin"])
     c = z["contacts"]
     require(c.dtype == np.float64 and c.ndim == 2 and c.shape[1] == 10, "contacts layout")
     return n
 
 
 def plan(folder, stem):
-    case, kind, micros = CASE.fullmatch(stem).groups()
-    entries = [json.loads(line) for line in (folder / "ledger.jsonl").read_text().splitlines()]
+    raw = (folder / "ledger.jsonl").read_bytes()
+    entries = [json.loads(line) for line in raw.splitlines()]
+    layered = stem in LAYERS
+    if folder.name in PINS:
+        pin(folder.name, raw)
+    if layered:
+        pin("layers_exact", raw)
+    elif entries[0].get("configuration") == "cells":
+        pin("cells", raw)
     events = [e for e in entries if e["stem"] == stem and e["status"] != "audit"]
-    if len(events) < 3 or events[-1]["status"] == "failed":
+    if len(events) < (2 if layered else 3) or events[-1]["status"] == "failed":
         raise KeyError("incomplete ledger")
+    if layered:
+        require([e["status"] for e in events] == ["planned", "done"], "layer ledger")
+        first, last = events
+        require(first["steps"] == 3000 and first["speed"] == 0.5, "layer timing")
+        xml = (folder / f"{stem}.xml").read_bytes()
+        require(hashlib.sha256(xml).hexdigest() == first["xml_sha256"], "XML hash")
+        layers(ET.fromstring(xml), stem)
+        return xml, first | {"substeps": 2}, last
+    case, kind, micros = CASE.fullmatch(stem).groups()
     require([e["status"] for e in events] == ["planned", "started", "done"], "ledger order or duplicate")
     first, _, last = events
     require(first["substeps"] * int(micros) == 1000 and (first["speed"] == 0) == (case == "press"), "case metadata")
     xml = (folder / f"{stem}.xml").read_bytes()
     require(hashlib.sha256(xml).hexdigest() == first["xml_sha256"], "XML hash")
     topology(xml, kind == "soft", case == "press", int(micros) / 1e6)
+    if entries[0].get("configuration") == "cells" or b"cell_0_0" in xml:
+        pin("cells", raw)
+        partition(ET.fromstring(xml), stem)
     return xml, first, last
 
 
@@ -139,11 +242,18 @@ def compare_contacts(k, d, contacts, offset):
     return end
 
 
-def integrate(mj, xml, z, n):
+def integrate(mj, xml, z, n, layered=False):
     m = mj.MjModel.from_xml_string(xml.decode())
     d = mj.MjData(m)
     mj.mj_forward(m, d)
-    require(not m.neq and not m.nmocap and m.nflexvert == 54, "unexpected binding or vertex count")
+    require(
+        not m.neq and not m.nmocap and m.nflexvert == (105 if layered else 54), "unexpected binding or vertex count"
+    )
+    if layered:
+        require(m.nu == 0 and m.nflex == 2 and m.opt.timestep == 0.0005, "layer solver")
+        equal(0, "vertices", m.flex_vertnum, [70, 35])
+    if not m.nu:
+        equal(0, "force", np.zeros(n), z["force"])
     for kind, count in (("body", m.nbody), ("geom", m.ngeom)):
         equal(0, kind, [getattr(m, kind)(i).name for i in range(count)], z[kind + "_names"])
     belt = m.geom("belt").id
@@ -166,7 +276,7 @@ def integrate(mj, xml, z, n):
         offset = compare_contacts(k, d, z["contacts"], offset)
         if m.nu:
             equal(k, "force", d.actuator_force[0], z["force"][k])
-        else:
+        elif not layered:
             drum = d.body("drum")
             equal(k, "spin", drum.cvel[:3] @ drum.xmat.reshape(3, 3)[:, 2], z["spin"][k])
     require(offset == len(z["contacts"]), "trailing contacts")
@@ -183,10 +293,11 @@ def verify(folder, stem):
     result = dict(case=stem, status="unverified")
     begin = time.perf_counter()
     try:
-        if not CASE.fullmatch(stem):
+        layered = stem in LAYERS
+        if not layered and not CASE.fullmatch(stem):
             raise ValueError("expected v2 case stem")
         xml, first, last = plan(folder, stem)
-        report = json.loads((folder / "report.json").read_text())
+        report = None if layered else json.loads((folder / "report.json").read_text())
         path = folder / f"{stem}.npz"
         result.update(storage(path))
         with path.open("rb") as stream:
@@ -194,12 +305,23 @@ def verify(folder, stem):
             stream.seek(0)
             with np.load(stream, allow_pickle=False) as a:
                 z = {k: a[k] for k in a.files}
-        n = schedule(z, first["speed"], first["substeps"])
+        n = schedule(z, first["speed"], first["substeps"], layered)
         import mujoco as mj
 
-        if report["mujoco"] != mj.__version__ or report["numpy"] != np.__version__:
+        if report is not None and (report["mujoco"] != mj.__version__ or report["numpy"] != np.__version__):
             raise ValueError("runtime mismatch")
-        result.update(integrate(mj, xml, z, n))
+        result.update(
+            mujoco=mj.__version__,
+            numpy=np.__version__,
+            recorded_runtime=report is not None,
+            xml_sha256=first["xml_sha256"],
+            npz_sha256=last["npz_sha256"],
+        )
+        result.update(integrate(mj, xml, z, n, layered))
+        result["depth_mm"] = float(-1000 * z["contacts"][:, 5].min())
+        if layered:
+            crossed = np.flatnonzero(z["nodes"][:, 70:, 0].mean(1) >= 0.15)
+            result["arrival_s"] = float(z["t"][crossed[0]]) if len(crossed) else None
         result["status"] = "verified"
     except Divergence as e:
         result.update(status="failed", reason=str(e))
