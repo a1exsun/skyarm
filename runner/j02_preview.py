@@ -18,7 +18,9 @@ BASE = "j02-compact-observe-4f1009fbe3d1c89e46a9ec70759971d1"
 VERSION = "a37100f8a27810085d171b04cda454ce06fc5af8262cdbc95fd496ba8abfa51d"
 HANDOFF_VERSION = "e10228a3d5a9ea1687c157e13631a845bdd4d74a381de90d7893dccbc894f3fb"
 HANDOFF_PLAN = "a6d747190ff03a28bc644132237fa485bc48ed36b461c4f9fe25a098e0c9cc0f"
-INTERACTION = r"j02-(compact|handoff)-interact-[0-9a-f]{32}"
+PANEL_VERSION = "ddceff600eed07b68e2aed3eb1dfeb5ad69d1b6267e1edb641bf27718bdf6dae"
+PANEL_PLAN = "70c7e6148b52a5f979064d28668d11ed4a0cc6195123c9b7b5f6e4b50e30e5fa"
+INTERACTION = r"j02-(compact|handoff|panel)-interact-[0-9a-f]{32}"
 HOST = "127.0.0.1:18762"
 ORIGIN = "http://" + HOST
 ACTIONS = dict(select="点选", confirm="确认", route="选道", execute="执行", refresh="刷新", estop="急停")
@@ -202,6 +204,16 @@ def version_for(name, pre, pin):
     require(
         pre["layout"] == "compact" and type(pre["fixture"]) is int and pre["fixture"] == 0 and pre["prior_reads"] == []
     )
+    if name.startswith("j02-panel-"):
+        require(
+            pin == PANEL_PLAN
+            and pre["inputs"] == PANEL_VERSION
+            and pre["compact_parent"] == VERSION
+            and pre["handoff_parent"] == HANDOFF_VERSION
+            and pre["focus_policy"] == "official-panel-104-before-input-v1"
+        )
+        return 61
+    require("handoff_parent" not in pre)
     if name.startswith("j02-handoff-"):
         require(
             pin == HANDOFF_PLAN
@@ -238,19 +250,35 @@ FAULTS = dict(
 )
 
 
-def diagnostics(background):
+PANEL_FAULTS = dict(
+    fail_panel_query="面板查询失败",
+    fail_panel_missing="未找到面板",
+    fail_panel_owner="面板所属进程不符",
+    fail_panel_geometry="面板位置或尺寸不符",
+    fail_panel_signature="官方签名核验失败",
+    fail_panel_changed="面板所属应用变化",
+    fail_panel_inactive="宿主失活或前台条件不符",
+)
+
+
+def diagnostics(background, version=60):
+    faults = FAULTS | PANEL_FAULTS if version == 61 else FAULTS
     counts = [background.get("host_activation_down"), background.get("host_activation_up")]
     first = background.get("host_first_failure")
-    return dict(
+    public = dict(
         activation=counts if all(type(n) is int and 0 <= n <= 8192 for n in counts) else None,
-        failure=FAULTS.get(first.get("code"), "其他异常") if first else None,
+        failure=faults.get(first.get("code"), "其他异常") if first else None,
     )
+    if version == 61:
+        count = background.get("host_panel_verified")
+        public["panelChecks"] = count if type(count) is int and 0 <= count <= 8192 else None
+    return public
 
 
-def incomplete(result, extra, native=None):
+def incomplete(result, extra, native=None, *, version=60):
     require(result["complete"] is False and result["status"] != "completed")
     return dict(
-        version=60,
+        version=version,
         partial=True,
         observe=False,
         status="缺失",
@@ -281,18 +309,19 @@ def project(name):
     require(pre["source"] == result["operator"] == "unverified")
     require(all(d["mode"] == mode and d["score"] is False for d in (result, pre)))
     background = json.loads(read((*root, "background.json"), control["sha256"]["background.json"]))
-    extra = diagnostics(background) if version == 60 else {}
-    if version == 60 and ("native.json" not in pins or pins["native.json"] == digest(b"")):
-        return incomplete(result, extra)
+    has_diagnostics = version in (60, 61)
+    extra = diagnostics(background, version) if has_diagnostics else {}
+    if has_diagnostics and ("native.json" not in pins or pins["native.json"] == digest(b"")):
+        return incomplete(result, extra, version=version)
     native = json.loads(read((*root, "native.json"), pins["native.json"]))
     require(native["operator"] == "unverified")
-    if version == 60 and "binding.json" not in pins:
-        return incomplete(result, extra)
+    if has_diagnostics and "binding.json" not in pins:
+        return incomplete(result, extra, version=version)
     binding = json.loads(read((*root, "binding.json"), pins["binding.json"]))
     reg = native["registration"]
     path = ("snapshot", "sim", "out", "nero_operator")
-    if version == 60 and not any(key.startswith("snapshot/") for key in pins):
-        return incomplete(result, extra)
+    if has_diagnostics and not any(key.startswith("snapshot/") for key in pins):
+        return incomplete(result, extra, version=version)
     (session,) = read(root + path)
     require(re.fullmatch("[0-9a-f]{32}", session))
     bound = dict(registration_sha256=canonical_hash(reg), page_session_sha256=digest(session.encode()))
@@ -305,8 +334,8 @@ def project(name):
 
     required = ("runner.json", "report.json", "events.json")
     require(all(key.startswith("/".join(trial) + "/") for key in pins if key.startswith("snapshot/")))
-    if version == 60 and any("/".join((*trial, key)) not in pins for key in required):
-        return incomplete(result, extra, native)
+    if has_diagnostics and any("/".join((*trial, key)) not in pins for key in required):
+        return incomplete(result, extra, native, version=version)
     timing, report, events = map(record, required)
     require(timing["mode"] == mode and timing["score"] is False)
     require(
@@ -454,7 +483,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    page = read(("j02_preview.html",), "6d2a3166268a02dcd26866189d24552c87697a30e9de378ad7eb2c149f3bf7f1")
+    page = read(("j02_preview.html",), "a86951fce779b0cdddd5356b63034c77256e405271f382055239b8fda5c6a202")
     data = payload()
     with HTTPServer(("127.0.0.1", 18762), Handler) as server:
         server.page, server.data = page, data

@@ -602,11 +602,12 @@
         add(item, "span", msg);
       }
     }
+    const editions = { 59: "紧凑版", 60: "启动交接版", 61: "面板交接版" };
     function show() {
       main.replaceChildren();
       const r = runs[select.selectedIndex];
       if (!r) return;
-      add(main, "h2", `${r.version} 项 · ${r.version === 60 ? "启动交接版" : "紧凑版"}　/　监控 · ${r.monitor}`);
+      add(main, "h2", `${r.version} 项 · ${editions[r.version]}　/　监控 · ${r.monitor}`);
       if (r.partial) add(main, "strong", "归档不完整 · 工位记录缺失，无法核实图像、时间、指令或落道。");
       const stats = add(main, "dl");
       for (const [title, value] of [
@@ -628,7 +629,16 @@
             ? "归档标记已核验，未独立复验"
             : "落道未验证 · 回执仅表示指令状态",
       );
-      if (r.version === 60) {
+      if (r.version === 61) {
+        add(
+          main,
+          "p",
+          r.panelChecks == null
+            ? "面板核验记录缺失，无法确认交接。"
+            : `面板首次核验通过记录 · ${r.panelChecks} 条，仅记录交接状态。`,
+        );
+      }
+      if (r.version === 60 || r.version === 61) {
         add(
           main,
           "p",
@@ -695,7 +705,7 @@
           show();
         }
         sync.textContent =
-          `59 项 ${runs.filter((r) => r.version === 59).length} 场 · 60 项 ${runs.filter((r) => r.version === 60).length} 场` +
+          [59, 60, 61].map((v) => `${v} 项 ${runs.filter((r) => r.version === v).length} 场`).join(" · ") +
           "　·　自动检查 " +
           new Date().toLocaleTimeString("zh-CN");
       } catch {

@@ -130,3 +130,39 @@ class PreviewTest(unittest.TestCase):
 
         with patch.object(preview, "read", read), patch.object(preview, "project", lambda name: name):
             self.assertEqual(preview.json.loads(preview.payload()), [preview.BASE, *retained, *names[-4:]])
+
+    def test_panel_requires_distinct_lineage(self):
+        name = "j02-panel-interact-" + "a" * 32
+        data = dict(
+            layout="compact",
+            fixture=0,
+            prior_reads=[],
+            compact_parent=preview.VERSION,
+            handoff_parent=preview.HANDOFF_VERSION,
+            inputs=preview.PANEL_VERSION,
+            focus_policy="official-panel-104-before-input-v1",
+        )
+        self.assertEqual(preview.version_for(name, data, preview.PANEL_PLAN), 61)
+        for candidate, pre, pin in (
+            (name.replace("panel", "handoff"), data, preview.PANEL_PLAN),
+            (name, data, preview.HANDOFF_PLAN),
+            (name, dict(data, inputs=preview.HANDOFF_VERSION), preview.PANEL_PLAN),
+            (name, dict(data, handoff_parent=preview.VERSION), preview.PANEL_PLAN),
+            (name, dict(data, focus_policy="official-launcher-once-before-input-v1"), preview.PANEL_PLAN),
+        ):
+            with self.assertRaises(ValueError):
+                preview.version_for(candidate, pre, pin)
+
+    def test_panel_diagnostics_are_not_commands(self):
+        bg = dict(host_activation_down=1, host_activation_up=1, host_first_failure=dict(code="fail_panel_inactive"))
+        self.assertEqual(preview.diagnostics(bg, 60)["failure"], "其他异常")
+        self.assertNotIn("panelChecks", preview.diagnostics(bg, 60))
+        for value, expected in ((True, None), (-1, None), (0, 0), (1, 1)):
+            self.assertEqual(preview.diagnostics(dict(bg, host_panel_verified=value), 61)["panelChecks"], expected)
+        extra = preview.diagnostics(bg, 61)
+        self.assertIsNone(extra["panelChecks"])
+        summary = preview.incomplete(dict(complete=False, status="window_closed"), extra, version=61)
+        self.assertEqual(summary["version"], 61)
+        self.assertEqual(summary["activation"], [1, 1])
+        self.assertEqual(summary["failure"], "宿主失活或前台条件不符")
+        self.assertNotIn("commands", summary)
