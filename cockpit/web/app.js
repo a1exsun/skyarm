@@ -1,5 +1,7 @@
 // Cockpit client: polls the whitelisted state, shows frames, sends commands. It never judges a choice:
 // every outlet is always offered and the gateway decides only on physical or timing grounds.
+import { localReply } from "./reply.js";
+
 const SESSION = document.querySelector('meta[name="cockpit-session"]').content;
 const $ = (id) => document.getElementById(id);
 const OUTLET_NAME = { A: "A", B: "B", C: "C", D: "D", Q: "隔离 Q" };
@@ -50,7 +52,7 @@ function receiptRow(r) {
   return li;
 }
 
-function readOnly({ source, history }) {
+function readOnly({ source, history, ax_reply }) {
   const bar = document.querySelector(".bar");
   const title = document.createElement("strong");
   title.textContent = `SkyArm 合成分拣台 · 本件已结束 · 只读 · 来源 ${source}`;
@@ -90,6 +92,7 @@ function readOnly({ source, history }) {
   }
   for (const url of Object.values(state.urls)) URL.revokeObjectURL(url);
   state.obs = null;
+  if (ax_reply === true && source === "unverified" && location.hash === "#single") localReply(document, sessionStorage);
 }
 
 function render(o) {

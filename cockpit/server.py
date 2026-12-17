@@ -21,7 +21,11 @@ import urllib.parse
 import protocol
 
 WEB = pathlib.Path(__file__).resolve().parent / "web"
-STATIC = {"/app.js": ("app.js", "text/javascript"), "/app.css": ("app.css", "text/css")}
+STATIC = {
+    "/reply.js": ("reply.js", "text/javascript"),
+    "/app.js": ("app.js", "text/javascript"),
+    "/app.css": ("app.css", "text/css"),
+}
 MAX_BODY = 8192
 HEADERS = {
     "Cache-Control": "no-store",

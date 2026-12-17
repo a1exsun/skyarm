@@ -285,3 +285,17 @@ select {
     monospace;
   padding: 10px 0;
 }
+
+.local-reply {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  background: var(--box);
+}
+.local-reply input,
+.local-reply h2 {
+  font: 16px monospace;
+  padding: 6px;
+  margin: 0;
+}

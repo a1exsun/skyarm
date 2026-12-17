@@ -134,6 +134,25 @@ def outlet_of(st, name):
 class Interlocks(unittest.TestCase):
     """No simulator construction, only command responses and public sensor transitions."""
 
+    def test_local_reply_is_explicit_and_only_for_recorded_window_demo(self):
+        args = ["--window", "--ax-reply", "--result-hold", "45"]
+        with patch.object(station, "demo_input", return_value=([None], {})), patch.object(station, "run_batch") as run:
+            run.return_value = {}
+            with patch("sys.stderr", io.StringIO()), patch("sys.stdout", io.StringIO()):
+                for invalid in (args[1:], args[:2], args + ["--source", "script"], args + ["--no-record"]):
+                    with self.assertRaises(SystemExit):
+                        station.main(invalid)
+                run.assert_not_called()
+                with (
+                    patch.object(station.sys, "platform", "darwin"),
+                    patch.object(pathlib.Path, "is_dir", return_value=True),
+                ):
+                    station.main(args)
+                    self.assertTrue(run.call_args.kwargs["ax_reply"])
+                    self.assertEqual(run.call_args.kwargs["result_hold_s"], 45)
+                    station.main(["--window", "--result-hold", "45"])
+                    self.assertFalse(run.call_args.kwargs["ax_reply"])
+
     def test_reset_waits_for_step_boundary_and_yields_to_stop(self):
         for state in ("ok", "cancelled", "abort"):
             with self.subTest(state=state):

@@ -1223,11 +1223,15 @@ def run_batch(
     prior_codes=(),
     standby=False,
     result_hold_s=0.0,
+    ax_reply=False,
 ):
     """Run one batch behind the HTTP gateway until every parcel had an item and it closed, the batch times out, or
     no new item opens for idle_end_s after the last one closed. Operators (browser, Skydive, baseline.py) all use
     the same HTTP endpoints. on_ready(url) is called once the gateway listens. Returns batch.json as a dict."""
     import server
+
+    if ax_reply and (not record or source != "unverified" or result_hold_s != 45 or len(parcels) != 1 or not standby):
+        raise ValueError("local reply requires a single unverified standby demo with 45 s hold")
 
     st = Station(
         parcels,
@@ -1284,7 +1288,10 @@ def run_batch(
         try:
             result = st.stop(reason)
             if result_hold_s and st.item_seq and reason == "complete":
-                handler.completed = {"source": st.source, "history": public_history(st.ops.path)}
+                completed = {"source": st.source, "history": public_history(st.ops.path)}
+                if ax_reply:
+                    completed["ax_reply"] = True
+                handler.completed = completed
                 time.sleep(result_hold_s)
         finally:
             httpd.shutdown()
@@ -1352,6 +1359,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--station-input", help="station_input.json from evaluation/ (default: 3-parcel dev set)")
     ap.add_argument("--window", action="store_true", help="macOS isolated app window for one standby demo")
+    ap.add_argument("--ax-reply", action="store_true", help="local reply after sealing a window demo")
     ap.add_argument("--result-hold", type=float, default=0.0, help="seconds to show read-only single demo history")
     ap.add_argument("--single", action="store_true", help="one labelled demo parcel")
     ap.add_argument("--standby", action="store_true", help="wait for start before feeding")
@@ -1367,6 +1375,8 @@ def main(argv=None):
     ap.add_argument("--seed-sha256")
     a = ap.parse_args(argv)
     out = pathlib.Path(a.out or ROOT / "cockpit" / "out" / "batches" / time.strftime("%Y%m%d-%H%M%S"))
+    if a.ax_reply and (not a.window or a.source != "unverified" or a.result_hold != 45 or a.no_record):
+        ap.error("--ax-reply needs a recorded --window --source unverified --result-hold 45")
     if a.window:
         if sys.platform != "darwin" or not pathlib.Path("/Applications/Google Chrome.app").is_dir():
             ap.error("--window requires Google Chrome on macOS")
@@ -1407,6 +1417,7 @@ def main(argv=None):
             port=a.port,
             standby=a.standby,
             result_hold_s=a.result_hold,
+            ax_reply=a.ax_reply,
             source=a.source,
             record=not a.no_record,
             heartbeat_s=a.heartbeat,
