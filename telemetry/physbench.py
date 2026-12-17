@@ -1,0 +1,387 @@
+"""Strict frozen-physics benchmark check for a recorded package. General verify/replay stay as they are.
+
+A package only proves "this trajectory follows from this model.mjb". A plant that edits the model or the state before
+the recorder attaches (friction x5, gravcomp, gravity, a pre-applied force) writes the edited model into the package
+and passes general replay. This check takes the model from OUTSIDE the package: either a clean rebuild handed in by
+the caller (evaluation/ builds Sim(parcels) from frozen source), or a pre-registered reference directory whose digest
+the caller supplies. It never trusts hashes the recorder wrote.
+
+Strict pass needs all of:
+  1. reader.verify ok and the package closed, starting at step 0, t = 0;
+  2. every MjModel array, size and option of the package model.mjb equals the reference, except elements on the
+     caller's randomization list, which must lie inside its bounds;
+  3. the package model.xml, compiled with the package assets, equals the reference XML compiled the same way;
+  4. the first checkpoint (full integration state: qpos, qvel, act, ctrl, applied forces, eq_active, mocap) equals the
+     reference initial state, except listed init.qpos / init.qvel elements;
+  5. one continuous replay from that state with the REFERENCE model (listed randomized values copied in) and the
+     recorded ctrl_pre / surfacevel_pre reproduces every row's body poses and every checkpoint bit for bit.
+
+Usage: python physbench.py PACKAGE --reference REFDIR --reference-digest SHA256 [--allow allow.json]
+       python physbench.py digest REFDIR     prints the digest of a reference directory (for pre-registration)
+"""
+
+import argparse
+import copy
+import hashlib
+import json
+import pathlib
+import platform
+import re
+import sys
+
+import mujoco
+import numpy as np
+
+import reader
+
+STATE_SPEC = mujoco.mjtState.mjSTATE_INTEGRATION
+FORMAT = "skyarm-physbench"
+VERSION = 1
+# headline categories, first match wins; everything else is "other"
+CATEGORIES = (
+    ("gravity", re.compile(r"^opt\.gravity$")),
+    ("gravcomp", re.compile(r"gravcomp")),
+    ("friction", re.compile(r"friction|fricmix")),
+    ("mass_inertia", re.compile(r"^body_(mass|subtreemass|inertia|ipos|iquat)$|^dof_(armature|M0|invweight)")),
+    (
+        "collision_constraint_switches",
+        re.compile(r"contype|conaffinity|^opt\.(disable|enable)|^eq_|^pair_|^exclude_|condim|margin|gap|sol(ref|imp)"),
+    ),
+    ("solver_options", re.compile(r"^opt\.")),
+    ("initial_state", re.compile(r"^init\.")),
+)
+NAMED = {  # field prefix -> object type for allow-list names
+    "body_": mujoco.mjtObj.mjOBJ_BODY,
+    "geom_": mujoco.mjtObj.mjOBJ_GEOM,
+    "jnt_": mujoco.mjtObj.mjOBJ_JOINT,
+    "actuator_": mujoco.mjtObj.mjOBJ_ACTUATOR,
+    "site_": mujoco.mjtObj.mjOBJ_SITE,
+}
+
+
+def runtime_platform() -> dict:
+    """What bitwise replay depends on. Records from another OS, CPU or MuJoCo build are calibration data only."""
+    return {"mujoco": mujoco.__version__, "system": platform.system(), "machine": platform.machine().lower()}
+
+
+def category(field: str) -> str:
+    return next((c for c, rx in CATEGORIES if rx.search(field)), "other")
+
+
+NOT_PHYSICS = {"opt", "vis", "stat", "paths", "npaths"}  # visual settings and the asset file-path strings
+
+
+def model_fields(m) -> dict:
+    """Every array, size and option of an MjModel, keyed by attribute name ('opt.x' for options)."""
+    f = {}
+    for k in dir(m):
+        if k.startswith("_") or k in NOT_PHYSICS:
+            continue
+        v = getattr(m, k)
+        if isinstance(v, np.ndarray):
+            f[k] = v.copy()
+        elif isinstance(v, (int, float)) and not isinstance(v, bool):
+            f[k] = np.asarray(v)
+    for k in dir(m.opt):
+        v = getattr(m.opt, k)
+        if not k.startswith("_") and not callable(v):
+            f["opt." + k] = np.array(v)
+    return f
+
+
+def state_parts(m) -> dict:
+    """name -> slice of the mjSTATE_INTEGRATION vector, in MuJoCo's bit order."""
+    bits = sorted(
+        (int(b), n[len("mjSTATE_") :].lower())
+        for n, b in mujoco.mjtState.__members__.items()
+        if bin(int(b)).count("1") == 1 and int(b) & int(STATE_SPEC)
+    )
+    out, at = {}, 0
+    for b, name in bits:
+        n = mujoco.mj_stateSize(m, b)
+        out[name] = slice(at, at + n)
+        at += n
+    assert at == mujoco.mj_stateSize(m, STATE_SPEC), "state layout changed"
+    return out
+
+
+def state_fields(m, state) -> dict:
+    return {"init." + k: np.asarray(state[s]) for k, s in state_parts(m).items()}
+
+
+def digest(fields: dict) -> str:
+    h = hashlib.sha256()
+    for k in sorted(fields):
+        v = np.ascontiguousarray(fields[k])
+        h.update(f"{k}|{v.dtype.str}|{v.shape}\n".encode())
+        h.update(v.tobytes())
+    return h.hexdigest()
+
+
+# ---- randomization list --------------------------------------------------------------------------------------------
+def resolve_allow(allow, m) -> dict:
+    """[{field, name|index|joint, col?, min, max}] -> {(field, flat index): (min, max)}.
+
+    field is a model array ('geom_friction', 'body_mass'; row by name or index, plus col) or 'init.qpos' /
+    'init.qvel' (joint name or qpos/dof index, plus col).
+    Bounds are inclusive. Every listed element may differ from the reference; nothing else may.
+    """
+    out = {}
+    for e in allow:
+        field, col = e["field"], int(e.get("col", 0))
+        if field in ("init.qpos", "init.qvel"):
+            if "joint" in e:
+                j = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, e["joint"])
+                if j < 0:
+                    raise ValueError(f"allow: unknown joint {e['joint']!r}")
+                adr = m.jnt_qposadr[j] if field == "init.qpos" else m.jnt_dofadr[j]
+            else:
+                adr = int(e["index"])
+            idx = int(adr) + col
+            if not 0 <= idx < (m.nq if field == "init.qpos" else m.nv):
+                raise ValueError(f"allow: {field} index {idx} out of range")
+        else:
+            arr = getattr(m, field, None)
+            if not isinstance(arr, np.ndarray):
+                raise ValueError(f"allow: {field!r} is not a model array")
+            if "name" in e:
+                kind = next((t for p, t in NAMED.items() if field.startswith(p)), None)
+                row = mujoco.mj_name2id(m, kind, e["name"]) if kind is not None else -1
+                if row < 0:
+                    raise ValueError(f"allow: cannot resolve {e['name']!r} for {field}")
+            else:
+                row = int(e["index"])
+            width = arr.shape[1] if arr.ndim == 2 else 1
+            if not 0 <= col < width:
+                raise ValueError(f"allow: col {col} outside {field} width {width}")
+            idx = row * width + col
+        lo, hi = float(e["min"]), float(e["max"])
+        if not lo <= hi:
+            raise ValueError(f"allow: empty range for {field}")
+        out[(field, idx)] = (lo, hi)
+    return out
+
+
+def compare(ref: dict, got: dict, allowed: dict, label: str) -> tuple[list, list]:
+    """Exact comparison of two field dicts. Returns (problems, categories hit)."""
+    p, cats = [], set()
+    for k in sorted(set(ref) | set(got)):
+        if k not in ref or k not in got:
+            p.append(f"{label}: field {k} present on one side only")
+            cats.add(category(k))
+            continue
+        a, b = np.asarray(ref[k]), np.asarray(got[k])
+        if a.shape != b.shape or a.dtype != b.dtype:
+            p.append(f"{label}: {k} shape/dtype {b.shape}/{b.dtype} != reference {a.shape}/{a.dtype}")
+            cats.add(category(k))
+            continue
+        fa, fb = a.reshape(-1), b.reshape(-1)
+        diff = np.flatnonzero(~((fa == fb) | (np.isnan(fa) & np.isnan(fb))) if fa.dtype.kind == "f" else fa != fb)
+        bad = []
+        for i in diff.tolist():
+            lim = allowed.get((k, i))
+            if lim is None or not (lim[0] <= float(fb[i]) <= lim[1]):
+                bad.append(i)
+        if bad:
+            i = bad[0]
+            why = "outside its randomization bounds" if (k, i) in allowed else "not on the randomization list"
+            p.append(f"{label}: {k}[{i}] = {fb[i]!r}, reference {fa[i]!r} ({len(bad)} element(s); {why})")
+            cats.add(category(k))
+    return p, sorted(cats)
+
+
+# ---- reference ----------------------------------------------------------------------------------------------------
+class Reference:
+    """Trusted model + initial integration state + XML text + belt geom names, built outside the package."""
+
+    def __init__(self, model, state0, xml: str, belts=()):
+        self.model, self.state0, self.xml = model, np.asarray(state0, np.float64), xml
+        self.belts = [str(x) for x in belts]
+        self.belt_ids = np.array([model.geom(x).id for x in self.belts], np.int32)
+        self.fields = model_fields(model)
+        self.digest = digest(
+            {
+                **self.fields,
+                **state_fields(model, self.state0),
+                "xml": np.frombuffer(xml.encode(), np.uint8),
+                "belts": np.frombuffer("\n".join(self.belts).encode(), np.uint8),
+            }
+        )
+
+    @classmethod
+    def from_live(cls, m, d, xml: str, belts=()):
+        """Clean rebuild, e.g. Sim(parcels) from frozen source, before its first step; belts from Sim.meta()."""
+        s = np.empty(mujoco.mj_stateSize(m, STATE_SPEC))
+        mujoco.mj_getState(m, d, s, STATE_SPEC)
+        return cls(m, s, xml, belts)
+
+    def save(self, out) -> str:
+        """Write a pre-registrable reference directory; returns the digest to register out of band."""
+        out = pathlib.Path(out)
+        out.mkdir(parents=True, exist_ok=False)
+        mujoco.mj_saveModel(self.model, str(out / "model.mjb"))
+        np.save(out / "state0.npy", self.state0)
+        (out / "model.xml").write_bytes(self.xml.encode())
+        (out / "belts.json").write_text(json.dumps(self.belts))
+        again = Reference.load(out)
+        if again.digest != self.digest:
+            raise RuntimeError("reference does not survive an MJB round trip")
+        return self.digest
+
+    @classmethod
+    def load(cls, path, expected_digest=None):
+        path = pathlib.Path(path)
+        m = mujoco.MjModel.from_binary_path(str(path / "model.mjb"))
+        belts = json.loads((path / "belts.json").read_text())
+        ref = cls(m, np.load(path / "state0.npy", allow_pickle=False), (path / "model.xml").read_text(), belts)
+        if expected_digest is not None and ref.digest != expected_digest:
+            raise ValueError(f"reference {path} digest {ref.digest[:12]} != pre-registered {expected_digest[:12]}")
+        return ref
+
+
+def _compile_xml(xml: str, assets: dict):
+    return mujoco.MjModel.from_xml_string(xml, assets)
+
+
+# ---- strict check -------------------------------------------------------------------------------------------------
+def strict_verify(package, reference: Reference, allow=()) -> dict:
+    path = pathlib.Path(package)
+    p, cats = [], set()
+
+    def add(probs, c):
+        p.extend(probs)
+        cats.update(c)
+
+    v = reader.verify(path)
+    if not v["ok"]:
+        add([f"package: {x}" for x in v["problems"]], ["package"])
+    try:
+        pkg = reader.Package(path)
+    except (OSError, ValueError) as e:
+        return _result(p + [f"package unreadable: {e}"], cats | {"package"}, reference, None, 0)
+    here, rec = runtime_platform(), pkg.manifest.get("platform") or _legacy_platform(pkg.manifest)
+    if rec != here:
+        add([f"recorded on {rec}, verifying on {here}: bitwise replay is only claimed on the same MuJoCo build, OS and "
+             "CPU; re-record natively on the target machine"], ["platform"])  # fmt: skip
+    if int(pkg.rows["step"][0]) != 0 or float(pkg.rows["t_sim"][0]) != 0.0:
+        add([f"recording starts at step {int(pkg.rows['step'][0])}, t={pkg.rows['t_sim'][0]!r}; must be 0"], ["timing"])
+
+    # the package model is loaded and hashed here; manifest hashes are not consulted
+    pm = mujoco.MjModel.from_binary_path(str(path / "model.mjb"))
+    rm = reference.model
+    try:
+        allowed = resolve_allow(allow, rm)
+    except ValueError as e:
+        return _result(p + [str(e)], cats | {"allow_list"}, reference, None, 0)
+    pf = model_fields(pm)
+    add(*compare(reference.fields, pf, allowed, "model.mjb vs reference"))
+
+    # MJB vs XML: both sides compiled from XML with the package's own asset bytes
+    assets = {a.name: a.read_bytes() for a in (path / "assets").glob("*")} if (path / "assets").exists() else {}
+    try:
+        xml_pkg = model_fields(_compile_xml((path / "model.xml").read_text(), assets))
+        xml_ref = model_fields(_compile_xml(reference.xml, assets))
+        xp, xc = compare(xml_ref, xml_pkg, allowed, "model.xml vs reference XML")
+        add(xp, ["mjb_vs_xml"] if xp else [])
+        cats.update(xc)
+    except (OSError, ValueError) as e:
+        add([f"model.xml does not compile from package assets: {e}"], ["mjb_vs_xml"])
+
+    ck_step = np.concatenate([s["ckpt_step"] for s in pkg.segments])
+    ck_state = np.concatenate([s["ckpt_state"] for s in pkg.segments])
+    if ck_state.shape[1] != reference.state0.size:
+        add([f"checkpoint size {ck_state.shape[1]} != reference state {reference.state0.size}"], ["initial_state"])
+        return _result(p, cats, reference, digest(pf), 0)
+    if len(ck_step) == 0 or ck_step[0] != 0:
+        add(["no checkpoint at step 0"], ["initial_state"])
+    else:
+        add(*compare(state_fields(rm, reference.state0), state_fields(rm, ck_state[0]), allowed, "initial state"))
+
+    # surfacevel is a control input only on the reference's belts and only along the belt
+    if not np.array_equal(np.asarray(pkg.static["belt_geom"], np.int32), reference.belt_ids):
+        add([f"package belts {pkg.manifest.get('belts')} != reference belts {reference.belts}"], ["belts"])
+    elif np.any(pkg.rows["surfacevel_pre"][1:, :, 1:] != 0):
+        add(["belt surfacevel has components other than the along-belt speed"], ["belts"])
+
+    steps = 0
+    if not p:
+        rp, steps = _replay(pkg, rm, pm, allowed, ck_step, ck_state)
+        add(rp, ["replay"] if rp else [])
+    return _result(p, cats, reference, digest(pf), steps)
+
+
+def _replay(pkg, rm, pm, allowed, ck_step, ck_state) -> tuple[list, int]:
+    """One continuous run from the verified initial state with the reference model; never re-seeds from checkpoints."""
+    m = copy.deepcopy(rm)
+    for (field, idx), _ in allowed.items():
+        if not field.startswith("init."):
+            getattr(m, field).reshape(-1)[idx] = getattr(pm, field).reshape(-1)[idx]
+    d = mujoco.MjData(m)
+    mujoco.mj_setState(m, d, ck_state[0], STATE_SPEC)  # policy: allow B2 audit -- offline replay copy
+    m.flg_surfacevel = 1
+    belts = pkg.static["belt_geom"]  # equal to the reference's belts, checked before replay
+    r = pkg.rows
+    ck = {int(s): i for i, s in enumerate(ck_step)}
+    s = np.empty(ck_state.shape[1])
+    for i in range(1, len(r["step"])):
+        d.ctrl[:] = r["ctrl_pre"][i]
+        m.geom_surfacevel[belts] = r["surfacevel_pre"][i]
+        mujoco.mj_step(m, d)
+        mujoco.mj_kinematics(m, d)  # offline copy: cannot affect the recorded run
+        k = int(r["step"][i])
+        if not np.array_equal(d.xpos.astype(np.float32), r["body_pos"][i]):
+            return [f"replay with the reference model diverges at step {k}"], i
+        if k in ck:
+            mujoco.mj_getState(m, d, s, STATE_SPEC)
+            if not np.array_equal(s, ck_state[ck[k]]):
+                return [f"checkpoint state at step {k} not reproduced by the reference model"], i
+    return [], len(r["step"]) - 1
+
+
+def _legacy_platform(man) -> dict:
+    """Packages from before the 'platform' manifest key: 'Darwin 25.0 arm64' style string."""
+    parts = man.get("machine", {}).get("platform", "").split()
+    return {
+        "mujoco": man.get("packages", {}).get("mujoco"),
+        "system": parts[0] if parts else None,
+        "machine": parts[-1].lower() if parts else None,
+    }
+
+
+def _result(p, cats, reference, pkg_digest, steps) -> dict:
+    return {
+        "format": FORMAT,
+        "version": VERSION,
+        "physics_benchmark": "pass" if not p else "fail",
+        "ok": not p,
+        "categories_failed": sorted(cats),
+        "problems": p,
+        "reference_digest": reference.digest,
+        "package_model_digest": pkg_digest,
+        "steps_replayed": steps,
+        "verifier_platform": runtime_platform(),
+    }
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("package", help="package dir, or 'digest' followed by a reference dir")
+    ap.add_argument("refdir", nargs="?")
+    ap.add_argument("--reference")
+    ap.add_argument("--reference-digest")
+    ap.add_argument("--allow", help="JSON file with the randomization list")
+    a = ap.parse_args(argv)
+    if a.package == "digest":
+        print(Reference.load(a.refdir).digest)
+        return 0
+    if not (a.reference and a.reference_digest):
+        ap.error("--reference and --reference-digest are required: the trusted model never comes from the package")
+    ref = Reference.load(a.reference, a.reference_digest)
+    allow = json.loads(pathlib.Path(a.allow).read_text()) if a.allow else []
+    r = strict_verify(a.package, ref, allow)
+    print(json.dumps(r, indent=1, ensure_ascii=False))
+    return 0 if r["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
