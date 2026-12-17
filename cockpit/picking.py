@@ -145,3 +145,72 @@ class SupportCheck:
             return False
         self.stage = "recovered" if reason == "quarantine_required" else "clear"
         return True
+
+
+def top_region(depth, camera, belt_z, centre, size):
+    """Return normalized bounds only for a separated, unobstructed top at the stop.
+
+    Inputs are calibrated scan_top range pixels and the PLC estimate. Allow
+    4 mm at the perimeter for gauge quantisation and a small residual yaw.
+    Check the rear gap at both projected depths to account for parallax.
+    """
+    pos, rotation, fovy = camera
+    if not np.allclose(rotation, np.eye(3), atol=1e-5):
+        raise ValueError("top_alignment")
+    length, width, height = size
+    if not 0.12 <= length <= 0.350 or not 0.005 <= height <= 0.215:
+        raise ValueError("gauge_out_of_range")
+    if not 0.10 <= width <= 0.42 or not np.isfinite(centre).all():
+        raise ValueError("top_side_gaps")
+    rows, cols = depth.shape
+    f = 0.5 * rows / np.tan(np.deg2rad(fovy) / 2)
+    belt = pos[2] - belt_z
+    z = belt - height
+    if not np.isfinite([*pos, f]).all() or f <= 0 or z <= 0:
+        raise ValueError("top_calibration")
+    x = (np.arange(cols) + 0.5 - cols / 2) / f
+    y = (rows / 2 - np.arange(rows) - 0.5) / f
+    rear, front = centre[0] - pos[0] + np.array([-0.5, 0.5]) * length
+    low, high = centre[1] - pos[1] + np.array([-0.5, 0.5]) * width
+    bounds = (
+        0.5 + rear * f / z / cols,
+        0.5 - high * f / z / rows,
+        0.5 + front * f / z / cols,
+        0.5 - low * f / z / rows,
+    )
+    if min(bounds) < 0.01 or max(bounds) > 0.99:
+        raise ValueError("top_clipped")
+    band = depth[(y * z > low + 0.004) & (y * z < high - 0.004)]
+    face = band[:, (x * z > rear + 0.004) & (x * z < front - 0.004)]
+    if not face.size or not np.all(np.abs(face - z) < 0.004):
+        raise ValueError("top_occluded")
+    edge = min(rear / z, rear / belt)
+    gap = band[:, (x > edge - 0.016 / belt) & (x < edge - 0.010 / belt)]
+    if not gap.size or not np.all(np.abs(gap - belt) < 0.003):
+        raise ValueError("top_not_separated")
+    return tuple(map(float, bounds))
+
+
+def scan_quality(rgb, result, bounds):
+    """Reject off-face symbols and clusters of clipped highlights in the inspected area."""
+    if bounds is not None:
+        x0, y0, x1, y1 = bounds
+        h, w = rgb.shape[:2]
+        for code in result["codes"] + result["errors"]:
+            if len(code["corners"]) != 4 or not all(
+                x0 * w <= x <= x1 * w and y0 * h <= y <= y1 * h for x, y in code["corners"]
+            ):
+                return "outside"
+        rgb = rgb[int(y0 * h) : int(y1 * h), int(x0 * w) : int(x1 * w)]
+    if result["errors"]:
+        return "decode_error"
+    # Local clipping, not a global average. At native resolution sample
+    # every fourth pixel within 32 px tiles. Threshold awaits optical tests.
+    white = (rgb[::4, ::4] >= 254).all(axis=2)
+    h, w = white.shape
+    if h < 8 or w < 8:
+        return "partial"
+    tiles = white[: h // 8 * 8, : w // 8 * 8].reshape(h // 8, 8, w // 8, 8)
+    if (tiles.sum(axis=(1, 3)) >= 60).any():
+        return "glare"
+    return "clear"

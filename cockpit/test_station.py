@@ -131,6 +131,45 @@ def outlet_of(st, name):
     return None
 
 
+class TopEvidence(unittest.TestCase):
+    """Synthetic arrays only. No camera, hardware or simulator startup."""
+
+    def test_top_region_requires_a_clear_face_and_rear_gap(self):
+        camera = (np.array([0.0, 0.0, 1.05]), np.eye(3), 20.0)
+        size = (0.30, 0.20, 0.10)
+        centre = (0.0, 0.0, 0.05)
+        r, c = np.indices((360, 480))
+        scale = 0.95 * np.tan(np.deg2rad(10)) / 180
+        plane = (abs(c - 239.5) * scale < 0.15) & (abs(r - 179.5) * scale < 0.10)
+        depth = np.where(plane, 0.95, 1.05)
+        depth += np.random.default_rng(7).normal(0, 0.0005, depth.shape)
+        region = picking.top_region(depth, camera, 0.0, centre, size)
+        self.assertTrue(np.allclose(region, (0.164, 0.202, 0.836, 0.798), atol=0.001))
+        with self.assertRaisesRegex(ValueError, "top_clipped"):
+            picking.top_region(depth, camera, 0.0, (0.08, 0.0, 0.05), size)
+        for target, z, error in (
+            (np.s_[150:160, :80], 0.95, "top_not_separated"),
+            (np.s_[120:135, 150:162], 0.8, "top_occluded"),
+            (np.s_[120:135, 150:162], np.nan, "top_occluded"),
+        ):
+            sample = depth.copy()
+            sample[target] = z
+            with self.assertRaisesRegex(ValueError, error):
+                picking.top_region(sample, camera, 0.0, centre, size)
+
+    def test_quality_rejects_neighbor_symbols_errors_and_local_glare(self):
+        rgb = np.full((256, 256, 3), 140, dtype=np.uint8)
+        bounds = (0.25, 0.25, 0.75, 0.75)
+        symbol = {"corners": [[80, 80], [120, 80], [120, 120], [80, 120]]}
+        read = {"codes": [symbol], "errors": []}
+        self.assertEqual(picking.scan_quality(rgb, read, bounds), "clear")
+        foreign = {"corners": [[12, 80], [120, 80], [120, 120], [12, 120]]}
+        self.assertEqual(picking.scan_quality(rgb, dict(read, codes=[symbol, foreign]), bounds), "outside")
+        self.assertEqual(picking.scan_quality(rgb, dict(read, errors=[symbol]), bounds), "decode_error")
+        rgb[128:160, 128:160] = 255
+        self.assertEqual(picking.scan_quality(rgb, read, bounds), "glare")
+
+
 class Interlocks(unittest.TestCase):
     """No simulator construction, only command responses and public sensor transitions."""
 
