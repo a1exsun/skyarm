@@ -1,0 +1,328 @@
+"""Isolated instrumented conveyor. SI units. No station, robot, or policy imports."""
+
+import argparse
+import json
+import math
+import random
+import time
+from itertools import product
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import mujoco as mj
+import numpy as np
+
+DT = 0.001
+R = 0.003
+ROOT = Path(__file__).resolve().parent / "out" / "mixed_feed"
+
+
+def vec(a):
+    return " ".join(f"{v:.12g}" for v in a)
+
+
+def skin():
+    # Closed oriented triangular mesh. Gather the top seam into alternating folds.
+    dims = (4, 3, 2)
+    grid = [
+        ijk
+        for ijk in product(*(range(n + 1) for n in dims))
+        if any(i in (0, n) for i, n in zip(ijk, dims, strict=True))
+    ]
+    points = []
+    for i, j, k in grid:
+        z = 0.036 * (k - 1)
+        if k == 2:
+            z += 0.004 * (-1) ** (i + j)
+        points.append([0.069 * (i - 2), 0.048 * (j - 1.5), z])
+    faces = []
+    for axis, n in enumerate(dims):
+        a, b = (axis + 1) % 3, (axis + 2) % 3
+        for edge, i, j in product((0, n), range(dims[a]), range(dims[b])):
+            quad = []
+            for u, v in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                key = [0] * 3
+                key[axis], key[a], key[b] = edge, i + u, j + v
+                quad.append(grid.index(tuple(key)))
+            if edge == 0:
+                quad.reverse()
+            faces.extend([quad[:3], [quad[0], *quad[2:]]])
+    return np.array(points), faces
+
+
+def free(world, name, pos, yaw=0.0, roll=0.0):
+    b = ET.SubElement(world, "body", name=name, pos=vec(pos), euler=vec((roll, 0, yaw)))
+    ET.SubElement(b, "freejoint")
+    return b
+
+
+def bag(root, world, center, yaw, rigid):
+    points, faces = skin()
+    c, s = math.cos(yaw), math.sin(yaw)
+    points = points @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
+    mass = 0.16
+    if rigid:
+        b = free(world, "shell", center)
+        inertia = mass / len(points) * sum(np.dot(p, p) * np.eye(3) - np.outer(p, p) for p in points)
+        ET.SubElement(
+            b,
+            "inertial",
+            pos="0 0 0",
+            mass=str(mass),
+            fullinertia=vec([*inertia.diagonal(), inertia[0, 1], inertia[0, 2], inertia[1, 2]]),
+        )
+    else:
+        for i, p in enumerate(points):
+            b = ET.SubElement(world, "body", pos=vec(center + p), name=f"v{i}")
+            ET.SubElement(b, "inertial", pos="0 0 0", mass=str(mass / len(points)), diaginertia="1e-7 1e-7 1e-7")
+            for axis in np.eye(3):
+                ET.SubElement(b, "joint", type="slide", axis=vec(axis))
+            ET.SubElement(b, "site", name=f"n{i}", size=".001")
+        springs = ET.SubElement(root, "tendon")
+        links = {tuple(sorted((a, b))) for tri in faces for a, b in zip(tri, tri[1:] + tri[:1], strict=True)}
+        for a, b in sorted(links):
+            length = np.linalg.norm(points[a] - points[b])
+            t = ET.SubElement(
+                springs, "spatial", stiffness="950", damping=".45", springlength=vec([length * 0.995, length * 1.005])
+            )
+            for i in (a, b):
+                ET.SubElement(t, "site", site=f"n{i}")
+    bodies = "shell" if rigid else " ".join(f"v{i}" for i in range(len(points)))
+    f = ET.SubElement(
+        ET.SubElement(root, "deformable"),
+        "flex",
+        name="pouch",
+        dim="2",
+        radius=str(R),
+        body=bodies,
+        vertex=vec((points if rigid else np.zeros_like(points)).ravel()),
+        element=vec(np.ravel(faces)),
+    )
+    if not rigid:
+        ET.SubElement(f, "edge", damping=".02")
+    ET.SubElement(f, "contact", selfcollide="auto", friction=".38 .002 .0001", solref=".004 1")
+    core = free(world, "cargo", center + np.array([0.012 * c, 0.012 * s, -0.01]), yaw)
+    ET.SubElement(core, "geom", name="cargo", type="box", size=".051 .036 .020", mass=".32", friction=".23 .001 .0001")
+
+
+def build(rigid=False, layout=()):
+    root = ET.Element("mujoco")
+    ET.SubElement(root, "compiler", angle="radian", eulerseq="XYZ")
+    ET.SubElement(root, "option", timestep=str(DT), integrator="implicitfast", cone="elliptic", fricmix="min")
+    ET.SubElement(ET.SubElement(root, "default"), "geom", solref=".004 1", friction=".52 .003 .0001")
+    w = ET.SubElement(root, "worldbody")
+    ET.SubElement(w, "geom", name="belt", type="box", pos="0 0 -.02", size="3 .35 .02")
+    if not layout:
+        b = ET.SubElement(w, "body", name="ram", pos="0 0 .120", gravcomp="1")
+        ET.SubElement(b, "joint", name="stroke", type="slide", axis="0 0 -1", range="0 .08", damping="14")
+        ET.SubElement(b, "geom", name="plate", type="box", size=".080 .057 .005", mass=".18")
+        ET.SubElement(ET.SubElement(root, "actuator"), "position", joint="stroke", kp="800", forcerange="-12 12")
+        bag(root, w, np.array([0.0, 0.0, 0.041]), 0.0, rigid)
+    for row in layout:
+        name = row["name"]
+        if name == "bag":
+            bag(root, w, np.array(row["pos"]), row["yaw"], rigid)
+        else:
+            b = free(w, name, row["pos"], row["yaw"], row["roll"])
+            ET.SubElement(b, "geom", name=name, type=row["shape"], size=vec(row["size"]), mass=str(row["mass"]))
+    return ET.tostring(root, encoding="unicode")
+
+
+def drive(model, data, speed, load):
+    model.flg_surfacevel = 1
+    model.geom_surfacevel[model.geom("belt").id, 0] = speed
+    if model.nu:
+        data.ctrl[0] = load
+
+
+def arrivals(seed):
+    rng = random.Random(seed)
+    rows = []
+    x = rng.uniform(-2.55, -2.28)
+    for name, shape, size, mass, side in (
+        ("box", "box", (0.115, 0.085, 0.035), 0.55, False),
+        ("letter", "box", (0.115, 0.0775, 0.006), 0.09, False),
+        ("upright", "box", (0.125, 0.100, 0.060), 0.38, True),
+        ("large", "box", (0.2, 0.145, 0.07), 1.1, False),
+        ("drum", "cylinder", (0.03, 0.21), 0.3, True),
+        ("bag", "flex", (0.138, 0.072, 0.039), 0.48, False),
+    ):
+        yaw = rng.uniform(-math.pi, math.pi)
+        a, b, h = (*size, 0.03) if shape == "cylinder" else size
+        if shape == "box" and side:
+            b, h = h, b
+        c, s = abs(math.cos(yaw)), abs(math.sin(yaw))
+        margin = R if shape == "flex" else 0.0
+        dx, dy = a * c + b * s + margin, b * c + a * s + margin
+        trials = []
+        if name == "box":
+            y = -0.35 + dy + rng.uniform(0.0002, 0.002)
+            anchor = x
+        elif name == "letter":
+            y = rows[0]["pos"][1] + rows[0]["half"][1] + dy + rng.uniform(0.0005, 0.002)
+            x = anchor + rng.uniform(-0.01, 0.01)
+        else:
+            x = max(r["pos"][0] + r["half"][0] for r in rows) + rng.uniform(0.001, 0.13) + dx
+            for _ in range(100):
+                y = rng.uniform(-0.35, 0.35)
+                trials.append(y)
+                if abs(y) + dy <= 0.35:
+                    break
+            else:
+                raise ValueError("lateral attempts exhausted")
+        if abs(y) + dy > 0.35 or abs(x) + dx > 3:
+            raise ValueError("outside belt")
+        rows.append(
+            dict(
+                name=name,
+                trials=trials,
+                shape=shape,
+                size=size,
+                mass=mass,
+                roll=math.pi / 2 if side else 0.0,
+                yaw=yaw,
+                pos=(x, y, h + 0.002),
+                half=(dx, dy),
+            )
+        )
+    return rows, rng.uniform(0.32, 0.85)
+
+
+def start(xml):
+    m = mj.MjModel.from_xml_string(xml)
+    d = mj.MjData(m)
+    mj.mj_forward(m, d)
+    if np.any(d.contact.dist < 0):
+        raise ValueError("initial overlap")
+    return m, d
+
+
+def record(m, d, steps, speed):
+    # mj_step leaves positions, contacts and solved forces at the pre-integration configuration.
+    trace = {k: np.empty((steps, *getattr(d, k).shape)) for k in ("qpos", "qvel", "xpos", "xquat")}
+    trace["nodes"] = np.empty((steps, m.nflexvert, 3))
+    trace["t"] = np.arange(steps) * DT
+    trace["speed"] = np.full(steps, speed)
+    for k in ("stroke", "force", "spin"):
+        trace[k] = np.zeros(steps)
+    trace["body_names"] = np.array([m.body(i).name for i in range(m.nbody)])
+    trace["geom_names"] = np.array([m.geom(i).name for i in range(m.ngeom)])
+    blocks = []
+    for i in range(steps):
+        stroke = 0.0 if speed else min(0.07, max(0, min(i - 400, 1400 - i) * 0.00024))
+        drive(m, d, speed, stroke)
+        trace["stroke"][i] = stroke
+        trace["qpos"][i] = d.qpos
+        trace["qvel"][i] = d.qvel
+        mj.mj_step(m, d)
+        if abs(d.time - (i + 1) * DT) > 1e-8 or d.warning.number.any():
+            raise RuntimeError(f"solver warning or time discontinuity at {i}")
+        trace["nodes"][i] = d.flexvert_xpos
+        trace["xpos"][i] = d.xpos
+        trace["xquat"][i] = d.xquat
+        if speed:
+            drum = d.body("drum")
+            trace["spin"][i] = drum.cvel[:3] @ drum.xmat.reshape(3, 3)[:, 2]
+        else:
+            trace["force"][i] = d.actuator_force[0]
+        if d.ncon:
+            c = d.contact
+            # Elliptic cone: the first constraint row is the normal component.
+            addr = c.efc_address
+            fn = np.where(addr >= 0, d.efc_force[np.maximum(addr, 0)], 0.0)
+            blocks.append(np.column_stack((np.full(d.ncon, i), c.geom, c.elem, c.dist, fn, c.pos)))
+    trace["contacts"] = np.concatenate(blocks)
+    return trace
+
+
+def analyze(z, rows):
+    nodes = z["nodes"]
+    center = nodes.mean(axis=1)
+    p = nodes - center[:, None]
+    u, _, vt = np.linalg.svd(p.transpose(0, 2, 1) @ p[0])
+    rot = u @ vt
+    if np.any(np.linalg.det(rot) < 0):
+        raise ValueError("inverted fit")
+    pos = dict(zip(z["body_names"], z["xpos"].transpose(1, 0, 2), strict=True))
+    cargo = np.einsum("ni,nij->nj", pos["cargo"] - center, rot)
+    contact = z["contacts"]
+    result = dict(
+        depth_mm=-contact[:, 5].min() * 1000,
+        internal_mm=np.linalg.norm(cargo - cargo[0], axis=1).max() * 1000,
+        rms_mm=np.sqrt(((p @ rot - p[0]) ** 2).sum(axis=2).mean(axis=1)).max() * 1000,
+        failures=[],
+    )
+    if result["depth_mm"] > 1:
+        result["failures"].append("depth_over_1mm")
+    if not rows:
+        height = (np.ptp(nodes[:, :, 2], axis=1) + 2 * R) * 1000
+        plate = list(z["geom_names"]).index("plate")
+        on_plate = contact[(contact[:, 1:3] == plate).any(axis=1)]
+        normal = np.bincount(on_plate[:, 0].astype(int), weights=on_plate[:, 6], minlength=len(height))
+        result.update(
+            height_mm=[height[a : a + 100].mean() for a in (300, 1000, 1800)],
+            hold_n=normal[1000:1100].mean(),
+            peak_n=normal.max(),
+        )
+        return result
+    pos["bag"] = center
+    result["roll_rad"] = np.abs(z["spin"]).sum() * DT
+    result["arrivals"] = {}
+    for row in rows:
+        name = row["name"]
+        xyz = pos[name]
+        hit = np.flatnonzero(xyz[:, 0] >= 0.2)
+        if not len(hit):
+            result["failures"].append("miss_" + name)
+            continue
+        i = int(hit[0])
+        result["arrivals"][name] = [i, *xyz[i]]
+    for name in ("letter", "bag"):
+        delta = pos[name][:, 0] - pos[name][0, 0]
+        result[name + "_lag_mm"] = 1000 * (z["speed"] * z["t"] - delta).max()
+    return result
+
+
+def run(folder, seed, rigid):
+    rows, speed = arrivals(seed) if seed is not None else ([], 0.0)
+    stem = ("press" if not rows else str(seed)) + ("_rigid" if rigid else "_soft")
+    xml = build(rigid, rows)
+    m, d = start(xml)
+    if rows:
+        target = np.array(rows[1]["pos"])
+        target[1] = -1.0
+        gid = np.array([-1], dtype=np.int32)
+        mj.mj_ray(m, d, target, np.array([0.0, 1.0, 0.0]), None, 1, -1, gid)
+        if gid[0] != m.geom("box").id or any(r["pos"][0] >= 0.2 for r in rows):
+            raise ValueError("invalid occlusion or read plane")
+    steps = math.ceil(3.05 / (speed * DT)) if rows else 1900
+    now = time.perf_counter()
+    trace = record(m, d, steps, speed)
+    seconds = time.perf_counter() - now
+    result = analyze(trace, rows)
+    (folder / f"{stem}.xml").write_text(xml)
+    path = folder / f"{stem}.npz"
+    np.savez_compressed(path, **trace)
+    result.update(seconds=seconds, rtf=DT * steps / seconds, bytes=path.stat().st_size, speed=speed, rows=rows)
+    print(stem, result["failures"], flush=True)
+    return stem, result
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("tag")
+    parser.add_argument("seeds", type=int, nargs="*", default=[42, 47])
+    args = parser.parse_args()
+    if not args.tag.isidentifier() or len(set(args.seeds)) != len(args.seeds):
+        parser.error("use a new identifier and distinct seeds")
+    folder = ROOT / args.tag
+    folder.mkdir(parents=True, exist_ok=False)
+    results = {"mujoco": mj.__version__, "numpy": np.__version__}
+    for seed, rigid in product([None, *args.seeds], (False, True)):
+        stem, result = run(folder, seed, rigid)
+        results[stem] = result
+        (folder / "report.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")
+
+
+if __name__ == "__main__":
+    main()

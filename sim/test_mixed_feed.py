@@ -1,0 +1,44 @@
+"""Independent geometry and generator checks. No station imports."""
+
+import math
+import unittest
+from collections import Counter
+from itertools import combinations
+
+from sim import mixed_feed as feed
+
+
+class MixedFeed(unittest.TestCase):
+    def test_closed_skin(self):
+        points, faces = feed.skin()
+        edges = Counter((a, b) for face in faces for a, b in zip(face, face[1:] + face[:1], strict=True))
+        self.assertEqual(len(points), 54)
+        for (a, b), count in edges.items():
+            self.assertEqual((count, edges[b, a]), (1, 1))
+
+    def test_placement(self):
+        sectors = set()
+        rejected = 0
+        for seed in range(200):
+            rows, speed = feed.arrivals(seed)
+            self.assertEqual((rows, speed), feed.arrivals(seed))
+            self.assertTrue(0.32 <= speed <= 0.85)
+            for r in rows:
+                x, y, _ = r["pos"]
+                dx, dy = r["half"]
+                self.assertLess(abs(y) + dy, 0.35)
+                self.assertLess(x + dx, 0.2)
+                sectors.add(math.floor(r["yaw"] * 4 / math.pi))
+                for attempt in r["trials"][:-1]:
+                    self.assertGreater(abs(attempt) + dy, 0.35)
+                    rejected += 1
+            for a, b in combinations(rows, 2):
+                self.assertTrue(any(abs(a["pos"][i] - b["pos"][i]) > a["half"][i] + b["half"][i] for i in (0, 1)))
+        self.assertEqual(len(sectors), 8)
+        self.assertGreater(rejected, 0)
+
+    def test_refuse_overlap(self):
+        rows, _ = feed.arrivals(42)
+        rows[1]["pos"] = rows[0]["pos"]
+        with self.assertRaisesRegex(ValueError, "initial overlap"):
+            feed.start(feed.build(True, rows))
