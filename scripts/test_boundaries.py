@@ -95,6 +95,18 @@ class FeedControls(unittest.TestCase):
 
 
 class PublicPacket(unittest.TestCase):
+    def test_changed_or_reordered_packets(self):
+        import csv
+
+        import check_packets
+
+        with (check_packets.BASE / "dual_scores.csv").open(newline="") as stream:
+            hashes = [row["input_sha256"] for row in csv.DictReader(stream)]
+        check_packets.verify(hashes)
+        for changed in (hashes[1:], hashes[::-1], ["0" * 64, *hashes[1:]]):
+            with self.assertRaises(ValueError):
+                check_packets.verify(changed)
+
     def test_input_before_assignment(self):
         tree = ast.parse((checks.ROOT / "perception/instances.py").read_text())
         functions = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}

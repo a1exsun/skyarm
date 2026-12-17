@@ -142,6 +142,8 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 双视图以独立进程隔开。成像端只向公开包写 `top`、`top_depth`、`side`、`side_depth`，归属图另存审计目录。`perception/instances.py` 仅用灰度与深度归件，拒绝多余或重复字段、形状和类型不匹配的输入。编号只用于定位输入输出。归件完成后审计进程再读取归属图评分。
 
+`boundaries` 核对 28 份输入按采集顺序拼接的摘要。运行 `nice -n 19 python3 -IB scripts/check_packets.py --inputs` 可直接核对本地原始包，此模式不读取含答案的评分表。两个入口均独立于归件决策。
+
 双层实验检查内外层各自的节点、弹簧端点和刚性对照的自由关节。独立的 `validation/enclosure.py` 从三角面与内件几何检查穿出。`boundaries` 核对 47 号开发包的归档摘要记录与第 631 帧反例。八角都在内，仍有一条棱穿过第 88 和 95 号面，约 33.991 mm 是棱在外部的长度。合成回归另查切触、折弯和片面相交。归档记录核对不重新计算原始轨迹。
 
 `telemetry/mixed_codec.py` 仅使用列明的本地标准库和 NumPy，解压从索引和分片还原字节，禁用网络、仿真和重放回填。用 `nice -n 19 sim/.venv/bin/python -IB -m unittest discover -s telemetry -t telemetry -p test_mixed_codec.py` 检查逐字节还原及缺片、换序、损坏。无损还原和严格重放一致都不能证明接触或包裹物理有效。
