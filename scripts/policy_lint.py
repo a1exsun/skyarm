@@ -1002,6 +1002,32 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
+    if path == ENCLOSURE:
+        for fn in tree.body:
+            if not isinstance(fn, ast.FunctionDef) or fn.name not in {
+                "nearest_pair",
+                "contact_audit",
+                "identity_check",
+                "frame_info",
+            }:
+                continue
+            for node in ast.walk(fn):
+                if (
+                    isinstance(node, ast.Constant)
+                    and isinstance(node.value, str)
+                    and re.search(r"KP_rigid|PB_(?:rigid|soft)|dual_scores|^labels?$|^truth$", node.value, re.I)
+                ):
+                    v.hit(node, "B1", "contact geometry must not depend on sample identity")
+                if (
+                    isinstance(node, ast.If)
+                    and ast.unparse(node.test) == "hashes[xml.name] != result['sha256'][xml.name]"
+                ):
+                    continue
+                if isinstance(node, (ast.If, ast.IfExp)) and any(
+                    isinstance(item, ast.Attribute) and item.attr in {"name", "stem", "parent"}
+                    for item in ast.walk(node.test)
+                ):
+                    v.hit(node, "B1", "contact selection must not branch on filenames")
     if path in {INSTANCES, UNWRAP}:
         instance_checks(v, tree)
     if path == SENSOR:

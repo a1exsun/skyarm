@@ -239,6 +239,11 @@ class OfflineExperiments(unittest.TestCase):
         for src in ("recording.read_bytes()", "original.write_bytes(data)", "np.save(path, data)"):
             self.assertTrue(rules(pl.CODEC, src))
 
+    def test_no_sample_specific_peak(self):
+        for condition in ("path.stem == key", "path.parent.name == group", "raw['truth']", "name == 'KP_rigid'"):
+            src = f"def contact_audit(path):\n    if {condition}: return 42"
+            self.assertTrue(rules(pl.ENCLOSURE, src))
+
     def test_enclosure_is_independent(self):
         self.assertFalse(rules(pl.ENCLOSURE_TEST, "from validation.enclosure import intrusion"))
         for path in (pl.ENCLOSURE_TEST, pl.ENCLOSURE):
