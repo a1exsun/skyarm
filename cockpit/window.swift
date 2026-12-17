@@ -32,17 +32,43 @@ try FileManager.default.createDirectory(at: output, withIntermediateDirectories:
 try FileManager.default.createDirectory(
   at: profile, withIntermediateDirectories: false,
   attributes: [.posixPermissions: 0o700])
+// Bind cleanup to the directory just created. lstat never follows a replacement link.
+var created = stat()
+guard lstat(profile.path, &created) == 0, created.st_mode & S_IFMT == S_IFDIR else {
+  exit(1)
+}
+func cleanup(_ status: Int32) -> Never {
+  // Chrome helpers can still be finishing file writes after the main app exits.
+  for attempt in 0...8 {
+    Thread.sleep(forTimeInterval: 0.15)
+    var current = stat()
+    if lstat(profile.path, &current) != 0 {
+      if errno == ENOENT { exit(status) }
+      break
+    }
+    guard attempt < 8, current.st_mode & S_IFMT == S_IFDIR, current.st_dev == created.st_dev,
+      current.st_ino == created.st_ino
+    else { break }
+    // FileManager removes contained symlinks themselves, never their targets.
+    do {
+      try FileManager.default.removeItem(at: profile)
+    } catch {
+      continue
+    }
+  }
+  FileHandle.standardError.write(
+    Data("Isolated profile cleanup incomplete: \(profile.path)\n".utf8))
+  exit(1)
+}
 NSWorkspace.shared.openApplication(at: chrome, configuration: config) { app, error in
   guard let app = app else {
     print("Chrome launch failed", error as Any)
-    try? FileManager.default.removeItem(at: profile)
-    exit(1)
+    cleanup(1)
   }
   // Watch only the fresh instance returned by Launch Services.
   Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { _ in
     if app.isTerminated {
-      try? FileManager.default.removeItem(at: profile)
-      exit(0)
+      cleanup(0)
     }
   }
   DispatchQueue.global().async {
@@ -52,7 +78,12 @@ NSWorkspace.shared.openApplication(at: chrome, configuration: config) { app, err
       DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
         if !app.isTerminated { app.forceTerminate() }
       }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 8) { exit(1) }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+        if app.isTerminated { cleanup(0) }
+        FileHandle.standardError.write(
+          Data("Isolated Chrome still running: \(profile.path)\n".utf8))
+        exit(1)
+      }
     }
   }
 }
