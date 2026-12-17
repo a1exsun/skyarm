@@ -392,6 +392,11 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_nero_v4_observe.ObservationTests.test_read_only_page",
+        "test_nero_v4_observe.ObservationTests.test_tampering_and_lost_signal",
+        "test_nero_v4_observe.ObservationTests.test_invalid_observation_requires_confirmation",
+        "test_nero_v4_observe.ObservationTests.test_focus_loss_and_external_stop",
+        "test_nero_v4_observe.ObservationTests.test_no_selection_is_not_success",
         "test_nero_v4.Assembly.test_only_check",
         "test_nero_v4.Assembly.test_reject_mixed_inputs",
         "test_nero_v4.Assembly.test_reject_missing_and_wrong_version",

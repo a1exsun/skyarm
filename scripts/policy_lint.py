@@ -181,6 +181,9 @@ H05_RUN = "sim/nero_handover_h05_trial.py"
 STRIP = "sim/feed_strip.py"
 STRIP_TEST = "sim/test_feed_strip.py"
 STRIP_BUILD = "sim/feed_strip_trial.py"
+OBSERVE = "runner/nero_v4_observe.py"
+OBS_CELL = "runner/nero_v4_cell.py"
+OBS_TEST = "runner/test_nero_v4_observe.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -369,6 +372,9 @@ ROLES = [
     (STRIP, "policy"),
     (STRIP_TEST, "audit"),
     (STRIP_BUILD, "audit"),
+    (OBSERVE, "audit"),
+    (OBS_CELL, "plant"),
+    (OBS_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -624,6 +630,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    OBS_TEST: {"unittest", "runner"},
+    OBS_CELL: {"argparse", "io", "json", "os", "sys", "pathlib", "numpy", "runner"},
+    OBSERVE: {"ast", "json", "os", "secrets", "signal", "stat", "subprocess", "sys", "pathlib", "runner"},
     STRIP_TEST: {"numpy", "unittest", "sim"},
     STRIP: {"numpy"},
     WAIT_CASE: {"numpy", "unittest", "sim"},
@@ -787,6 +796,9 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    OBS_TEST: {OBSERVE, OBS_CELL, FOREGROUND_TEST},
+    OBS_CELL: {SESSION, INTERACTIVE},
+    OBSERVE: {V4, FOREGROUND, SUPERVISOR},
     STRIP_BUILD: {DOCK, DOCK_RUN, TAIL, RACK, STRIP},
     STRIP_TEST: {STRIP},
     STRIP: set(),
@@ -2991,6 +3003,56 @@ def check_source(path, src):
                     if path == V4_TEST and ast.unparse(op) == "v4.main":
                         continue
                     v.hit(op, "D2", "V4 assembly is read-only")
+        if path == OBSERVE:
+            expected = {
+                "start_background": (
+                    "[str(binary)]",
+                    "subprocess.PIPE",
+                    "base.read(binary, nero_v4.BINARIES[BACKDROP])",
+                ),
+                "start_host": (
+                    "[str(binary), str(port), '--audit', '--supervised']",
+                    "out",
+                    "base.read(binary, nero_v4.BINARIES[HOST])",
+                ),
+                "start_station": (
+                    "[str(base.PYTHON), '-B', '-s', '-m', 'runner.nero_v4_cell']",
+                    "subprocess.PIPE",
+                    "base.read(self.snapshot / CELL, self.cell_pin)",
+                ),
+            }
+            launches = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and _attr(n.func) == "Popen"]
+            for fn in ast.walk(tree):
+                if not isinstance(fn, ast.FunctionDef) or fn.name not in expected:
+                    continue
+                args, out, pin = expected.pop(fn.name)
+                signature = (
+                    f"subprocess.Popen({args}, cwd=self.snapshot, env=self.env, stdin=subprocess.PIPE, "
+                    f"stdout={out}, stderr=err, start_new_session=True)"
+                )
+                for call in list(launches):
+                    if (
+                        call in ast.walk(fn)
+                        and ast.unparse(call) == signature
+                        and any(ast.unparse(stmt) == pin and stmt.lineno < call.lineno for stmt in fn.body)
+                    ):
+                        launches.remove(call)
+                        break
+            if expected or launches:
+                v.hit(ast.Pass(lineno=1), "D2", "only the three pinned V4 observation children")
+        if path == OBS_CELL:
+            for item in ast.walk(tree):
+                if isinstance(item, ast.Attribute) and item.attr in {
+                    "pick",
+                    "select",
+                    "confirm",
+                    "execute",
+                    "command",
+                    "_decide",
+                    "_enabled",
+                    "Popen",
+                }:
+                    v.hit(item, "D2", "observation cannot request a selection")
         if path == FOREGROUND:
             calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and _attr(n.func) == "Popen"]
             starts = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "start_background"]
@@ -3062,6 +3124,8 @@ def check_source(path, src):
                 SESSION,
                 SUPERVISOR,
                 FOREGROUND,
+                OBSERVE,
+                OBS_CELL,
                 CLICK,
                 J_GATE,
                 J_GATE_TEST,
@@ -3076,7 +3140,7 @@ def check_source(path, src):
                     if kw.arg in {"score", "certified"} and ast.unparse(kw.value) != "False":
                         v.hit(kw, "B1", "diagnostic sessions cannot score or certify")
             if (
-                path in {SUPERVISOR, FOREGROUND, SESSION}
+                path in {SUPERVISOR, FOREGROUND, SESSION, OBSERVE, OBS_CELL}
                 and isinstance(n.func, ast.Attribute)
                 and (
                     n.func.attr

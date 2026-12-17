@@ -329,6 +329,19 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.H04, "def run():\n    " + code))
         self.assertTrue(rules(pl.H04_CASE, "def test_static():\n    h04.run()"))
 
+    def test_v4_observation(self):
+        code = (Path(__file__).resolve().parents[1] / pl.OBSERVE).read_text()
+        self.assertFalse(rules(pl.OBSERVE, code))
+        for old, new in (
+            ("runner.nero_v4_cell", "runner.nero_session"),
+            ("base.read(binary, nero_v4.BINARIES[HOST])", "pass"),
+            ("score=False", "score=True"),
+            ("start_new_session=True", "shell=True"),
+        ):
+            self.assertIn(old, code)
+            self.assertTrue(rules(pl.OBSERVE, code.replace(old, new)))
+        self.assertTrue(rules(pl.OBS_CELL, "self.select()"))
+
     def test_v4_manifest_only(self):
         self.assertFalse(rules(pl.V4_TEST, "v4.main(args)"))
         for code in (
