@@ -50,6 +50,9 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_mixed_codec.Codec.test_roundtrip",
+        "test_mixed_codec.Codec.test_damage",
+        "test_mixed_codec.Codec.test_index",
         "test_mixed_replay.Checks.test_step_and_gap",
         "test_mixed_replay.Checks.test_correction",
         "test_mixed_replay.Checks.test_contact",
