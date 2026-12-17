@@ -1,6 +1,19 @@
 import AppKit
 import WebKit
 
+#if HOST_V3
+  struct HostFocus {
+    enum Decision { case wait, load, abort }
+    private(set) var admitted = false
+    mutating func check(active: Bool, key: Bool, visible: Bool, expired: Bool) -> Decision {
+      if expired || (admitted && (!active || !key)) { return .abort }
+      guard !admitted, active, key, visible else { return .wait }
+      admitted = true
+      return .load
+    }
+  }
+#endif
+
 #if !OFFSCREEN
   private func now() -> Int64 {
     Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW))
@@ -57,6 +70,10 @@ import WebKit
 
   @main @MainActor
   private final class Host: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    #if HOST_V3
+      private var focus = HostFocus()
+      private var deadline: Int64 = 0
+    #endif
     private let browser: PanelBrowser
     private let supervised: Bool
     private let station = Station(
@@ -74,6 +91,9 @@ import WebKit
       guard args.count == 2 || (args.count == 3 && args[2] == "--audit") || supervised,
         let panel = Panel(args[1])
       else { exit(2) }
+      #if HOST_V3
+        guard supervised else { exit(2) }
+      #endif
       if supervised {
         var input = stat()
         var output = stat()
@@ -116,6 +136,13 @@ import WebKit
     func applicationDidFinishLaunching(_ notification: Notification) {
       if supervised {
         station.onFailure = { [self] in seal(false) }
+        #if HOST_V3
+          guard NSApp.activationPolicy() == .regular else { seal(false) }
+          deadline = now() + 30_000_000_000
+          do {
+            try FileHandle.standardError.write(contentsOf: Data("prepared\n".utf8))
+          } catch { seal(false) }
+        #endif
         listen()
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [self] in
           if !station.ready { seal(false) }
@@ -134,7 +161,19 @@ import WebKit
         DispatchQueue.main.asyncAfter(deadline: .now() + .nanoseconds(Int(expires - instant))) {
           [self] in seal(false)
         }
-        open()
+        #if HOST_V3
+          guard #available(macOS 14, *), instant < deadline else { seal(false) }
+          deadline = min(deadline, expires)
+          station.isReleasedWhenClosed = false
+          station.delegate = self
+          station.title = "NERO · 等待前台 · unverified"
+          station.center()
+          station.makeKeyAndOrderFront(nil)
+          if !NSApp.isActive { NSApp.activate() }
+          checkFocus()
+        #else
+          open()
+        #endif
       case .finish: seal(true)
       case .abort: seal(false)
       }
@@ -153,17 +192,53 @@ import WebKit
       exit(success ? 0 : 13)
     }
 
+    #if HOST_V3
+      private var visible: Bool { station.isVisible && station.occlusionState.contains(.visible) }
+
+      private func checkFocus() {
+        guard station.audit != nil, !station.ready else { return }
+        switch focus.check(
+          active: NSApp.isActive, key: station.isKeyWindow, visible: visible,
+          expired: now() >= deadline)
+        {
+        case .wait: return
+        case .load: open()
+        case .abort: seal(false)
+        }
+      }
+      func applicationDidBecomeActive(_ notification: Notification) { checkFocus() }
+      func windowDidBecomeKey(_ notification: Notification) { checkFocus() }
+      func windowDidChangeOcclusionState(_ notification: Notification) { checkFocus() }
+      func applicationDidResignActive(_ notification: Notification) {
+        if station.audit != nil { seal(false) }
+      }
+
+      private func verifyFocus() {
+        guard focus.admitted, NSApp.isActive, station.isKeyWindow, visible, now() < deadline
+        else { seal(false) }
+      }
+    #endif
+
     private func open() {
       if supervised { browser.failed = { [self] in seal(false) } }
-      browser.finished = { [station] in station.ready = true }
+      browser.finished = { [station] in
+        #if HOST_V3
+          self.verifyFocus()
+        #endif
+        station.ready = true
+      }
       browser.invalidated = { [station] in station.endCapture() }
       browser.open(frame: .zero) { [station] view in
         station.isReleasedWhenClosed = false
         station.delegate = self
         station.title = "NERO · 合成复看 · unverified"
         station.contentView = view
-        station.center()
-        station.makeKeyAndOrderFront(nil)
+        #if HOST_V3
+          self.verifyFocus()
+        #else
+          station.center()
+          station.makeKeyAndOrderFront(nil)
+        #endif
       }
     }
 

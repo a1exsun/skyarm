@@ -3,6 +3,18 @@ import Foundation
 @main
 struct Checks {
   static func main() throws {
+    #if HOST_V3
+      var focus = HostFocus()
+      precondition(focus.check(active: false, key: true, visible: true, expired: false) == .wait)
+      precondition(focus.check(active: true, key: false, visible: true, expired: false) == .wait)
+      precondition(focus.check(active: true, key: true, visible: false, expired: false) == .wait)
+      var timeout = focus
+      precondition(timeout.check(active: true, key: true, visible: true, expired: true) == .abort)
+      precondition(focus.check(active: true, key: true, visible: true, expired: false) == .load)
+      precondition(focus.check(active: true, key: true, visible: true, expired: false) == .wait)
+      precondition(focus.check(active: true, key: false, visible: true, expired: false) == .abort)
+      precondition(focus.check(active: false, key: true, visible: true, expired: false) == .abort)
+    #endif
     for bad in ["0", "80", "65536", "08080", "8000/", "8000@host", "8000?x"] {
       precondition(Panel(bad) == nil)
     }
