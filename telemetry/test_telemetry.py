@@ -82,7 +82,7 @@ class Base(unittest.TestCase):
         Image.fromarray(QUAD).save(cls.label_png)
         cls.sim, cls.rec = record(cls.pkg_dir, label_png=str(cls.label_png))
         cls.pkg = reader.Package(cls.pkg_dir)
-        cls.qpos = np.array(cls.sim.qlog)
+        cls.qpos = np.array(cls.sim.qlog)  # policy: allow B2 audit -- test-local copy
 
     @classmethod
     def tearDownClass(cls):
@@ -147,7 +147,7 @@ class RoundTrip(Base):
 
 def fresh_kinematics(m, qpos):
     d = mujoco.MjData(m)
-    d.qpos[:] = qpos
+    d.qpos[:] = qpos  # policy: allow B2 audit -- test-local copy
     mujoco.mj_kinematics(m, d)
     mujoco.mj_comPos(m, d)
     mujoco.mj_camlight(m, d)
@@ -200,13 +200,13 @@ class Timing(Base):
         for k in range(400, 1200, 50):
             c = self.pkg.contacts(k)
             pre = mujoco.MjData(m)
-            pre.qpos[:] = self.qpos[k - 1]
+            pre.qpos[:] = self.qpos[k - 1]  # policy: allow B2 audit -- test-local copy
             mujoco.mj_fwdPosition(m, pre)
             self.assertEqual(pre.ncon, len(c["contact_geom"]))
             np.testing.assert_array_equal(c["contact_geom"], pre.contact.geom)
             np.testing.assert_array_equal(c["contact_pos"], pre.contact.pos.astype(np.float32))
             post = mujoco.MjData(m)
-            post.qpos[:] = self.qpos[k]
+            post.qpos[:] = self.qpos[k]  # policy: allow B2 audit -- test-local copy
             mujoco.mj_fwdPosition(m, post)
             if r["surfacevel_pre"][k, 0, 0] != 0 and post.ncon == pre.ncon:
                 self.assertFalse(np.array_equal(post.contact.pos.astype(np.float32), c["contact_pos"]))
@@ -261,7 +261,7 @@ class Reprojection(Base):
             ren.enable_segmentation_rendering()
             for k in range(0, N + 1, 100):
                 d = mujoco.MjData(m)
-                d.qpos[:] = self.qpos[k]
+                d.qpos[:] = self.qpos[k]  # policy: allow B2 audit -- test-local copy
                 mujoco.mj_forward(m, d)
                 g_pos, _ = self.pkg.geom_world(slice(k, k + 1))
                 for name, gname in (("top", "marker"), ("wrist", "target")):  # moving target, moving camera
@@ -442,7 +442,7 @@ class SelfContained(Base):
         frames = []
         for m in (self.sim.model, pm):
             d = mujoco.MjData(m)
-            d.qpos[:] = self.qpos[900]
+            d.qpos[:] = self.qpos[900]  # policy: allow B2 audit -- test-local copy
             mujoco.mj_forward(m, d)
             with mujoco.Renderer(m, minisim.H, minisim.W) as ren:
                 for cam in ("top", "label_cam"):
@@ -464,7 +464,8 @@ class SelfContained(Base):
         pm, _ = replay.load_model(pkg)
         d = mujoco.MjData(pm)
         k = int(pkg.segments[1]["ckpt_step"][0])  # state from the package's own checkpoint, mid-run
-        mujoco.mj_setState(pm, d, pkg.segments[1]["ckpt_state"][0], recorder.STATE_SPEC)
+        state = pkg.segments[1]["ckpt_state"][0]
+        mujoco.mj_setState(pm, d, state, recorder.STATE_SPEC)  # policy: allow B2 audit -- offline package copy
         mujoco.mj_forward(pm, d)
         g_pos, g_quat = pkg.geom_world(slice(k, k + 1))
         with mujoco.Renderer(pm, minisim.H, minisim.W) as ren:

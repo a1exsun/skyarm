@@ -201,7 +201,7 @@ class Recorder:
 
         mujoco.mj_saveModel(m, str(self.out / "model.mjb"))
         static = static_arrays(m, self.belt_ids)
-        _atomic_write(self.out / "static.npz", lambda f: np.savez(f, **static))
+        _atomic_write(self.out / "static.npz", lambda f: np.savez_compressed(f, **static))
         cams = {}
         for i, name in enumerate(static["cam_name"]):
             wh = (cameras or {}).get(str(name))
@@ -299,9 +299,9 @@ class Recorder:
 
     def _kinematics(self, m, d):
         d2 = self._d2
-        d2.qpos[:] = d.qpos
-        d2.mocap_pos[:] = d.mocap_pos
-        d2.mocap_quat[:] = d.mocap_quat
+        d2.qpos[:] = d.qpos  # policy: allow B2 audit -- private scratch MjData
+        d2.mocap_pos[:] = d.mocap_pos  # policy: allow B2 audit -- private scratch MjData
+        d2.mocap_quat[:] = d.mocap_quat  # policy: allow B2 audit -- private scratch MjData
         mujoco.mj_kinematics(m, d2)
         mujoco.mj_comPos(m, d2)  # needed by tracking camera modes
         mujoco.mj_camlight(m, d2)

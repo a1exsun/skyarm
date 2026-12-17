@@ -203,7 +203,8 @@ REF_CAMS = ("overview", "left_wrist", "top")
 
 def render_from_checkpoint(m, pkg, ckpt=1):
     d = mujoco.MjData(m)
-    mujoco.mj_setState(m, d, pkg.segments[0]["ckpt_state"][ckpt], recorder.STATE_SPEC)
+    state = pkg.segments[0]["ckpt_state"][ckpt]
+    mujoco.mj_setState(m, d, state, recorder.STATE_SPEC)  # policy: allow B2 audit -- offline copy for rendering
     mujoco.mj_forward(m, d)
     with mujoco.Renderer(m, 240, 320) as ren:
         frames = {}
@@ -225,13 +226,13 @@ def cmd_indep(a):
     ref = reader.load_npz(a.reference)
     got = render_from_checkpoint(m, pkg)
     bad = replay.replay(a.broken)
+    allowed = (str(pkg_dir), sys.prefix, sys.base_prefix, str(HERE), a.reference, "/dev/", "/System/", "/usr/")
+    outside = sorted({f for f in opened if f.startswith("/") and not f.startswith(allowed)})
     try:  # the sandbox must really be in force, or the result above proves nothing
         (HERE.parent / "sim" / "assets" / "menagerie_ur5e.sha256").read_bytes()
         blocked = False
     except PermissionError:
         blocked = True
-    allowed = (str(pkg_dir), sys.prefix, sys.base_prefix, str(HERE), a.reference, "/dev/", "/System/", "/usr/")
-    outside = sorted({f for f in opened if f.startswith("/") and not f.startswith(allowed)})
     print(
         json.dumps(
             {

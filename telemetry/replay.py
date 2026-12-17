@@ -64,7 +64,7 @@ def replay(path, max_intervals=None) -> dict:
         if max_intervals is not None and n >= max_intervals:
             break
         end = int(ck_step[a + 1]) if a + 1 < len(ck_step) else int(r["step"][-1])  # tail after the last checkpoint
-        mujoco.mj_setState(m, d, ck_state[a], STATE_SPEC)
+        mujoco.mj_setState(m, d, ck_state[a], STATE_SPEC)  # policy: allow B2 audit -- offline replay copy
         for k in range(int(ck_step[a]) + 1, end + 1):
             i = row[k]
             d.ctrl[:] = r["ctrl_pre"][i]

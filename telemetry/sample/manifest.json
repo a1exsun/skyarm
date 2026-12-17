@@ -3,7 +3,7 @@
  "version": 1,
  "complete": true,
  "git": {
-  "commit": "513429f3c2c6b31fcea595a24fb85ba25b71c731",
+  "commit": "f4332f8ad6327e776e1fe99725ad8b55a592ed8f",
   "dirty": true
  },
  "packages": {
@@ -15,19 +15,19 @@
   "platform": "Darwin 27.2.0 arm64",
   "ncpu": 16,
   "loadavg_start": [
-   29.421875,
-   29.11328125,
-   48.69287109375
+   72.98974609375,
+   54.7275390625,
+   55.595703125
   ],
   "loadavg_end": [
-   29.421875,
-   29.11328125,
-   48.69287109375
+   72.98974609375,
+   54.7275390625,
+   55.595703125
   ]
  },
  "model": {
   "mjb_sha256": "0fecc670e17ed940edef6544548768f63596b15f2a4d3972fc1618509bff2789",
-  "static_sha256": "6044bda753854e5fbd3eaa8da963052d93cb96400037baf0344ef7837f676cbb",
+  "static_sha256": "7704bedd352987bbba4876d857438effd0dc506158dad513e4175af290c74151",
   "xml_sha256": "83241b4737f6826add1d8e1c9297c879cf42a469fcfd0d22706bb642becc7ff9",
   "assets": [
    {
@@ -50,7 +50,7 @@
  "seed_sha256": null,
  "clock": "continuous",
  "dt": 0.002,
- "start_utc": "2026-12-17T05:07:42Z",
+ "start_utc": "2026-12-17T05:10:57Z",
  "belts": [
   "belt"
  ],
@@ -139,23 +139,23 @@
  },
  "events": {
   "count": 4,
-  "head": "fa08aab57354daa1651d3175a16f58d7feb72da55ecc20d123df295cc7083a30"
+  "head": "a8e77f6f91c1f0a40474bb10bbe4fc7755e4dbaf8dd749ca17c5bd0cf247a5a8"
  },
- "index_head": "4350b0a14f5c5854b00142fb1041a04a4568be55ddaf454254dd70e9db48221e",
+ "index_head": "3b5dd46fa9fbd7796ccb2a14d84ddd4602a39197bebc282040784281c64bae3f",
  "files": {
   "model.mjb": "0fecc670e17ed940edef6544548768f63596b15f2a4d3972fc1618509bff2789",
-  "static.npz": "6044bda753854e5fbd3eaa8da963052d93cb96400037baf0344ef7837f676cbb",
+  "static.npz": "7704bedd352987bbba4876d857438effd0dc506158dad513e4175af290c74151",
   "state.npz": "df2f7deb928410bcf28f49d4f0f03a2157c061bd84d50cef1b0083a7910198c6",
-  "events.jsonl": "8307ecf13910fd767450f129fb0f39507af68a7b7b25a19286eb2e31565e0935",
-  "index.jsonl": "50f0c7c9d882d06ec7bfed772035331a47055cf8aeabae6c120eff9e22e8092f"
+  "events.jsonl": "f45617d3fc65c1dc86b92412e28f6ec3b4999e21fffbd6db231b32b588825d23",
+  "index.jsonl": "acf87b55a688abb1ab2e6fe8b4695c6a103ef8a467d0108415382dd0907b9f3e"
  },
  "stats": {
-  "hot_ns_mean": 27090.57625,
-  "hot_ns_p50": 23917.0,
-  "hot_ns_p99": 74009.99999999999,
-  "hot_ns_max": 602500,
+  "hot_ns_mean": 27670.480625,
+  "hot_ns_p50": 24167.0,
+  "hot_ns_p99": 93500.41,
+  "hot_ns_max": 216166,
   "writer_queue_max": 1,
-  "writer_seconds": 0.033,
-  "steps_bytes": 426735
+  "writer_seconds": 0.035,
+  "steps_bytes": 426730
  }
 }

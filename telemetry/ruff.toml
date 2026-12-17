@@ -1,0 +1,5 @@
+# Same rules as the root; telemetry modules import each other flat, so name them first-party to keep isort stable.
+extend = "../ruff.toml"
+
+[lint.isort]
+known-first-party = ["minisim", "reader", "recorder", "replay"]
