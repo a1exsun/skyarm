@@ -1344,6 +1344,7 @@ def inactive(goal, ctrl, speed):
 
 
 def j_views(path, report, d, pos, r):
+    printed = "scans" in report
     receipts = json.loads((path / "receipts.json").read_text())
     require(len(receipts) == len(d["distances"]))
     feed = d["feed"]
@@ -1371,9 +1372,10 @@ def j_views(path, report, d, pos, r):
             0.359 - beams[1, ids].min(),
         ]
         same(bounds, receipt["bounds"], "curtain")
-        with np.load(path / f"frame{j + 1}.npz", allow_pickle=False) as frame:
+        number = j * (2 if printed else 1) + 1
+        with np.load(path / f"frame{number}.npz", allow_pickle=False) as frame:
             require(
-                frame["camera"].item() == "feed_top" and frame["shot"] == j + 1 and frame["depth"].shape == (800, 1280)
+                frame["camera"].item() == "feed_top" and frame["shot"] == number and frame["depth"].shape == (800, 1280)
             )
             same(frame["t"], (k + 1) * DT, "frame")
             focal = float(frame["focal"])
@@ -1393,7 +1395,11 @@ def j_views(path, report, d, pos, r):
         )
         view = report["views"][j]
         require(
-            hit and view["click"] == click and view["geometry_step"] == k and view["matched"] and not view["associated"]
+            hit
+            and view["click"] == click
+            and view["geometry_step"] == k
+            and view["matched"]
+            and (printed or not view["associated"])
         )
         p = view["pose"]
         pose = np.array([p[q] for q in ("x", "y", "height", "length", "width", "yaw")])
@@ -1406,19 +1412,28 @@ def j_views(path, report, d, pos, r):
             yaw_deg=abs((yaw - pose[5] + 45) % 90 - 45),
         )
         poses.append(pose)
-    require(len(receipts) * 10 == shots[-1]["step"] + 10)
+    require(len(receipts) * 10 == shots[-1]["step"] + 10 + (250 if "refused" in report["phases"] else 0))
     if poses:
         require(len(poses) == 2 and paired_pose(*poses) and report["side"] == (0 if poses[1][1] >= 0 else 8))
     return dict(zero=zero, stop=stop, click=click, shots=shots)
 
 
-def j_model(path, d):
+def j_model(path, d, papers=0):
     ref = OUT / "nero_index/i01/A/model.npz"
     require(digest(ref) == "b08b4c461924a2a70e1d0b664befe382651d976880608c344b3b3a150da4d17a")
-    require(digest(path / "initial.xml") == "67f587c884688161e92daa34a54d56132e5e205302bfa0d9e88fdf500ce97e09")
+    if not papers:
+        require(digest(path / "initial.xml") == "67f587c884688161e92daa34a54d56132e5e205302bfa0d9e88fdf500ce97e09")
     require(digest(path / "rack.xml") == "85f25aa0f1dd0f84b706e19566eaec181a1a33c1531f39664ddd9b0ce32ef7a1")
     with np.load(path / "model.npz", allow_pickle=False) as z:
         m = dict(z)
+    paper_ids = np.arange(15, 15 + papers)
+    physical = np.delete(np.arange(len(m["geom_bodyid"])), paper_ids)
+    if papers:
+        require(
+            (m["geom_bodyid"][paper_ids] == 2).all()
+            and not m["geom_contype"][paper_ids].any()
+            and not m["geom_conaffinity"][paper_ids].any()
+        )
     with np.load(ref, allow_pickle=False) as base:
         for key in base:
             a = base[key]
@@ -1426,26 +1441,42 @@ def j_model(path, d):
                 a[2] = m[key][2]
             if key in ("dof_M0", "dof_invweight0"):
                 a[1:7] = m[key][1:7]
-            require(np.array_equal(a, m[key]))
+            value = m[key]
+            if papers:
+                if key.startswith("geom_"):
+                    value = value[physical]
+                elif key == "body_geomadr":
+                    value = np.where(value < 0, value, np.searchsorted(physical, value))
+                elif key == "body_geomnum":
+                    value = np.bincount(m["geom_bodyid"][physical], minlength=len(a))
+                elif key == "dof_length":
+                    a[4:7] = max(a[4], max(np.linalg.norm(m["geom_pos"][i]) + m["geom_rbound"][i] for i in paper_ids))
+                    # The printed envelope is derived. Only these three lengths may round by one ULP.
+                    require((abs(a[4:7] - value[4:7]) <= np.spacing(a[4:7])).all())
+                    a[4:7] = value[4:7]
+            require(np.array_equal(a, value))
     q = d["qpos"]
     same(m["body_pos"][2], q[0, 1:4], "initial center")
     same(m["body_quat"][2], q[0, 4:8], "initial attitude")
     same(m["qpos0"], q[0], "initial")
-    same(
-        q[0],
-        np.r_[
-            0,
-            -0.5049928701478148,
-            -0.008820977123579821,
-            0.0302,
-            0.08969140939519821,
-            -0.08969140939519819,
-            0.7013953600364796,
-            -0.7013953600364797,
-            np.zeros(18),
-        ],
-        "f01",
-    )
+    if papers:
+        same(q[0, np.r_[0, 8:26]], np.zeros(19), "rest")
+    else:
+        same(
+            q[0],
+            np.r_[
+                0,
+                -0.5049928701478148,
+                -0.008820977123579821,
+                0.0302,
+                0.08969140939519821,
+                -0.08969140939519819,
+                0.7013953600364796,
+                -0.7013953600364797,
+                np.zeros(18),
+            ],
+            "f01",
+        )
     ids = m["actuator_trnid"][:, 0]
     same(d["ctrl"], np.clip(d["ctrl"], *m["actuator_ctrlrange"].T), "commands")
     force = (d["ctrl"] - q[:, m["jnt_qposadr"][ids]]) * m["actuator_gainprm"][:, 0] + d["qvel"][
@@ -1459,8 +1490,8 @@ def j_model(path, d):
     return m
 
 
-def j_case(path, name):
-    require(digest(path / "report.json") == J_REPORTS[name])
+def j_case(path, name, printed=False):
+    require(digest(path / "report.json") == (PRINT_REPORTS if printed else J_REPORTS)[name])
     report = json.loads((path / "report.json").read_text())
     for file in (
         "model.npz",
@@ -1474,7 +1505,9 @@ def j_case(path, name):
         require(digest(path / file) == report["sha256"][file])
     with np.load(path / "trace.npz", allow_pickle=False) as z:
         d = dict(z)
-    m = j_model(path, d)
+    papers = (2 if name == "conflict" else 1) if printed else 0
+    require(("scans" in report) == printed)
+    m = j_model(path, d, papers)
     q = d["qpos"]
     n = len(q)
     same(d["t"], np.arange(n) * DT, "ticks")
@@ -1486,7 +1519,7 @@ def j_case(path, name):
     same(r[:, 0], rotations(q[:, 4:8]), "orientation")
     views = j_views(path, report, d, pos, r[:, 0])
     lane = LANES.index(report["lane"])
-    require(lane == (4 if name == "wrong" else 0))
+    require(lane == (LANES.index(PRINT_PLAN[name][0]) if printed else 4 if name == "wrong" else 0))
     dest = (2 - lane) * 0.6
     ids = np.arange(4, 14, 2)
     same(ids, report["receivers"], "receivers")
@@ -1494,7 +1527,7 @@ def j_case(path, name):
     # Map the five receiving belts to the common contact classifier, retaining actual IDs separately.
     pairs = d["contact_geom"]
     require((pairs == 14).any(1).all())
-    finger = [36, 38, 60, 62]
+    finger = np.array([36, 38, 60, 62]) + papers
     require(list(m["geom_bodyid"][finger]) == [11, 12, 21, 22])
     mapping = np.full(len(m["geom_bodyid"]), 99)
     mapping[ids] = 1
@@ -1547,8 +1580,29 @@ def j_case(path, name):
     )
     base = views["shots"][-1]["step"] + 1
     require((feed[views["stop"] : base] > 0).all())
+    if printed:
+        require(report["steps"] == n and not report["hold"])
+        out["start_pose"] = q[0, 1:8].tolist()
+        violations = np.flatnonzero(((rail < 0) | (rail > 0.05)).any(1))
+        out["first_rail"] = int(violations[0]) if len(violations) else None
+        out["first_rail_mm"] = (rail[violations[0]] * 1000).tolist() if len(violations) else None
+        out["friction"] = np.unique(d["contact_friction"][:, :2]).tolist()
+
+        out["printed"] = read_pairs(path, report, views, pos, r[:, 0], name)
     if name == "reject":
-        require(n == base and report["error"] == [n - 1, "point not confirmed"] and not report["phases"])
+        if printed:
+            require(
+                n == base + 250
+                and report["error"] == [base - 1, "invalid pair or point"]
+                and report["phases"] == {"refused": [base, n]}
+            )
+            out.update(
+                tail_steps=n - base,
+                tail_min_N=feed[base:].min(),
+                tail_drift_mm=1000 * np.linalg.norm(pos[base:] - pos[base - 1], axis=1).max(),
+            )
+        else:
+            require(n == base and report["error"] == [n - 1, "point not confirmed"] and not report["phases"])
         out.update(
             inactive=inactive(d["goal"], d["ctrl"], d["speed"]),
             rack_mm=1000 * abs(q[:, 0]).max(),
@@ -1712,6 +1766,154 @@ def integrated():
     size = sum(p.stat().st_size for p in J01.rglob("*") if p.is_file())
     require(size <= 150 * 2**20)
     return dict(total_bytes=size, cases={name: j_case(path, name) for name, path in zip(names, folders, strict=True)})
+
+
+J02 = OUT / "nero_printed/j02"
+PRINT_REPORTS = {
+    "single": "74fd33ccfea418e07a362b6af9a716f22f6c3f0ecd3d7b7de86e9cb07079dbbd",
+    "wrong": "16a0ae6ff39bd5123a00e1f83189d028034a0de68c9b1f4b994c0188ba65602c",
+    "turn": "be3ccdc986d8b5adb7bb0f7d138b5479db57c985a76ee60afca60c9a50bb21d7",
+    "conflict": "f2677adac26ce23f1e577e6c6293fe1ecea1a2c632405988855f92353dd89f75",
+    "blank": "473b009f01d165fb5a44d197d62a14c8e72b997a286e6bf0891d9b90b517d442",
+    "reject": "7e87967a2d3d9fe7fb029d42409a6a70566362fca63c15e734c2af2eb0ff5851",
+}
+PRINT_PLAN = {
+    "single": ("B", "B", "+z", [1]),
+    "wrong": ("D", "B", "+z", [1]),
+    "turn": ("C", "C", "+y", [0]),
+    "conflict": ("Q", "Q", "-y", [0, 1]),
+    "blank": ("Q", "Q", "-y", [3]),
+    "reject": ("B", None, "+z", [1]),
+}
+PAPER_CODES = {0: "SA18572643", 1: "SA28371564", 3: None}
+
+
+def paper_index(local, face, count):
+    require(count in (1, 2) and local.shape == (4, 3) and np.isfinite(local).all())
+    x, y, z = local.T
+    u, v, h = {"+z": (x, y, z), "+y": (-x, z, y), "-y": (x, z, -y)}[face]
+    require(abs(h - 0.0301).max() <= 0.001)
+    half = 0.014 if count == 2 else 0.0275
+    offsets = (-0.0145, 0.0145) if count == 2 else (0.0,)
+    hits = [i for i, c in enumerate(offsets) if max(abs(u - c).max(), abs(v).max()) <= half]
+    require(len(hits) == 1)
+    return hits[0], 1000 * abs(h - 0.0301).max()
+
+
+def decode_frame(path, number, k, face, papers, center, turn, sha):
+    import zxingcpp
+
+    file = path / f"frame{number}.npz"
+    require(digest(file) == sha[file.name])
+    lens = "feed_top" if number % 2 else "scan_0_0"
+    with np.load(file, allow_pickle=False) as z:
+        rgb, depth = z["rgb"], z["depth"]
+        require(rgb.shape == (800, 1280, 3) and rgb.dtype == np.uint8 and depth.shape == (800, 1280))
+        require(np.isfinite(depth).all() and (depth > 0).all() and z["camera"].item() == lens and z["shot"] == number)
+        same(z["t"], (k + 1) * DT, "pair time")
+        focal = float(z["focal"])
+        same(focal, 400 / np.tan(np.deg2rad(45 if number % 2 else 11.5) / 2), "pair lens")
+    found = []
+    for code in zxingcpp.read_barcodes(rgb, formats=zxingcpp.BarcodeFormat.QRCode):
+        box = code.position
+        points = np.array([[p.x, p.y] for p in (box.top_left, box.top_right, box.bottom_right, box.bottom_left)])
+        require((points >= 0).all() and (points < [1280, 800]).all() and len(np.unique(points, axis=0)) == 4)
+        u, v = points.T
+        d = depth[v, u].astype(float)
+        xyz = np.column_stack(((u - 639.5) * d / focal, (399.5 - v) * d / focal, 1.4 - d))
+        index, error = paper_index((xyz - center) @ turn, face, len(papers))
+        found.append(
+            dict(
+                text=code.text,
+                paper=papers[index],
+                corners=points.tolist(),
+                plane_mm=error,
+                match=code.text == PAPER_CODES[papers[index]],
+            )
+        )
+    return found
+
+
+def read_pairs(path, report, views, pos, r, name):
+    command, dev, face, papers = PRINT_PLAN[name]
+    scans = report["scans"]
+    require(len(scans) == len(views["shots"]) == (1 if name == "reject" else 2))
+    expected = sorted(PAPER_CODES[i] for i in papers if PAPER_CODES[i])
+    pairs = []
+    for j, (scan, shot) in enumerate(zip(scans, views["shots"], strict=True)):
+        k = shot["step"]
+        require(scan["wide"]["geometry_step"] == k and scan["shot"] == 2 * j + 2 and scan["wide"]["shot"] == 2 * j + 1)
+        require(scan["lens"] == "scan_0_0")
+        require(scan["wide"]["pose"] == scan["pose"] and scan["wide"]["matched"])
+        if name != "reject":
+            require(report["views"][j]["pose"] == scan["pose"] and shot["hit"])
+            require(
+                shot["xy_mm"] <= 2 and shot["yaw_deg"] <= 1 and max(abs(np.array(shot["pose"][2:5]) - 0.06)) <= 0.002
+            )
+        wide, narrow = [decode_frame(path, 2 * j + i, k, face, papers, pos[k], r[k], report["sha256"]) for i in (1, 2)]
+        for rec, observed in ((scan["wide"], wide), (scan, narrow)):
+            for code in rec["read"]["codes"]:
+                corners = np.asarray(code["corners"])
+                require(
+                    corners.shape == (4, 2)
+                    and np.isfinite(corners).all()
+                    and (corners >= 0).all()
+                    and (corners < [1280, 800]).all()
+                )
+                same(corners, next(v["corners"] for v in observed if v["text"] == code["text"]), "observed corners")
+        codes = sorted(c["text"] for c in narrow)
+        unique = codes if len(codes) == 1 else []
+        pairs.append(
+            dict(
+                wide=wide,
+                narrow=narrow,
+                texts=codes,
+                read_match=codes == expected and all(c["match"] for c in wide + narrow),
+                recorded=scan["read"]["texts"],
+                agrees=codes == sorted(scan["read"]["texts"]) and sorted(scan["associated"]) == unique,
+                assigned=unique if shot["hit"] else [],
+            )
+        )
+    if name == "reject":
+        require(report["selected"] is None)
+    else:
+        choice = report["selected"]
+        require(
+            choice["point"] == views["click"] and choice["lane"] == command and pairs[0]["texts"] == pairs[1]["texts"]
+        )
+        require(sorted(choice["associated"]) == pairs[0]["assigned"])
+    return dict(command=command, development=dev, business=None, face=face, pairs=pairs)
+
+
+def delivered(row):
+    if "moved_mm" not in row or abs(row["moved_mm"] - 300) > 10 or row["post_faults"] or row["end_speed_mm_s"] > 10:
+        return None
+    ids = np.flatnonzero(row["positive_steps"])
+    if len(ids) != 1 or abs(row["belt_mm"][ids[0]] - 300) > 1e-6:
+        return None
+    return LANES[ids[0]]
+
+
+def printed_cases():
+    folders = {name: J02 / name / "trial" for name in PRINT_PLAN}
+    require(all((p / "report.json").is_file() for p in folders.values()))
+    out = {}
+    for name, path in folders.items():
+        row = j_case(path, name, True)
+        row["delivered"] = delivered(row)
+        row["support_lanes"] = [LANES[i] for i in np.flatnonzero(row["positive_steps"])]
+        out[name] = row
+    for name in ("wrong", "reject"):
+        require(out[name]["start_pose"] == out["single"]["start_pose"])
+        count = out[name]["views"]["shots"][0]["step"] + 1
+        with (
+            np.load(folders["single"] / "trace.npz", allow_pickle=False) as base,
+            np.load(folders[name] / "trace.npz", allow_pickle=False) as test,
+        ):
+            for key in ("qpos", "qvel", "qacc_warmstart", "ctrl", "goal", "feed", "speed", "actuator_force"):
+                require(bits(base[key][:count], test[key][:count]))
+        out[name]["same_prefix_steps"] = count
+    return out
 
 
 if __name__ == "__main__":

@@ -4,9 +4,11 @@ import numpy as np
 
 from validation.pick import (
     bits,
+    delivered,
     inactive,
     layer_points,
     paired_pose,
+    paper_index,
     public,
     relative_motion,
     runs,
@@ -18,6 +20,21 @@ from validation.pick import (
 
 
 class Pick(unittest.TestCase):
+    def test_split_paper(self):
+        local = np.array([[-0.02, -0.0301, 0], [-0.01, -0.0301, 0], [-0.01, -0.0301, 0.01], [-0.02, -0.0301, 0.01]])
+        self.assertEqual(paper_index(local, "-y", 2)[0], 0)
+        local[0, 0] = 0.001
+        with self.assertRaises(ValueError):
+            paper_index(local, "-y", 2)
+
+    def test_stationary_quarantine(self):
+        row = dict(
+            moved_mm=0, post_faults=0, end_speed_mm_s=0, positive_steps=[0, 0, 0, 0, 250], belt_mm=[0, 0, 0, 0, 300]
+        )
+        self.assertIsNone(delivered(row))
+        self.assertEqual(delivered(row | dict(moved_mm=300)), "Q")
+        self.assertIsNone(delivered(row | dict(moved_mm=300, post_faults=1)))
+
     def test_square_confirmation(self):
         a = np.array([0, 0, 0.06, 0.06, 0.06, 0])
         self.assertTrue(paired_pose(a, a + [0, 0, 0, 0, 0, 90]))
