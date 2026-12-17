@@ -44,7 +44,7 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 只读取证命令 `evaluation/capture.py` 和合成测试 `evaluation/test_capture.py` 按精确路径登记为 audit。采集命令不得导入项目代码，只有合成测试可以导入它。两份源码也固定 SHA-256，改动须复核再更新。`boundaries` 将经核对的源码复制到临时目录，在禁止子进程和套接字的 Python 审计钩子下运行模拟输入。完整入口在发现测试前再检查一次源码，防止先前分区失败后继续执行未审阅的采集逻辑。
 
-- 已审阅的命令只调用本机 Orca 的 `computer get-app-state`。操作台指定 PID 和窗口 ID。Launcher 首次指定 PID，先以不带图像的应用标识、标题、角色及辅助功能文本核对内容，取得窗口 ID 后要求后续元数据一致。真实窗口在预检和采图之间仍可能变化，模拟测试不能验证系统实际返回的像素范围。
+- 已审阅的命令只调用本机 Orca 的 `computer get-app-state`。操作台指定 PID 和窗口 ID。Launcher 首次指定 PID，先以不带图像的应用标识、标题、角色及辅助功能文本核对内容，取得窗口 ID 后要求后续元数据一致。指令摘要匹配后仅容许一组 0 至 1 的滚动条、同值指示器和四个固定顺序按钮。封存答复仅接受承诺过的短码，输入框本身不算确认。真实窗口在预检和采图之间仍可能变化，模拟测试不能验证系统实际返回的像素范围。
 - 图片仅接收内联 JPEG 或本机 Orca 临时目录内通过所有者、时效、大小、文件类型与链接检查的单窗文件。输出只在 `evaluation/out` 或 `runner/out` 新建，拒绝覆盖、符号链接和越界路径。采集记录不是系统级来源证明，不能用工位日志补齐。
 
 ## 策略检查
@@ -105,7 +105,7 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 - 吸取前用深度和量规互证。新件清空放置和离开标记。当前件放置成功且检测到离开止挡后才允许正常关闭。超时或停机另行判定。回执和扫描必须属于当前件。跨件只传递已经公开的历史码，不能把迟到、未公开或其他段的回执当作当前件结果。
 - `sim/support.py` 和 `sim/test_support.py` 为 skill，允许读载荷和驱动有限力的滑台，不允许读包裹或气路真值。控制器要求两个载荷通道、2 ms 步长、每叉至少承担重量的 8%、合计至少 65%，连续 60 ms 才能进入承托。承托期间丢载要锁止。
 - `evaluation/support_audit.py` 和纯数组反例 `evaluation/test_support_audit.py` 为 audit，不能导入控制器和工位代码。独立评分按几何接触方向及法向力核对双叉，检查升高超过 100 mm 前连续 50 ms 的预载与直到再抓当步的持续承托。故障参数保留全漏 400/s、断气和脱离后 0.5 s 恢复。单凭故障事件、单叉载荷或碰到侧壁均不足以证明支撑。
-- `full` 在各目录串行运行 unittest，逐项核对 `test_interlocks`、`test_support`、`test_station.Interlocks`、`test_batch.CodeHistory`、`test_batch.SupportConfig`、`test_support_audit` 的发现记录。缺项或跳过时记录 UNTESTED。静态入口不会启动物理、回放或渲染。
+- `full` 在各目录串行运行 unittest，核对 `scripts/check.sh` 中 `suites` 列出的发现记录，涵盖进料、双叉、单线、物理基准、投影、验收台架、操作台联锁、跨件历史、封存管道和独立评价。缺项或跳过时记录 UNTESTED。静态入口不会启动物理、回放或渲染。
 
 ### 整批构型和连续工位
 
@@ -211,13 +211,13 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 | D5 | cockpit/test_protocol.py、runner/test_batch.py Live | 有跨段旧帧拒绝，需对照两臂轨迹不动 |
 | D6 | cockpit/test_station.py Heartbeat | 有失联入口，缺持件断线至重连复核全链 |
 | D7 | 实验 neg_leak、Interlocks、trial.py fault_leak | 有掉件与隔离分项，缺同版身份作废、违规出口全链 |
-| D8 | runner/batch.py、evaluation/prepare.py | 同用户私有输入落盘，清理或遮挡路径不能证明运行期间磁盘无种子和真值 |
-| E1 | dataset.py、baseline.py、grade.py | 当前开发分母 20 正常，缺连续 100 正常及 ≥95 成功核验 |
-| E2 | 同上 | 10 异常，缺 50 全隔离 |
+| D8 | runner/batch.py、evaluation/prepare.py | 开发输入落盘。冻结版需核对管道封存和运行期磁盘，不能只看运行后清理 |
+| E1 | dataset.py、baseline.py、grade.py | 单批 20 正常，五批脚本可合计 100，缺合格实测与 ≥95 成功核验 |
+| E2 | 同上 | 单批 10 异常，缺五批 50 全隔离实测 |
 | E3 | 同上 | 缺完整 150 零误投核对 |
 | E4 | 实验 flip_300、handover_220 | 缺逐件枚举证明和专项成绩 |
 
-F 需先满足 E、冻结、一次性台账及桌面前置条件。9211026 的 10 段脚本开发批整批无效，18 件开件，12 件未开件。下列数字仅用于检查失败归因。单模型连续入口也须有真实运行证据。成片数据见[校准报告](../render/REPORT.md)。
+F 需先满足 E、冻结、一次性台账及桌面前置条件。9211026 的 10 段脚本开发批整批无效，18 件开件，12 件未开件。下列数字仅用于检查失败归因。连续开发脚本即使运行五组也须逐组核验，不能替代 F 的首次正式运行。成片数据见[校准报告](../render/REPORT.md)与[开发短片抽检](../render/EDITS.md)。
 
 | 项 | 入口 | 证据与缺口 |
 |---|---|---|
@@ -229,7 +229,7 @@ F 需先满足 E、冻结、一次性台账及桌面前置条件。9211026 的 1
 | F6 | runner/batch.py、grade.py | 851.85 s 含段间 14.71 s，不报连续节拍。缺停带、安全停、脚本对照 |
 | G1 | render/calib.py | 四开发包前方点最大 0.308369 px，正式包待核 |
 | G2 | render/bundle.py、calib.py | 四包采样时钟差 0，正式剪辑时间映射待核 |
-| G2a | render/calib.py、scene.py | 四包着色器位移与插值 belt_travel 最大差 0.000918 mm，覆盖节点数值，未直接量成片像素 |
-| G3 | render/scene.py、verify_film.py | 有离线标注与速度参数，待逐切点检查成片 |
+| G2a | render/calib.py、scene.py | 四包着色器位移最大差 0.000918 mm。两段开发 MP4 各抽六帧，窗口与双臂对轨迹最大偏差分别 0.363、0.176 mm，不能外推整片 |
+| G3 | render/scene.py、verify_film.py | 两片已导出，19 镜首中末抽检及扫码切换有记录，正式片逐切点另核 |
 
 建议先补独立台架和版本对照，再以同一冻结构型完成 E。F 只取首次正式连续批。开发包、分段汇总、窗口证据和正式成绩分开归档。
