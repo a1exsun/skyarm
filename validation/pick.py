@@ -13,9 +13,11 @@ from validation.nero import (
     compiled,
     contacts,
     digest,
+    press_motion,
     rotations,
     same,
     stock,
+    tip_face,
     world_wrench,
 )
 
@@ -883,6 +885,198 @@ def third():
             )
             row.update(rest=len(rest), lift=lift(d, r))
     return out
+
+
+T01 = OUT / "nero_transfer/t01"
+T01_REPORTS = {
+    "b7": "7520a5b621e726376e083e412ce1ba9fab37ab3d2a67405d476d69402f9abbd7",
+    "large": "f99d4f1f578474964f029e29a3c3bdaf730686d23449fd88f511705bb33ecaef",
+    "left": "de1ef926a937229fdc74273f4ada6e781c9130c909fe5ec09210f3af25b06190",
+    "right": "571f24e121872a92fa508fe3acb9f1691e9b78383e39e7bc7c484001f059284b",
+}
+
+
+def transfer(name):
+    path = T01 / name
+    require(digest(path / "report.json") == T01_REPORTS[name])
+    report = json.loads((path / "report.json").read_text())
+    for file in ("scene.xml", "model.npz", "trace.npz"):
+        require(digest(path / file) == report["sha256"][file])
+    dual = name in ("large", "b7")
+    half = np.array([0.175, 0.125, 0.1] if name == "b7" else [0.2, 0.145, 0.07] if dual else [0.03] * 3)
+    mass = 2.5 if name == "b7" else 1.1 if dual else 0.18
+    with np.load(path / "model.npz", allow_pickle=False) as z:
+        m = compiled(z, mass, half, 0.64, 10.045, transfer=True)
+    with np.load(path / "trace.npz", allow_pickle=False) as z:
+        d = dict(z)
+    n = 22250 if dual else 16750
+    same(d["t"], np.arange(n) * DT, "time")
+    same(d["final_t"], n * DT, "end")
+    same(d["qpos"][0], np.r_[-0.3 if dual else 0, 0, half[2] + 0.0002, 1, np.zeros(21)], "initial")
+    same(d["ctrl"], np.clip(d["ctrl"], *m["actuator_ctrlrange"].T), "ctrl")
+    ids = m["actuator_trnid"][:, 0]
+    drive = (d["ctrl"] - d["qpos"][:, m["jnt_qposadr"][ids]]) * m["actuator_gainprm"][:, 0] + d["qvel"][
+        :, m["jnt_dofadr"][ids]
+    ] * m["actuator_biasprm"][:, 2]
+    same(d["actuator_force"], np.clip(drive, *m["actuator_forcerange"].T), "drive")
+    same(np.unique(d["contact_friction"][:, :2]), [0.52], "material")
+    same(np.unique(d["contact_solref"], axis=0), [[0.004, 1]], "solref")
+    start, up, end, settle = (4750, 6250, 15750, 17000) if dual else (3250, 4250, 11750, 12500)
+    hold = slice(up, up + 5000)
+    convey = n - 1500
+    same(report["phases"]["hold"], [up, up + 5000], "hold")
+    x = d["xpos"]
+    r = rotations(d["xquat"].reshape(-1, 4)).reshape(n, 7, 3, 3)
+    pos = x[:, 0]
+    same(pos, d["qpos"][:, :3], "center")
+    motion = press_motion(x, r, half)
+    bottom = motion["bottom"]
+    extent = abs(r[:, 0]) @ half
+    low, high = pos - extent, pos + extent
+    margin = np.minimum.reduce([low[:, 0] - 0.11, 1.31 - high[:, 0], 0.27 - abs(pos[:, 1]) - extent[:, 1]])
+    require(high[0, 0] < 0.09 and low[0, 0] > -20 and extent[0, 1] < 0.36)
+    g = d["contact_geom"]
+    t = d["contact_step"]
+    frame = d["contact_frame"].reshape(-1, 3, 3)
+    loads = d["contact_force"]
+    require((g == 4).any(axis=1).all() and t.min() >= 0 and t.max() < n)
+    sign = (g[:, 1] == 4).astype(int)
+    other = g[np.arange(len(t)), 1 - sign]
+    f, tau = world_wrench(frame, loads, sign)
+    normal = frame[:, 0] * (2 * sign - 1)[:, None]
+    finger_ids = [0, 1, 2, 3] if dual else [0, 1] if name == "left" else [2, 3]
+    push = np.zeros((n, 4))
+    lift = np.zeros_like(push)
+    valid = other < 2
+    invalid_points = []
+    for i in finger_ids:
+        idx = np.flatnonzero(other == [26, 28, 50, 52][i])
+        b = [2, 3, 5, 6][i]
+        turn = r[t[idx], b].transpose(0, 2, 1)
+        off = d["contact_pos"][idx] - normal[idx] * d["contact_dist"][idx, None] / 2 - x[t[idx], b]
+        point = np.einsum("nij,nj->ni", turn, off)
+        axis = np.einsum("nij,nj->ni", turn, normal[idx])
+        if dual:
+            ok = tip_face(point, axis) & (normal[idx, 1] * (-1 if i < 2 else 1) > 0)
+        else:
+            width = np.interp(-point[:, 1], [0, 0.005501196, 0.010022178], [0.01, 0.011686926, 0.012714881])
+            ok = (
+                (abs(point[:, 2]) < 1e-5)
+                & (abs(point[:, 0]) <= width + 1e-5)
+                & (point[:, 1] >= -0.010033)
+                & (point[:, 1] <= 1e-5)
+                & (axis[:, 2] <= -np.cos(np.deg2rad(5)))
+            )
+        if (~ok).any():
+            rejected = point[~ok]
+            invalid_points.append(
+                dict(
+                    finger=i + 1,
+                    rows=len(rejected),
+                    first=int(t[idx[~ok]].min()),
+                    y_min_mm=1000 * rejected[:, 1].min(),
+                    z_peak_mm=1000 * abs(rejected[:, 2]).max(),
+                    max_N=loads[idx[~ok], 0].max(),
+                )
+            )
+        rows = idx[ok]
+        valid[rows] = True
+        np.add.at(push[:, i], t[rows], loads[rows, 0])
+        np.add.at(lift[:, i], t[rows], f[rows, 2])
+    support = np.bincount(t, weights=f[:, 2] * (other == 1), minlength=n)
+    table = np.bincount(t[other < 2], minlength=n) > 0
+    robot = np.bincount(t[other >= 2], minlength=n) > 0
+    good = (push[:, finger_ids] > 0).all(1)
+    actual = np.zeros_like(push)
+    for i, geom in enumerate((26, 28, 50, 52)):
+        mask = other == geom
+        np.add.at(actual[:, i], t[mask], loads[mask, 0])
+    squeeze = (actual[:, finger_ids] > 0).all(1)
+    release = int(end + np.flatnonzero(~squeeze[end:])[0])
+    crossed = (high[:, 0] >= 0.09) & (low[:, 0] <= 0.11)
+    wrists = [4, 5] if dual else [4 + int(name == "right")]
+
+    def slip(a, b):
+        relative = motion["relative"][a:b]
+        return 1000 * np.linalg.norm(relative - relative[0], axis=2)
+
+    v = np.vstack([d["qvel"], d["final_qvel"]])
+    same(np.diff(np.vstack([pos, d["final_qpos"][:3]]), axis=0), DT * v[1:, :3], "time layer")
+    rot = rotations(np.vstack([d["qpos"][:, 3:7], d["final_qpos"][3:7]]))
+    dh = np.diff(np.einsum("tij,tj->ti", rot, v[:, 3:6] * m["body_inertia"][1]), axis=0)
+    dp = mass * (np.diff(v[:, :3], axis=0) + [0, 0, DT * 9.81])
+    np.add.at(dp, t, -DT * f)
+    np.add.at(dh, t, -DT * (tau + np.cross(d["contact_pos"] - pos[t], f)))
+    speed = d["speed"]
+    time = (np.arange(1250) + 1) * DT
+    u = np.clip(np.minimum(time, 2.5 - time) / 0.5, 0, 1)
+    same(speed[convey : convey + 1250], 0.15 * u**3 * (10 - 15 * u + 6 * u**2), "receiver drive")
+    command = speed.sum() * DT
+    moved = d["final_qpos"][0] - pos[convey, 0]
+    load_error = abs(lift[up + 4750 : up + 5000].sum(1) / (mass * 9.81) - 1).max()
+    failures = {}
+
+    def check(label, mask, base=0):
+        bad = np.flatnonzero(mask)
+        if len(bad):
+            failures[label] = base + int(bad[0])
+
+    check("invalid_face", np.bincount(t[~valid], minlength=n) > 0)
+    check("depth", np.bincount(t[d["contact_dist"] < -0.001], minlength=n) > 0)
+    check("hold", ~good[hold] | table[hold] | (bottom[hold] < (0.1 if dual else 0.05)) | (motion["tilt"][hold] > 5), up)
+    check("load", abs(lift[up + 4750 : up + 5000].sum(1) / (mass * 9.81) - 1) > 0.05, up + 4750)
+    if dual:
+        check("both", (lift[hold].reshape(-1, 2, 2).sum(2) <= 0).any(1), up)
+    check("hold_slip", slip(up, up + 5000)[:, wrists].max(1) > 1, up)
+    check("transport_slip", slip(start, end)[:, wrists].max(1) > 1, start)
+    check("unsupported", support[settle:] <= 0, settle)
+    check("robot_touch", robot[settle:], settle)
+    check("overhang", margin[settle:] < 0, settle)
+    zforce = lift[settle : settle + 250].sum(1)
+    check("finger_support", zforce > 0, settle)
+    check("stop", np.linalg.norm(v[-251:, :3], axis=1) > 0.01, n - 250)
+    check("solver", (d["niter"] >= 100) | d["warnings"].reshape(n, -1).any(1))
+    check("balance", (np.linalg.norm(dp, axis=1) > 1e-6) | (np.linalg.norm(dh, axis=1) > 1e-5))
+    require(not speed[:convey].any() and not speed[-250:].any() and abs(command - 0.3) < 1e-10)
+    check("distance", [abs(moved - command) > 0.01], n)
+    check("release", [bottom[release] > 0.01 or bottom[np.flatnonzero(robot)[-1]] > 0.01], release)
+    rail = d["qpos"][:, [14, 15, 23, 24]] * [1, -1, 1, -1]
+    return dict(
+        first_loss_after_lift=int(up + np.flatnonzero(~good[up:])[0]),
+        first_loss_mm=1000 * bottom[up + np.flatnonzero(~good[up:])[0]],
+        continuous_C_from=int(np.flatnonzero(support <= 0)[-1] + 1),
+        from_first_C_gaps=int((support[np.flatnonzero(support > 0)[0] :] <= 0).sum()),
+        invalid_points=invalid_points,
+        settle_z_N=[zforce.min(), zforce.max()],
+        settle_C_N=[support[settle : settle + 250].min(), support[settle : settle + 250].max()],
+        settle_contact_steps=int(robot[settle : settle + 250].sum()),
+        last_touch_mm=1000 * bottom[np.flatnonzero(robot)[-1]],
+        max_transport_wrist_mm=slip(start, end)[:, wrists].max(),
+        report=T01_REPORTS[name],
+        trace=report["sha256"]["trace.npz"],
+        failures=failures,
+        bad_rows=int((~valid).sum()),
+        hold_mm=slip(up, up + 5000)[:, finger_ids + wrists].max(0).tolist(),
+        transport_mm=slip(start, end)[:, finger_ids + wrists].max(0).tolist(),
+        hold_clearance_mm=1000 * bottom[hold].min(),
+        gap_clearance_mm=1000 * bottom[crossed].min(),
+        tilt_deg=motion["tilt"][hold].max(),
+        normal_N=push[hold].mean(0).tolist(),
+        vertical_N=lift[hold].mean(0).tolist(),
+        weight_error=load_error,
+        depth_mm=-1000 * d["contact_dist"].min(),
+        rail_mm=1000 * abs(rail - rail.clip(0, 0.05)).max(),
+        release=release,
+        release_mm=1000 * bottom[release],
+        last_touch=int(np.flatnonzero(robot)[-1]),
+        first_C=int(np.flatnonzero(support > 0)[0]),
+        min_C_N=support[settle:].min(),
+        margin_mm=1000 * margin[settle:].min(),
+        moved_mm=1000 * moved,
+        stop_speed_mm_s=1000 * np.linalg.norm(v[-251:, :3], axis=1).max(),
+        dp=np.linalg.norm(dp, axis=1).max(),
+        dh=np.linalg.norm(dh, axis=1).max(),
+    )
 
 
 if __name__ == "__main__":

@@ -252,13 +252,23 @@ def same(actual, expected, name):
         raise ValueError(name)
 
 
-def compiled(z, mass=0.18, half=(0.03, 0.03, 0.03), mount=0.45, belt_half=1, second=False):
+def compiled(z, mass=0.18, half=(0.03, 0.03, 0.03), mount=0.45, belt_half=1, second=False, transfer=False):
     """Compare each prefixed block with the sealed single-arm export, remapping object IDs."""
     one = {k[6:]: z[k] for k in z.files if k.startswith("stock_")}
     two = {k[5:]: z[k] for k in z.files if k.startswith("dual_")}
     if one.keys() != two.keys():
         raise ValueError("incomplete model")
     counts = {"body": (11, 22), "jnt": (9, 19), "dof": (9, 24), "actuator": (8, 16), "geom": (24, 50), "eq": (1, 2)}
+    fixtures = 3 if transfer else 0
+    if transfer:
+        counts["geom"] = (24, 53)
+        same(
+            two["geom_pos"][:4],
+            [[-9.955, 0, -0.02], [0.71, 0, -0.02], [0, 0.64, -0.425], [0, -0.64, -0.425]],
+            "station",
+        )
+        same(two["geom_size"][1:4], [[0.60, 0.27, 0.02], [0.065, 0.065, 0.575], [0.065, 0.065, 0.575]], "receiver")
+        same(two["geom_bodyid"][:4], np.zeros(4), "static station")
     extra = int(second)
     if second:
         for key, num in (("body", 1), ("geom", 1), ("jnt", 1), ("dof", 6)):
@@ -272,8 +282,8 @@ def compiled(z, mass=0.18, half=(0.03, 0.03, 0.03), mount=0.45, belt_half=1, sec
         attr = dict(body="mass", jnt="axis", dof="damping", actuator="gainprm", geom="bodyid", eq="data")[key]
         if tuple(len(m[key + "_" + attr]) for m in (one, two)) != n:
             raise ValueError(key)
-    same(two["geom_bodyid"][:2], [0, 1], "fixture IDs")
-    same(two["geom_size"][:2], [[belt_half, 0.36, 0.02], list(half)], "fixture size")
+    same(two["geom_bodyid"][[0, 1 + fixtures]], [0, 1], "fixture IDs")
+    same(two["geom_size"][[0, 1 + fixtures]], [[belt_half, 0.36, 0.02], list(half)], "fixture size")
     same(two["body_gravcomp"], np.zeros(22 + extra), "gravity compensation")
     same(two["body_mass"][1], mass, "parcel mass")
     same(two["body_inertia"][1], mass / 3 * (np.sum(np.square(half)) - np.square(half)), "parcel inertia")
@@ -331,7 +341,7 @@ def compiled(z, mass=0.18, half=(0.03, 0.03, 0.03), mount=0.45, belt_half=1, sec
             body=2 + extra + 10 * idx,
             jnt=1 + extra + 9 * idx,
             dof=6 + 6 * extra + 9 * idx,
-            geom=2 + extra + 24 * idx,
+            geom=2 + fixtures + extra + 24 * idx,
             actuator=8 * idx,
             eq=idx,
         )
