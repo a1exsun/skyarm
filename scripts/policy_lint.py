@@ -68,6 +68,8 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+TRANSFER_VERIFY_TEST = "telemetry/test_transfer_replay.py"
+TRANSFER_VERIFY = "telemetry/transfer_replay.py"
 HANDOVER_RUN_TEST = "sim/test_nero_handover_trial.py"
 HANDOVER_RUN = "sim/nero_handover_trial.py"
 SOFT_TEST = "sim/test_nero_soft_grip.py"
@@ -179,6 +181,8 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (TRANSFER_VERIFY_TEST, "audit"),
+    (TRANSFER_VERIFY, "audit"),
     (HANDOVER_RUN_TEST, "plant"),
     (HANDOVER_RUN, "plant"),
     (SOFT_TEST, "plant"),
@@ -405,6 +409,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    TRANSFER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay"},
     HANDOVER_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
     SOFT: {"numpy", "xml", "sim"},
     REALTIME: {"hashlib", "io", "json", "numpy", "PIL", "mujoco", "nero_replay", "pick_replay"},
@@ -447,6 +452,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    TRANSFER_VERIFY_TEST: {"unittest", "numpy", "transfer_replay"},
     HANDOVER_RUN_TEST: {"unittest", "numpy", "sim"},
     SOFT_TEST: {"numpy", "unittest", "sim"},
     INTERACTIVE_TEST: {"runner", "unittest", "threading", "json", "http", "re"},
@@ -532,6 +538,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    TRANSFER_VERIFY_TEST: {TRANSFER_VERIFY},
+    TRANSFER_VERIFY: {REINTEGRATE},
     HANDOVER_RUN_TEST: {HANDOVER_RUN},
     HANDOVER_RUN: {ARM, PRESS, OUTFEED, TRIAL, HANDOVER},
     SOFT_TEST: {SOFT},
@@ -1898,7 +1906,22 @@ def arm_checks(v, tree):
                     and (ast.unparse(op.iter) != "enumerate(planned['ctrl'])")
                 ):
                     v.hit(op, "B1", "press must use the fixed plan")
-        if v.path in {REINTEGRATE, PRESS_VERIFY, PICK_VERIFY, UNDER}:
+        if v.path in {REINTEGRATE, PRESS_VERIFY, PICK_VERIFY, TRANSFER_VERIFY, UNDER}:
+            if v.path == TRANSFER_VERIFY:
+                for node in ast.walk(fn):
+                    if (
+                        isinstance(node, ast.Attribute)
+                        and isinstance(node.ctx, ast.Store)
+                        and node.attr == "flg_surfacevel"
+                    ):
+                        if fn.name != "integrate" or not any(
+                            isinstance(a, ast.Assign) and node in a.targets and ast.unparse(a) == "m.flg_surfacevel = 1"
+                            for a in fn.body
+                        ):
+                            v.hit(node, "B2", "receiver speed must be enabled at integration setup")
+                    if isinstance(node, ast.Assign) and any(ast.unparse(t) == "belt" for t in node.targets):
+                        if ast.unparse(node) != "belt = m.geom('receive_C').id":
+                            v.hit(node, "B2", "only the named receiving belt may move")
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign) and any("ctrl" in ast.unparse(t) for t in op.targets):
                     if fn.name != "integrate" or ast.unparse(op) != "d.ctrl[:] = z['ctrl'][k]":
@@ -1907,7 +1930,7 @@ def arm_checks(v, tree):
                     v.hit(op, "B2", "one independent integration loop only")
                 if isinstance(op, ast.Assign) and any("geom_surfacevel" in ast.unparse(t) for t in op.targets):
                     if (
-                        v.path not in {PRESS_VERIFY, PICK_VERIFY}
+                        v.path not in {PRESS_VERIFY, PICK_VERIFY, TRANSFER_VERIFY}
                         or fn.name != "integrate"
                         or ast.unparse(op) != "m.geom_surfacevel[belt, 0] = z['speed'][k]"
                     ):

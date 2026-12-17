@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "telemetry/test_transfer_replay.py": "8f9f507586eeadcba45b7fe41b922ec5acf899c8d7144a8b41c19b3760e3e9a4",
+    "telemetry/transfer_replay.py": "6ae0c9e2d0a3018b6fb6db15698965213c1adae16eed7c2a4ef6550bb072706d",
     "sim/test_nero_handover_trial.py": "1fecd1346b65c5fe325f2491b5276be012d5310eb0bab4d7fc9051aee9f6e997",
     "sim/nero_handover_trial.py": "428b36a99a146bdd59efba43a6ab626d351b3a1c0cc536296c8e5acbd8a012e4",
     "sim/test_nero_soft_grip.py": "0bc51cca4598dc03f768d6e375dd87fa42bf8029fa873c23346e04ef740bcf50",

@@ -213,6 +213,9 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_transfer_replay.Audit.test_frame",
+        "test_transfer_replay.Audit.test_speed",
+        "test_transfer_replay.Audit.test_target",
         "test_realtime_replay.Audit.test_terminal",
         "test_realtime_replay.Audit.test_exposure",
         "test_realtime_replay.Audit.test_heartbeat",

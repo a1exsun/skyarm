@@ -228,6 +228,29 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.SOFT, "def path():\n    m.mj_step(model, data)"))
         self.assertTrue(rules(pl.HANDOVER_RUN, "def run():\n    model.flg_surfacevel = 1"))
 
+    def test_transfer_replay_only_uses_recorded_rows(self):
+        code = """def integrate():
+    belt = m.geom("receive_C").id
+    m.flg_surfacevel = 1
+    d.ctrl[:] = z["ctrl"][k]
+    m.geom_surfacevel[belt, 0] = z["speed"][k]
+    mj.mj_step(m, d)
+"""
+        self.assertFalse(rules(pl.TRANSFER_VERIFY, code))
+        for old, new in (
+            ("receive_C", "parcel"),
+            ("= 1", "= 0"),
+            ("[k]", "[k + 1]"),
+            ("belt, 0", "belt, 1"),
+            ('"speed"', '"goal"'),
+            ("integrate", "measure"),
+            ("d.ctrl", "d.qpos"),
+        ):
+            with self.subTest(change=new):
+                self.assertTrue(rules(pl.TRANSFER_VERIFY, code.replace(old, new)))
+        self.assertTrue(rules(pl.TRANSFER_VERIFY, "from sim import nero_transfer"))
+        self.assertTrue(rules(pl.TRANSFER_VERIFY_TEST, "import mujoco"))
+
     def test_receiver_drive(self):
         for code in ("data.ctrl[:] = data.xpos", "model.geom_surfacevel[item, 0] = speed", "model.flg_surfacevel = 0"):
             self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + code))
