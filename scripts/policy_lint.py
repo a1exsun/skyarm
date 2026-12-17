@@ -73,6 +73,8 @@ REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
 ENCLOSURE_TEST = "validation/test_enclosure.py"
+DRUM = "perception/drum_calibration.py"
+DRUM_TEST = "perception/test_drum_calibration.py"
 VIS = "perception/visibility.py"
 VIS_TEST = "perception/test_visibility.py"
 UNWRAP = "perception/unwrap.py"
@@ -84,6 +86,8 @@ SENSOR_TEST = "perception/test_mixed_sensor.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (DRUM, "audit"),
+    (DRUM_TEST, "audit"),
     (VIS, "audit"),
     (VIS_TEST, "audit"),
     (UNWRAP, "policy"),
@@ -192,6 +196,8 @@ FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
 MIXED_TEST = "validation/test_mixed.py"
 INSTANCE_LIBS = {
+    DRUM: {"csv", "hashlib", "json", "pathlib", "numpy", "PIL", "perception"},
+    DRUM_TEST: {"unittest", "numpy", "perception"},
     VIS: {"csv", "hashlib", "json", "pathlib", "numpy", "PIL", "perception"},
     VIS_TEST: {"unittest", "numpy", "perception"},
     SENSOR: {"csv", "hashlib", "io", "json", "pathlib", "sys", "xml", "itertools", "numpy", "PIL", "perception"},
@@ -206,6 +212,8 @@ CODEC_LIBS = {
     CODEC_TEST: {"json", "tempfile", "unittest", "pathlib", "numpy", "mixed_codec", "telemetry"},
 }
 OFFLINE_IMPORTS = {
+    DRUM: {VIS, SENSOR},
+    DRUM_TEST: {DRUM},
     VIS: {SENSOR},
     VIS_TEST: {VIS},
     UNWRAP_TEST: {UNWRAP},
@@ -221,6 +229,7 @@ OFFLINE_IMPORTS = {
 }
 SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
+    DRUM: {"numpy", "PIL"},
     VIS: {"numpy", "PIL"},
     SENSOR: {"numpy", "PIL"},
     **{path: {"mujoco", "numpy"} for path in STOCK},
@@ -762,6 +771,46 @@ FEED_DRIVE = {
 FEED_PRIVATE = PRIVATE_LABELS | {"truth", "route", "routes", "faults", "destination"}
 
 
+def drum_checks(visitor, tree):
+    """Only a native full frame goes from acquisition to the image-only decoder."""
+    reads = []
+    for loop in ast.walk(tree):
+        if isinstance(loop, ast.For):
+            for a, b in zip(loop.body, loop.body[1:], strict=False):
+                if (
+                    ast.unparse(a) == "gray, texel = capture(angle, focal, texture)"
+                    and ast.unparse(b) == "read = m.decode_pixels(gray)"
+                ):
+                    reads.append(b)
+    if len(reads) != 1:
+        visitor.hit(tree.body[0] if tree.body else ast.Pass(lineno=1), "B1", "expected one immediate full-frame decode")
+    allowed = {n for read in reads for n in ast.walk(read)}
+    for node in ast.walk(tree):
+        if node in allowed:
+            continue
+        if isinstance(node, ast.Attribute) and node.attr in {
+            "decoder",
+            "decode",
+            "decode_pixels",
+            "run",
+            "infer",
+            "assign",
+            "dual_capture",
+            "observation",
+            "resize",
+            "crop",
+            "rotate",
+            "transform",
+        }:
+            visitor.hit(node, "B1", "calibration must not transform frames, rerun stages or bypass the decoder")
+        if (
+            isinstance(node, ast.Assign)
+            and any(ast.unparse(t) == "OUT" for t in node.targets)
+            and ast.unparse(node.value) != "pathlib.Path(__file__).resolve().parent / 'out/drum_calibration'"
+        ):
+            visitor.hit(node, "D2", "calibration has an independent output directory")
+
+
 def visibility_checks(visitor, tree):
     """Read frozen predictions. The only new files are independent audit tables."""
     fields = {
@@ -1197,6 +1246,8 @@ def check_source(path, src):
                     for item in ast.walk(node.test)
                 ):
                     v.hit(node, "B1", "contact selection must not branch on filenames")
+    if path == DRUM:
+        drum_checks(v, tree)
     if path in {VIS, VIS_TEST}:
         visibility_checks(v, tree)
     if path in {INSTANCES, UNWRAP}:

@@ -25,6 +25,11 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_drum_calibration.Calibration.test_axis",
+        "test_drum_calibration.Calibration.test_off_axis_round_trip",
+        "test_drum_calibration.Calibration.test_perspective",
+        "test_drum_calibration.Calibration.test_clip_and_back_are_distinct",
+        "test_drum_calibration.Calibration.test_module_pixel_counts",
         "test_visibility.Visibility.test_layout",
         "test_visibility.Visibility.test_mismatch",
         "test_visibility.Visibility.test_union",

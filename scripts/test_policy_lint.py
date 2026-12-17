@@ -81,6 +81,23 @@ class StaticRules(unittest.TestCase):
 
 
 class PixelIsolation(unittest.TestCase):
+    def test_independent_drum_frame(self):
+        src = """for angle in angles:
+    gray, texel = capture(angle, focal, texture)
+    read = m.decode_pixels(gray)
+"""
+        self.assertFalse(rules(pl.DRUM, src))
+        for change in (
+            "read = m.decode_pixels(texel)",
+            "gray *= 2; read = m.decode_pixels(gray)",
+            "read = m.decode_pixels(gray[:20])",
+            "read = m.decode_pixels(gray, m.CODES)",
+        ):
+            self.assertTrue(rules(pl.DRUM, src.replace("read = m.decode_pixels(gray)", change)))
+        self.assertTrue(rules(pl.DRUM, src + "OUT = m.DUAL"))
+        for path in (pl.SENSOR, pl.VIS, pl.UNWRAP, pl.INSTANCES, "evaluation/grade.py", "perception/decoder.py"):
+            self.assertTrue(rules(path, "from perception import drum_calibration"))
+
     def test_visibility_is_one_way(self):
         self.assertFalse(rules(pl.VIS, "from perception import mixed_sensor as m"))
         self.assertFalse(rules(pl.VIS_TEST, "from perception import visibility"))
