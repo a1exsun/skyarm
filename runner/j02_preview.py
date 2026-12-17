@@ -283,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    page = read(("j02_preview.html",), "f5f82a2e49083a204542d684c5aa897ed9a6c5fd06bf7079a0dec8877b5932ed")
+    page = read(("j02_preview.html",), "1293db533a659d5b693ea4b15a6097d119dac375c8f520e5f9eb2ab1e2db8bdb")
     data = payload()
     with HTTPServer(("127.0.0.1", 18762), Handler) as server:
         server.page, server.data = page, data
