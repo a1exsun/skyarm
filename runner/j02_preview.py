@@ -314,8 +314,8 @@ def project(name):
     mode = "observe" if name == BASE else "interact"
     require(name == BASE or re.fullmatch(INTERACTION, name))
     root = ("out", name)
-    pin = FIXED.get(name)
-    control = json.loads(read((*root, "controller.json"), pin))
+    controller_pin = FIXED.get(name)
+    control = json.loads(read((*root, "controller.json"), controller_pin))
     require(control["missing"] == [])
     result = json.loads(read((*root, "result.json"), control["sha256"]["result.json"]))
     pins = result["evidence"]
@@ -406,7 +406,7 @@ def project(name):
             pair.append(dict(image=picture(blob, pin), codes=codes))
         shots.append(dict(pair=pair, step=int(event["step"]), stage=STAGES[event["kind"]]))
     require(shots or (mode == "interact" and not result["complete"]))
-    extra.update(offline_review(name, pin, timing["report_sha256"]))
+    extra.update(offline_review(name, controller_pin, timing["report_sha256"]))
     origin = timing.get("epoch_ns") or timing["waiting_ns"]
     return dict(
         observe=mode == "observe",
