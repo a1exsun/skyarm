@@ -239,7 +239,7 @@ class Cell:
         watch = interlocks.VacuumWatch()
         ready = sim.run_until(lambda: watch.update(sim.t, sim.p) or watch.reason is not None, 0.9)
         kpa = sim.p.round(1).tolist()
-        sim.event("vacuum", arm="left", data={"kpa": kpa, "seal": sim.seal.tolist()})
+        sim.log_vacuum()
         if not ready or watch.reason or not self._supported():
             sim.valve[:] = False
             sim.wait(0.2)
@@ -545,7 +545,8 @@ def side_regrasp_flip(sim: Sim, cell: Cell, est: Estimate, off: np.ndarray, fram
     ok = ok and cell.move_l("left", lip, Rh, speed=0.1)
     sim.valve[:] = True
     ok = ok and sim.run_until(lambda: min(sim.p) > 0.8 * scene.VACUUM_KPA, 0.8)
-    info["re_suck_side"] = {"ok": ok, "kpa": sim.p.round(1).tolist(), "seal": sim.seal.tolist()}
+    sim.log_vacuum()
+    info["re_suck_side"] = {"ok": ok, "kpa": sim.p.round(1).tolist()}
     if not ok:
         cell.allow = []
         return False, info
