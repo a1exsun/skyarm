@@ -308,6 +308,10 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_nero_foreground.ForegroundTests.test_broken_pipe_preserves_background_until_manual_close",
+        "test_nero_foreground.ForegroundTests.test_timeout_remains_failed_even_if_child_handles_terminate",
+        "test_nero_foreground.ForegroundTests.test_pipe_flush_does_not_prove_read_or_clean_exit",
+        "test_nero_foreground.ForegroundTests.test_no_ready_can_still_confirm_release",
         "test_nero_foreground.ForegroundTests.test_binding_uses_raw_ascii_once",
         "test_nero_foreground.ForegroundTests.test_invalid_release_cannot_dismiss",
         "test_nero_foreground.ForegroundTests.test_confirmation_only_after_seal",
