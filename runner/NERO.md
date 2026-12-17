@@ -19,7 +19,25 @@ nice -n 19 env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 
 每次新建 `runner/out/interactive-时间戳`。除下文轨迹和图像外，report.json 的 session、timeline、receipts、heartbeat_ns、terminal、status 和 close_reason 分别记录会话、页面收发、回执、心跳、动作终态、最终状态和关闭异常。用同一会话下的帧号、操作 ID 和 ack 关联请求与回执。时间线以工位单调纳秒为准，页面送达只表示 HTTP 响应已写出，不证明已显示或由谁操作。没有系统输入事件。仅 reviewed、回执送达、未发生后续故障且源码核对一致时正常退出，物理结果仍待独立核验。
 
-无操作联验可预登记 `--ready-timeout 30 --think 10 --result-hold 5`。客户端须持续轮询至工位关服。预期终态 no_selection、退出码 1、receipts 为空、first_control 为 null。若提早退出而收到 signal_lost 或 eof，应另记失败原因。该预期尚未以动态试验验证。
+无操作联验可预登记 `--ready-timeout 30 --think 10 --result-hold 5`。客户端须持续轮询至工位关服。预期终态 no_selection、退出码 1、receipts 为空、first_control 为 null。若提早退出而收到 signal_lost 或 eof，应另记失败原因。
+
+### 首次无输入离屏失联
+
+专窗方已用 `1ff90dc` 做过上述联验。原包位于 `cockpit/native/out/observe-5010d40f/snapshot/runner/out/interactive-1797502840102301000`。本轮只读核对了报告及所列文件摘要，报告 SHA-256 为 `ac0438e391bd59156ae52c49f35f828d9a42c668e33c83326099059875d92e3d`。
+
+共收到 10 次心跳，首拍前后各 5 次，最大相邻间隔 1094.432 ms。最后心跳为单调时钟 464679501488333 ns，锁停为 464681502681625 ns，间隔 2001.193 ms。此时距首拍发布仅 5.725 s，故先触发 2 秒失联守卫，未满 10 秒等待上限。终态 signal_lost，4354 步，滞后峰值 170.863 ms，未触发时钟守卫。无操作回执、无首控。工位关服记录为 464681524423791 ns，锁停会提前结束只读保持。专窗方记录工位退出码 1、专窗退出码 0，未记录精确进程退出时刻。单看退出码不能判定未选件。
+
+旧包没有页面定时器或连接入站记录。末次心跳之后，无法区分轮询降频、请求未到或服务端阻塞。保留原始失败。以下诊断仅用于后续新包，未对旧包补写。
+
+### 页面请求与独立核对
+
+`c3aa9ba` 含页面 `7dba29e`。旧实现以回执 point 覆盖原值，且遗漏没有 ID 的拒绝。新实现把原始参数、控制决定和执行分开记录。服务端仍按原六键、会话、帧、ack、允许动作、连续静止、重拍、心跳和急停联锁决定能否执行。映射缺失或不符不能放宽这些检查，也不阻止急停。
+
+- `timeline.command` 按进入命令处理的顺序分配 attempt，从 1 开始。command 保留六键合法字段及原始整数点对，含越界点，不从回执推算。无关字段、非法类型和任意文本不落盘。observed_ack、frame 是决定时的工位版本；reply 是即时决定，拒绝或重放即使没有回执序号也会留下记录。网关解析前拒绝另记 http_rejected，保留方法、状态和时刻，不保留正文或首部。
+- `queued` 只表示受理。report.request_attempt 关联出队请求。实际完成首次施控步才写 execution，列出操作 ID、attempt、重拍帧、复核点、首控步和单调时间。timeline.outcome 关联首次受理的 attempt 和最终 receipts 序号，后续同 ID 重放不能替换原受理。terminal 与最终 status、close_reason 分开核对。
+- `received_ns` 和 `sampled_ns` 是命令入口锁前的两次 time.monotonic_ns，中间的 uptime_ns 直接采自 CLOCK_UPTIME_RAW。夹取超过 1 ms 不匹配。事件 ns 是记账时间。click.at_ms 是页面 event.timeStamp，不能直接减原生纳秒。只有同会话、同帧、同 ack、未重用 ID、顺序及时间递增、目标和几何一致时才标 mapping=matched。该标记不证明受理、来源或操作成功。
+- 仅保留本页有界点击诊断。client 与 rect 是 CSS 像素，左上为原点。视口要求零偏移、等比 1。原生边缘须由独立方核对同尺寸视口、边缘先后、抬起至工位接收在 0 至 2 秒内，以及最多 1 CSS 像素加量化误差。原生 16 位会话与页面 32 位会话不同，缺首击前独立绑定、缺边缘或顺序不唯一均不能认定来源。本轮没有建立真实绑定通道。
+- `transport` 与 `timeline` 各限 4096 行，超限锁停。connection 的 accepted_ns 为网关处理连接起点，poll 的 started_ns 为 GET 处理起点，按 accepted_ns 对应 timeline.state 的响应完成时间 ns。页面只在已有状态请求中携带 X-Nero-Poll，记页面相对毫秒、可见性和前次请求阶段。无下一次请求时末次客户端阶段未知。合法状态请求才计心跳，诊断数据本身不续时。未增设轮询或修改 500 ms 轮询周期及 2 秒守卫。
 
 纯测命令只使用合成观测和临时本机回环服务。
 
