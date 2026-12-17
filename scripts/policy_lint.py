@@ -83,6 +83,7 @@ ROLES = [
     ("render/calib.py", "audit"),  # read: checks Blender against the bundle and MuJoCo reference frames
     ("render/mjref.py", "audit"),  # read: reference frames from a recorded checkpoint, kinematics only
     ("sim/skills.py", "skill"),  # plant-side, but skill point picking reads no truth (0001 B1)
+    ("sim/test_support.py", "skill"),  # tests consume Bearing directly, no truth exemption needed
     ("sim/support.py", "skill"),  # instrumented fork drive: sensor input, no parcel or fault state
     ("sim/interlocks.py", "policy"),  # pure sensor latches
     ("sim/test_interlocks.py", "policy"),  # synthetic pressure and encoder traces

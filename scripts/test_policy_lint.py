@@ -179,6 +179,10 @@ class RenderEnvironments(unittest.TestCase):
 class SensorBoundaries(unittest.TestCase):
     def test_support_is_independent(self):
         self.assertEqual(pl.role("sim/support.py"), "skill")
+        self.assertEqual(pl.role("sim/test_support.py"), "skill")
+        self.assertEqual(pl.role("sim/sub/test_support.py"), "policy")
+        self.assertEqual(rules("sim/test_support.py", "from sim.support import Bearing"), [])
+        self.assertIn("B1", dict(rules("sim/test_support.py", "x = sim.seal")))
         self.assertEqual(pl.role("evaluation/support_audit.py"), "audit")
         self.assertEqual(pl.role("evaluation/sub/support_audit.py"), "policy")
         for src in ("import sim.support", "import cockpit.station", "from sim import skills"):
