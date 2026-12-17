@@ -138,6 +138,8 @@ def launcher_state(rows, digest):
 
 # Fail closed on unexpected AX vocabulary. No raw tree, routing table or instruction text is persisted.
 VOCAB = re.compile(
+    r"本批前件已读|与前件同码|无报警|无|承托|载荷|外展|预载|接管|泄压|复吸已退叉|复吸确认|复吸|已退叉|"
+    r"held support=clear offset_x=|quarantine_required support=recovered offset_x=|"
     r"axlistmarker, Value: •|column header|settable|Value:|量规纠偏吸取|请先在顶视画面上选点|，|"
     r"infeed_started|held offset_x=|triggered|placed|closed|operator|start|"
     r"pick_aligned|pick|scan_bottom|scan_side|scan|place"
@@ -168,7 +170,15 @@ def station_view(rows, commitment):
     reply = None
     for row in rows:
         heading = re.fullmatch("heading 本地答复 " + REPLY, row)
-        field = re.fullmatch(r"text (?:field|entry area) \(settable\) 本地答复内容(?:, Value: " + REPLY + r")?", row)
+        if closed and re.fullmatch(
+            r"(?:container, Text: |text )?本地答复内容 确认本地答复 "
+            r"短码、单号、出口用单个空格分隔。仅在此窗口显示一次。",
+            row,
+        ):
+            continue
+        field = re.fullmatch(
+            r"text (?:field|entry area) \(settable\) 本地答复内容(?:(?:, Value: | )" + REPLY + r")?", row
+        )
         if (
             heading
             or field
