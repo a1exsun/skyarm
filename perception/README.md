@@ -194,7 +194,7 @@ sim/.venv/bin/python -m perception.station_check                  # 整机静态
 
 ## 6. 整机静态联测（`station_check.py`）
 
-本机 Mac 使用 `d5ae36e` 更新后的 `sim/scene.py` 工位灯光和相机，直接调用工位的贴标逻辑。顶视包裹靠端挡，扫码时箱底离输送带平面 0.40 m。只做 `mj_forward`，不步进物理。单进程运行 `nice -n 19 sim/.venv/bin/python -m perception.station_check`，明细写入 `perception/out/station.json`。
+以下为本机 Mac 在光学配置变更前的基线，使用 `d5ae36e` 更新后的 `sim/scene.py` 工位灯光和相机，直接调用工位的贴标逻辑。顶视包裹靠端挡，扫码时箱底离输送带平面 0.40 m。只做 `mj_forward`，不步进物理。单进程运行 `nice -n 19 sim/.venv/bin/python -m perception.station_check`，明细写入 `perception/out/station.json`。
 
 **扫码验收只计 scan_bottom 和 scan_side**。每个工况固定姿态，依次换上两个不同号码的面单，解码器只看全帧像素。底扫 8/8、侧扫 6/6 与对应号码完全一致，单帧解码约 102–108 ms。侧扫视场已收窄到 55°，70 mm Code128 的有效窄条宽从 2.31 px 升至 2.56 px，略高于 2.5 px 目标。
 
@@ -252,7 +252,7 @@ sim/.venv/bin/python -m perception.station_check                  # 整机静态
 
 ### 6.2 原生帧对照（Mac，静态离屏）
 
-[逐帧结果和原图 SHA-256](optics.csv) 共 50 行，含所有失败。原图、纹理、编译前参数及读出明细保留在本机 `perception/out/optics/00` 至 `49`。每帧独立构建同一工位，候选只在编译前改内存模型。原工位标为 original。仅做静态正解，未移动机械臂。重测示例为 `OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 19 sim/.venv/bin/python -m perception.optics 8 9`，已存在的目录不会覆盖。
+[逐帧结果和原图 SHA-256](optics.csv) 共 50 行，含所有失败。原图、纹理、编译前参数及读出明细保留在本机 `perception/out/optics/00` 至 `49`。每帧独立构建同一工位，候选只在编译前改内存模型。原工位标为 original，指采集时的 60° 底扫、55° 侧扫和 45° 定位相机。此次独立顶扫在内存中名为 independent_top，后续复测按 scan_top 绑定，旧配置缺少该相机时在编译前添加同参数相机。工位换标复测在存在 scan_top 时加入两种箱高的顶扫，350 mm 长箱底扫采用 90°。仅做静态正解，未移动机械臂。重测示例为 `OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 19 sim/.venv/bin/python -m perception.optics 8 9`，已存在的目录不会覆盖。
 
 下表每组取中心扫描线估计条距最小值和最窄连续黑白段。只在原生行或列上计数，按打印起止跨度和方向折算平均模块距。边缘数与源图不符时留空。图像解码单独使用完整 RGB。时间为各组中位数，渲染含更新场景与读回，未计编译、建上下文、保存或分割。每组仅 2–6 帧，不能外推吞吐。
 

@@ -78,11 +78,12 @@ def render(m, d, cam, res):
 
 
 def shoot(scene, size, face, cam, png, side):
-    if cam == "top":  # parcel against the end stop, as the infeed leaves it
+    if cam in ("top", "scan_top"):  # parcel against the end stop, as the infeed leaves it
         pos = (scene.STOP_X - size[0] / 2 - 0.01, 0.0, scene.BELT_Z + size[2] / 2 + 1e-4)
     else:
         pos = (scene.SCAN[0], scene.SCAN[1], scene.BELT_Z + STANDOFF + size[2] / 2)
-    spec = scene.build([scene.Parcel("p", size, 1.0, pos, labels=[scene.Label(face, str(png), (side, side))])])
+    yaw = np.pi / 2 if cam == "scan_bottom" and size[0] == 0.35 else 0.0
+    spec = scene.build([scene.Parcel("p", size, 1.0, pos, yaw=yaw, labels=[scene.Label(face, str(png), (side, side))])])
     m = spec.compile()
     d = mujoco.MjData(m)
     mujoco.mj_forward(m, d)
@@ -153,7 +154,11 @@ def main():
     print("six faces upright:", faces)
     rows = []
     blanks = {}
-    for size, face, cam, fmt, side in CASES:
+    cases = CASES.copy()
+    if "scan_top" in scene.CAMERA_RES:
+        for height in (0.01, 0.20):
+            cases.append(((0.35, 0.25, height), "+z", "scan_top", "code128", 0.07))
+    for size, face, cam, fmt, side in cases:
         orient = handed(shoot(scene, size, face, cam, corner, side)[4])
         if cam not in blanks:
             rgb, _, _, _, crop = shoot(scene, size, face, cam, blank, side)

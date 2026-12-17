@@ -110,12 +110,17 @@ def build(case, folder):
         )
     name = "top" if cam == "top" else "scan_" + cam
     if cam == "top" and angle == 20:
-        name = "independent_top"
-        scene._camera(spec.worldbody, name, (scene.STOP_X - 0.175, 0, scene.BELT_Z + 1.05), (0, 0, -1), (0, 1, 0), 20)
+        name = "scan_top"
+        if name not in scene.CAMERA_RES:
+            scene._camera(
+                spec.worldbody, name, (scene.STOP_X - 0.175, 0, scene.BELT_Z + 1.05), (0, 0, -1), (0, 1, 0), 20
+            )
     camera = spec.camera(name)
-    if cam == "side" and angle == 43:
-        camera.pos = [scene.SCAN[0], scene.SCAN[1] + 0.55, scene.BELT_Z + 0.50]
     original = angle == camera.fovy and (w, h) == scene.CAMERA_RES.get(name)
+    if cam == "side":
+        target = [scene.SCAN[0], scene.SCAN[1] + 0.55, scene.BELT_Z + case.get("axis_mm", 500) / 1000]
+        original = original and bool(np.allclose(camera.pos, target))
+        camera.pos = target
     if not original:
         camera.fovy = angle
         spec.visual.global_.offwidth = max(spec.visual.global_.offwidth, w)
