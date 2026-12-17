@@ -6,3 +6,5 @@ research/work/
 sim/.venv/
 .ruff_cache/
 .cache/
+# MuJoCo appends runtime warnings to MUJOCO_LOG.TXT in the working directory; a run artefact, kept but not tracked.
+/MUJOCO_LOG.TXT
