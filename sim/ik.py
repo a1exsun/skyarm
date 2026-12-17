@@ -51,14 +51,19 @@ class ArmIK:
         return self.cfg.q[self.adr].copy(), ep < 1e-3 and er < 9e-3, ep, er
 
 
-def seed_for(ik_: ArmIK, pos) -> np.ndarray:
-    """Elbow-up, tool-down seed with the shoulder pan turned toward the target azimuth."""
-    q = np.array(scene.HOME[ik_.side], float)
+def seed_for(ik_: ArmIK, pos, q_ref=None) -> np.ndarray:
+    """Elbow-up, tool-down seed with the shoulder pan turned toward the target azimuth. Pan and wrist 3 are unwrapped
+    to the branch nearest q_ref (default HOME) so joint moves take the short way round."""
+    home = np.array(scene.HOME[ik_.side], float)
+    ref = home if q_ref is None else np.asarray(q_ref, float)
+    q = home.copy()
     base = np.array(scene.BASES[ik_.side][:2])
-    p0 = ik_.fk(q)[0][:2] - base
+    p0 = ik_.fk(home)[0][:2] - base
     p1 = np.asarray(pos, float)[:2] - base
     q[0] += np.arctan2(p1[1], p1[0]) - np.arctan2(p0[1], p0[0])
-    q[0] = (q[0] + np.pi) % (2 * np.pi) - np.pi
+    q[5] += q[0] - home[0]  # keep the tool yaw
+    for j in (0, 5):
+        q[j] = ref[j] + (q[j] - ref[j] + np.pi) % (2 * np.pi) - np.pi
     return q
 
 

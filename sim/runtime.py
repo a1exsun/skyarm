@@ -60,16 +60,22 @@ class Sim:
         self.arm_adr = {s: scene.arm_qpos_adr(m, s) for s in ("left", "right")}
         self.arm_act = {s: np.array([m.actuator(f"{s}/{j}").id for j in _ACT]) for s in ("left", "right")}
         for s in ("left", "right"):
-            d.qpos[self.arm_adr[s]] = scene.HOME[s]
+            d.qpos[self.arm_adr[s]] = scene.HOME[s]  # policy: allow B2 init -- arm home pose before step 0
             d.ctrl[self.arm_act[s]] = scene.HOME[s]
-        d.qpos[m.jnt_qposadr[m.joint("right_finger_a").id]] = scene.FINGER_STROKE
-        d.qpos[m.jnt_qposadr[m.joint("right_finger_b").id]] = scene.FINGER_STROKE
+        fa, fb = (m.jnt_qposadr[m.joint(f"right_finger_{j}").id] for j in "ab")
+        d.qpos[fa] = scene.FINGER_STROKE  # policy: allow B2 init -- gripper starts open
+        d.qpos[fb] = scene.FINGER_STROKE  # policy: allow B2 init -- gripper starts open
         d.ctrl[m.actuator("right_grip").id] = scene.FINGER_STROKE
         mujoco.mj_forward(m, d)
         self.belt_ids = [m.geom(f"belt_{z[0]}").id for z in scene.ZONES]
+        self.outlet_ids = {k: m.geom(f"outlet_{k}").id for k in scene.OUTLETS}
+        self.outlet_hold: set[str] = set()  # outlets whose take-away is paused while an arm places
         self.belt_cmd = np.zeros(len(self.belt_ids))  # PLC target speeds
         self.belt_travel = np.zeros(len(self.belt_ids))
+        self.belt_state = ["stopped"] * len(self.belt_ids)  # run, stopping, stopped (and starting during the ramp)
         self.plc_auto = True
+        self._eye2_prev, self._eye2_rise, self._hmax = False, 0.0, 0.0
+        self.lengths: list[tuple[float, float]] = []  # FIFO of (length, height) measured at eye_z2
         self.cup_act = [m.actuator(f"left_cup{c}_vacuum").id for c in range(len(scene.CUP_XY))]
         self.cup_body = [m.body(f"left_cup{c}").id for c in range(len(scene.CUP_XY))]
         self.cup_axis_site = [m.site(f"left_cup{c}").id for c in range(len(scene.CUP_XY))]
@@ -81,6 +87,9 @@ class Sim:
         self.p = np.zeros(len(self.cup_act))  # kPa vacuum per cup
         self.seal = np.zeros(len(self.cup_act))  # fraction of rim points in a valid contact
         self.traj: dict[str, Traj | None] = {"left": None, "right": None}
+        # set by skills when a grasp is confirmed; the drop watch then compares sensors against it
+        self.holding = {"left": False, "right": False}
+        self.grasp_opening = 0.0
         self.estop = False
         self.step_count = 0
         self._callbacks: list[tuple[int, object]] = []
@@ -111,7 +120,7 @@ class Sim:
         ]
         return {
             "belts": [m.geom(i).name for i in self.belt_ids],
-            "cameras": {m.camera(i).name: [1280, 960] for i in range(m.ncam)},
+            "cameras": {m.camera(i).name: list(scene.CAMERA_RES[m.camera(i).name]) for i in range(m.ncam)},
             "model_xml": self.spec.to_xml(),
             "asset_files": files,
             "dt": m.opt.timestep,
@@ -133,7 +142,7 @@ class Sim:
         return np.array([self.sensor(f"{side}/{j}_pos")[0] for j in _ACT])
 
     def sensors(self) -> dict:
-        s = {k: float(self.sensor(k)[0]) for k in (*scene.EYES, "eye_stop", "gap_l", "gap_r", "height")}
+        s = {k: float(self.sensor(k)[0]) for k in (*scene.EYES, "eye_stop", "gap_l", "gap_r")}
         s["vacuum_kpa"] = self.p.tolist()
         s["finger_opening"] = float(self.sensor("right_finger_a_pos")[0] + self.sensor("right_finger_b_pos")[0])
         s["grip_force"] = float(self.sensor("right_grip_force")[0])
@@ -174,11 +183,19 @@ class Sim:
             return
         s = {k: self.sensor(k)[0] for k in (*scene.EYES, "eye_stop")}
         blocked = [0 <= s["eye_z1"] < 2 * scene.GUIDE_Y, 0 <= s["eye_z2"] < 2 * scene.GUIDE_Y]
+        if blocked[1] and not self._eye2_prev:  # infeed gauge: zone-2 encoder travel while eye_z2 is blocked
+            self._eye2_rise, self._hmax = self.belt_travel[1], 0.0
+        if blocked[1] and self.sensor("height")[0] >= 0:
+            self._hmax = max(self._hmax, scene.HEIGHT_GAUGE_Z - float(self.sensor("height")[0]))
+        if self._eye2_prev and not blocked[1]:
+            self.lengths.append((float(self.belt_travel[1] - self._eye2_rise), self._hmax))
+            self.event("belt", data={"measured_length": self.lengths[-1][0], "measured_height": self._hmax})
+        self._eye2_prev = blocked[1]
         at_stop = 0 <= s["eye_stop"] < scene.EYE_STOP_IN + 0.004
-        z3_busy = 0 <= s["eye_stop"] < 0.45
         self.belt_cmd[2] = 0.0 if at_stop else BELT_SPEED
-        self.belt_cmd[1] = 0.0 if (blocked[1] and z3_busy) else BELT_SPEED
-        self.belt_cmd[0] = 0.0 if (blocked[0] and blocked[1]) else BELT_SPEED
+        # a zone holds its parcel at the exit eye while the downstream zone is stopped with a parcel at its exit
+        self.belt_cmd[1] = 0.0 if (blocked[1] and at_stop) else BELT_SPEED
+        self.belt_cmd[0] = 0.0 if (blocked[0] and blocked[1] and self.belt_cmd[1] == 0.0) else BELT_SPEED
 
     def _belts(self) -> None:
         dt = self.model.opt.timestep
@@ -186,6 +203,16 @@ class Sim:
             v = self.model.geom_surfacevel[g, 0]
             v += np.clip(self.belt_cmd[i] - v, -BELT_ACCEL * dt, BELT_ACCEL * dt)
             self.model.geom_surfacevel[g, 0] = v
+            state = "stopped" if v == 0 and self.belt_cmd[i] == 0 else "run" if v == self.belt_cmd[i] else "stopping"
+            if state == "stopping" and self.belt_cmd[i] > 0:
+                state = "starting"
+            if state != self.belt_state[i]:
+                self.belt_state[i] = state
+                self.event("belt", data={"belt": self.model.geom(g).name, "state": state, "speed": float(v)})
+        for k, g in self.outlet_ids.items():
+            run = 0.0 if (k in self.outlet_hold or self.estop) else scene.OUTLET_SPEED
+            v = self.model.geom_surfacevel[g, 0]
+            self.model.geom_surfacevel[g, 0] = v + np.clip(run - v, -BELT_ACCEL * dt, BELT_ACCEL * dt)
 
     def _vacuum(self) -> None:
         d, dt = self.data, self.model.opt.timestep
@@ -215,6 +242,17 @@ class Sim:
             self.p[cup] = max(0.0, p + dp * dt)
             d.ctrl[self.cup_act[cup]] = self.p[cup] * 1e3 * np.pi * scene.CUP_R**2
 
+    def _drop_watch(self) -> None:
+        """Sensor-only drop detection: vacuum collapse on the left, finger opening jump on the right."""
+        if self.holding["left"] and min(self.p) < 0.5 * P_SUPPLY:
+            self.holding["left"] = False
+            self.event("drop", arm="left", data={"kpa": self.p.round(2).tolist(), "seal": self.seal.tolist()})
+        if self.holding["right"]:
+            o = float(self.sensor("right_finger_a_pos")[0] + self.sensor("right_finger_b_pos")[0])
+            if o < 0.005 or abs(o - self.grasp_opening) > 0.01:
+                self.holding["right"] = False
+                self.event("drop", arm="right", data={"opening": o, "grasp_opening": self.grasp_opening})
+
     def _arms(self) -> None:
         for s in ("left", "right"):
             tr = self.traj[s]
@@ -227,6 +265,7 @@ class Sim:
             self._plc()
             self._belts()
             self._vacuum()
+            self._drop_watch()
             self._arms()
             mujoco.mj_step(m, d)
             self.belt_travel += m.geom_surfacevel[self.belt_ids, 0] * m.opt.timestep

@@ -24,6 +24,7 @@ BELT_Z = 0.75
 BELT_HALF_W = 0.21
 GUIDE_Y = 0.215  # inner face of side guides
 STOP_X = 0.10  # inner face of the end stop
+HEIGHT_GAUGE_Z = 0.75  # overhead rangefinder height above the belt
 EYE_STOP_IN = 0.005  # end-stop rangefinder sits inside the stop plate (world geoms are invisible to world sensors)
 ZONES = (("z1", -1.90, -1.20), ("z2", -1.20, -0.50), ("z3", -0.50, STOP_X))
 EYES = {"eye_z1": -1.22, "eye_z2": -0.52}  # photo-eyes across the belt at each zone's downstream end
@@ -50,12 +51,27 @@ CUP_RIM_R = 0.017
 CUP_RIM_SPHERE = 0.003
 CUP_LIP_Z = 0.110  # relative to flange when bellows extended
 CUP_STROKE = 0.010
+CUP_TILT = np.deg2rad(10.0)  # bellows bending range
+CUP_BEND_K = 3.0  # N m/rad bellows bending stiffness [assumed]
 VACUUM_KPA = 55.0
 CUP_FMAX = VACUUM_KPA * 1e3 * np.pi * CUP_R**2  # N per cup at full vacuum
 # Gripper, flange frame
 FINGER_STROKE = 0.070  # per finger, opening 0..140 mm
 GRIP_TCP_Z = 0.200
-GRIP_FORCE = 60.0
+GRIP_FORCE = 100.0  # N, within the 2F-140 public 10-125 N range
+
+
+# Render size (width, height) per camera. Scanner sizes follow perception/README.md section 5 (70 mm Code128 needs
+# >= 2.5 px per module at 0.4 m: 3840x2880 at 60 deg in one shot).
+CAMERA_RES = {
+    "top": (1920, 1440),
+    "scan_bottom": (3840, 2880),
+    "scan_side": (3840, 2880),
+    "left_wrist": (640, 480),
+    "right_wrist": (640, 480),
+    "overview": (1280, 960),
+    "closeup": (1280, 960),
+}
 
 
 @dataclasses.dataclass
@@ -199,6 +215,17 @@ def _suction_tool(spec, arm_prefix: str) -> None:
             damping=8.0,
             armature=0.01,
         )
+        for ax, axis in (("tx", [1, 0, 0]), ("ty", [0, 1, 0])):  # bellows bending lets the lip conform +-10 deg
+            cup.add_joint(
+                name=f"left_cup{c}_{ax}",
+                type=mujoco.mjtJoint.mjJNT_HINGE,
+                axis=axis,
+                pos=[0, 0, CUP_LIP_Z - 0.06],
+                range=[-CUP_TILT, CUP_TILT],
+                stiffness=CUP_BEND_K,
+                damping=0.02,
+                armature=1e-4,
+            )
         cup.add_geom(
             name=f"left_cup{c}_body",
             type=mujoco.mjtGeom.mjGEOM_CYLINDER,
@@ -355,8 +382,8 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
     spec.option.impratio = 10
     spec.option.fricmix = mujoco.mjtFricMix.mjFRICMIX_MIN  # contact friction = min of the pair, declared per geom
     spec.compiler.degree = False
-    spec.visual.global_.offwidth = 1280
-    spec.visual.global_.offheight = 960
+    spec.visual.global_.offwidth = max(w for w, _ in CAMERA_RES.values())
+    spec.visual.global_.offheight = max(h for _, h in CAMERA_RES.values())
     spec.stat.center = [0.3, 0.0, 0.9]
     spec.stat.extent = 1.6
     wb = spec.worldbody
@@ -405,9 +432,10 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
     _rangefinder(spec, "eye_stop", (STOP_X + EYE_STOP_IN, 0, BELT_Z + 0.03), (-1, 0, 0))
     _rangefinder(spec, "gap_l", (STOP_X - 0.05, GUIDE_Y + 0.025, BELT_Z + 0.015), (0, -1, 0))
     _rangefinder(spec, "gap_r", (STOP_X - 0.05, -GUIDE_Y - 0.025, BELT_Z + 0.015), (0, 1, 0))
-    _rangefinder(spec, "height", (STOP_X - 0.05, 0, BELT_Z + 0.75), (0, 0, -1))
-    _box(wb, "height_post", (0.02, 0.02, 0.4), (STOP_X + 0.05, -0.32, BELT_Z + 0.4), gray)
-    _box(wb, "height_arm", (0.05, 0.17, 0.01), (STOP_X, -0.15, BELT_Z + 0.77), gray)
+    hx_ = EYES["eye_z2"] - 0.06  # overhead height gauge upstream of the pick zone, latched while eye_z2 is blocked
+    _rangefinder(spec, "height", (hx_, 0, BELT_Z + HEIGHT_GAUGE_Z), (0, 0, -1))
+    _box(wb, "height_post", (0.02, 0.02, 0.4), (hx_, -0.32, BELT_Z + 0.4), gray)
+    _box(wb, "height_arm", (0.03, 0.17, 0.01), (hx_, -0.15, BELT_Z + HEIGHT_GAUGE_Z + 0.02), gray)
 
     # outlets: take-away plate, side lips, frame and collection bin past the far end
     for k, (x, y, yaw) in OUTLETS.items():
@@ -446,6 +474,7 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
     _camera(wb, "scan_side", (SCAN[0], SCAN[1] + 0.55, BELT_Z + 0.40), (0, -1, 0), (0, 0, 1), 60)
     _box(wb, "scan_side_post", (0.03, 0.03, (BELT_Z + 0.40) / 2), (SCAN[0], SCAN[1] + 0.6, (BELT_Z + 0.4) / 2), gray)
     _camera(wb, "overview", (1.7, -1.7, 2.1), (-1.6, 1.9, -1.3), (0, 0, 1), 55)
+    _camera(wb, "closeup", (1.25, -0.95, 1.65), (-1.0, 1.05, -0.65), (0, 0, 1), 50)
 
     # arms on pedestals; Menagerie base is rotated 180 deg about z, we add yaw to face the belt
     for side, yaw in (("left", -np.pi / 2), ("right", np.pi / 2)):
@@ -476,9 +505,9 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
     return spec
 
 
-HOME = {  # ready poses, tool down: left over the pick zone (0, 0.15, 1.15), right over (0.45, -0.05, 1.15)
+HOME = {  # ready poses, tool down: left over the pick zone (0, 0.15, 1.15), right parked at (0.75, 0, 1.2)
     "left": [2.6785, -2.1019, 1.895, -1.3639, -1.5708, 2.6785],
-    "right": [-2.6421, -1.7886, 1.472, -1.2543, -1.5708, 0.4995],
+    "right": [-3.5736, -1.937, 1.4305, -1.0643, -1.5708, -0.4321],
 }
 
 

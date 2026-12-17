@@ -10,8 +10,11 @@ import numpy as np
 import scene
 from runtime import P_SUPPLY, Sim
 
+H_CENTRE = np.array([0.30, 0.08, 1.12])  # handover parcel centre
+PARK_RIGHT = [0.75, 0.0, 1.2]  # right TCP park, clear of the left arm's work
 V_JOINT = 1.2  # rad/s peak joint speed for free moves
 V_LIN = 0.20  # m/s for Cartesian approach / retreat
+W_LIN = 0.8  # rad/s peak-average tool rotation rate in Cartesian moves
 
 
 @dataclasses.dataclass
@@ -35,31 +38,42 @@ class Cell:
         self.collisions: list[tuple[float, str, str]] = []
 
     # --- perception from sensors -------------------------------------------------------------------------
-    def estimate_at_stop(self, length: float) -> Estimate:
-        """Parcel resting against the end stop: x from the stop rangefinder, y/width from the side gaps, height from
-        the overhead rangefinder. Length is supplied by the infeed encoder measurement (or the routing manifest)."""
+    def estimate_at_stop(self, length: float, height: float) -> Estimate:
+        """Parcel resting against the end stop: x from the stop rangefinder, y/width from the side gaps. Length and
+        height come from the infeed gauge (zone-2 encoder and overhead rangefinder while eye_z2 is blocked)."""
         s = self.sim.sensors()
         x_lead = scene.STOP_X - (s["eye_stop"] - scene.EYE_STOP_IN)
         yl = scene.GUIDE_Y + 0.025 - s["gap_l"]
         yr = -scene.GUIDE_Y - 0.025 + s["gap_r"]
-        h = 0.75 - s["height"]
-        c = np.array([x_lead - length / 2, (yl + yr) / 2, scene.BELT_Z + h / 2])
-        return Estimate(c, np.array([length, yl - yr, h]))
+        c = np.array([x_lead - length / 2, (yl + yr) / 2, scene.BELT_Z + height / 2])
+        return Estimate(c, np.array([length, yl - yr, height]))
 
     # --- motion --------------------------------------------------------------------------------------------
     def tcp(self, side: str) -> tuple[np.ndarray, np.ndarray]:
         return self.ik[side].fk(self.sim.arm_q(side))
 
+    def tcp_cmd(self, side: str) -> tuple[np.ndarray, np.ndarray]:
+        """TCP pose of the commanded joint targets (no servo sag)."""
+        return self.ik[side].fk(self.sim.data.ctrl[self.sim.arm_act[side]].copy())
+
+    def move_via(self, side: str, pos, R, z_transit: float) -> bool:
+        """Rise to z_transit, cross over at that height, then descend straight to pos."""
+        p0, R0 = self.tcp_cmd(side)
+        pos = np.asarray(pos, float)
+        return (
+            self.move_l(side, [p0[0], p0[1], max(z_transit, p0[2])], R0)
+            and self.move_j(side, [pos[0], pos[1], z_transit], R)
+            and self.move_l(side, pos, R)
+        )
+
     def plan_j(self, side: str, pos, R, q_from=None) -> tuple[np.ndarray, float] | None:
         q0 = self.sim.data.ctrl[self.sim.arm_act[side]].copy() if q_from is None else q_from
-        best = None
-        for seed in (ik.seed_for(self.ik[side], pos), q0):  # canonical elbow-up/wrist-down seed first
+        for seed in (ik.seed_for(self.ik[side], pos, q0), q0):  # canonical elbow-up/wrist-down branch first
             q, ok, ep, er = self.ik[side].solve(pos, R, seed)
-            if ok and (best is None or np.max(np.abs(q - q0)) < np.max(np.abs(best - q0))):
-                best = q
-        if best is None:
+            if ok:
+                break
+        if not ok:
             return None
-        q = best
         T = max(0.4, 1.875 * np.max(np.abs(q - q0)) / V_JOINT)
         return q, T
 
@@ -77,7 +91,7 @@ class Cell:
         p0, R0 = self.ik[side].fk(q)
         pos = np.asarray(pos, float)
         dist = float(np.linalg.norm(pos - p0))
-        n = max(2, int(np.ceil(dist / 0.01)))
+        n = max(2, int(np.ceil(dist / 0.01)), int(np.ceil(_log(R0.T @ np.asarray(R, float))[0] / 0.05)))
         qs = []
         for i in range(1, n + 1):
             a = i / n
@@ -87,7 +101,8 @@ class Cell:
                 self.sim.event("command", arm=side, data={"move_l": "ik_fail", "at": a})
                 return False
             qs.append(q)
-        T = max(0.3, 1.875 * dist / speed)
+        angle = _log(R0.T @ np.asarray(R, float))[0]
+        T = max(0.3, 1.875 * dist / speed, 1.875 * angle / W_LIN)
         self.sim.set_traj(side, _minjerk_times(n, T), np.array(qs))
         return self.wait_arms() if wait else True
 
@@ -110,6 +125,7 @@ class Cell:
         sim.event("vacuum", arm="left", data={"valve": "on"})
         ok = sim.run_until(lambda: min(sim.p) > 0.8 * P_SUPPLY, 0.8)
         sim.event("vacuum", arm="left", data={"kpa": sim.p.round(1).tolist(), "seal": sim.seal.tolist()})
+        sim.holding["left"] = ok
         if not ok:
             sim.valve[:] = False
             self.move_l("left", [*xy, top + 0.08], R)
@@ -121,6 +137,7 @@ class Cell:
         return True, "held"
 
     def suction_release(self) -> None:
+        self.sim.holding["left"] = False
         self.sim.valve[:] = False
         self.sim.event("vacuum", arm="left", data={"valve": "off"})
         self.sim.run_until(lambda: max(self.sim.p) < 1.0, 0.5)
@@ -143,7 +160,201 @@ class Cell:
         sim.run_until(stalled, timeout)
         o = sim.sensors()["finger_opening"]
         sim.event("grip", arm="right", data={"opening": o, "force": sim.sensors()["grip_force"]})
+        sim.holding["right"], sim.grasp_opening = o > 0.005, o
         return o > 0.005, o
+
+
+def phase(sim: Sim, name: str, *allow: str) -> None:
+    """Announce a motion phase and the tool geoms (name prefixes) that may touch a parcel during it."""
+    sim.event("mode", data={"phase": name, "allow": list(allow)})
+
+
+CUPS, GRIP = "left_cup", ("right_pad_", "right_finger_")
+HELD = ("carry", "handover", "regrasp", "place", "scan")  # phases in which the parcel is off the belt
+
+
+def infeed(sim: Sim, cell: Cell, timeout: float = 20.0) -> Estimate | None:
+    """Wait until a parcel rests against the end stop with zone 3 stopped, then estimate it from sensors."""
+
+    def ready():
+        return (
+            sim.belt_cmd[2] == 0
+            and sim.model.geom_surfacevel[sim.belt_ids[2], 0] == 0
+            and 0 <= sim.sensors()["eye_stop"] < scene.EYE_STOP_IN + 0.004
+            and len(sim.lengths) > 0
+        )
+
+    phase(sim, "infeed")
+    if not sim.run_until(ready, timeout):
+        return None
+    sim.wait(0.2)
+    est = cell.estimate_at_stop(*sim.lengths.pop(0))
+    sim.event("mode", data={"item_estimate": {"centre": est.centre.tolist(), "size": est.size.tolist()}})
+    return est
+
+
+def left_target(est: Estimate, offset_x: float, centre, yaw: float) -> tuple[np.ndarray, np.ndarray]:
+    """Left TCP pose that puts the held parcel centre at `centre` (tool down, tool x rotated by yaw)."""
+    R = ik.down(yaw)
+    off_tool = np.array([-offset_x, 0.0, est.size[2] / 2])  # parcel centre in the TCP frame (down() flips y, z)
+    return np.asarray(centre, float) - R @ off_tool, R
+
+
+def scan_bottom(sim: Sim, cell: Cell, mon, est, offset_x, standoff=0.40) -> bool:
+    """Hold the parcel bottom `standoff` above the upward scanner. `mon` is anything with frame(tag, cam, size), or
+    None; it is called once per scanner as the trigger."""
+    c = [scene.SCAN[0], scene.SCAN[1], scene.BELT_Z + standoff + est.size[2] / 2]
+    pos, R = left_target(est, offset_x, c, 0.0)
+    ok = cell.move_j("left", pos, R)
+    sim.event("command", arm="left", data={"skill": "scan_bottom", "ok": ok})
+    if ok:
+        sim.wait(0.3)
+        if mon:
+            for cam in ("scan_bottom", "scan_side"):
+                w, h = scene.CAMERA_RES[cam]
+                mon.frame(cam, cam, (h, w))
+    return ok
+
+
+def place_left(sim: Sim, cell: Cell, est, offset_x: float, outlet: str) -> bool:
+    x, y, yaw = scene.OUTLETS[outlet]
+    zc = scene.BELT_Z + 0.006 + est.size[2] / 2
+    above, R = left_target(est, offset_x, [x, y, zc + 0.12], yaw)
+    down_, _ = left_target(est, offset_x, [x, y, zc], yaw)
+    sim.outlet_hold.add(outlet)
+    try:  # an e-stop exception from a step callback must not leave the outlet paused
+        phase(sim, "place_left", CUPS)
+        ztr = scene.BELT_Z + 0.27 + est.size[2] + 0.005  # parcel bottom >= 0.27 m above the belt while crossing
+        ok = cell.move_via("left", above, R, ztr) and cell.move_l("left", down_, R, speed=0.12)
+        if ok:
+            cell.suction_release()
+            sim.event("command", arm="left", data={"skill": "place", "outlet": outlet})
+            ok = cell.move_l("left", above, R)
+        phase(sim, "retreat")
+    finally:
+        sim.outlet_hold.discard(outlet)
+    return ok
+
+
+def handover(sim: Sim, cell: Cell, est, offset_x: float, centre=H_CENTRE) -> tuple[bool, np.ndarray]:
+    """Left presents the parcel, right grips across its height from the +x end, left releases and retreats.
+    Returns (ok, parcel centre in the right TCP frame)."""
+    L, h = est.size[0], est.size[2]
+    if h > 0.13:
+        sim.event("command", arm="right", data={"skill": "handover", "rejected": "height exceeds stroke"})
+        return False, np.zeros(3)
+    insert = 0.055
+    finger_tip = centre[0] + L / 2 - insert
+    cup_edge = centre[0] + offset_x + 0.04 + scene.CUP_R
+    if finger_tip - cup_edge < 0.010:
+        sim.event("command", arm="right", data={"skill": "handover", "rejected": "finger-cup clearance < 10 mm"})
+        return False, np.zeros(3)
+    pos, R = left_target(est, offset_x, centre, 0.0)
+    if not cell.move_j("left", pos, R):
+        return False, np.zeros(3)
+    phase(sim, "handover", CUPS, *GRIP)
+    Rg = grip_frame((-1, 0, 0), (0, 0, 1))
+    gx = centre[0] + L / 2 - insert + 0.03  # pad centre 30 mm behind its tip
+    sim.grip(min(0.14, h + 0.05))
+    stand = np.array([gx + 0.14, centre[1], centre[2]])
+    ok = cell.move_j("right", stand + [0.10, 0, 0.12], Rg)  # orient away from the parcel, then come in straight
+    ok = ok and cell.move_l("right", stand, Rg) and cell.move_l("right", [gx, centre[1], centre[2]], Rg, speed=0.10)
+    if not ok:
+        return False, np.zeros(3)
+    ok, opening = cell.grip_close()
+    if not ok:
+        return False, np.zeros(3)
+    cell.suction_release()
+    p, Rl = cell.tcp("left")
+    cell.move_l("left", p + [0, 0, 0.06], Rl)
+    phase(sim, "carry_right", *GRIP)
+    cell.move_j("left", [0.0, 0.25, 1.25], ik.down(0))
+    off = Rg.T @ (np.asarray(centre, float) - np.array([gx, centre[1], centre[2]]))
+    sim.event("command", arm="right", data={"skill": "handover", "opening": opening, "offset_tool": off})
+    return True, off
+
+
+def place_right(sim: Sim, cell: Cell, est, off_tool: np.ndarray, outlet: str, overhang=0.065) -> bool:
+    """Right holds a parcel across its height from its +x end (approach -x). The parcel is set down with the gripped
+    end overhanging the far end of the outlet plate so the lower finger never goes under the parcel on the plate;
+    the outlet take-away is paused until the gripper has backed out."""
+    x, y, yaw = scene.OUTLETS[outlet]
+    assert abs(yaw) < 1e-9, "right places only on +x take-away outlets (C, D, Q)"
+    h = est.size[2]
+    Rg = grip_frame((-1, 0, 0), (0, 0, 1))
+    end_x = x + scene.OUTLET_HALF[0] + overhang
+    centre = np.array([end_x - est.size[0] / 2, y, scene.BELT_Z + 0.003 + h / 2])
+    tcp = centre - Rg @ off_tool
+    sim.outlet_hold.add(outlet)
+    try:
+        phase(sim, "place_right", *GRIP)
+        ok = cell.move_j("right", tcp + [0, 0, 0.12], Rg) and cell.move_l("right", tcp, Rg, speed=0.10)
+        if ok:
+            sim.grip(h + 0.012)
+            sim.holding["right"] = False
+            sim.wait(0.4)
+            sim.event("command", arm="right", data={"skill": "place", "outlet": outlet})
+            ok = cell.move_l("right", tcp + [0.12, 0, 0.0], Rg, speed=0.12) and cell.move_l(
+                "right", tcp + [0.12, 0, 0.12], Rg
+            )
+        phase(sim, "retreat")
+        sim.grip(0.14)
+    finally:
+        sim.outlet_hold.discard(outlet)
+    return ok
+
+
+def _Ry(a: float) -> np.ndarray:
+    return np.array([[np.cos(a), 0, np.sin(a)], [0, 1, 0], [-np.sin(a), 0, np.cos(a)]])
+
+
+def pitch_down(sim: Sim, cell: Cell, rise: float = 0.05) -> bool:
+    """Rise and pitch the gripper -90 deg about world y: the parcel swings end over end until it hangs below the
+    fingers, former bottom face towards +x. A full 180 deg pitch in one arm ends in tool/forearm self-contact and
+    pitching up drives the wrist into the outlets (both found in simulation), so the left arm does the other 90 deg."""
+    p, R = cell.tcp_cmd("right")
+    ok = cell.move_l("right", p + [0, 0, rise], _Ry(-np.pi / 2) @ R, speed=0.2)
+    sim.event("command", arm="right", data={"skill": "pitch_down", "ok": ok})
+    return ok
+
+
+def side_regrasp_flip(sim: Sim, cell: Cell, est: Estimate, off: np.ndarray, frame=None) -> tuple[bool, dict]:
+    """After pitch_down: yaw the hanging parcel 180 deg so its former bottom faces the left arm, left sucks that face
+    from the side, right releases and parks, left pitches 90 deg so the former bottom faces up. Afterwards the left
+    holds the parcel like a top pick with offset_x = -0.025."""
+    info: dict = {}
+    p, R = cell.tcp_cmd("right")
+    ok = cell.move_l("right", p, np.diag([-1.0, -1.0, 1.0]) @ R, speed=0.2)
+    info["yaw_180"] = ok
+    if frame:
+        frame("after_pitch")
+    if not ok:
+        return False, info
+    p, Rg = cell.tcp("right")
+    centre = p + Rg @ off
+    face_x = centre[0] - est.size[2] / 2
+    Rh = np.column_stack([[0, 0, 1.0], [0, -1.0, 0], [1.0, 0, 0]])  # tool z = +x, tool x = world up
+    lip = np.array([face_x + 0.002, centre[1], centre[2] - 0.025])  # light press: the hanging parcel can pivot
+    sim.valve[:] = False
+    phase(sim, "regrasp", CUPS, *GRIP)
+    ok = cell.move_j("left", lip - [0.08, 0, 0], Rh) and cell.move_l("left", lip, Rh, speed=0.1)
+    sim.valve[:] = True
+    ok = ok and sim.run_until(lambda: min(sim.p) > 0.8 * scene.VACUUM_KPA, 0.8)
+    info["re_suck_side"] = {"ok": ok, "kpa": sim.p.round(1).tolist(), "seal": sim.seal.tolist()}
+    if not ok:
+        return False, info
+    sim.holding["left"] = True
+    sim.grip(est.size[2] + 0.04)
+    sim.holding["right"] = False
+    sim.wait(0.4)
+    pr, Rr = cell.tcp_cmd("right")
+    cell.move_l("right", pr - Rr[:, 2] * 0.15, Rr)  # back out along the approach axis (upwards)
+    phase(sim, "carry_left", CUPS)
+    cell.move_j("right", PARK_RIGHT, ik.down(0))
+    pl, Rl = cell.tcp_cmd("left")
+    ok = cell.move_l("left", pl + [-0.05, 0, 0.0], _Ry(np.pi / 2) @ Rl, speed=0.2)  # former bottom up
+    info["rotate_up"] = ok
+    return ok, info
 
 
 def _slerp(R0: np.ndarray, R1: np.ndarray, a: float) -> np.ndarray:
