@@ -311,7 +311,7 @@ class Integrity(unittest.TestCase):
             folder = self.tmp / str(idx)
             folder.mkdir()
             session = str(idx)
-            raw = json.dumps({"kind": "session", "challenge": session}).encode()
+            raw = json.dumps({"kind": "session", "challenge": session, "prev": "0" * 64}).encode()
             (folder / "ops.jsonl").write_bytes(raw)
             t = idx * 2_000_000_000
             rows.append(
@@ -402,6 +402,12 @@ class Integrity(unittest.TestCase):
         self.assertEqual(r["gate"]["normal"], f"0/{t['n_normal']}")
         self.assertEqual(r["denominators"]["total"], 30)
         self.assertTrue(any("not pre-registered" in p for p in r["problems"]))
+        (b / "telemetry/manifest.json").write_bytes(b"{")
+        broken = grade.grade(b, dev / "truth/truth.json", self.tmp / "reg", partial=True)
+        self.assertTrue(broken["partial"])
+        self.assertFalse(broken["valid"])
+        self.assertEqual(len(broken["items"]), 30)
+        self.assertIn("0/20", grade.markdown(broken))
 
     def test_register_binds_truth_and_rules(self):
         dev = self.tmp / "dev"

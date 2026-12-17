@@ -879,7 +879,13 @@ class Frames:
         raw = png.read_bytes()
         if sha256_bytes(raw) != rec.get("png_sha256"):
             res["problems"].append("frame PNG sha256 differs from the log")
-        rgb = np.asarray(Image.open(png).convert("RGB"))
+            return res
+        try:
+            with Image.open(png) as image:
+                rgb = np.asarray(image.convert("RGB"))
+        except (OSError, ValueError) as exc:
+            res["problems"].append(f"frame unreadable: {exc}")
+            return res
         h, w = rgb.shape[:2]
         if (w, h) != (rec.get("width"), rec.get("height")):
             res["problems"].append("frame size differs from the log")
@@ -1023,7 +1029,23 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
     t0 = time.perf_counter()
     truth = _json(truth_path)
     truth["_path"] = str(truth_path)
-    info, problems = integrity(batch, truth, registry, partial)
+    try:
+        info, problems = integrity(batch, truth, registry, partial)
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+        ops, _ = read_ops(pathlib.Path(batch) / "ops.jsonl")
+        digest = ops[0].get("register_sha256") if ops else None
+        reg = next(
+            (_json(f) for f in pathlib.Path(registry).glob("*.json") if sha256_bytes(f.read_bytes()) == digest), {}
+        )
+        report = unreadable(batch, truth, reg, [f"integrity check failed: {exc}"])
+        report.update(
+            partial=partial,
+            register_sha256=digest,
+            seed_sha256=truth["seed_sha256"],
+            segment=reg.get("segment"),
+            plan_sha256=reg.get("plan_sha256"),
+        )
+        return report
     reg = info["register"] or {}
     if reg.get("items") is not None:
         keep = set(reg["items"])
@@ -1034,6 +1056,8 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
             problems.append("segment names parcels that are not in the truth set")
     try:
         pkg = reader.Package(pathlib.Path(batch) / "telemetry", allow_incomplete=True)
+        if pkg.dt != 0.002:
+            raise ValueError("manifest.dt != 0.002")
         m, mp = replay.load_model(pkg)
         if not len(pkg.rows["step"]):
             raise ValueError("no recorded steps")
@@ -1396,7 +1420,8 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
         if not log.is_file() or not log.stat().st_size or sha256_bytes(log.read_bytes()) != x.get("ops_sha256"):
             problems.append(f"segment {g['index']} handoff log mismatch")
         else:
-            session = json.loads(log.read_bytes().splitlines()[0])
+            ops, _ = read_ops(log)
+            session = ops[0] if ops else {}
             challenge = session.get("challenge", "")
             if not challenge or challenge in sessions or sha256_bytes(challenge.encode()) != x.get("session_sha256"):
                 problems.append(f"segment {g['index']} repeated or unbound session")
