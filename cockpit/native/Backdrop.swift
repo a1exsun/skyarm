@@ -8,6 +8,13 @@ private struct BackdropState {
   private var activated = false
   private var request = [UInt8]()
   private var requested = false
+  private var lost = false
+
+  mutating func resign() -> Bool {
+    guard announced, !requested, !lost else { return false }
+    lost = true
+    return true
+  }
 
   mutating func prepare() -> Bool {
     guard !activated, !failed, !confirmed, count == 0 else { return false }
@@ -63,7 +70,7 @@ private struct BackdropState {
       failed = true
       return nil
     }
-    return pid
+    return lost ? nil : pid
   }
 }
 
@@ -95,6 +102,12 @@ private struct BackdropState {
         precondition(ok == (missing == 0))
       }
       precondition("yield 42\n".utf8.compactMap { valid.receive($0) } == [42])
+      precondition(!valid.resign())
+      var lost = initial
+      precondition(!lost.resign() && ready(&lost, full))
+      precondition(lost.resign() && !lost.resign())
+      for byte in "yield 42\nstopped\n".utf8 { precondition(lost.receive(byte) == nil) }
+      precondition(lost.confirmed)
       var duplicate = valid
       for byte in "yield 42\n".utf8 { precondition(duplicate.receive(byte) == nil) }
       precondition(duplicate.failed)
@@ -256,6 +269,13 @@ private struct BackdropState {
       } else {
         Self.note("control_invalid_or_eof")
       }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+      if state.resign() { send("inactive") }
+    }
+    func windowDidResignKey(_ notification: Notification) {
+      if state.resign() { send("inactive") }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) { checkReady() }
