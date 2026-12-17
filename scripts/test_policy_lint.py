@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import policy_lint as pl  # noqa: E402
@@ -78,7 +79,7 @@ class NewModules(unittest.TestCase):
             "cockpit/perception/bench.py",
             "sim/../cockpit/server.py",
             "./cockpit/bridge.py",
-            "cockpit/station.py",
+            "cockpit/vision.py",
         ):
             with self.subTest(path):
                 self.assertEqual(pl.role(path), "policy")
@@ -110,6 +111,75 @@ class NewModules(unittest.TestCase):
                 self.assertEqual([r for r, _ in rules(path, "from evaluation import grade\n")], ["D2"])
         ok = "import json\nimport numpy as np\nfrom cockpit import protocol\nfrom perception import decoder\n"
         self.assertEqual(rules("cockpit/server.py", ok), [])
+
+
+RENDER_AUDIT = [(f"render/{n}", "audit") for n in ("bundle.py", "scene.py", "calib.py", "test_render.py", "mjref.py")]
+
+
+@mock.patch.object(pl, "ROLES", RENDER_AUDIT + pl.ROLES)
+class RenderEnvironments(unittest.TestCase):
+    """Blender files may use only bpy, mathutils, bpy_extras, numpy; mjref only its four; nothing flows back."""
+
+    def codes(self, path, src):
+        return [r for r, _ in rules(path, src)]
+
+    def test_exact_file_environments(self):
+        blender = "import bpy\nimport bpy_extras\nimport mathutils\nimport numpy\n"
+        for n in ("bundle.py", "scene.py", "calib.py", "test_render.py"):
+            self.assertEqual(rules(f"render/{n}", blender), [])
+        self.assertEqual(
+            rules("render/mjref.py", "import mujoco\nimport numpy\nimport zxingcpp\nfrom PIL import Image\n"), []
+        )
+        for path, src in (
+            ("render/bundle.py", "import mujoco\n"),
+            ("render/calib.py", "from PIL import Image\n"),
+            ("render/mjref.py", "import bpy\n"),
+            ("render/mjref.py", "import mink\n"),
+            ("render/extra.py", "import bpy\n"),  # unlisted render file: stdlib only
+            ("render/bundle.py", "importlib.import_module('mujoco')\n"),
+        ):
+            with self.subTest(path=path, src=src):
+                self.assertEqual(self.codes(path, src), ["D3"])
+
+    def test_render_dependencies_never_flow_into_the_run(self):
+        for path, src in (
+            ("sim/runtime.py", "import bpy\n"),
+            ("cockpit/station.py", "import mathutils\n"),
+            ("evaluation/grade.py", "__import__('bpy_extras')\n"),
+        ):
+            with self.subTest(path=path, src=src):
+                self.assertEqual(self.codes(path, src), ["D3"])
+        for path, src in (
+            ("sim/runtime.py", "from render import mjref\n"),
+            ("cockpit/station.py", "from render import scene\n"),
+            ("evaluation/grade.py", "import render.calib\n"),
+            ("telemetry/replay.py", "sys.path.insert(0, str(HERE.parent / 'render'))\n"),
+        ):
+            with self.subTest(path=path, src=src):
+                self.assertEqual(self.codes(path, src), ["D2"])
+
+    def test_hidden_cross_environment_imports(self):
+        for path, src in (
+            ("render/bundle.py", "from sim import scene\n"),
+            ("render/scene.py", "from perception import labels\n"),
+            ("render/bundle.py", "from render import mjref\n"),
+            ("render/mjref.py", "from render import bundle\n"),
+            ("render/bundle.py", "sys.path.insert(0, str(HERE.parent / 'sim'))\n"),
+            ("render/bundle.py", "m = importlib.import_module(name)\n"),
+            ("sim/runtime.py", "m = __import__(name)\n"),
+        ):
+            with self.subTest(path=path, src=src):
+                self.assertEqual(self.codes(path, src), ["D2"])
+        self.assertEqual(rules("render/mjref.py", "sys.path.insert(0, str(HERE.parent / 'sim'))\nimport scene\n"), [])
+        self.assertEqual(rules("render/bundle.py", "from render import calib\n"), [])
+
+
+class RenderRoles(unittest.TestCase):
+    def test_render_roles_are_not_granted_by_directory(self):
+        self.assertEqual(pl.role("render/bundle.py"), "policy")  # until its code is read and listed
+        self.assertEqual(pl.role("render/extra.py"), "policy")
+        self.assertEqual(pl.role("render/sub/bundle.py"), "policy")
+        self.assertEqual(pl.env_of("render/sub/bundle.py")[0], "unknown:render")
 
 
 class Exemptions(unittest.TestCase):

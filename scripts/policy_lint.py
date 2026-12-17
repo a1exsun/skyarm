@@ -47,6 +47,10 @@ ROLES = [
     ("perception/sweep.py", "audit"),
     ("perception/station_check.py", "audit"),  # grader: expected px and tilt from the station model
     ("perception/test_perception.py", "audit"),
+    ("cockpit/station.py", "plant"),  # read: the one cockpit module that constructs and steps the Sim
+    ("evaluation/dataset.py", "audit"),  # read: offline sample generator, writes grader-only truth
+    ("evaluation/grade.py", "audit"),  # read: separate grading process over a finished batch
+    ("evaluation/faults.py", "plant"),  # read: in-process fault hook, writes only sim.leak_extra and sim.supply
     ("sim/", "plant"),
     ("telemetry/", "audit"),
     ("scripts/", "audit"),
@@ -57,7 +61,12 @@ ROOT_MVP = {"benchmark.py", "demo.py", "expected.py", "probe.py", "qwen_policy.p
 ROOT_MVP |= {"test_benchmark.py", "test_station.py"}
 POLICY_THIRD_PARTY = {"numpy", "zxingcpp", "PIL"}  # pixels in, codes out; no simulator handle
 SIM_ENV = ("sim", "perception", "telemetry", "cockpit", "evaluation")  # all run with sim/.venv
-PACKAGES = {*SIM_ENV, "scripts", "research"}
+# Exact-path environments inside render/: Blender's bundled Python, and one MuJoCo reference renderer.
+BLENDER = {"bpy", "mathutils", "bpy_extras", "numpy"}
+FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.py", "calib.py", "test_render.py")}
+FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
+OFFLINE_ONLY = ("evaluation/", "render/")  # nothing outside these may import them: results must not feed back
+PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
 PRAGMA = re.compile(r"#\s*policy:(.*)")
 PRAGMA_FULL = re.compile(r"\s*allow\s+(B1|B2)\s+(init|audit)\s+--\s+\S.*")
@@ -90,6 +99,8 @@ def _declared(names):
 
 
 def env_of(path):
+    if path in FILE_ENVS:
+        return FILE_ENVS[path]
     top = path.split("/")[0] if "/" in path else ""
     if top in SIM_ENV:
         deps = tomllib.loads((ROOT / "sim/pyproject.toml").read_text())["project"]["dependencies"]
@@ -213,8 +224,18 @@ class Visitor(ast.NodeVisitor):
                         self.hit(node, "B1", f"{name} {a.value}")
         if name in ("insert", "append") and _attr(f.value) == "path":
             for a in ast.walk(node):
-                if isinstance(a, ast.Constant) and isinstance(a.value, str) and "research" in a.value:
-                    self.hit(node, "D1", "sys.path points into research/")
+                if isinstance(a, ast.Constant) and isinstance(a.value, str):
+                    top = a.value.strip("/").split("/")[-1]
+                    if "research" in a.value:
+                        self.hit(node, "D1", "sys.path points into research/")
+                    elif top in PACKAGES and self._foreign(top + "/"):
+                        self.hit(node, "D2", f"sys.path points into {top}/, outside the {self.env} environment")
+        if name in ("import_module", "__import__"):
+            arg = node.args[0] if node.args else None
+            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                self._module(node, arg.value)
+            else:
+                self.hit(node, "D2", f"{name} with a computed name cannot be checked")
         self.generic_visit(node)
 
     def visit_Attribute(self, node):
@@ -247,7 +268,7 @@ class Visitor(ast.NodeVisitor):
             target = "/".join(parts[:2]) + ".py" if len(parts) > 1 else top + "/"
         elif (ROOT / (top + ".py")).exists():
             target = top + ".py"
-        elif found := [d for d in SIM_ENV if (ROOT / d / (top + ".py")).exists()]:
+        elif found := [d for d in (*SIM_ENV, "render") if (ROOT / d / (top + ".py")).exists()]:
             target = f"{found[0]}/{top}.py"  # another directory put on sys.path
         elif top in sys.stdlib_module_names or top == "__future__":
             return
@@ -259,10 +280,16 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
-        elif target.startswith("evaluation/") and not self.path.startswith("evaluation/"):
-            self.hit(node, "D2", f"only evaluation/ may import {target}: grading must not feed back into the run")
+        elif any(target.startswith(d) and not self.path.startswith(d) for d in OFFLINE_ONLY):
+            self.hit(node, "D2", f"only {target.split('/')[0]}/ may import {target}: offline output must not feed back")
         elif self.role == "policy" and role(target) != "policy":
             self.hit(node, "D2", f"policy-role module imports {role(target)}-role {target}")
+
+    def _foreign(self, prefix):
+        """A directory this file may not put on sys.path: another environment or an offline-only tree."""
+        if prefix in OFFLINE_ONLY:
+            return not self.path.startswith(prefix)
+        return env_of(prefix + "x.py")[0] != self.env
 
     def visit_Import(self, node):
         for a in node.names:
