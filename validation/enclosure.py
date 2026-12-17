@@ -507,7 +507,7 @@ def identity_check(witness, d, result, tree, layers, ids):
             index=int(w["contact_index"][row]),
             normal=basis[row, 0].tolist(),
             local_force=force[row].tolist(),
-            world_N=world[f["index"]].tolist(),
+            world_N=world[int(w["contact_index"][row])].tolist(),
             inner_total_N=total.tolist(),
             inner_inferred_N=inferred.tolist(),
             balance_error_N=float(np.linalg.norm(total - inferred)),
