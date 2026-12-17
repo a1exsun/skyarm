@@ -193,6 +193,23 @@ class BundleTest(unittest.TestCase):
         (self.out / "poses.npz").unlink()
         self.assertTrue(rb.check(self.out))
 
+    def test_posts_clear_rail_gap_and_end_at_underside(self):
+        for x, y, z, cy, count in [
+            (0.24, 0.21, 0.29, 0, 4),
+            (0.24, 0.135, 0.74, 0, 4),
+            (0.048, 0.011, 0.74, 0.066, 1),
+            (0.048, 0.011, 0.74, -0.066, 1),
+        ]:
+            posts = rb.fixture_posts((x, y, 0.01), z)
+            self.assertEqual(len(posts), count)
+            for (a, b, h), (u, v, w) in posts:
+                self.assertLessEqual(abs(u) + a, x)
+                self.assertLessEqual(abs(v) + b, y)
+                self.assertAlmostEqual(z + w - h, 0)
+                self.assertAlmostEqual(w + h, -0.01)
+                if cy:
+                    self.assertGreaterEqual(abs(cy + v) - b, 0.055)
+
     def test_event_order_and_identity(self):
         events = [
             {"kind": "decode", "step": 7282, "data": {"status": "ok", "texts": ["SA51902866"], "item_id": "p"}},

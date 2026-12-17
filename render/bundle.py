@@ -290,6 +290,18 @@ def project(K, cam_pos, cam_quat, pts):
     return np.stack([K[0, 2] + K[0, 0] * local[..., 0] / z, K[1, 2] - K[1, 1] * local[..., 1] / z], -1)
 
 
+def fixture_posts(size, center_z):
+    """Box half-sizes and offsets in a fixed horizontal receiver's frame, entirely below its footprint."""
+    x, y, z = map(float, size)
+    h = (center_z - z) / 2
+    if h <= 0:
+        return []
+    if y < 0.035:  # independent narrow rails, never cross the withdrawal slot
+        return [((min(x * 0.45, 0.02), y * 0.8, h), (0, 0, -z - h))]
+    r = min(0.024, x / 4, y / 4)
+    return [((r, r, h), (sx * (x - 2 * r), sy * (y - 2 * r), -z - h)) for sx in (-1, 1) for sy in (-1, 1)]
+
+
 def route_caption(events, step, *, single=False, item_id=None):
     """Only evidence already recorded for the tracked item. A command never implies arrival."""
     if not single and item_id is None:
