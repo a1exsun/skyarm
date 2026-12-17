@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_handover_h06_run.py": "44253928211998a52485ffeb7c1ba3b33392d67421796a8cfbee7df4237d54e7",
+    "sim/nero_handover_h06_run.py": "5bd2f9047ff35d99e88fc805857ca73e10ed3b7728f541056da2dffe2e3b5aff",
     "perception/test_private_fixture.py": "df5afe5a50c81d5717e6326bcf1bb7074564ff4c5d8f263f011e79ab5e9bb3c1",
     "perception/private_fixture.py": "a776d52a47d9a230679a7dab8b61bd5d63383890dfecda09e8f4731074e04d2d",
     "sim/test_nero_handover_h06.py": "e40749648b9e8e9e8bb2e71b4f398e89a16390b5f9e599b6ee7fe6e5ecfc00a2",
@@ -365,7 +367,7 @@ EXPERIMENTS = {
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
     "perception/PRIVATE_FIXTURE.md": (4882, "61feb5bdb5acb9df30eed00f432cb78f7b682033976fe1b244aa8e870b18860a"),
-    "sim/NERO_HANDOVER_H06.md": (2430, "cb1fbd9e15fe0ccd628f1989a81ed4a7e9c4853301efa61d48156fa027f91c1d"),
+    "sim/NERO_HANDOVER_H06.md": (3822, "2bc4a26b89ffb9729653cabaafec497b0cbb889d719f3fcdc2c3df20cd406bfd"),
     "sim/FEED_ISOLATED.md": (1878, "5ac5507ff72a47f5db2c9a2cc0ce59928654b5ff79f5651dccaa5199634119c0"),
     "sim/NERO_SOFT_GRIP_HINGE.md": (4085, "0fcad81adfaad9911fe7e6ab1bc81d9a0136293aed0010b504a2c3b0dcbf85ed"),
     "render/J02.md": (14713, "f68ab60337a7845054f568ef22f62356bfef48bf97baf72d79e592ce0d11f128"),

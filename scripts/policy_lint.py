@@ -202,6 +202,8 @@ H06_STATIC = "sim/nero_handover_h06_trial.py"
 H06_TEST = "sim/test_nero_handover_h06.py"
 PRIVATE_FIXTURE = "perception/private_fixture.py"
 PRIVATE_CASE = "perception/test_private_fixture.py"
+H06_RUN = "sim/nero_handover_h06_run.py"
+H06_PREFIX = "sim/test_nero_handover_h06_run.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -411,6 +413,8 @@ ROLES = [
     (H06_TEST, "audit"),
     (PRIVATE_FIXTURE, "plant"),
     (PRIVATE_CASE, "audit"),
+    (H06_RUN, "plant"),
+    (H06_PREFIX, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -601,6 +605,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    H06_RUN: {"numpy", "mujoco", "sim", "io", "json", "pathlib", "hashlib"},
     PRIVATE_FIXTURE: {"hashlib", "json", "math", "re", "xml", "mujoco", "numpy", "zxingcpp", "perception", "sim"},
     H06_STATIC: {"numpy", "mujoco", "sim"},
     ISOLATED_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
@@ -671,6 +676,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    H06_PREFIX: {"numpy", "unittest", "sim"},
     PRIVATE_CASE: {"numpy", "unittest", "perception"},
     H06_TEST: {"unittest", "numpy", "sim"},
     H06: {"numpy"},
@@ -850,6 +856,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H06_PREFIX: {H06_RUN},
+    H06_RUN: {H06_STATIC, TRIAL},
     PRIVATE_CASE: {PRIVATE_FIXTURE},
     PRIVATE_FIXTURE: {FEED_READ, RACK, TRANSFER, TRIAL, "perception/labels.py"},
     H06_TEST: {H06, H06_STATIC},
@@ -2598,6 +2606,64 @@ def arm_checks(v, tree):
                         ("build", "model.flg_surfacevel = 1"),
                     }:
                         v.hit(op, "B4", "paired transport only accepts the reviewed belt and rack controls")
+        if v.path == H06_RUN:
+            allowed = set()
+            for op in ast.walk(fn):
+                if fn.name != "run":
+                    continue
+                if isinstance(op, (ast.Assign, ast.Expr)) and ast.unparse(op) in {
+                    "program = plant.Commands('normal')",
+                    "packet = None",
+                    "index, command = program.next_command(packet)",
+                    "data.ctrl[:] = command",
+                    "m.mj_step(model, data)",
+                    "packet = reader.read(step, data.sensordata)",
+                    "log['sensordata'][step] = data.sensordata",
+                    "log['xpos'][step] = data.xpos[ids]",
+                    "log['xquat'][step] = data.xquat[ids]",
+                    "log[key][step] = getattr(data, key)",
+                    "log = {k: np.empty((count, *getattr(data, k).shape)) for k in "
+                    "('qpos', 'qvel', 'qacc_warmstart', 'actuator_force')}",
+                }:
+                    allowed.update(ast.walk(op))
+                if isinstance(op, ast.For) and ast.unparse(op.iter) == "enumerate(data.contact)":
+                    allowed.update(ast.walk(op.iter))
+                if isinstance(op, ast.Call) and ast.unparse(op.func) == "trace.update":
+                    for field in op.keywords:
+                        if ast.unparse(field) in {
+                            "final_qpos=data.qpos",
+                            "final_qvel=data.qvel",
+                            "final_qacc_warmstart=data.qacc_warmstart",
+                        }:
+                            allowed.update(ast.walk(field))
+            for op in ast.walk(fn):
+                if op in allowed:
+                    continue
+                if isinstance(op, ast.Attribute) and op.attr in TRUTH | {
+                    "ctrl",
+                    "mj_step",
+                    "mj_step1",
+                    "mj_step2",
+                    "step",
+                    "trigger",
+                    "Commands",
+                    "next_command",
+                    "geom_surfacevel",
+                    "flg_surfacevel",
+                }:
+                    v.hit(op, "B1", "H06 feedback only through the preceding sensor packet")
+                if (
+                    isinstance(op, ast.Name)
+                    and isinstance(op.ctx, ast.Store)
+                    and op.id in {"packet", "command", "program"}
+                ):
+                    v.hit(op, "B1", "no alternate feedback source")
+                if (
+                    isinstance(op, ast.Call)
+                    and _attr(op.func) == "getattr"
+                    and ast.unparse(op) != "getattr(model, key)"
+                ):
+                    v.hit(op, "B1", "only registered trace fields")
         if v.path == STRIP_RUN:
             allowed = set()
             final = {
@@ -2961,7 +3027,7 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
-    if path in {H06, H06_STATIC, H06_TEST, PRIVATE_FIXTURE, PRIVATE_CASE}:
+    if path in {H06, H06_STATIC, H06_TEST, H06_PREFIX, PRIVATE_FIXTURE, PRIVATE_CASE}:
         forbidden = TRUTH | {"MjData", "ctrl", "step", "trigger", "run", "Renderer", "geom_surfacevel"}
         for item in ast.walk(tree):
             if isinstance(item, ast.Attribute) and (item.attr in forbidden or item.attr.startswith("mj_")):

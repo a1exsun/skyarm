@@ -295,6 +295,18 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_h06_previous_packet(self):
+        for code in (
+            "packet = data.qpos",
+            "command = data.sensordata",
+            "data.ctrl[:] = other",
+            "m.mj_step(model, data, 2)",
+            "program = plant.Commands('late')",
+            "gate(data.contact)",
+        ):
+            self.assertTrue(rules(pl.H06_RUN, "def run():\n    " + code))
+        self.assertFalse(rules(pl.H06_RUN, "def run():\n    packet = reader.read(step, data.sensordata)"))
+
     def test_passive_assembly(self):
         for path in (pl.H06, pl.H06_STATIC, pl.H06_TEST, pl.PRIVATE_FIXTURE, pl.PRIVATE_CASE):
             for code in (
