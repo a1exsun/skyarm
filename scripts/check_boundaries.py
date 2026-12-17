@@ -139,7 +139,7 @@ def replay_errors(source):
 
 
 # Re-review the complete verifier, including the paths before and after integrate().
-MIXED_REPLAY_SHA = "ee8d2876cdadf1ec280545eccf1a0b1f84add19dfeb12a1f5c6d14f4a86b98c8"
+MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555aebf"
 
 
 def main():
