@@ -649,7 +649,7 @@ def silhouette(kind, size):
     return box_vertices(size), faces
 
 
-def blockage(data, i, eye, n=128, *, parcel=4):
+def blockage(data, i, eye, n=128, *, parcel=4, fixtures=False):
     poses, _, m, meshes, visuals, _ = data
     box = poses[i, m["geom_bodyid"][parcel]]
     check(not m["geom_pos"][parcel].any() and np.array_equal(m["geom_quat"][parcel], [1, 0, 0, 0]), "parcel offset")
@@ -675,6 +675,21 @@ def blockage(data, i, eye, n=128, *, parcel=4):
         nearest[mask] = depth[mask]
         owner[mask] = body
     denominator = np.isfinite(surface).sum()
+    check(denominator > 0, "empty projection")
+    blocked = np.zeros_like(owner, dtype=bool)
+    if fixtures:
+        for g in range(parcel):
+            check(m["geom_type"][g] == 6, "fixture shape")
+            pose = poses[i, m["geom_bodyid"][g]]
+            local, tri = silhouette(6, m["geom_size"][g])
+            points = local @ rot(m["geom_quat"][g]).T + m["geom_pos"][g]
+            offset = (pose[:3, 3] - box[:3, 3]) @ basis + origin
+            pts = points @ (pose[:3, :3].T @ basis) + offset
+            if (pts[:, :2].min(0) >= n).any() or (pts[:, :2].max(0) < 0).any() or pts[:, 2].max() < -span / 2:
+                continue
+            depth = raster(pts, tri, n)
+            blocked |= (depth > surface) & np.isfinite(surface)
+
     right = [
         j
         for j, name in enumerate(m["name_body"])
@@ -683,7 +698,8 @@ def blockage(data, i, eye, n=128, *, parcel=4):
     return dict(
         step=i,
         samples=int(denominator),
-        hidden=float(np.count_nonzero(owner) / denominator),
+        hidden=float(np.count_nonzero((owner != 0) | blocked) / denominator),
+        **({"fixture": float(blocked.sum() / denominator)} if fixtures else {}),
         wrist_and_fingers=float(np.isin(owner, right).sum() / denominator),
     )
 
@@ -1001,7 +1017,22 @@ def static_run(case):
         m = dict(model)
     meshes, visuals, error = stock_meshes(m, "127e4032d2743a9cae5b79f5de3b3f25ff024d5eaa429e086d38b2ae4670b979")
     with np.load(io.BytesIO(read(folder / "trace.npz", hashes["trace.npz"])), allow_pickle=False) as trace:
-        z = {key: trace[key] for key in ("qpos", "qvel", "t", "final_qpos", "final_t", "xpos", "xquat")}
+        z = {
+            key: trace[key]
+            for key in (
+                "qpos",
+                "qvel",
+                "t",
+                "final_qpos",
+                "final_t",
+                "xpos",
+                "xquat",
+                "contact_step",
+                "contact_geom",
+                "contact_force",
+                "contact_frame",
+            )
+        }
     clock(z["t"], z["final_t"], report["steps"])
     names = list(m["name_body"])
     free = names.index("feed_000")
@@ -1065,25 +1096,125 @@ def follow_probe(case):
             px = (vertices @ pose[:3, :3].T + pose[:3, 3] - target) @ basis + [800, 450]
             hidden = blockage(data, i, view[1], 96, parcel=g)["hidden"]
             row[label] = [float(np.ptp(px, axis=0).min()), hidden, float(margins(px).min())]
-        tips = {}
-        target, basis = sensor(follow)
-        for gid, key in data[4].items():
-            joint = m["geom_bodyid"][gid]
-            link = str(m["name_body"][joint])
-            if "gripper_link" in link:
-                hand = poses[i, joint]
-                points = data[3][key][0] @ hand[:3, :3].T + hand[:3, 3]
-                tips[link] = float(margins((points - target) @ basis + [800, 450]).min())
-        check(len(tips) == 4, "finger binding")
-        row["finger_margin"] = tips
+        row["finger_margin"] = finger_edges(data, i, follow)
         rows.append(row)
     return dict(data[-1], rows=rows)
+
+
+def finger_edges(data, i, view):
+    poses, _, m, *_ = data
+    tips = {}
+    target, basis = sensor(view)
+    for gid, key in data[4].items():
+        joint = m["geom_bodyid"][gid]
+        link = str(m["name_body"][joint])
+        if "gripper_link" in link:
+            hand = poses[i, joint]
+            points = data[3][key][0] @ hand[:3, :3].T + hand[:3, 3]
+            tips[link] = float(margins((points - target) @ basis + [800, 450]).min())
+    check(len(tips) == 4, "finger binding")
+    return tips
+
+
+# Separate stills, never concatenated. H07 step 7800 has two optical axes.
+REVIEW_STEPS = {
+    "single": (854, 8175),
+    "conflict": (709, 10115, 10777),
+    "trial": (13060, 14309, 14310),
+    "normal": (7800, 8151, 16863),
+}
+LOW_EYE = (1, 0.30, 0.55)
+HIGH_EYE = (1, -0.25, 2)
+
+
+def camera_jump(before, after):
+    if before is None:
+        return None
+    a, b = before[1], after[1]
+    cosine = 1 if np.array_equal(a, b) else np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
+    delta = np.asarray(after[0]) - before[0]
+    return dict(
+        angle=float(np.degrees(np.arccos(np.clip(cosine, -1, 1)))),
+        zoom=max(before[2], after[2]) / min(before[2], after[2]),
+        pan_px=float(np.linalg.norm(delta @ sensor(after)[1])),
+    )
+
+
+def audit_view(data, g, k, view, previous):
+    m = data[2]
+    pose = data[0][k, m["geom_bodyid"][g]]
+    target, basis = sensor(view)
+    pts = silhouette(m["geom_type"][g], m["geom_size"][g])[0]
+    pixels = (pts @ pose[:3, :3].T + pose[:3, 3] - target) @ basis + [800, 450]
+    result = blockage(data, k, view[1], 96, parcel=g, fixtures=True)
+    tips = finger_edges(data, k, view)
+    return dict(
+        result,
+        view=(target.tolist(), view[1], view[2]),
+        jump=camera_jump(previous, view),
+        short_px=float(np.ptp(pixels, axis=0).min()),
+        margin_px=float(margins(pixels).min()),
+        fingers=tips,
+    )
+
+
+def review_index(case):
+    picks = REVIEW_STEPS[case]
+    if case in J02_EDIT:
+        edit = j02_edit(case)
+        _, _, m, meshes, visuals, log, z, _ = next(printed(case))
+        poses = np.tile(np.eye(4), (*z["xpos"].shape[:2], 1, 1))
+        poses[:, :, :3, 3] = z["xpos"]
+        poses[:, :, :3, :3] = rot(z["xquat"])
+        data = poses, z, m, meshes, visuals, log
+        frames = edit["frames"]
+        g = 14
+        check(sum(row["count"] for row in frames) == 275, "segment duration")
+    else:
+        data = static_run(case)
+        poses, z, m = data[:3]
+        g = 4
+        frames = [dict(step=k, shot=case) for k in picks]
+    old = new = None
+    rows = []
+    for row in frames:
+        k = row["step"]
+        if row["shot"] == "optical":
+            rows.append(dict(step=k, tick=row["tick"], hold=row["count"], exposure_t=row["exposure_t"]))
+            old = new = None
+            continue
+        center = poses[k, m["geom_bodyid"][g], :3, 3]
+        width = 0.55 if case == "trial" else 0.46
+        prior = row.get("view", (center, LOW_EYE, width))
+        view = (center, HIGH_EYE if case == "normal" and k < 9550 else LOW_EYE, width)
+        sampled = k in picks
+        record = dict(
+            step=k,
+            t=float(z["t"][k]),
+            shot=row["shot"],
+            tick=row.get("tick"),
+            pick=sampled,
+            original=audit_view(data, g, k, prior, old),
+            follow=audit_view(data, g, k, view, new),
+        )
+        if sampled:
+            record["stills"] = ["original", "follow"] if case == "normal" and k == 7800 else ["follow"]
+            ids = z["contact_geom"][z["contact_step"] == k]
+            others = np.unique(ids[(ids == g).any(axis=1)])
+            record["vertical_N"] = {str(j): float(vertical(z, [j], g)[k]) for j in others if j != g}
+        rows.append(record)
+        old, new = prior, view
+    check(tuple(x["step"] for x in rows if x.get("pick")) == picks, "sample binding")
+    return dict(case=case, report=J02[case][0] if g == 14 else STATIC_RUNS[case], rows=rows)
 
 
 if __name__ == "__main__":
     import sys
 
-    if sys.argv[1:] == ["follow"]:
+    if sys.argv[1:] == ["review"]:
+        for case in REVIEW_STEPS:
+            print(json.dumps(review_index(case), allow_nan=False), flush=True)
+    elif sys.argv[1:] == ["follow"]:
         print(json.dumps({case: follow_probe(case) for case in (*J02_EDIT, *STATIC_RUNS)}, allow_nan=False))
     elif sys.argv[1:] == ["j02_plan"]:
         print(json.dumps(j02_plan(), allow_nan=False, ensure_ascii=False, indent=1))

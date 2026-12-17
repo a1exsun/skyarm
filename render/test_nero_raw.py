@@ -58,6 +58,33 @@ class TestNeroRaw(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "parcel offset"):
             nr.blockage(data, 0, (1, 0, 0), 32, parcel=0)
 
+    def test_review(self):
+        a = ([0, 0, 0], (1, 0, 0), 1.6)
+        b = ([0.2, 0, 0], (0, 1, 0), 0.8)
+        self.assertIsNone(nr.camera_jump(None, b))
+        self.assertEqual(nr.camera_jump(a, b), dict(angle=90, zoom=2, pan_px=400))
+        self.assertEqual(nr.camera_jump(a, a), dict(angle=0, zoom=1, pan_px=0))
+        poses = np.tile(np.eye(4), (1, 2, 1, 1))
+        m = dict(
+            name_body=["world", "feed_000"],
+            geom_bodyid=[0, 1],
+            geom_type=[6, 6],
+            geom_quat=[[1, 0, 0, 0]] * 2,
+            geom_size=[[0.03, 0.04, 0.06], [0.03] * 3],
+            geom_pos=np.array([[0.15, 0.0, 0.0], [0.0, 0.0, 0.0]]),
+        )
+        data = poses, None, m, {}, {}, None
+        for eye, expected in [((1, 0, 0), 1), ((-1, 0, 0), 0)]:
+            result = nr.blockage(data, 0, eye, 48, parcel=1, fixtures=True)
+            self.assertEqual(result["fixture"], expected)
+            self.assertEqual(result["hidden"], expected)
+        m["geom_type"][0] = 5
+        with self.assertRaisesRegex(ValueError, "fixture shape"):
+            nr.blockage(data, 0, a[1], 48, parcel=1, fixtures=True)
+        self.assertEqual(sum(map(len, nr.REVIEW_STEPS.values())) + 1, 12)
+        with self.assertRaises(KeyError):
+            nr.review_index("../")
+
     def test_depth(self):
         pts = np.array([[0.0, 0, 1], [4, 0, 1], [0, 4, 1], [0, 0, 2], [4, 0, 2], [0, 4, 2]])
         z = nr.raster(pts, [[0, 1, 2], [5, 4, 3], [0, 0, 0]], 5)
