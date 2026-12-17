@@ -288,6 +288,12 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.SUPERVISOR, "subprocess.Popen(other)"))
         self.assertTrue(rules(pl.SUPERVISOR_TEST, "from runner import nero_session"))
 
+    def test_archive_analysis_only(self):
+        self.assertTrue(rules(pl.SOFT_AUDIT, "from validation.enclosure import main"))
+        self.assertTrue(rules(pl.SOFT_AUDIT, "from sim import nero_soft_grip_trial"))
+        self.assertTrue(rules(pl.HANDOVER_VERIFY, "def integrate():\n    d.ctrl[:] = z['qpos'][k]"))
+        self.assertTrue(rules(pl.HANDOVER_VERIFY, "def integrate():\n    m.geom_surfacevel[belt, 0] = z['speed'][k]"))
+
     def test_receiver_drive(self):
         for call in ("measure(name)", "analyze(batch, name)", "np.load(trace)"):
             self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + call))

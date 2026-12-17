@@ -274,6 +274,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "validation/nero/S01.md": (1906, "e4675dca3bf8c18790148b2e249be499507815b4873b45bcea285226a73af2a4"),
     "sim/NERO_INDEX.md": (4508, "bf8ec248f4b0727e14ce49f619d40f0c09b2d361ec1a5566303396ff52dbde7d"),
     "perception/H03_READ.md": (2196, "2080507a6f02baa85959478b2bef796bda0f76d13f5baf15ddabf77187796d89"),
     "sim/FEED_TRANSFER.md": (1809, "fcacc12e25e54ab964da454fe7f1126e3e3f6b35bb1baad7c9a710e792c96f9f"),

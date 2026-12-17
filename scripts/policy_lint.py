@@ -68,6 +68,10 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+SOFT_AUDIT_TEST = "validation/test_soft.py"
+SOFT_AUDIT = "validation/soft.py"
+HANDOVER_VERIFY_TEST = "telemetry/test_handover_replay.py"
+HANDOVER_VERIFY = "telemetry/handover_replay.py"
 SUPERVISOR_TEST = "runner/test_nero_supervisor.py"
 SESSION = "runner/nero_session.py"
 SUPERVISOR = "runner/nero_supervisor.py"
@@ -198,6 +202,10 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (SOFT_AUDIT_TEST, "audit"),
+    (SOFT_AUDIT, "audit"),
+    (HANDOVER_VERIFY_TEST, "audit"),
+    (HANDOVER_VERIFY, "audit"),
     (SUPERVISOR_TEST, "audit"),
     (SESSION, "plant"),
     (SUPERVISOR, "audit"),
@@ -443,6 +451,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    HANDOVER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay", "transfer_replay"},
     RACK_TEST: {"unittest", "numpy", "sim"},
     RACK: {"json", "sys", "pathlib", "numpy", "mujoco", "sim"},
     H03_CAPTURE: {"hashlib", "json", "pathlib", "numpy", "mujoco", "sim", "perception"},
@@ -491,6 +500,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    SOFT_AUDIT_TEST: {"unittest", "numpy", "validation"},
+    SOFT_AUDIT: {"hashlib", "json", "pathlib", "numpy", "validation", "xml"},
+    HANDOVER_VERIFY_TEST: {"unittest", "numpy", "handover_replay"},
     SUPERVISOR_TEST: {"unittest", "runner"},
     SESSION: {"argparse", "io", "json", "os", "sys", "pathlib", "numpy", "runner"},
     SUPERVISOR: {
@@ -601,6 +613,10 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    SOFT_AUDIT_TEST: {SOFT_AUDIT},
+    SOFT_AUDIT: {ENCLOSURE, NERO_AUDIT},
+    HANDOVER_VERIFY_TEST: {HANDOVER_VERIFY},
+    HANDOVER_VERIFY: {REINTEGRATE, TRANSFER_VERIFY},
     SUPERVISOR_TEST: {SUPERVISOR},
     SESSION: {INTERACTIVE},
     SUPERVISOR: set(),
@@ -1225,6 +1241,17 @@ class Visitor(ast.NodeVisitor):
             )
         ):
             self.hit(node, "D2", "only pure bag geometry is shared with the audit")
+            return
+        if (
+            self.path == SOFT_AUDIT
+            and top == "validation"
+            and ast.unparse(node)
+            not in {
+                "from validation.enclosure import crossed, point_face",
+                "from validation.nero import digest, rotations, world_wrench",
+            }
+        ):
+            self.hit(node, "D2", "only offline geometry and wrench helpers")
             return
         if self.path == CELL_FEED and top == "sim" and ast.unparse(node) != "from sim.mixed_feed import layer_xml":
             self.hit(node, "D2", "feed generator may only import the passive layer builder")
@@ -2060,7 +2087,7 @@ def arm_checks(v, tree):
                     and (ast.unparse(op.iter) != "enumerate(planned['ctrl'])")
                 ):
                     v.hit(op, "B1", "press must use the fixed plan")
-        if v.path in {REINTEGRATE, PRESS_VERIFY, PICK_VERIFY, TRANSFER_VERIFY, UNDER, H03_CAPTURE}:
+        if v.path in {REINTEGRATE, PRESS_VERIFY, PICK_VERIFY, TRANSFER_VERIFY, UNDER, H03_CAPTURE, HANDOVER_VERIFY}:
             if v.path == TRANSFER_VERIFY:
                 for node in ast.walk(fn):
                     if (
