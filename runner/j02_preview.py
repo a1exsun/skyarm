@@ -417,7 +417,14 @@ def project(name):
         actual=lane(terminal["actual_lane"]),
         verified=terminal["verified"] is True,
         status=status,
-        monitor=MONITOR.get(result["status"], "核验通过" if result["complete"] else "未完成"),
+        monitor=MONITOR.get(
+            result["status"],
+            "观察结束"
+            if mode == "observe"
+            else "监督正常退出"
+            if result["complete"] and control["exit_code"] == 0
+            else "未完成",
+        ),
         commands=sum(e["kind"] == "command" for e in events),
         nativeRows=audit_rows(native),
         epoch=bool(timing.get("epoch_ns")),
@@ -499,7 +506,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    page = read(("j02_preview.html",), "2c46abe01dddc0f9472d9457b4bd40f1aae3d611fed14cfb3c7e43947c5e37ba")
+    page = read(("j02_preview.html",), "ab191e50844760e9dee163c8c33f51701ede804c8fc2bba11224c55f5cb18567")
     data = payload()
     with HTTPServer(("127.0.0.1", 18762), Handler) as server:
         server.page, server.data = page, data

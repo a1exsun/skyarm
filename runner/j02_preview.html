@@ -1214,7 +1214,7 @@
       if (reviewed) {
         const card = add(layout, "div");
         card.className = "support";
-        add(card, "h2", "离线复核 · B 道实际支撑");
+        add(card, "h2", "离线复核 · 实到 B 道");
         add(card, "strong", "B 道首次受力后失载 97 段，共 410 步（0.820 秒）。");
         add(card, "p", "第 18,783 步首次正载，19,447 步起连续正载。下图放大这两步之间的 664 步，每格 2 毫秒。");
         const strip = add(card, "canvas");
@@ -1359,8 +1359,15 @@
         add(box, "dt", title);
         add(box, "dd", value);
       }
-      if (reviewed) player(true);
-      else
+      if (reviewed) {
+        add(main, "strong", "实到 B 道 · 监督正常退出，整档未通过时钟核验。输入来源未认证。");
+        player(true);
+        add(
+          main,
+          "p",
+          "终态后还有 40 条状态记录，完整时序检查未通过。首击按现场说明点在标题，未产生工位命令。5 次原生点击共记录 4 条工位指令。",
+        );
+      } else
         add(
           main,
           "strong",
