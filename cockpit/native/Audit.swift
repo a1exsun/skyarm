@@ -1,0 +1,117 @@
+import CryptoKit
+import Foundation
+
+struct Panel {
+  let root: String
+  init?(_ value: String) {
+    guard let port = UInt16(value), port >= 1024, String(port) == value else { return nil }
+    root = "http://127.0.0.1:\(port)/"
+  }
+  static let policy =
+    "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; "
+    + "frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+  func accepts(_ response: HTTPURLResponse) -> Bool {
+    response.url?.absoluteString == root && response.statusCode == 200
+      && response.mimeType == "text/html"
+      && response.value(forHTTPHeaderField: "Content-Disposition") == nil
+      && response.value(forHTTPHeaderField: "Content-Security-Policy") == Self.policy
+  }
+
+  var rules: String {
+    let prefix = root.replacingOccurrences(of: ".", with: "[.]")
+    let paths = [
+      "$", "nero[.]js$", "nero[.]css$", "state$", "review$", "[0-9]+/rgb$", "[0-9]+/depth$",
+    ]
+    func rule(_ filter: String, _ action: String) -> String {
+      #"{"trigger":{"url-filter":"\#(filter)","url-filter-is-case-sensitive":true},"action":{"type":"\#(action)"}}"#
+    }
+    return "["
+      + ([rule(".*", "block")] + paths.map { rule("^" + prefix + $0, "ignore-previous-rules") })
+      .joined(separator: ",") + "]"
+  }
+}
+
+struct Registration: Encodable {
+  let window, session: String
+  let registered_ns, expires_ns: Int64
+  let commitments: [String]
+
+  static func pinned(_ line: String, now: Int64) -> Self? {
+    func hex(_ value: String, _ size: Int) -> Bool {
+      value.utf8.count == size
+        && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+    let p = line.components(separatedBy: " ")
+    guard (6...35).contains(p.count), hex(p[0], 16), hex(p[1], 16),
+      p[0] != p[1], let start = Int64(p[2]), let end = Int64(p[3]),
+      start >= 0, start < now, now < end, hex(p[4], 64)
+    else { return nil }
+    let values = Array(p.dropFirst(5))
+    guard values.allSatisfy({ hex($0, 64) }), Set(values).count == values.count else { return nil }
+    let reg = Self(
+      window: p[0], session: p[1], registered_ns: start, expires_ns: end, commitments: values)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    guard let data = try? encoder.encode(reg),
+      SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == p[4]
+    else { return nil }
+    return reg
+  }
+}
+
+struct Click: Encodable {
+  let seq: Int
+  let ns: Int64
+  let window: String
+  let item: Int
+  let commitment: String
+  let target: [Int]
+}
+
+struct Edge: Encodable {
+  let order: Int
+  let down: Bool
+  let ns: Int64
+  let target: [Int]
+  let item: Int
+}
+
+struct Audit: Encodable {
+  let registration: Registration
+  let attribution = "unverified"
+  private(set) var edges = [Edge]()
+  private(set) var clicks = [Click]()
+  private(set) var item = 1
+  private(set) var stopped = false
+
+  init(_ registration: Registration) { self.registration = registration }
+  mutating func stop() { stopped = true }
+
+  mutating func advance(_ line: String) {
+    guard !stopped, line == "next \(item + 1)", item < registration.commitments.count,
+      clicks.last?.item == item, edges.last?.down == false
+    else { return stop() }
+    item += 1
+  }
+
+  static func point(_ x: Double, _ y: Double, _ width: Double, _ height: Double) -> [Int]? {
+    guard width.isFinite, height.isFinite, x >= 0, y >= 0, x < width, y < height else { return nil }
+    return [min(1023, Int(x / width * 1024)), min(1023, Int(y / height * 1024))]
+  }
+
+  mutating func receive(down: Bool, ns: Int64, point: [Int]?) {
+    guard !stopped, edges.count < 8192, let point,
+      ns > (edges.last?.ns ?? registration.registered_ns), ns < registration.expires_ns
+    else { return stop() }
+    let expected = !(edges.last?.down ?? false)
+    edges.append(Edge(order: edges.count + 1, down: down, ns: ns, target: point, item: item))
+    guard down == expected else { return stop() }
+    if !down {
+      clicks.append(
+        Click(
+          seq: clicks.count + 1, ns: ns, window: registration.window, item: item,
+          commitment: registration.commitments[item - 1], target: point))
+    }
+  }
+}
