@@ -216,6 +216,19 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_arrival_observations(self):
+        for path in (pl.PANEL, pl.SELECT, pl.PICKS):
+            for code in (
+                "from perception import arrival_capture",
+                "from perception import arrival_score",
+                "from validation import nero",
+                "from sim import feed_trial",
+            ):
+                self.assertTrue(rules(path, code))
+        self.assertTrue(rules(pl.PANEL, "ACTIONS = ('select', 'confirm', 'clear', 'lift')"))
+        self.assertTrue(rules(pl.SHOT, "def integrate(xml):\n    gate.update(data.xpos)"))
+        self.assertTrue(rules(pl.ARRIVAL_SCORE, "from perception import belt_select"))
+
     def test_press_private_copy(self):
         for code in ("data.ctrl[:] = data.xpos", "data.qpos[0] = 5", "data.xfrc_applied[:] = force"):
             self.assertTrue(rules(pl.PRESS, "def run():\n    " + code))

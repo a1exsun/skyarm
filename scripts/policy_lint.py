@@ -68,11 +68,13 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+ARRIVAL_SCORE = "perception/arrival_score.py"
 SHOT = "perception/arrival_capture.py"
 PICKS = "perception/arrival_predict.py"
 SELECT = "perception/belt_select.py"
 SELECT_TEST = "perception/test_belt_select.py"
 PANEL = "cockpit/nero_panel.py"
+PANEL_TEST = "cockpit/test_nero_panel.py"
 PRESS = "sim/nero_press.py"
 PRESS_TEST = "sim/test_nero_press.py"
 RAW = "render/nero_raw.py"
@@ -124,6 +126,8 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (ARRIVAL_SCORE, "audit"),
+    (PANEL_TEST, "policy"),
     (SHOT, "plant"),
     (PICKS, "policy"),
     (SELECT, "policy"),
@@ -306,6 +310,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    ARRIVAL_SCORE: {"hashlib", "json", "pathlib", "math", "numpy"},
+    PANEL_TEST: {"hashlib", "http", "json", "math", "secrets", "threading", "unittest", "numpy", "cockpit"},
     PICKS: {"hashlib", "json", "pathlib", "perception"},
     SELECT: {"numpy", "perception"},
     SELECT_TEST: {"unittest", "numpy", "perception"},
@@ -338,6 +344,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    ARRIVAL_SCORE: set(),
+    PANEL_TEST: {PANEL},
     SHOT: {ARM, ARRIVAL, SENSE},
     PICKS: {PREDICT, SELECT},
     SELECT: {POSE},
@@ -1665,6 +1673,11 @@ def check_source(path, src):
     v = Visitor(path, tree)
     v.visit(tree)
     if path in CELL_LIBS:
+        if path == PANEL:
+            for node in tree.body:
+                if isinstance(node, ast.Assign) and any(ast.unparse(t) == "ACTIONS" for t in node.targets):
+                    if ast.unparse(node.value) != "('select', 'confirm', 'clear')":
+                        v.hit(node, "B1", "the review panel cannot issue skills")
         for n in ast.walk(tree):
             if isinstance(n, ast.Attribute) and n.attr in TRUTH | {"ctrl", "mj_step", "mj_forward", "MjData"}:
                 v.hit(n, "B1", "offline cell modules cannot access runtime handles")

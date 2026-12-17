@@ -144,8 +144,11 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
-    "perception/test_belt_select.py": "7f4d619d04adfcc48031e0be3d13f478a6970647a442a04e02ad080918b81f16",
-    "perception/belt_select.py": "aafbd32e0978d6d459f9d7c02e938776ff7556e997ef02fd5ab176aee7a47b9c",
+    "perception/arrival_score.py": "087f1d07cc2a3ed54fb76e1cd66b8705106822260ff2a81765ea00bfea6a9dd9",
+    "perception/arrival_predict.py": "a07f2d3c14b8ea992dd464b20bcd690434c304934ee5d605370a97c62ec3c1b5",
+    "perception/arrival_capture.py": "398b0059de87fed0499b2fc6ec9b28872488075c57b080c98a68c61b29047137",
+    "perception/test_belt_select.py": "f97051ad6d94d4a2f088b0727e2f124ed8119b2b4cc2a7494a56986d9f15c453",
+    "perception/belt_select.py": "17eee49494aa660d222165d8809ae7feb8be1cb0cab28c69cafc6f09f7009c32",
     "sim/nero_press.py": "82ab8aca2d0dee77c9fa4f4e7f8f3a4556b9fc4d0479686600fea97d43d84a2c",
     "validation/test_nero.py": "82eff8085a515a1c9aa9d8357c289e3f7aa86578112678cb18fe9f7390340284",
     "validation/nero.py": "7398e6f2de7c2610684478ec3bde028519c24e76ea98bb37be3353017c1b2cdf",
@@ -184,6 +187,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "perception/ARRIVAL.md": (2288, "f2db05461c6ed13942936096a510386473724d7c05924cb2e9ddb3d6b7e760cc"),
     "sim/NERO_PRESS.md": (9361, "468a6d5c18dff837e089d0ff8389f97e6a3448377903ff2c342113c6110fdc90"),
     "sim/FEED_CELL.md": (12942, "45e94c1fdab7b4ba86b8f3fa5f491465d6f89aa4f679500161b1417975e7c3d7"),
     "render/NERO.md": (1264, "70153f91422beb15509e64c571b58c333d93ffc8db70bb20877130bf693700f8"),
