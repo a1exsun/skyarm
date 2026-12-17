@@ -65,6 +65,54 @@ class StaticRules(unittest.TestCase):
         self.assertEqual([r for r, _ in rules("sim/cell.xml", mjcf)], ["B2"])
 
 
+class MixedFeed(unittest.TestCase):
+    def test_exact_import_boundary(self):
+        self.assertEqual(pl.role(pl.FEED), "plant")
+        self.assertEqual(pl.role(pl.FEED_TEST), "policy")
+        self.assertEqual(rules(pl.FEED, "import mujoco, numpy"), [])
+        self.assertEqual(rules(pl.FEED_TEST, "from sim import mixed_feed"), [])
+        for path, src in (
+            (pl.FEED, "from sim import scene"),
+            (pl.FEED, "import evaluation.dataset"),
+            (pl.FEED, "import PIL"),
+            (pl.FEED_TEST, "import mujoco"),
+            (pl.FEED_TEST, "from runtime import Sim"),
+            ("sim/scene.py", "import sim.mixed_feed"),
+            ("sim/skills.py", "from . import mixed_feed"),
+            ("cockpit/station.py", "from sim import mixed_feed"),
+            ("evaluation/grade.py", "import sim.test_mixed_feed"),
+            ("sim/sub/mixed_feed.py", "import mujoco"),
+        ):
+            with self.subTest(path=path, src=src):
+                self.assertTrue(any(r in {"D2", "D3"} for r, _ in rules(path, src)))
+
+    def test_open_loop_only(self):
+        good = """def drive(model, data, speed, load):
+    model.flg_surfacevel = 1
+    model.geom_surfacevel[model.geom("belt").id, 0] = speed
+    if model.nu:
+        data.ctrl[0] = load
+"""
+        self.assertFalse(rules(pl.FEED, good + "trace = data.flexvert_xpos.copy()"))
+        for src in (
+            "speed = p.private_label",
+            "load = item.get('labels')",
+            "next_bin = getattr(item, 'destination')",
+            good.replace("= load", "= data.xpos[0, 0]"),
+            "data.ctrl[0] = load",
+            "def free(world): return world",
+            "def bag(root): free(shell, 'cargo', pos)",
+            "def bag(root): ET.SubElement(t, 'site', site='belt')",
+            "spec.add_equality(type=0)",
+            "ET.SubElement(root, 'connect', body1='cargo', body2='belt')",
+            "xml = '<equality><connect body1=\"box\"/></equality>'",
+            "xml = '<pin id=\"0\"/>'",
+            "def init(d):\n    d.qpos[:] = 0  # policy: allow B2 init -- fake motion",
+        ):
+            with self.subTest(src=src):
+                self.assertTrue(any(r in {"B1", "B2"} for r, _ in rules(pl.FEED, src)))
+
+
 class NewModules(unittest.TestCase):
     """cockpit/ and evaluation/: no broad grants, nested look-alikes and forged roles stay policy."""
 

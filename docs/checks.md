@@ -2,6 +2,8 @@
 
 `scripts/check.sh` 是门禁，不需要 git hook，不改全局配置，也不执行 `research/clones` 下的任何代码。工具都钉版本；工具缓存、MVP 虚拟环境和临时文件只放在项目根目录内（默认 `.cache/`，被 git 忽略）。它要 bash。
 
+旧吸盘、托叉和旧机械臂的既有报告只保留为历史证据。独立包裹与进料实验只评估实验场景，不计作新机械臂或机械夹爪的验收。新方案需用选定厂商的官方仿真另行核验。
+
 两个入口分开：
 
 - **`static`（默认）**：`py web sh swift text boundaries policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
@@ -78,6 +80,7 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 - 只有 `telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
 - 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
 - `validation/__init__.py`、`reach.py`、`bench.py`、`test_validation.py` 是独立验收 audit。A2 仅在私有正解数据写入目标姿态。感知 `station_projection.py`、`test_projection.py` 为 audit，投影包络不能被工位当作输入。
+- `sim/mixed_feed.py` 是独立 plant，只可导入标准库、MuJoCo 和 NumPy。`sim/test_mixed_feed.py` 保持 policy，只允许标准库和该实验模块。其他模块不得导入这两份文件。两者均禁用行级豁免。静态核查用 `nice -n 19 scripts/check.sh policy`，不加载实验模块。
 - `sim/line.py`、`sim/test_line.py` 是 policy，读取几何尺寸、占用与停车状态。`evaluation/line_audit.py`、`evaluation/test_line_audit.py` 是 audit，流式评分不许导入策略或工位。
 - `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。`cockpit/station.py` 是唯一持有 Sim 的桥接，为 plant；`cockpit/test_station.py` 为 audit。
 - `runner/segment.py` 持有工位并安装故障钩子，为 plant，只能作为独立进程运行。`runner/batch.py` 负责私有登记、输入哈希核对和串行子进程，为 audit。`runner/test_batch.py` 核对私有故障样本、排程和会话交接，为 audit。
@@ -119,6 +122,12 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 2. 明确是否启用双叉。启用时必须核对登记、参考模型、工位实际构型和评分选项一致，实际进料、故障注入、接触重放、再抓与隔离均需有记录。未启用时不能宣称双叉通过。
 3. 重新验证开发集中的多件交接、同码重复件、失压、全漏、触发时序、物理回放分歧和碰撞深度。核对全部 30 件及未处理件的固定分母，不用短测或单段结果代替整批。参见 [开发集运行记录](../runner/README.md)。
 4. 锁定阈值、代码和提示摘要，按[评价登记流程](../evaluation/README.md)保管一次性种子台账、每段参考摘要与独立来源证据。登记和运行应保持相同的干净提交。来源证据缺失时不得从工位日志回填。
+
+## 独立混合进料
+
+`policy` 检查私有标签和路由字段、控制写入及模型结构。允许实验记录位置、接触和柔性网格运动。决策代码禁读私有标签和 `flexvert_xpos`。仅 `drive` 可设置传送面速度与压板控制量。检查独立自由关节、内件相对世界的自由体和表皮弹簧端点，拒绝将内件固定到外壳、用约束绑定物体或直接改写运行时位姿。
+
+这些检查解析 Python 语法树和字面量，不能证明实际生成的模型没有隐式约束或实际发生了接触。仍需单独检查生成模型和接触记录。
 
 ## 静态检查的边界
 

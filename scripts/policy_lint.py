@@ -121,6 +121,7 @@ ROLES = [
     ("sim/experiments.py", "plant"),
     ("sim/fetch_assets.py", "plant"),
     ("sim/ik.py", "plant"),
+    ("sim/mixed_feed.py", "plant"),  # standalone measurements, no station or policy imports
     ("sim/platform_probe.py", "plant"),
     ("sim/runtime.py", "plant"),
     ("sim/scene.py", "plant"),
@@ -139,6 +140,9 @@ SIM_ENV = ("sim", "perception", "telemetry", "cockpit", "evaluation", "runner", 
 BLENDER = {"bpy", "mathutils", "bpy_extras", "numpy"}
 FILE_ENVS = {f"render/{n}": ("blender", BLENDER) for n in ("bundle.py", "scene.py", "calib.py", "test_render.py")}
 FILE_ENVS["render/mjref.py"] = ("sim", {"mujoco", "numpy", "PIL", "zxingcpp"})
+FEED = "sim/mixed_feed.py"
+FEED_TEST = "sim/test_mixed_feed.py"
+FEED_DEPS = {FEED: {"mujoco", "numpy"}, FEED_TEST: set()}
 ISOLATED = ("evaluation/", "render/", "runner/", "validation/")  # never feed private data back to the operator
 PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
@@ -183,7 +187,8 @@ def env_of(path):
     top = path.split("/")[0] if "/" in path else ""
     if top in SIM_ENV:
         deps = tomllib.loads((ROOT / "sim/pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
-        return "sim", _declared(re.split(r"[=<>!~\[; ]", d)[0] for d in deps)
+        declared = _declared(re.split(r"[=<>!~\[; ]", d)[0] for d in deps)
+        return "sim", declared & FEED_DEPS[path] if path in FEED_DEPS else declared
     if top in ("scripts", "research"):
         return "tools", set()  # python3 -I, stdlib only
     if top == "":
@@ -443,6 +448,10 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
+        elif self.path == FEED_TEST and target == FEED:
+            return
+        elif self.path in {FEED, FEED_TEST} or target in {FEED, FEED_TEST}:
+            self.hit(node, "D2", "mixed feed is standalone and only its own test may import it")
         elif self.path == "evaluation/capture.py":
             self.hit(node, "D2", "standalone witness cannot import project code")
         elif target == "evaluation/capture.py" and self.path != "evaluation/test_capture.py":
@@ -509,6 +518,63 @@ class Visitor(ast.NodeVisitor):
             self._module(node, node.module)
 
 
+# Standalone feed experiments measure raw motion. Only the open-loop drive may access actuator handles.
+FEED_DRIVE = {
+    "model.flg_surfacevel = 1",
+    "model.geom_surfacevel[model.geom('belt').id, 0] = speed",
+    "if model.nu:\n    data.ctrl[0] = load",
+}
+FEED_PRIVATE = PRIVATE_LABELS | {"label", "labels", "truth", "route", "routes", "faults", "destination"}
+
+
+def feed_checks(visitor, tree):
+    allowed = set()
+    for fn in tree.body:
+        if visitor.path != FEED or not isinstance(fn, ast.FunctionDef):
+            continue
+        if fn.name == "drive":
+            for stmt in fn.body:
+                if ast.unparse(stmt) in FEED_DRIVE:
+                    allowed.update(ast.walk(stmt))
+                elif not (isinstance(stmt, ast.Expr) and id(stmt.value) in visitor.docs):
+                    visitor.hit(stmt, "B1", "drive must only pass through open-loop settings")
+        if fn.name in {"free", "bag", "build"}:
+            calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
+            if fn.name == "free" and not any(ast.unparse(n) == "ET.SubElement(b, 'freejoint')" for n in calls):
+                visitor.hit(fn, "B2", "independent parcels require a free joint")
+            if fn.name == "bag" and not any(
+                ast.unparse(n.func) == "free"
+                and len(n.args) >= 2
+                and ast.unparse(n.args[0]) == "world"
+                and ast.unparse(n.args[1]) == "'cargo'"
+                for n in calls
+            ):
+                visitor.hit(fn, "B2", "cargo must be independent of the shell")
+            for call in calls:
+                for kw in call.keywords:
+                    if kw.arg == "site" and ast.unparse(kw.value) != "f'n{i}'":
+                        visitor.hit(kw, "B2", "elastic links may only join skin vertices")
+    for node in ast.walk(tree):
+        if node in allowed or id(node) in visitor.docs:
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            value = node.value
+            if value in {"connect", "equality", "attach", "pin"} or re.search(
+                r"<\s*(?:equality|connect|attach|pin)\b", value, re.I
+            ):
+                visitor.hit(node, "B2", "no object binding in mixed-feed MJCF")
+        elif isinstance(node, ast.Attribute):
+            value = node.attr
+        elif isinstance(node, ast.Name):
+            value = node.id
+        else:
+            continue
+        if value in FEED_PRIVATE:
+            visitor.hit(node, "B1", "mixed feed cannot consume private labels")
+        if value in {"add_equality", "attach_body", "eq_active0", "ctrl", "geom_surfacevel", "flg_surfacevel"}:
+            visitor.hit(node, "B2", "object binding or actuator access outside reviewed drive")
+
+
 def _pragmas(src):
     out = {}
     for tok in tokenize.generate_tokens(io.StringIO(src).readline):
@@ -529,10 +595,12 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
+    if path in {FEED, FEED_TEST}:
+        feed_checks(v, tree)
     pragmas, used, out = _pragmas(src), set(), set()
     for line, rule, msg, func in v.hits:
         p = pragmas.get(line)
-        if p and p.group(1) == rule:
+        if path not in {FEED, FEED_TEST} and p and p.group(1) == rule:
             kind = p.group(2)
             if kind == "init" and not (rule != "B1" and v.role == "plant" and func and INIT_FUNC.fullmatch(func)):
                 out.add((line, "EX", "init exemption only covers B2/B4 inside an init/reset function of a plant file"))
