@@ -5,14 +5,14 @@
 两个入口分开：
 
 - **`static`（默认）**：`py web sh text policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
-- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。`tests` 含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
+- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
 - **缺运行环境不能算过**：没有 `sim/.venv`、没有 `BLENDER`、仍有 skipped 的测试，或本平台没有 `trace.json` 基线，都列为 `UNTESTED`，门禁以“incomplete”结束，退出码 3。
 
 ```sh
 scripts/check.sh                 # = static，工作区：已提交内容加上别人尚未提交的文件
 scripts/check.sh --rev HEAD      # 已提交快照：导出到 .cache/snapshot/<sha> 后单独检查
 scripts/check.sh py policy       # 只跑指定分区
-nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
+BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
 ```
 
 每个分区独立运行并单独报告，最后汇总失败的分区。
@@ -65,7 +65,7 @@ nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
 - 只有 `sim/`、`telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
 - 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
 - `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。`cockpit/station.py` 是唯一持有 Sim 的桥接，为 plant；`cockpit/test_station.py` 为 audit。
-- `runner/segment.py` 持有工位并安装故障钩子，为 plant。
+- `runner/segment.py` 持有工位并安装故障钩子，为 plant，只能作为独立进程运行。`runner/batch.py` 负责私有登记、输入哈希核对和串行子进程，为 audit。
 - `evaluation/dataset.py`、`prepare.py`、`grade.py`、`trial.py`、`test_evaluation.py`、`test_integration.py` 为 audit。`evaluation/faults.py` 是进程内故障钩子，为 plant。
 - `render/bundle.py`、`scene.py`、`calib.py`、`mjref.py` 只读录制好的包，为 audit。`render/test_render.py` 只构造、篡改和核验合成包，为 audit。
 - `sim/skills.py` 是 skill 角色：可以导入仿真模块、驱动执行器，但和 policy 一样不得读真值。

@@ -181,6 +181,8 @@ class RunnerRoles(unittest.TestCase):
         segment = "runner/segment.py"
         hook = "from evaluation.faults import FaultHook"
         self.assertEqual(pl.role(segment), "plant")
+        self.assertEqual(pl.role("runner/batch.py"), "audit")
+        self.assertEqual(pl.role("runner/sub/batch.py"), "policy")
         self.assertEqual(pl.env_of(segment)[0], "sim")
         self.assertEqual(pl.role("evaluation/prepare.py"), "audit")
         self.assertEqual(rules(segment, hook), [])
@@ -207,7 +209,8 @@ class RunnerRoles(unittest.TestCase):
         self.assertEqual(pl.role("runner/sub/segment.py"), "policy")
         for src in ("import runner.segment", "from runner import segment", "import segment"):
             self.assertIn("D2", dict(rules("cockpit/baseline.py", src)))
-        self.assertIn("D2", dict(rules("runner/new.py", "from . import segment")))
+        for src in ("from . import segment", "from segment import FaultHook", "import runner.segment"):
+            self.assertIn("D2", dict(rules("runner/batch.py", src)))
         self.assertIn("B1", dict(rules("runner/new.py", "x = d.xpos")))
 
 

@@ -61,6 +61,7 @@ ROLES = [
     ("perception/station_check.py", "audit"),  # grader: expected px and tilt from the station model
     ("perception/test_perception.py", "audit"),
     ("cockpit/station.py", "plant"),  # read: the one cockpit module that constructs and steps the Sim
+    ("runner/batch.py", "audit"),  # private registration, hashes and serial child processes
     ("runner/segment.py", "plant"),  # private station and fault injection, no operator
     ("evaluation/prepare.py", "audit"),  # private references, registration and per-segment fault inputs
     ("evaluation/dataset.py", "audit"),  # read: offline sample generator, writes grader-only truth
@@ -341,6 +342,8 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
+        elif target == "runner/segment.py":
+            self.hit(node, "D2", "plant segment must run in a separate process")
         elif any(target.startswith(d) and not self.path.startswith(d) for d in ISOLATED):
             self.hit(node, "D2", f"only {target.split('/')[0]}/ may import {target}: offline output must not feed back")
         elif self.role == "policy" and role(target) != "policy":
