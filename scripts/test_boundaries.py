@@ -38,6 +38,7 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("sim/nero_integrated_score.py", "recorded != expected", "False"),
             ("sim/nero_integrated_trial.py", "idx.validate(reference)", "pass"),
             ("sim/nero_integrated_trial.py", "idx.permit(lane, enc, ranges, True, True)", "True"),
             ("sim/nero_integrated_trial.py", "model.geom_surfacevel[receivers, 0]", "model.geom_surfacevel[:, 0]"),
