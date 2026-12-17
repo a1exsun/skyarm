@@ -1,0 +1,501 @@
+{
+ "clean_top": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "ok"
+    ],
+    "texts": [
+     "SA62509546"
+    ]
+   }
+  ],
+  "printed": [
+   "SA62509546"
+  ],
+  "merged_expect": [
+   "ok"
+  ],
+  "class": "readable",
+  "px": 2.62,
+  "tilt": 5.0
+ },
+ "clean_bottom": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "ok"
+    ],
+    "texts": [
+     "SA01427118"
+    ]
+   }
+  ],
+  "printed": [
+   "SA01427118"
+  ],
+  "merged_expect": [
+   "ok"
+  ],
+  "class": "readable",
+  "px": 3.17,
+  "tilt": 8.0
+ },
+ "clean_side": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "ok"
+    ],
+    "texts": [
+     "SA25277455"
+    ]
+   }
+  ],
+  "printed": [
+   "SA25277455"
+  ],
+  "merged_expect": [
+   "ok"
+  ],
+  "class": "readable",
+  "px": 7.99,
+  "tilt": 7.6
+ },
+ "tilt_top": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none",
+     "ok"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA77817882"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none",
+   "ok"
+  ],
+  "class": "marginal",
+  "px": 6.42,
+  "tilt": 41.8
+ },
+ "c128_70mm_legacy_top": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none",
+     "ok"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA86707946"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none",
+   "ok"
+  ],
+  "class": "marginal",
+  "px": 1.07,
+  "tilt": 1.1
+ },
+ "swap_top": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "ok"
+    ],
+    "texts": [
+     "SA79650636"
+    ]
+   },
+   {
+    "v": "b",
+    "expect": [
+     "ok"
+    ],
+    "texts": [
+     "SA92252776"
+    ]
+   },
+   {
+    "v": "c",
+    "expect": [
+     "damaged",
+     "none"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA79650636",
+   "SA92252776"
+  ],
+  "merged_expect": [
+   "ok"
+  ],
+  "class": "readable",
+  "px": 8.62,
+  "tilt": 8.8
+ },
+ "swap_lowres": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none"
+    ],
+    "texts": null
+   },
+   {
+    "v": "b",
+    "expect": [
+     "damaged",
+     "none"
+    ],
+    "texts": null
+   },
+   {
+    "v": "c",
+    "expect": [
+     "damaged",
+     "none"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA45879072",
+   "SA67861909"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none"
+  ],
+  "class": "unreadable",
+  "px": 0.43,
+  "tilt": 2.3
+ },
+ "blank": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [],
+  "merged_expect": [
+   "damaged",
+   "none"
+  ],
+  "class": "readable",
+  "px": 2.62,
+  "tilt": 5.2
+ },
+ "occluded_full": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA70222804"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none"
+  ],
+  "class": "readable",
+  "px": 6.29,
+  "tilt": 9.7
+ },
+ "occluded_partial": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none",
+     "ok"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA88725441"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none",
+   "ok"
+  ],
+  "class": "readable",
+  "px": 2.84,
+  "tilt": 1.8
+ },
+ "conflict_same_face": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "conflict"
+    ],
+    "texts": [
+     "SA75756740",
+     "SA31079609"
+    ]
+   }
+  ],
+  "printed": [
+   "SA75756740",
+   "SA31079609"
+  ],
+  "merged_expect": [
+   "conflict"
+  ],
+  "class": "readable",
+  "px": 7.2,
+  "tilt": 7.9
+ },
+ "conflict_cross_face": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "ok"
+    ],
+    "texts": [
+     "SA74504290"
+    ]
+   },
+   {
+    "v": "b",
+    "expect": [
+     "ok"
+    ],
+    "texts": [
+     "SA69872222"
+    ]
+   }
+  ],
+  "printed": [
+   "SA74504290",
+   "SA69872222"
+  ],
+  "merged_expect": [
+   "conflict"
+  ],
+  "class": "readable",
+  "px": 5.79,
+  "tilt": 1.5
+ },
+ "smudge_light": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none",
+     "ok"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA46328637"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none",
+   "ok"
+  ],
+  "class": "readable",
+  "px": 5.79,
+  "tilt": 1.6
+ },
+ "smudge_heavy": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none",
+     "ok"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA74289008"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none",
+   "ok"
+  ],
+  "class": "readable",
+  "px": 3.59,
+  "tilt": 3.8
+ },
+ "glare": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none",
+     "ok"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA30133385"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none",
+   "ok"
+  ],
+  "class": "readable",
+  "px": 3.0,
+  "tilt": 0.4
+ },
+ "noise_8": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "ok"
+    ],
+    "texts": [
+     "SA13930027"
+    ]
+   }
+  ],
+  "printed": [
+   "SA13930027"
+  ],
+  "merged_expect": [
+   "ok"
+  ],
+  "class": "readable",
+  "px": 7.16,
+  "tilt": 10.2
+ },
+ "noise_40": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none",
+     "ok"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA49015589"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none",
+   "ok"
+  ],
+  "class": "readable",
+  "px": 5.79,
+  "tilt": 1.2
+ },
+ "tiny_unreadable": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "damaged",
+     "none"
+    ],
+    "texts": null
+   }
+  ],
+  "printed": [
+   "SA62640262"
+  ],
+  "merged_expect": [
+   "damaged",
+   "none"
+  ],
+  "class": "unreadable",
+  "px": 0.48,
+  "tilt": 0.5
+ },
+ "unknown_code": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "unknown"
+    ],
+    "texts": [
+     "LEGACY-851035"
+    ]
+   }
+  ],
+  "printed": [
+   "LEGACY-851035"
+  ],
+  "merged_expect": [
+   "unknown"
+  ],
+  "class": "readable",
+  "px": 2.84,
+  "tilt": 3.6
+ },
+ "unknown_route": {
+  "views": [
+   {
+    "v": "a",
+    "expect": [
+     "ok"
+    ],
+    "texts": [
+     "SA50468082"
+    ]
+   }
+  ],
+  "printed": [
+   "SA50468082"
+  ],
+  "merged_expect": [
+   "ok"
+  ],
+  "class": "readable",
+  "px": 6.37,
+  "tilt": 3.6
+ }
+}
