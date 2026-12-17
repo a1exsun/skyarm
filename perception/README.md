@@ -2,7 +2,7 @@
 
 本目录负责三件事：生成能真实解码的快递面单，把面单作为贴图放进 MuJoCo 三维场景，再从相机像素里解码。不接硬件，不调用 Skydive，不联网。运行环境只读复用 `sim/.venv`（MuJoCo 4.1.0、zxing-cpp 3.2.2、numpy、Pillow），没有新增依赖。
 
-[NERO 停带俯视定位](BELT_POSE.md)记录公开 RGBD 接口、离屏实测与拒绝条件。另见[动态来件点选与光幕核对](ARRIVAL.md)。
+[NERO 停带俯视定位](BELT_POSE.md)记录公开 RGBD 接口、离屏实测与拒绝条件。另见[动态来件点选与光幕核对](ARRIVAL.md)和[NERO 整面带静态扫码与底扫视线](NERO_SCAN.md)。
 
 混合进料另见[单俯视基线](MIXED_SENSOR.md)、[双视角邻件归属](DUAL_SENSOR.md)、[单触发圆柱展开](UNWRAP.md)和[可见性审计](VISIBILITY.md)。四轮复用相同触发，不能叠加样本量。另见[独立裸筒标定](DRUM_CALIBRATION.md)和[同帧展开对照](DRUM_UNWRAP.md)，固定筒、移动相机的结果单列，不计入混合进料。
 

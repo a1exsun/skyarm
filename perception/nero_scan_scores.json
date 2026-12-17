@@ -1,0 +1,307 @@
+[
+  {
+    "feed": {
+      "camera": "feed_top",
+      "shot": 1,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 45.0,
+      "sha256": "e76c88399034d4b71c1698ccfa1fac67543abbe470bb2bf3649f03ee283ca8a9"
+    },
+    "scan": {
+      "camera": "scan_top",
+      "shot": 2,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 4.75,
+      "sha256": "02ab764512a4ba9a1d06e941e93a11137397921879b02fc60d40962b7bc8de08"
+    },
+    "read": {
+      "sha256": "02ab764512a4ba9a1d06e941e93a11137397921879b02fc60d40962b7bc8de08",
+      "status": "ok",
+      "codes": [
+        {
+          "text": "SA18572643",
+          "format": "QRCode",
+          "corners": [
+            [
+              525,
+              296
+            ],
+            [
+              755,
+              296
+            ],
+            [
+              754,
+              525
+            ],
+            [
+              525,
+              526
+            ]
+          ],
+          "pass": "0"
+        }
+      ],
+      "texts": [
+        "SA18572643"
+      ],
+      "errors": [],
+      "ms": 14.09
+    },
+    "expected": [
+      "SA18572643"
+    ],
+    "passed": true
+  },
+  {
+    "feed": {
+      "camera": "feed_top",
+      "shot": 1,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 45.0,
+      "sha256": "300f6e7535c708d829c41f2663eb6afdafb3b438154cacecb0c7837f1083cdc1"
+    },
+    "scan": {
+      "camera": "scan_top",
+      "shot": 2,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 4.75,
+      "sha256": "3c65f047ff33a966d7cbfb383988a78266b99b93deb446af2c5d62e33d6c39c8"
+    },
+    "read": {
+      "sha256": "3c65f047ff33a966d7cbfb383988a78266b99b93deb446af2c5d62e33d6c39c8",
+      "status": "ok",
+      "codes": [
+        {
+          "text": "SA28371564",
+          "format": "QRCode",
+          "corners": [
+            [
+              525,
+              296
+            ],
+            [
+              755,
+              296
+            ],
+            [
+              754,
+              525
+            ],
+            [
+              525,
+              526
+            ]
+          ],
+          "pass": "0"
+        }
+      ],
+      "texts": [
+        "SA28371564"
+      ],
+      "errors": [],
+      "ms": 14.38
+    },
+    "expected": [
+      "SA28371564"
+    ],
+    "passed": true
+  },
+  {
+    "feed": {
+      "camera": "feed_top",
+      "shot": 1,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 45.0,
+      "sha256": "c5d05bccca3b302479d4df3a6954b09740d5a2e0aae441d376eee3c53488108f"
+    },
+    "scan": {
+      "camera": "scan_top",
+      "shot": 2,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 4.75,
+      "sha256": "2d0c9de45509ca9016f93fa88f4c2959b22f26a0d22b8ade5c5f3a2bdb38cdd0"
+    },
+    "read": {
+      "sha256": "2d0c9de45509ca9016f93fa88f4c2959b22f26a0d22b8ade5c5f3a2bdb38cdd0",
+      "status": "ok",
+      "codes": [
+        {
+          "text": "SA75298143",
+          "format": "Code128",
+          "corners": [
+            [
+              455,
+              299
+            ],
+            [
+              824,
+              299
+            ],
+            [
+              824,
+              522
+            ],
+            [
+              455,
+              522
+            ]
+          ],
+          "pass": "0"
+        }
+      ],
+      "texts": [
+        "SA75298143"
+      ],
+      "errors": [],
+      "ms": 15.14
+    },
+    "expected": [
+      "SA75298143"
+    ],
+    "passed": true
+  },
+  {
+    "feed": {
+      "camera": "feed_top",
+      "shot": 1,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 45.0,
+      "sha256": "3e06900c494f090449a31bff4dad18e7bdb0ea43348294728943dbb30a73d9d7"
+    },
+    "scan": {
+      "camera": "scan_top",
+      "shot": 2,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 4.75,
+      "sha256": "9a6aa40768a08e8b3856c6849e9a2a4f9aef38a9e33962305cb22f822d39ed1f"
+    },
+    "read": {
+      "sha256": "9a6aa40768a08e8b3856c6849e9a2a4f9aef38a9e33962305cb22f822d39ed1f",
+      "status": "none",
+      "codes": [],
+      "texts": [],
+      "errors": [],
+      "ms": 13.04
+    },
+    "expected": [],
+    "passed": true
+  },
+  {
+    "feed": {
+      "camera": "feed_top",
+      "shot": 1,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 45.0,
+      "sha256": "070c3275b9cc061b93fa79471bb4b2a317cc67f35ae89d87fb28c21bc6531472"
+    },
+    "scan": {
+      "camera": "scan_top",
+      "shot": 2,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 4.75,
+      "sha256": "6c71b596ed84a2ca71ee9be8f29ac310c09109183719a72d8a90c34003fce760"
+    },
+    "read": {
+      "sha256": "6c71b596ed84a2ca71ee9be8f29ac310c09109183719a72d8a90c34003fce760",
+      "status": "conflict",
+      "codes": [
+        {
+          "text": "SA18572643",
+          "format": "QRCode",
+          "corners": [
+            [
+              235,
+              296
+            ],
+            [
+              466,
+              296
+            ],
+            [
+              466,
+              526
+            ],
+            [
+              235,
+              526
+            ]
+          ],
+          "pass": "0"
+        },
+        {
+          "text": "SA28371564",
+          "format": "QRCode",
+          "corners": [
+            [
+              814,
+              296
+            ],
+            [
+              1045,
+              296
+            ],
+            [
+              1045,
+              526
+            ],
+            [
+              814,
+              526
+            ]
+          ],
+          "pass": "0"
+        }
+      ],
+      "texts": [
+        "SA18572643",
+        "SA28371564"
+      ],
+      "errors": [],
+      "ms": 14.83
+    },
+    "expected": [
+      "SA18572643",
+      "SA28371564"
+    ],
+    "passed": true
+  },
+  {
+    "feed": {
+      "camera": "feed_top",
+      "shot": 1,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 45.0,
+      "sha256": "e65c01ae89a50cec29778518d45de1d2592e1a382794475caa65705bc2b0bf7d"
+    },
+    "scan": {
+      "camera": "scan_top",
+      "shot": 2,
+      "t": 0.0,
+      "geometry_t": 0.0,
+      "fovy": 4.75,
+      "sha256": "a8c7a854661907f1dad5007af30f2aa9449373afa21ebbe40c71dd026de54e78"
+    },
+    "read": {
+      "sha256": "a8c7a854661907f1dad5007af30f2aa9449373afa21ebbe40c71dd026de54e78",
+      "status": "none",
+      "codes": [],
+      "texts": [],
+      "errors": [],
+      "ms": 14.76
+    },
+    "expected": [],
+    "passed": true
+  }
+]
