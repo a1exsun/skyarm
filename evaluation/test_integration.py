@@ -4,7 +4,7 @@ drives it, and grade.py scores the batch in this process from files alone.
 
 Starts physics and rendering, so it only runs where simulation is allowed:
   SKYARM_RUN_SIM=1 <python> -I -m unittest discover -s evaluation -t evaluation -p "test_integration.py" -v
-<python> is sim/.venv/bin/python on macOS and sim\\.venv\\Scripts\\python.exe on Windows.
+<python> is sim/.venv/bin/python on macOS.
 """
 
 import json
@@ -46,7 +46,11 @@ class Cockpit(unittest.TestCase):
 
     def run_batch(self, name, items, mode, source="script", hook=False):
         """One batch with cockpit/baseline.py as operator. Only names, routes and seed hash reach the station."""
-        reg_sha, _ = self.grade.register(self.truth_path, source, "continuous", self.tmp / "reg", batch_id=name)
+        ref = self.tmp / "refs" / name
+        digest = self.grade.build_reference(self.dev / "station", [i["name"] for i in items], ref)
+        reg_sha, _ = self.grade.register(
+            self.truth_path, source, "continuous", self.tmp / "reg", batch_id=name, reference_digest=digest
+        )
         parcels = self.dataset.to_parcels(self.dev / "station", names=[i["name"] for i in items])
         sim_hook = []
 
@@ -72,10 +76,17 @@ class Cockpit(unittest.TestCase):
             plant_hook=plant_hook if hook else None,
             on_ready=on_ready,
             idle_end_s=30.0,
+            batch_timeout=85 * len(items),
+            port=0,
         )
         for p in procs:
-            p.wait(timeout=60)
-        return out, self.grade.grade(out, self.truth_path, self.tmp / "reg", partial=True)
+            self.assertEqual(p.wait(timeout=60), 0)
+        report = self.grade.grade(out, self.truth_path, self.tmp / "reg", partial=True, reference=ref)
+        (self.tmp / f"{name}.json").write_text(json.dumps(report, indent=1, default=float))
+        self.assertEqual(report["problems"], [])
+        self.assertEqual(report["physics_benchmark"]["physics_benchmark"], "pass")
+        self.assertEqual(report["counts"]["frames_verified"], report["counts"]["frames"])
+        return out, report
 
     def pick(self, pred, n):
         return [i for i in self.truth["items"] if pred(i)][:n]
@@ -98,6 +109,8 @@ class Cockpit(unittest.TestCase):
         items += self.pick(lambda i: i["kind"] == "blank", 1)
         _, r = self.run_batch("fixed_a", items, "fixed:A")
         self.assertTrue(all(i["outcome"] == "fail" for i in r["items"] if i["name"] in {x["name"] for x in items}))
+        actual = next(i for i in r["items"] if i["name"] == items[0]["name"])
+        self.assertTrue(actual["misdelivery"])
         self.assertFalse(r["gate"]["pass"])
 
     def test_tampered_copy_is_invalid(self):
@@ -106,8 +119,12 @@ class Cockpit(unittest.TestCase):
         bad = self.tmp / "tamper_bad"
         shutil.copytree(out, bad)
         lines = (bad / "ops.jsonl").read_bytes().splitlines(keepends=True)
-        (bad / "ops.jsonl").write_bytes(b"".join(x for x in lines if b'"kind": "decode"' not in x))
-        r = self.grade.grade(bad, self.truth_path, self.tmp / "reg", partial=True)
+        self.assertTrue(any(json.loads(x)["kind"] == "decode" for x in lines))
+        (bad / "ops.jsonl").write_bytes(b"".join(x for x in lines if json.loads(x)["kind"] != "decode"))
+        r = self.grade.grade(
+            bad, self.truth_path, self.tmp / "reg", partial=True, reference=self.tmp / "refs" / "tamper"
+        )
+        self.assertTrue(any("hash chain broken" in x for x in r["problems"]))
         self.assertFalse(r["valid"])
         self.assertEqual(r["counts"]["normal_success"], 0)
 

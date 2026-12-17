@@ -5,7 +5,7 @@ grade.py exactly like any other batch.
 Source mark: every batch here is registered as `oracle_truth`. grade.py never lets that track into a score summary;
 these runs test the grader and are not a script baseline, not a Skydive result and not a measured success rate.
 
-Usage (repo root): sim/.venv/bin/python -I evaluation/trial.py [scenario ...]     (default: all)
+Usage (repo root): sim/.venv/bin/python -I evaluation/trial.py [--regrade] [scenario ...]     (default: all)
 Writes evaluation/out/trial/<scenario>/ (batch), evaluation/out/trial/registry/ and evaluation/out/trial/summary.json.
 """
 
@@ -93,7 +93,9 @@ class TrialBatch:
         mujoco.mj_copyData(self.d, m, sim.data)
         mujoco.mj_kinematics(m, self.d)
         mujoco.mj_camlight(m, self.d)
-        r = self.renderers.setdefault(tuple(size), mujoco.Renderer(m, *size))
+        if tuple(size) not in self.renderers:
+            self.renderers[tuple(size)] = mujoco.Renderer(m, *size)
+        r = self.renderers[tuple(size)]
         r.update_scene(self.d, cam)
         rgb = r.render()
         self.fid += 1
@@ -145,6 +147,8 @@ class TrialBatch:
         man = grade.sha256_bytes((self.out / "telemetry" / "manifest.json").read_bytes())
         self.op("end", reason=reason, manifest_sha256=man)
         self._ops.close()
+        for renderer in self.renderers.values():
+            renderer.close()
 
 
 # ---- oracle moves (truth-driven on purpose) -------------------------------------------------------------------------
@@ -157,6 +161,7 @@ def pick_scan(tb, face, scan=True):
     tb.command("pick")
     ok, why = cell.suction_pick(est)
     if not ok:
+        cell.suction_release()  # clear the valve and the declared envelope, as the operator's release would
         return None, f"pick:{why}"
     if scan:
         tb.command("scan")
@@ -179,11 +184,14 @@ def place_at(tb, est, xy, yaw, hold=(), release_dz=0.0, keep_hold=False):
     down, _ = skills.left_target(est, 0.0, [xy[0], xy[1], zc + release_dz], yaw)
     sim.outlet_hold |= set(hold)
     ok = cell.move_via("left", above, R, scene.BELT_Z + 0.27 + est.size[2] + 0.005)
+    # the outlets the oracle aims at may be touched, as in skills.place_left; anything else still stops the move
+    cell.allow = [("phantom_left", f"{k}_{o}") for o in hold for k in ("outlet", "bin")]
     if ok and release_dz < 0.12:
         ok = cell.move_l("left", down, R, speed=0.12)
     if ok:
         cell.suction_release()
         ok = cell.move_l("left", above + [0, 0, 0.05], R)
+    cell.allow = []
     if not keep_hold:
         sim.outlet_hold -= set(hold)
     return ok
@@ -192,7 +200,9 @@ def place_at(tb, est, xy, yaw, hold=(), release_dz=0.0, keep_hold=False):
 def place(tb, est, outlet, **kw):
     x, y, yaw = scene.OUTLETS[outlet]
     tb.command("place", arm="left", outlet=outlet)
-    return place_at(tb, est, (x, y), yaw, hold=(outlet,), **kw)
+    ok = place_at(tb, est, (x, y), yaw, hold=(outlet,), **kw)
+    home(tb)
+    return ok
 
 
 def oracle_repick(tb, name):
@@ -205,8 +215,41 @@ def oracle_repick(tb, name):
     est = skills.Estimate(b.xpos.copy(), np.array([size[0], size[1], ext[2]]), "oracle_truth")
     yaw = float(np.arctan2(R[1, 0], R[0, 0]))
     tb.command("pick")
-    ok, why = tb.cell.suction_pick(est, yaw=yaw)
+    ok, why = oracle_pick(tb, est, yaw)
     return (est if ok else None), why, yaw
+
+
+def oracle_pick(tb, est, yaw):
+    """skills.Cell.suction_pick with one difference: the lift may leave any support (belt, outlet plate, bin),
+    because the oracle re-picks parcels wherever they came to rest."""
+    sim, cell = tb.sim, tb.cell
+    R = ik.down(yaw)
+    top = est.centre[2] + est.size[2] / 2
+    xy = est.centre[:2]
+    if not cell.move_j("left", [*xy, top + 0.08], R):
+        return False, "approach_unreachable"
+    sim.wait(0.2)
+    empty = sim.tool_load("left")
+    cell.allow = [("phantom_left", k) for k in ("belt_", "end_stop", "guide_", "outlet_", "bin_")]
+    try:
+        if not cell.move_l("left", [*xy, top - 0.005], R, speed=0.10):
+            return False, "descend_failed"
+        sim.valve[:] = True
+        sim.event("vacuum", arm="left", data={"valve": "on"})
+        if not sim.run_until(lambda: min(sim.p) > 0.8 * scene.VACUUM_KPA, 0.8):
+            sim.valve[:] = False
+            cell.move_l("left", [*xy, top + 0.08], R)
+            return False, "no_seal"
+        cell.hold("left", est.size, [0.0, 0.0, est.size[2] / 2])
+        if not cell.move_l("left", [*xy, top + 0.15], R, speed=0.15):
+            return False, "lift_failed"
+    finally:
+        cell.allow = []
+    sim.wait(0.2)
+    if min(sim.p) < 0.6 * scene.VACUUM_KPA:
+        return False, "vacuum_lost_on_lift"
+    sim.set_holding("left", True, empty)
+    return True, "held"
 
 
 def home(tb):
@@ -240,7 +283,7 @@ def sc_correct(tb, truth, items):
 
 def sc_wrong_outlet(tb, truth, items):
     (it,) = items
-    wrong = next(o for o in "ABCD" if o != it["expected"])
+    wrong = next(o for o in "CDAB" if o != it["expected"])  # C, D: nearest to the left arm
     est, why = pick_scan(tb, _face(it))
     ok = est is not None and place(tb, est, wrong)
     tb.item_end()
@@ -257,7 +300,7 @@ def sc_high_release(tb, truth, items):
 
 def sc_wrong_then_recovered(tb, truth, items):
     (it,) = items
-    wrong = next(o for o in "ABCD" if o != it["expected"])
+    wrong = next(o for o in "CDAB" if o != it["expected"])  # C, D: nearest to the left arm
     est, why = pick_scan(tb, _face(it))
     ok = est is not None and place(tb, est, wrong, keep_hold=True)
     tb.sim.wait(1.5)
@@ -326,7 +369,8 @@ def sc_fault_leak(tb, truth, items):
 
 
 def scenarios(truth):
-    nrm = [i for i in truth["items"] if _scannable_normal(i)]
+    # >= 250 mm long: a 130 mm parcel at the end stop is refused by the sim's sweep check (cup rim vs end_stop)
+    nrm = [i for i in truth["items"] if _scannable_normal(i) and i["size"][0] >= 0.25]
     dup = next(i for i in truth["items"] if i["kind"] == "duplicate_id")
     src = truth["items"][dup["duplicate_of_seq"]]
     nolab = next(i for i in truth["items"] if i["kind"] == "no_label")
@@ -347,10 +391,18 @@ def run(name, fn, items, truth_path):
     truth = grade._json(truth_path)
     out = OUT / name
     shutil.rmtree(out, ignore_errors=True)
-    reg_sha, _ = grade.register(
-        truth_path, "oracle_truth", "continuous", REG, batch_id=f"trial_{name}_{os.urandom(4).hex()}"
-    )
     order = [i["name"] for i in sorted(items, key=lambda i: i["seq"])]
+    ref_dir = OUT / "refs" / name
+    shutil.rmtree(ref_dir, ignore_errors=True)
+    ref_digest = grade.build_reference(DEV / "station", order, ref_dir)  # before the station Sim exists
+    reg_sha, _ = grade.register(
+        truth_path,
+        "oracle_truth",
+        "continuous",
+        REG,
+        batch_id=f"trial_{name}_{os.urandom(4).hex()}",
+        reference_digest=ref_digest,
+    )
     parcels = dataset.to_parcels(DEV / "station", names=order)
     fault_spec = {i["name"]: i["fault"] for i in items if "fault" in i}
     t0 = time.perf_counter()
@@ -362,7 +414,13 @@ def run(name, fn, items, truth_path):
         tb.close("aborted")
         res = {"intended": "?", "oracle_ok": False, "note": f"harness error {e!r}"}
     res["run_s"] = round(time.perf_counter() - t0, 1)
-    rep = grade.grade(out, truth_path, REG, partial=True)
+    return graded(name, res, order, truth_path)
+
+
+def graded(name, res, order, truth_path):
+    """Grade an existing trial batch (again) in this process from its files only."""
+    out = OUT / name
+    rep = grade.grade(out, truth_path, REG, partial=True, reference=OUT / "refs" / name)
     gdir = OUT / "grades" / name
     gdir.mkdir(parents=True, exist_ok=True)
     (gdir / "report.json").write_text(json.dumps(rep, indent=1, ensure_ascii=False, default=float) + "\n")
@@ -393,6 +451,8 @@ def run(name, fn, items, truth_path):
         if i["name"] in order
     ]
     res["valid"], res["problems"] = rep["valid"], rep["problems"]
+    res["physics_benchmark"] = rep["physics_benchmark"]
+    res["excess_depths"] = [x for x in rep["contact_depths"] if x["excess_steps"]]
     res["collisions"] = {
         k: {"steps": v["steps"], "max_fn": v["max_fn"], "dangerous": v["dangerous"]}
         for k, v in rep["collisions"].items()
@@ -405,18 +465,51 @@ def run(name, fn, items, truth_path):
     return res
 
 
+def matches(name, result):
+    """Test grader decisions independently of whether the simulated plant passes physical acceptance."""
+    if not result["oracle_ok"] or not result["valid"] or result["physics_benchmark"]["physics_benchmark"] != "pass":
+        return False
+    if name != "fault_leak" and not result["frames"]:
+        return False
+    if not all(f["verified"] for f in result["frames"]):
+        return False
+    first, *others = result["graded"]
+    success = first["outcome"] == "success"
+    if name.startswith("late_receipt_"):
+        (second,) = others
+        return success and not second["real_decode"] and second["misdelivery"] and second["outcome"] == "fail"
+    if name == "correct":
+        return success and first["real_decode"]
+    if name == "fault_leak":
+        return success and bool(first["drops"]) and first["final_outlet"] == "Q"
+    if success:
+        return False
+    if name == "high_release":
+        return bool(first["drops"]) and first["release_gap_m"] > grade.RULES["release_gap_m"]
+    if name == "straddle_cd":
+        return first["attribution"] == "unattributed_straddle:C+D"
+    recovered = first["final_outlet"] == first["expected"]
+    return first["misdelivery"] and recovered == (name == "wrong_then_recovered")
+
+
 def main(argv) -> int:
     truth_path = DEV / "truth" / "truth.json"
     if not truth_path.exists():
         dataset.build(dataset.DEV_SEED, DEV, "dev", dataset.sha256_bytes(dataset.DEV_SEED))
     truth = grade._json(truth_path)
     sc = scenarios(truth)
-    names = argv or list(sc)
+    regrade = argv[:1] == ["--regrade"]  # re-grade recorded batches without running the simulation again
+    names = argv[regrade:] or list(sc)
     summary_path = OUT / "summary.json"
     summary = json.loads(summary_path.read_text()) if summary_path.exists() else {}
     for n in names:
         fn, items = sc[n]
-        summary[n] = run(n, fn, items, truth_path)
+        if regrade:
+            order = [i["name"] for i in sorted(items, key=lambda i: i["seq"])]
+            summary[n] = graded(n, summary[n], order, truth_path)
+        else:
+            summary[n] = run(n, fn, items, truth_path)
+        summary[n]["matches"] = matches(n, summary[n])
         print(
             n,
             json.dumps(
@@ -426,7 +519,7 @@ def main(argv) -> int:
             flush=True,
         )
         summary_path.write_text(json.dumps(summary, indent=1, ensure_ascii=False, default=float) + "\n")
-    return 0
+    return int(not all(summary[n]["matches"] for n in names))
 
 
 if __name__ == "__main__":
