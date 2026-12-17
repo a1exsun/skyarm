@@ -1,0 +1,292 @@
+{
+  "p01": {
+    "cube": {
+      "report": "2629c1f89ccccb53d01202c18922f8c83658a5ee77f70feace1d180269cb4adc",
+      "trace": "eafadadd607e82988ff09dc1a39fc85f29957f8548e518ab7ddf766fd89f53b9",
+      "receipt": "review_rejected",
+      "reach": {
+        "left": {
+          "margin": 0.1981613845191048
+        },
+        "right": {
+          "margin": 0.1981613845191048
+        }
+      },
+      "shots": [
+        {
+          "step": 1405,
+          "status": "stopped",
+          "reasons": [],
+          "confirmed": true,
+          "click_height_mm": 59.99543666839591,
+          "edge_mm": 313.5147246589453,
+          "sha": "7f713a8c2aa51fe870822176132919172e675316ea63031cfdfc782b0f5db98e"
+        },
+        {
+          "step": 16655,
+          "status": "lost",
+          "reasons": [
+            "arrival_unconfirmed"
+          ],
+          "confirmed": false,
+          "click_height_mm": 59.99543666839591,
+          "edge_mm": 317.6775851372487,
+          "sha": "e516beb12347cc1b30de3046f4f8bffb193a9a7f7c9a9dd886e63f842208b59f"
+        }
+      ],
+      "stop": 1030,
+      "steps": 16656,
+      "warnings": 0,
+      "bend_cos": [
+        0.2480222311370677,
+        0.15332871718661992
+      ],
+      "lift": {
+        "failures": [],
+        "min_clearance_mm": 72.20636977964027,
+        "slip_mm": 0.8324673375979271,
+        "slip_peak_frame": 11405,
+        "return_mm": 5.115367384197933,
+        "depth_mm": 0.42753466742054014,
+        "vertical_N": [
+          0.8960081377454873,
+          0.8697916854606357
+        ],
+        "inward_N": [
+          5.003563715509928,
+          4.996436271087907
+        ],
+        "inward_difference_N": 0.007127805301593071,
+        "weight_error": 1.1742643568624089e-07,
+        "speed_mm_s": 0.08209678825864725,
+        "accel_m_s2": 1.2156798383001694e-06,
+        "hold_steps": 5000,
+        "z_face_error_um": 0.00025604920239908426,
+        "compensated_error_rad": 0.2539421140163861,
+        "initial_support_N": 1.7657999999999996,
+        "terminal_support_N": 1.7657999999999998,
+        "weakest_N": 10.0,
+        "width_error_mm": 1.7651638032654682,
+        "last_touch": 12743,
+        "release_mm": -0.005216638823680314,
+        "dp_Ns": 8.020165264942835e-18,
+        "dh_Nms": 5.034433507593975e-19,
+        "terminal_speed_mm_s": 6.145031246099446e-08,
+        "peak_torque_Nm": [
+          0.29644212963538713,
+          11.20222204019953,
+          0.33768918955357763,
+          4.525114610363744,
+          0.49426343018591723,
+          0.47863703446115125,
+          0.8035751047554882
+        ],
+        "first_blank": 5640
+      }
+    },
+    "offset": {
+      "report": "5baa07bc66b9019c91651dfe6817f941708223d50477293238ae893ce8b7dc8f",
+      "trace": "e53e8b1dac41d0bf251cc7a4379d8929b247721c71dda594b3d60623d11cc977",
+      "receipt": "unreachable",
+      "reach": {
+        "left": {
+          "reject": "left arm cannot reach (0.0007536232256050296, -0.20416503271714667, 0.11)"
+        },
+        "right": {
+          "reject": "no joint solution near [ 0.01341123  0.58137889 -0.01945801  2.14       -0.55887754 -0.15974033\n  0.22952865] for [-0.24583497  0.00075362 -0.04      ]"
+        }
+      },
+      "shots": [
+        {
+          "step": 1315,
+          "status": "stopped",
+          "reasons": [],
+          "confirmed": true,
+          "click_height_mm": 59.99543666839591,
+          "edge_mm": 113.69742170038182,
+          "sha": "0746ce62b11685e13b0d897ed080257556b199f1f564ff7cb8d76214f90dd65e"
+        }
+      ],
+      "stop": 940,
+      "steps": 1316,
+      "warnings": 0,
+      "bend_cos": [
+        1.546831287477953,
+        -0.6484103397190324
+      ],
+      "lift": null
+    },
+    "edge": {
+      "report": "d1756390681285d44fb01fb5877f76d6ecabfd9a02720ff5b291050365b3cc89",
+      "trace": "0c62cd21d2ae7c687a6aca374886e49780dea500af3bb8d38e7178befc04190e",
+      "receipt": "rejected",
+      "reach": {},
+      "shots": [
+        {
+          "step": 1445,
+          "status": "stopped",
+          "reasons": [
+            "thin",
+            "near_edge",
+            "grip_size"
+          ],
+          "confirmed": true,
+          "click_height_mm": 11.995339393615634,
+          "edge_mm": 12.885798132386586,
+          "sha": "b61624f2c927e8dab669426f1fbd88f82a830f64868ec8c077f8181d701816bc"
+        }
+      ],
+      "stop": 1070,
+      "steps": 1446,
+      "warnings": 0,
+      "bend_cos": [
+        1.780373601872811,
+        -0.7290632824863733
+      ],
+      "lift": null
+    },
+    "fresh": {
+      "report": "e5dd43d7e8cd0eeb7e4d97bc9ef2456ca6e496f8dbf197aae79612ce2c39c277",
+      "trace": "d208370ee89b7ad101d30b8d5bbb6f8c7c7eff96f73e5570ec2a81823543661e",
+      "receipt": "unreachable",
+      "reach": {
+        "left": {
+          "reject": "left arm cannot reach (-0.002389410135966469, -0.1767826321376417, 0.11)"
+        },
+        "right": {
+          "reject": "no joint solution near [ 0.01645685  0.63233293 -0.00943844  2.14       -0.54540062 -0.18620778\n  0.28584448] for [-0.27321737 -0.00238941 -0.04      ]"
+        }
+      },
+      "shots": [
+        {
+          "step": 1565,
+          "status": "stopped",
+          "reasons": [],
+          "confirmed": true,
+          "click_height_mm": 59.99543666839591,
+          "edge_mm": 141.4498248890712,
+          "sha": "7496e97edcb67320595b66ac3140ad13a42b819be4281667fbb94cc3b5ddc596"
+        }
+      ],
+      "stop": 1190,
+      "steps": 1566,
+      "warnings": 0,
+      "bend_cos": [
+        1.3373391614539254,
+        -0.5634789554841275
+      ],
+      "lift": null
+    }
+  },
+  "live02": {
+    "ledger": "74db7672355e1c390e44808cc0a8639baf13db2735104968ca28b8893ab9826d",
+    "base": {
+      "step_s": 6.6660811330000005,
+      "wall_s": 6.999371708021499,
+      "first_half_s": 1.9071391930000001,
+      "contacts": 1437670,
+      "cross": 0,
+      "warnings": 0,
+      "five_islands": 0,
+      "gap_steps": [
+        24
+      ],
+      "iter_peak": 15,
+      "depth_mm": 0.23743377365283103,
+      "peak_N": 105.79019355353526,
+      "sha": "1faf3ceb23975345e9ff59dda36ba81371072b7f8c6adb85e749b85316b82a02"
+    },
+    "timed": {
+      "step_s": 6.734522199000001,
+      "wall_s": 7.077235582983121,
+      "first_half_s": 1.982463426,
+      "contacts": 1437670,
+      "cross": 0,
+      "warnings": 0,
+      "five_islands": 0,
+      "gap_steps": [
+        24
+      ],
+      "iter_peak": 15,
+      "depth_mm": 0.23743377365283103,
+      "peak_N": 105.79019355353526,
+      "sha": "0d9b09d64213a4728e8b2e4e5d3fdf11387fc5375d8fafbe3c7c1317781d2434",
+      "identical": {
+        "state": true,
+        "nodes": true,
+        "hashes": true,
+        "support": true,
+        "stats": true
+      }
+    },
+    "fine": {
+      "step_s": 13.016310088000001,
+      "wall_s": 13.755130417004693,
+      "first_half_s": 3.8856149920000003,
+      "contacts": 2927085,
+      "cross": 0,
+      "warnings": 0,
+      "five_islands": 0,
+      "gap_steps": [
+        25
+      ],
+      "iter_peak": 16,
+      "depth_mm": 0.11254475744617394,
+      "peak_N": 96.33732805288618,
+      "sha": "d648066d1396e6d301200fa0b0144f21d7dffcc9d43650cfec201127b077a90a",
+      "same_state_boundaries": 1,
+      "node_mm": 4.548059917440516,
+      "sample_mm": 3.103781973358351,
+      "momentum_Ns": 0.019514767370911384,
+      "same_hash_steps": 32,
+      "final_q_mm": 2.8851335411012684
+    },
+    "five": {
+      "step_s": 9.832571247,
+      "wall_s": 10.178869958035648,
+      "first_half_s": 9.832571247,
+      "contacts": 2358100,
+      "cross": 0,
+      "warnings": 0,
+      "five_islands": 914,
+      "gap_steps": [
+        24,
+        24,
+        24,
+        24,
+        24
+      ],
+      "iter_peak": 15,
+      "depth_mm": 0.23743377365283103,
+      "peak_N": 528.9508407326255,
+      "sha": "4cbf968e1df8dea333b6c38db9e72709aa0122c375a1b043ff5a84e099ce9381"
+    },
+    "pool": {
+      "step_s": 3.3474317630000003,
+      "wall_s": 3.6645590830012225,
+      "first_half_s": 3.3474317630000003,
+      "contacts": 2358100,
+      "cross": 0,
+      "warnings": 0,
+      "five_islands": 914,
+      "gap_steps": [
+        24,
+        24,
+        24,
+        24,
+        24
+      ],
+      "iter_peak": 15,
+      "depth_mm": 0.23743377365283103,
+      "peak_N": 528.9508407326255,
+      "sha": "a66758aa62e986625eab3abc8932721be3c44d55604aacfa05f6e82e8aaafcab",
+      "identical": {
+        "state": true,
+        "nodes": true,
+        "hashes": true,
+        "support": true,
+        "stats": true
+      }
+    }
+  }
+}
