@@ -103,11 +103,24 @@ def prepare(run, args, registry):
         if digest(path) != plan[field + "_sha256"]:
             raise ValueError("input hash mismatch")
     if args.mode != "layout":
-        if digest(registry / (plan["plan_id"] + ".json")) != plan["plan_sha256"]:
+        plan_path = registry / (plan["plan_id"] + ".json")
+        if digest(plan_path) != plan["plan_sha256"]:
             raise ValueError("wrong registered plan")
-        for group in plan["segments"]:
+        registered = read(plan_path)
+        if any(plan[k] != v for k, v in registered.items() if k != "segments"):
+            raise ValueError("plan differs from registration")
+        for group, original in zip(plan["segments"], registered["segments"], strict=True):
+            if any(group[k] != v for k, v in original.items()):
+                raise ValueError("segment differs from registration")
             reg = registry / (group["batch_id"] + ".json")
-            if digest(reg) != group["register_sha256"] or not read(reg)["reference_digest"]:
+            record = read(reg)
+            if (
+                digest(reg) != group["register_sha256"]
+                or not record["reference_digest"]
+                or record["items"] != group["names"]
+                or record["segment"] != group["index"]
+                or record["plan_sha256"] != plan["plan_sha256"]
+            ):
                 raise ValueError("missing registration or reference")
     return plan
 
@@ -214,9 +227,9 @@ def segments(run, plan, args, locked, private):
         )
         rows.append(row)
         write(folder / "handoff.json", row)
-        if not smoke and (
-            summary["end_reason"] != "complete" or not summary["valid"] or summary["items"] != len(g["names"])
-        ):
+        # A stuck item cannot be removed by software. Preserve its failed segment and
+        # continue the remaining independent loads. Never retry or renumber one.
+        if not smoke and summary["end_reason"] not in ("complete", "idle"):
             break
     return rows
 
@@ -244,6 +257,7 @@ def execute(run, args):
             start_ns=time.monotonic_ns(),
         ),
     )
+    locked[run / "lock.json"] = digest(run / "lock.json")
     try:
         for p in private:
             p.unlink()
@@ -259,7 +273,7 @@ def execute(run, args):
     index = run / "segments.json"
     write(index, dict(mode="segmented", plan_sha256=plan["plan_sha256"], segments=rows))
     if args.mode == "smoke":
-        return 0 if len(rows) == 2 else 1
+        return int(len(rows) != 2 or any(r["end_reason"] != "batch_timeout" for r in rows))
     result = subprocess.run(
         command(
             "evaluation/grade.py", "grade-plan", index, "--truth", truth, "--registry", registry, "--out", run / "grade"
