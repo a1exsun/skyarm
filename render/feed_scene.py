@@ -147,6 +147,8 @@ def view(scene, r, i, shot, studio):
         # Frozen world target of feed47/04_bag, independent of the new centre of mass.
         aim = (-0.4994617700576782, -0.09744137525558472, 0.03372390568256378)
         eye, width = (0.2, -1, 0.59), 0.61
+    elif studio and shot == "bag":
+        aim, eye, width = pts.mean(0), (0.58, -1, 1.25), 0.49
     elif studio and shot == "drum":
         aim = r.pose(i, "drum")[0]
         eye, width = (0.31, -1 if aim[1] > 0 else 1, 1.58), 0.80

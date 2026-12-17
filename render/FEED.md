@@ -103,3 +103,19 @@ skyarm_blender render/feed_scene.py -- cells47_studio v2/cells/47_soft_1000us \
 skyarm_blender render/feed_scene.py -- cells101_studio v2/cells/101_soft_1000us \
   queue:0.020 drum:1.701 --studio --samples 20
 ```
+
+### 本机关键图审阅
+
+已执行上述三组命令（8bb919b）。首版展示袋近景被真实护栏遮住下缘，
+另用较高的展示机位拍摄同一步。诊断机位未改，眼点、目标、正交画宽与旧索引相同。
+复现原版展示袋近景需用 8bb919b 的机位参数。原画和索引全部保留。
+
+- [同机位复核](out/cells47_check/00_compare.jpg) · [原始失败](out/feed47/04_bag.jpg) ·
+  [高角度袋皮](out/cells47_detail/00_bag.jpg)。棕色三角已不可见，皮面仍有明显分片。
+- [47 全景](out/cells47_studio/00_queue.jpg) · [靠近](out/cells47_studio/01_drum.jpg) ·
+  [右侧接触](out/cells47_studio/02_drum.jpg)。端面短线和沿轴印记均随筒转动。
+- [101 全景](out/cells101_studio/00_queue.jpg) · [左侧接触](out/cells101_studio/01_drum.jpg)。
+
+```sh
+skyarm_blender render/feed_scene.py -- cells47_detail v2/cells/47_soft_1000us bag:0.631 --studio --samples 20
+```
