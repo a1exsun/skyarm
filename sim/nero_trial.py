@@ -1,6 +1,7 @@
 """Preregistered NERO bench runs, see NERO.md. Commands are planned before the run and never read the plant.
 
-Usage, from the project root: nice -n 19 sim/.venv/bin/python -IB sim/nero_trial.py base|left|right|left_mu03
+Usage, from the project root: nice -n 19 sim/.venv/bin/python -IB sim/nero_trial.py [--measure] NAME
+NAME is base, left, right, left_mu03 or left_parcel. --measure summarises a saved run without stepping.
 """
 
 import hashlib
@@ -32,7 +33,10 @@ SCENE = """<mujoco model="nero_bench">
 """
 # Equal priority takes the larger friction, so the bench piece meets stock fingers at 1.0 whatever it declares below 1.
 # The second piece outranks them: its 0.3 and its default softness then apply to every contact it makes.
-SLICK = SCENE.replace('mass=".18" friction="1 .005 .0001"', 'mass=".18" friction=".3 .005 .0001" priority="1"')
+STOCK_MIX = 'mass=".18" friction="1 .005 .0001"'
+SLICK = SCENE.replace(STOCK_MIX, 'mass=".18" friction=".3 .005 .0001" priority="1"')
+# Contact values feed_cell.py declares for its parcels, made effective by priority.
+PARCEL = SCENE.replace(STOCK_MIX, 'mass=".18" friction=".52 .003 .0001" solref=".004 1" priority="1"')
 GRASP, HOVER, CARRY = 0.012, 0.11, 0.092  # fingertip heights over the belt at the nominal stop x = y = 0
 OPEN, SHUT = 0.05, 0.0
 HOME = "home"
@@ -80,7 +84,14 @@ def idle():
     ]
 
 
-PLANS = {"base": idle(), "left": pick("left"), "right": pick("right"), "left_mu03": pick("left")}
+PLANS = {
+    "base": idle(),
+    "left": pick("left"),
+    "right": pick("right"),
+    "left_mu03": pick("left"),
+    "left_parcel": pick("left"),
+}
+SCENES = {"left_mu03": SLICK, "left_parcel": PARCEL}
 
 
 def targets(plan, every=1):
@@ -128,12 +139,12 @@ def run(name):
         raise SystemExit("less than 40 MiB left of the 256 MiB budget")
     folder = OUT / name
     folder.mkdir()  # never overwrite an earlier record
-    scene = SLICK if name == "left_mu03" else SCENE
+    scene = SCENES.get(name, SCENE)
     station = nero.Station(scene)
     model, data = station.model, station.data
     bodies = ["feed_000", *(f"{s}_{b}" for s in nero.SIDES for b in ("link7", "gripper_link1", "gripper_link2"))]
     ids = [model.body(b).id for b in bodies]
-    log = {k: [] for k in ("t", "qpos", "qvel", "ctrl", "goal", "actuator_force", "xpos", "xquat", "niter")}
+    log = {k: [] for k in ("t", "qpos", "qvel", "ctrl", "goal", "actuator_force", "xpos", "xquat", "niter", "belt")}
     hit = {k: [] for k in ("step", "geom", "dist", "pos", "frame", "force", "friction")}
     force = np.zeros(6)
     for step, pose in enumerate(targets(plan)):
@@ -141,6 +152,7 @@ def run(name):
             station.command(side, q, opening)
         log["goal"].append(np.concatenate([np.append(*pose[s]) for s in nero.SIDES]))
         log["t"].append(data.time)
+        log["belt"].append(model.geom_surfacevel[model.geom("feed_belt").id].copy())
         for key in ("qpos", "qvel", "ctrl"):
             log[key].append(getattr(data, key).copy())
         station.step()  # forces, poses and contacts below belong to the state saved above
@@ -153,6 +165,7 @@ def run(name):
             for key, value in zip(hit, (step, c.geom, c.dist, c.pos, c.frame, force, c.friction), strict=True):
                 hit[key].append(np.array(value))
     arrays = {k: np.array(v) for k, v in log.items()} | {"contact_" + k: np.array(v) for k, v in hit.items()}
+    arrays |= {"final_qpos": data.qpos, "final_qvel": data.qvel, "final_t": np.array(data.time)}
     np.savez_compressed(folder / "trace.npz", **arrays)
     single = compiled(station.arm)
     np.savez_compressed(
@@ -186,7 +199,73 @@ def run(name):
     print(name, "saved", sum(f.stat().st_size for f in folder.iterdir()), "bytes", report["warnings"])
 
 
+def rotations(quat):
+    out = np.zeros((len(quat), 9))
+    for row, q in zip(out, quat, strict=True):
+        m.mju_quat2Mat(row, q)
+    return out.reshape(-1, 3, 3)
+
+
+def measure(name):
+    """Print the figures quoted in NERO.md. Independent grading belongs to validation/nero.py."""
+    folder = OUT / name
+    report = json.loads((folder / "report.json").read_text())
+    with np.load(folder / "trace.npz", allow_pickle=False) as f:
+        a = {k: f[k] for k in f.files}
+    with np.load(folder / "model.npz", allow_pickle=False) as f:
+        joints, start = f["dual_name_joint"].tolist(), f["dual_jnt_qposadr"]
+    owner = {int(k): v for k, v in report["geoms"].items()}
+    touching = [{owner[int(i)] for i in pair} for pair in a["contact_geom"]]
+    cols = {s: [start[joints.index(f"{s}_joint{i}")] for i in range(1, 8)] for s in nero.SIDES}
+    grip = {s: [start[joints.index(f"{s}_gripper_joint{i}")] for i in (1, 2)] for s in nero.SIDES}
+    out = {"run": name, "warnings": report["warnings"], "iterations": int(a["niter"].max())}
+    if name == "base":
+        out["pairs"] = sorted({tuple(sorted(t)) for t in touching})
+        for phase, begin, end, _ in report["phases"]:
+            w = slice(round(begin / DT), round(end / DT))
+            for s, k in (("left", 0), ("right", 8)):
+                arm = a["qpos"][w][:, cols[s]]
+                out[f"{phase}_{s}"] = {
+                    "error_mrad": 1e3 * float(abs(arm[-1] - a["goal"][w][-1, k : k + 7]).max()),
+                    "moved_mrad": 1e3 * float(np.ptp(arm, axis=0).max()),
+                    "finger_moved_um": 1e6 * float(np.ptp(a["qpos"][w][:, grip[s]], axis=0).max()),
+                }
+        return out
+    side = name.split("_")[0]
+    span = {p[0]: slice(round(p[1] / DT), round(p[2] / DT)) for p in report["phases"]}
+    hold = span["hold"]
+    turn = rotations(a["xquat"][:, 0])
+    piece = a["xpos"][:, 0]
+    k = report["bodies"].index(side + "_link7")
+    offset = np.einsum("nji,nj->ni", rotations(a["xquat"][:, k]), piece - a["xpos"][:, k])
+    slip = np.linalg.norm(offset[hold] - offset[hold.start], axis=1)
+    bottom = piece[:, 2] - 0.03 * abs(turn[:, 2]).sum(axis=1)
+    steps = a["contact_step"]
+    inside = (steps >= hold.start) & (steps < hold.stop)
+    out["bottom_mm"] = (1e3 * bottom[hold].min(), 1e3 * bottom[hold].max())
+    out["slip_mm"], out["slip_mm_s"] = 1e3 * slip.max(), 1e3 * (slip[-1] - slip[len(slip) // 2]) / 5
+    out["tilt_deg"] = float(np.degrees(np.arccos(turn[hold][:, 2, 2].min())))
+    out["coupling_mm"] = 1e3 * float(abs(a["qpos"][hold][:, grip[side]].sum(axis=1)).max())
+    out["joint_torque_Nm"] = float(abs(a["actuator_force"]).reshape(-1, 2, 8)[:, :, :7].max())
+    out["grip_N"] = float(abs(a["actuator_force"]).reshape(-1, 2, 8)[:, :, 7].max())
+    for label in sorted({next(iter(t - {"feed_000"})) for t in touching}):
+        mine = np.array([label in t for t in touching])
+        normal = np.zeros(len(piece))
+        np.add.at(normal, steps[mine], a["contact_force"][mine, 0])
+        out[label] = {
+            "penetration_mm": -1e3 * a["contact_dist"][mine].min(),
+            "hold_steps": len(np.unique(steps[mine & inside])),
+            "hold_normal_N": normal[hold].mean(),
+            "friction": np.unique(a["contact_friction"][mine, 0]).tolist(),
+            "last_half_second_steps": len(np.unique(steps[mine & (steps >= len(piece) - 250)])),
+        }
+    out["return_mm"] = 1e3 * float(np.linalg.norm(piece[-250:, :2] - piece[0, :2], axis=1).max())
+    return out
+
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--measure"] and sys.argv[2:] in ([n] for n in PLANS):
+        sys.exit(print(json.dumps(measure(sys.argv[2]), indent=1, default=float)))
     if sys.argv[1:] not in ([n] for n in PLANS):
         sys.exit(__doc__)
     run(sys.argv[1])
