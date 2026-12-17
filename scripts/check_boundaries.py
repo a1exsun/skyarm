@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_soft_grip_hinge.py": "e90496684e7570221086036ddc057b4d0741856bf73e152d42ea0a63ae949703",
+    "sim/nero_soft_grip_hinge.py": "495972cac9388b03a31f8cbfa5747ca0b12f7b44dabf16dc6a60184ce057de9b",
     "sim/test_nero_wait_more.py": "13a1d8593ea6d654417315513429b24845275efa5a2242b96cdd4683e2edf846",
     "sim/nero_wait_more.py": "138bd134ea4ee842aec78032446f823bf5e4e08418ca21d16c5a2f25904dcc7c",
     "sim/test_feed_strip.py": "2bc4fc9e6e41ee97e0306d1236073dd4cdcd353078f44953b3a509402734d327",
@@ -352,6 +354,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_SOFT_GRIP_HINGE.md": (4085, "0fcad81adfaad9911fe7e6ab1bc81d9a0136293aed0010b504a2c3b0dcbf85ed"),
     "render/J02.md": (14713, "f68ab60337a7845054f568ef22f62356bfef48bf97baf72d79e592ce0d11f128"),
     "sim/FEED_STRIP.md": (2820, "c467813b8ef8e4e6c9410b82bb4a85ce7b2e9f3750c45e129ad9e82a2080aec3"),
     "sim/NERO_WAIT.md": (2664, "7d72e6bd9a350e40f2a7a8e1e3e120db73fd5cbc3c382d3e15e3230cf40fbf82"),

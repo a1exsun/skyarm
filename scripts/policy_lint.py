@@ -188,6 +188,8 @@ STRIP_RUN = "sim/feed_strip_run.py"
 STRIP_SCORE = "sim/feed_strip_score.py"
 WAIT_MORE = "sim/nero_wait_more.py"
 WAIT_MORE_TEST = "sim/test_nero_wait_more.py"
+HINGE = "sim/nero_soft_grip_hinge.py"
+HINGE_TEST = "sim/test_nero_soft_grip_hinge.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -383,6 +385,8 @@ ROLES = [
     (STRIP_SCORE, "audit"),
     (WAIT_MORE, "plant"),
     (WAIT_MORE_TEST, "audit"),
+    (HINGE, "policy"),
+    (HINGE_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -640,6 +644,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    HINGE_TEST: {"unittest", "numpy", "sim"},
+    HINGE: {"numpy"},
     WAIT_MORE_TEST: {"unittest", "sim"},
     STRIP_SCORE: {"json", "hashlib", "numpy", "pathlib", "sim"},
     OBS_TEST: {"unittest", "runner"},
@@ -808,6 +814,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    HINGE_TEST: {HINGE},
+    HINGE: set(),
     WAIT_MORE_TEST: {WAIT_MORE},
     WAIT_MORE: {
         OPERATOR,
@@ -3276,6 +3284,8 @@ def check_source(path, src):
                 PAIR_POLICY,
                 STRIP,
                 STRIP_TEST,
+                HINGE,
+                HINGE_TEST,
                 H05,
                 H05_CASE,
                 PAIR_CASE,
