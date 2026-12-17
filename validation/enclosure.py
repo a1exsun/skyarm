@@ -178,15 +178,213 @@ def scan(path):
     return summary
 
 
+def fit_shape(nodes):
+    """Best proper alignment to the first material positions, even for planar inputs."""
+    rel = nodes - nodes.mean(axis=1, keepdims=True)
+    u, _, vt = np.linalg.svd(rel.transpose(0, 2, 1) @ rel[0])
+    u[:, :, -1] *= np.linalg.det(u @ vt)[:, None]
+    R = u @ vt
+    diff = rel @ R - rel[0]
+    return np.sqrt(dot(diff, diff).mean(axis=1)) * 1000, R
+
+
+def bend(nodes, faces):
+    """Separate curvature from in-plane strain, translation and rotation."""
+    if len(nodes) == 0 or not np.isfinite(nodes).all():
+        raise ValueError("empty or invalid material trace")
+    rel = nodes - nodes.mean(axis=1, keepdims=True)
+    _, s, vt = np.linalg.svd(rel, full_matrices=False)
+    if np.any(s[:, 1] < 1e-10):
+        raise ValueError("collapsed sheet")
+    z = np.einsum("tki,ti->tk", rel, vt[:, -1]) * 1000
+    adjacent = []
+    edges = {}
+    for i, face in enumerate(faces):
+        for a, b in zip(face, np.roll(face, 1), strict=True):
+            pair = tuple(sorted((a, b)))
+            if pair in edges:
+                adjacent.append((edges[pair], i))
+            edges[pair] = i
+    if not adjacent:
+        raise ValueError("no hinges")
+    a, b, c = (nodes[:, faces[:, j]] for j in range(3))
+    n = np.cross(b - a, c - a)
+    area2 = np.linalg.norm(n, axis=2)
+    if np.any(area2 < 1e-12):
+        raise ValueError("degenerate face")
+    n /= area2[:, :, None]
+    i, j = np.array(adjacent).T
+    cos = dot(n[:, i], n[:, j])
+    angles = np.degrees(np.arccos(np.clip(cos, -1, 1)))
+    i, j = np.array(list(edges)).T
+    length = np.linalg.norm(nodes[:, i] - nodes[:, j], axis=2)
+    rms, _ = fit_shape(nodes)
+    return dict(
+        plane_rms_mm=np.sqrt(np.mean(z * z, axis=1)),
+        span_mm=np.ptp(z, axis=1),
+        shape_rms_mm=rms,
+        angle_change_deg=abs(angles - angles[0]).max(axis=1),
+        strain_pct=100 * abs(length / length[0] - 1).max(axis=1),
+    )
+
+
+def segment_triangle(p, q, tri):
+    """Proper intersection. Used for initial clearance, alongside feature distances."""
+    a, b, c = tri.transpose(1, 0, 2)
+    n = np.cross(b - a, c - a)
+    v = q - p
+    den = dot(n, v)
+    t = np.divide(dot(n, a - p), den, out=np.zeros_like(den), where=abs(den) > 1e-16)
+    hit = p + t[:, None] * v
+    ok = (t > 0) & (t < 1)
+    for x, y in ((a, b), (b, c), (c, a)):
+        ok &= dot(np.cross(y - x, hit - x), n) >= -1e-18
+    return ok
+
+
+def clearance(first, second):
+    """Distance of two triangle soups at initial pose before subtracting collision radii."""
+
+    def edges(tri):
+        return np.concatenate([tri[:, [i, (i + 1) % 3]] for i in range(3)], axis=0)
+
+    best = np.inf
+    for a, b in ((first, second), (second, first)):
+        for p in np.unique(a.reshape(-1, 3), axis=0):
+            best = min(best, distance(b, p))
+        for p, q in edges(a):
+            if segment_triangle(p, q, b).any():
+                return 0.0
+    # Remaining minimum may lie in the interiors of two skew edges.
+    c, d = edges(second).transpose(1, 0, 2)
+    v = d - c
+    for a, b in edges(first):
+        u = b - a
+        n = np.cross(u, v)
+        denom = dot(n, n)
+        valid = denom > 1e-24
+        x = dot(np.cross(c - a, v), n)
+        y = dot(np.cross(c - a, u), n)
+        valid &= (x >= 0) & (x <= denom) & (y >= 0) & (y <= denom)
+        if valid.any():
+            best = min(best, (abs(dot(c - a, n)[valid]) / np.sqrt(denom[valid])).min())
+    return float(best)
+
+
+def crossed(outer, inner, outer_faces, inner_faces):
+    """Center-surface intersections only, independent of the recorded contact distances."""
+    hits = []
+    for start in range(0, len(inner), 32):
+        shell = outer[start : start + 32, outer_faces]
+        sheet = inner[start : start + 32, inner_faces]
+        bad = abs(winding(shell, inner[start : start + 32, 0, None, None, :]) - 1) > 1e-5
+        low, high = shell.min(axis=2), shell.max(axis=2)
+        lo, hi = sheet.min(axis=2), sheet.max(axis=2)
+        mask = np.ones((len(shell), len(outer_faces), len(inner_faces)), bool)
+        for k in (2, 0, 1):
+            mask &= (low[:, :, None, k] <= hi[:, None, :, k]) & (high[:, :, None, k] >= lo[:, None, :, k])
+        frame, x, y = np.nonzero(mask)
+        if len(frame):
+            a, b = shell[frame, x], sheet[frame, y]
+            for src, dst in ((a, b), (b, a)):
+                for i in range(3):
+                    found = segment_triangle(src[:, i], src[:, (i + 1) % 3], dst)
+                    bad[frame[found]] = True
+        hits.extend((np.flatnonzero(bad) + start).tolist())
+    return hits
+
+
+def layer_scan(path):
+    xml = path.with_suffix(".xml")
+    tree = ET.parse(xml)
+    meshes = tree.findall(".//flex")
+    if [m.get("name") for m in meshes] != ["outer", "inner"]:
+        raise ValueError("unexpected flex order")
+    first, second = [np.fromstring(m.get("element"), sep=" ", dtype=int).reshape(-1, 3) for m in meshes]
+    r, s = [float(m.get("radius")) for m in meshes]
+    with np.load(path, allow_pickle=False) as data:
+        nodes = data["nodes"]
+        t = data["t"]
+        contacts = data["contacts"]
+        speed = data["speed"]
+        names = list(data["body_names"])
+        pos = data["xpos"]
+        quat = data["xquat"]
+    if not np.allclose(t, np.arange(len(t)) * 0.0005, atol=1e-9, rtol=0) or not np.all(speed == 0.5):
+        raise ValueError("clock or belt")
+    if nodes.shape != (3000, 105, 3) or len(t) != len(nodes) or not np.isfinite(contacts).all():
+        raise ValueError("invalid sample count or contacts")
+    outer, inner = nodes[:, :70], nodes[:, 70:]
+    for mesh, points in zip(meshes, (outer, inner), strict=True):
+        ids = [names.index(k) for k in mesh.get("body").split()]
+        if len(ids) == 1:
+            coords = local(points, pos[:, ids[0]], quat[:, ids[0]])
+            ref = np.fromstring(mesh.get("vertex"), sep=" ").reshape(-1, 3)
+        else:
+            coords = points
+            ref = pos[:, ids]
+        if not np.allclose(coords, ref, rtol=0, atol=1e-9):
+            raise ValueError("material track mismatch")
+    gap = clearance(outer[0, first], inner[0, second]) - r - s
+    outer_rms, R = fit_shape(outer)
+    rel = inner.mean(axis=1) - outer.mean(axis=1)
+    local_rel = np.einsum("ti,tij->tj", rel, R)
+    metrics = bend(inner, second)
+    metrics["slip_mm"] = np.linalg.norm(local_rel - local_rel[0], axis=1) * 1000
+    metrics["outer_rms_mm"] = outer_rms
+    peak = int(metrics["plane_rms_mm"].argmax())
+    ridge = inner.mean(axis=1)[:, 0]
+    first_contact = contacts[contacts[:, 0] == 0]
+    errors = crossed(outer, inner, first, second)
+    reaches = np.flatnonzero(ridge >= 0.15)
+    i = int(np.argmin(abs(ridge + 0.035)))
+    if not ridge.min() <= -0.035 <= ridge.max():
+        raise ValueError("missing common station")
+    result = dict(
+        frames=len(t),
+        gap_mm=1000 * gap,
+        initial_clear=bool(gap > 0 and not (first_contact[:, 5] < 0).any() and 0 not in errors),
+        before={k: v[200:400].mean() for k, v in metrics.items()},
+        rigid_inner=len(meshes[1].get("body").split()) == 1,
+        peak_contact_frame=int(contacts[contacts[:, 5].argmin(), 0]),
+        intersections=errors,
+        outer_mm=((np.ptp(outer[0], axis=0) + 2 * r) * 1000).tolist(),
+        inner_mm=((np.ptp(inner[0], axis=0) + 2 * s) * 1000).tolist(),
+        mass_g=sum(float(b.get("mass")) for b in tree.findall(".//inertial")) * 1000,
+        initial_contacts=len(first_contact),
+        peak_overlap_mm=-1000 * contacts[:, 5].min(),
+        peak_time_s=t[peak],
+        station_time_s=t[i],
+        station_x_mm=1000 * ridge[i],
+        end_x_mm=1000 * ridge[-1],
+        arrival_s=t[reaches[0]] if len(reaches) else None,
+        peak_x_mm=ridge[peak] * 1000,
+        peak={k: v[peak] for k, v in metrics.items()},
+        maximum={k: v.max() for k, v in metrics.items()},
+        station={k: v[i] for k, v in metrics.items()},
+        last={k: v[-1] for k, v in metrics.items()},
+        sha256={},
+    )
+    for p in (xml, path):
+        with p.open("rb") as f:
+            result["sha256"][p.name] = hashlib.file_digest(f, "sha256").hexdigest()
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--layers", action="store_true")
     parser.add_argument("output", type=Path)
     parser.add_argument("paths", type=Path, nargs="+")
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True, parents=True)
     for path in args.paths:
-        r = scan(path)
-        print(path, r["first"], r["failed_steps"], r["steps"], r["faces"], flush=True)
+        if args.layers:
+            r = layer_scan(path)
+            print(path, r["gap_mm"], r["peak"], len(r["intersections"]))
+        else:
+            r = scan(path)
+            print(path, r["first"], r["failed_steps"], r["steps"], r["faces"], flush=True)
         (args.output / f"{path.parent.name}_{path.stem}.json").write_text(json.dumps(r, allow_nan=False) + "\n")
 
 

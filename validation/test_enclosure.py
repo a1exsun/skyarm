@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from validation.enclosure import distance, edge_evidence, intrusion, local, winding
+from validation.enclosure import bend, clearance, crossed, distance, edge_evidence, intrusion, local, winding
 
 
 def shell(top):
@@ -54,3 +54,29 @@ class Enclosure(unittest.TestCase):
         p = np.array([[3.0, 4, 5]])
         q = np.array([[0.5, 0.5, 0.5, 0.5]])
         np.testing.assert_allclose(local(np.array([[[3.0, 5, 5]]]), p, q), [[[1, 0, 0]]])
+
+    def test_flat_slide_rotate_stretch_and_fold(self):
+        ref = np.array([[0.0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]])
+        frames = np.stack([ref, ref[:, [2, 0, 1]] + 4, ref * [2, 1, 1], ref])
+        frames[3, 3, 2] = 0.05
+        data = bend(frames, np.array([[0, 1, 2], [2, 1, 3]]))
+        for key in ["plane_rms_mm", "span_mm", "angle_change_deg"]:
+            np.testing.assert_allclose(data[key][:3], 0, atol=1e-7)
+            self.assertGreater(data[key][3], 1)
+        self.assertGreater(data["strain_pct"][2], 90)
+        self.assertLess(data["shape_rms_mm"][1], 1e-8)
+
+    def test_clearance(self):
+        a = np.array([[[0.0, 0, 0], [1, 0, 0], [0, 1, 0]]])
+        b = np.array([[[0.25, 0.25, -1.0], [0.25, 0.25, 1], [0.5, 0.5, 1]]])
+        self.assertEqual(clearance(a, b), 0)
+        self.assertAlmostEqual(clearance(a, a + [0, 0, 0.002]), 0.002)
+
+    def test_crossing_sheet(self):
+        surface = shell(1).reshape(-1, 3)
+        outer = np.stack([surface] * 3)
+        faces = np.arange(len(surface)).reshape(-1, 3)
+        inside = np.array([[0.0, 0, 0], [0.4, 0, 0], [0, 0.4, 0]])
+        sheet = np.stack([inside, inside, inside + 2])
+        sheet[1, 1, 2] = 1.5
+        self.assertEqual(crossed(outer, sheet, faces, np.array([[0, 1, 2]])), [1, 2])
