@@ -350,6 +350,13 @@ def audit(folder):
                 stats["read_yaw"] = {}
                 bodies = list(z["body_names"])
                 quats = z["xquat"]
+                drum = bodies.index("drum")
+                w, x, y, zz = quats[:, drum].T
+                axis_y = np.abs(2 * (y * zz - w * x))
+                extent = 0.21 * axis_y + 0.03 * np.sqrt(np.maximum(0, 1 - axis_y**2))
+                edge = np.abs(z["xpos"][:, drum, 1]) + extent - 0.35
+                stats["drum_overhang_mm"] = 1000 * max(0.0, edge.max())
+                stats["failures"] = case["failures"] + (["drum_overhang"] if edge.max() > 0 else [])
                 for row in case["rows"]:
                     name = row["name"]
                     if name not in case["arrivals"]:
