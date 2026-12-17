@@ -68,6 +68,8 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+RACK_TEST = "sim/test_nero_index.py"
+RACK = "sim/nero_index.py"
 H03_SCORE = "perception/h03_score.py"
 H03_PREDICT = "perception/h03_predict.py"
 H03_CAPTURE = "perception/h03_capture.py"
@@ -193,6 +195,8 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (RACK_TEST, "plant"),
+    (RACK, "plant"),
     (H03_SCORE, "audit"),
     (H03_PREDICT, "policy"),
     (H03_CAPTURE, "audit"),
@@ -433,6 +437,8 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    RACK_TEST: {"unittest", "numpy", "sim"},
+    RACK: {"json", "sys", "pathlib", "numpy", "mujoco", "sim"},
     H03_CAPTURE: {"hashlib", "json", "pathlib", "numpy", "mujoco", "sim", "perception"},
     INLET_RUN: {"json", "pathlib", "sys", "shutil", "xml", "numpy", "mujoco", "sim"},
     SOFT_RUN: {"hashlib", "json", "pathlib", "shutil", "time", "zipfile", "xml", "numpy", "mujoco", "sim"},
@@ -574,6 +580,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    RACK_TEST: {RACK},
+    RACK: {ARM, TRANSFER},
     H03_SCORE: set(),
     H03_PREDICT: {TOP_READ},
     H03_CAPTURE: {ARM, PAPER},
@@ -1883,6 +1891,32 @@ def arm_checks(v, tree):
         },
     }
     exceptions = set()
+    rack_drive = None
+    if v.path == RACK:
+        candidates = [op for op in ast.walk(tree) if isinstance(op, ast.Attribute) and op.attr == "add_actuator"]
+        expected = (
+            "motor = assembly.add_actuator(name=DRIVE, trntype=m.mjtTrn.mjTRN_JOINT, target='rack_y', "
+            "ctrllimited=True, ctrlrange=[-1.2, 1.2], forcelimited=True, forcerange=[-600, 600])"
+        )
+        for spec in tree.body:
+            if (
+                isinstance(spec, ast.FunctionDef)
+                and spec.name == "spec"
+                and len(candidates) == 1
+                and len(spec.body) >= 3
+            ):
+                if [ast.unparse(op) for op in spec.body[:3]] == [
+                    "assembly = nero.build(scene(), tr.MOUNTS)",
+                    expected,
+                    "motor.set_to_position(kp=40000, kv=4000)",
+                ]:
+                    rack_drive = candidates[0]
+        if rack_drive is None:
+            v.hit(
+                candidates[0] if candidates else ast.Pass(lineno=1),
+                "B2",
+                "one force-limited external rack_y servo required",
+            )
     for fn in ast.walk(tree):
         if not isinstance(fn, ast.FunctionDef):
             continue
@@ -1911,6 +1945,25 @@ def arm_checks(v, tree):
             for call in ast.walk(fn):
                 if isinstance(call, ast.Call) and ast.unparse(call.func) in {"analyze", "measure", "np.load"}:
                     v.hit(call, "B1", "transfer commands cannot consume offline measurements")
+        if v.path == RACK:
+            for op in ast.walk(fn):
+                if (
+                    isinstance(op, ast.Attribute)
+                    and op.attr in TRUTH | PRIVATE_FIELDS
+                    and fn.name in {"observation", "controls", "curtain", "inhibit", "permit", "request", "program"}
+                ):
+                    v.hit(op, "B1", "rack interlocks only use encoder and unfiltered beam observations")
+                if isinstance(op, ast.Assign) and any(
+                    isinstance(a, ast.Attribute) and a.attr in {"ctrl", "flg_surfacevel", "geom_surfacevel"}
+                    for t in op.targets
+                    for a in ast.walk(t)
+                ):
+                    if fn.name != "run" or ast.unparse(op) not in {
+                        "data.ctrl[:] = command",
+                        "model.flg_surfacevel = 1",
+                        "model.geom_surfacevel[receivers, 0] = speeds",
+                    }:
+                        v.hit(op, "B4", "unreviewed rack drive")
         if v.path in {TRANSFER, HANDOVER_RUN}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
@@ -2062,7 +2115,13 @@ def arm_checks(v, tree):
                 exceptions.add(n.lineno)
 
             if isinstance(n, ast.Attribute):
-                if n.attr in {"add_actuator", "add_equality", "add_exclude", "mj_applyFT", "mj_resetData"}:
+                if n is not rack_drive and n.attr in {
+                    "add_actuator",
+                    "add_equality",
+                    "add_exclude",
+                    "mj_applyFT",
+                    "mj_resetData",
+                }:
                     v.hit(n, "B2", "no auxiliary actuator, constraint, force or reset")
                 if v.path == CAMERA and n.attr in {"command", "step", "mj_step", "belt"} | TRUTH:
                     v.hit(n, "B2", "static camera fixtures cannot drive the plant")
@@ -2076,6 +2135,7 @@ def arm_checks(v, tree):
                     OUTFEED,
                     OUTFEED_TEST,
                     SOFT,
+                    RACK_TEST,
                 } and n.attr in {
                     "step",
                     "mj_step",

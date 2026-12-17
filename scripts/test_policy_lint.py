@@ -267,6 +267,22 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.H03_PREDICT, "from perception import h03_score"))
         self.assertTrue(rules(pl.TOP_READ, "np.load(path)"))
 
+    def test_single_external_rack_drive(self):
+        code = (Path(__file__).resolve().parents[1] / pl.RACK).read_text()
+        self.assertFalse(rules(pl.RACK, code))
+        for old, new in (
+            ('target="rack_y"', 'target="left_joint1"'),
+            ("forcelimited=True", "forcelimited=False"),
+            ("ctrlrange=[-1.20, 1.20]", "ctrlrange=[-2, 2]"),
+            ("motor.set_to_position(", "assembly.add_actuator()\n    motor.set_to_position("),
+            ("model.geom_surfacevel[receivers, 0]", "model.geom_surfacevel[item, 0]"),
+            ("data.ctrl[:] = command", "data.ctrl[:] = data.xpos"),
+        ):
+            with self.subTest(change=old):
+                self.assertIn(old, code)
+                self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
+        self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
+
     def test_receiver_drive(self):
         for call in ("measure(name)", "analyze(batch, name)", "np.load(trace)"):
             self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + call))
