@@ -1,0 +1,4 @@
+{"file": "steps/00000.npz", "first": 0, "last": 499, "prev": "0000000000000000000000000000000000000000000000000000000000000000", "rows": 500, "seg": 0, "sha256": "6411f8b39fd23e1cbcad4226c3500c2ae64ed969bd8d6fd97406c1b449890755"}
+{"file": "steps/00001.npz", "first": 500, "last": 999, "prev": "8c726bbbeeaf4b2012b25b73bd79ee85e6738fea2e29fd80a75576c666732d45", "rows": 500, "seg": 1, "sha256": "6354cd1efb9eeb8e669d77b077984897f92defcc0873125993c5f2e9ab1f92db"}
+{"file": "steps/00002.npz", "first": 1000, "last": 1499, "prev": "72f1b7544cee563ff4aa751e1f3facebbd73bdf287417400ec3bec73d0110046", "rows": 500, "seg": 2, "sha256": "81ab214f4508702e799668a4ad59023c859f21c0ac7997352fcbd165e0caab81"}
+{"file": "steps/00003.npz", "first": 1500, "last": 1600, "prev": "3751b668b201efdf963a61504e6cbb3f03e8b84c0d664c783cc8407fa39329c9", "rows": 101, "seg": 3, "sha256": "b734af2b17e2dba8680323fa1a4946089eec0a27f821ee6f0706c286be90a70d"}

@@ -2,8 +2,8 @@
 
 Usage: python replay.py PACKAGE_DIR [--max-intervals N]
 Checks: model.mjb matches the manifest hash and loads; model.xml (when present) compiles to the same static geometry;
-from every checkpoint, stepping with the recorded ctrl_pre and surfacevel_pre reproduces each row's qpos and the
-next checkpoint exactly.
+from every checkpoint, stepping with the recorded ctrl_pre and surfacevel_pre reproduces each row's body poses and
+the next checkpoint exactly.
 """
 
 import argparse
@@ -12,6 +12,7 @@ import sys
 
 import mujoco
 import numpy as np
+
 from reader import Package, sha256_file
 from recorder import STATE_SPEC, static_arrays
 
@@ -30,8 +31,15 @@ def load_model(pkg: Package):
             p.append(f"model.mjb {k} differs from static.npz")
     xml = pkg.path / "model.xml"
     if xml.exists():
+        assets = {}
+        for a in pkg.manifest["model"]["assets"]:
+            f = pkg.path / "assets" / a["name"]  # only the package copy, never the recorded source path
+            if not f.exists() or sha256_file(f) != a["sha256"]:
+                p.append(f"asset {a['name']} missing from package or changed")
+                continue
+            assets[a["name"]] = f.read_bytes()
         try:
-            mx = mujoco.MjModel.from_xml_string(xml.read_text())
+            mx = mujoco.MjModel.from_xml_string(xml.read_text(), assets)
             sx = static_arrays(mx, pkg.static["belt_geom"])
             for k in STATIC_COMPARE:
                 if not np.allclose(sx[k], pkg.static[k]):
@@ -63,8 +71,9 @@ def replay(path, max_intervals=None) -> dict:
             m.geom_surfacevel[belts] = r["surfacevel_pre"][i]
             mujoco.mj_step(m, d)
             steps += 1
-            if not np.array_equal(d.qpos, r["qpos"][i]):
-                p.append(f"qpos diverges at step {k} (interval from checkpoint {ck_step[a]})")
+            mujoco.mj_kinematics(m, d)  # offline copy: refreshing xpos here cannot affect the recorded run
+            if not np.array_equal(d.xpos.astype(np.float32), r["body_pos"][i]):
+                p.append(f"body poses diverge at step {k} (interval from checkpoint {ck_step[a]})")
                 break
         else:
             if a + 1 < len(ck_step):

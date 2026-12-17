@@ -14,17 +14,19 @@ import zipfile
 
 import mujoco
 import numpy as np
+from PIL import Image
+
+import minisim
 import reader
 import recorder
 import replay
-import scene
 
 HERE = pathlib.Path(__file__).resolve().parent
 N = 1600  # 3.2 s: ramp, steady run, photo-eye stop, step change, stop, reverse
 
 
 def record(out, steps=N, cls=recorder.Recorder, seg_steps=500, close=True, **kw):
-    s = scene.MiniSim(**kw)
+    s = minisim.MiniSim(**kw)
     meta = s.meta()
     rec = cls(
         s.model,
@@ -37,6 +39,8 @@ def record(out, steps=N, cls=recorder.Recorder, seg_steps=500, close=True, **kw)
         seg_steps=seg_steps,
     )
     s.add_step_callback(rec.on_step)
+    s.qlog = [s.data.qpos.copy()]  # independent ground truth from the live run, for the timing tests
+    s.add_step_callback(lambda m, d: s.qlog.append(d.qpos.copy()))
     s.add_event_sink(rec.sink)
     s.event("command", arm="left", plan_id="p1", phase_id=0, frame_id=0, data={"skill": "noop"})
     s.step(steps)
@@ -62,13 +66,23 @@ class LaggingRecorder(recorder.Recorder):
         return d
 
 
+# four colours, one per quadrant: row 0 is the printed top
+QUAD = np.zeros((64, 96, 3), np.uint8)
+QUAD[:32, :48], QUAD[:32, 48:], QUAD[32:, :48], QUAD[32:, 48:] = [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0]
+
+
 class Base(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = pathlib.Path(tempfile.mkdtemp(prefix="telemetry_test_"))
         cls.pkg_dir = cls.tmp / "pkg"
-        cls.sim, cls.rec = record(cls.pkg_dir)
+        cls.src = cls.tmp / "src"
+        cls.src.mkdir()
+        cls.label_png = cls.src / "label.png"
+        Image.fromarray(QUAD).save(cls.label_png)
+        cls.sim, cls.rec = record(cls.pkg_dir, label_png=str(cls.label_png))
         cls.pkg = reader.Package(cls.pkg_dir)
+        cls.qpos = np.array(cls.sim.qlog)
 
     @classmethod
     def tearDownClass(cls):
@@ -100,7 +114,7 @@ class RoundTrip(Base):
         v = r["surfacevel_pre"][1:, 0, 0]
         t_pre = r["t_sim"][:-1]  # d.time the controller saw before each step
         trip = self.sim.tripped
-        expect = np.array([scene.belt_speed(t) for t in t_pre])
+        expect = np.array([minisim.belt_speed(t) for t in t_pre])
         # photo-eye stop: steps trip+1 .. trip+150 used v=0 (controller runs before step n+1)
         expect[trip : trip + 150] = 0.0
         np.testing.assert_array_equal(v, expect)
@@ -148,20 +162,31 @@ class Timing(Base):
         cq = np.empty(4)
         moving = 0
         for k in range(1, N + 1, 37):
-            d = fresh_kinematics(m, r["qpos"][k])
+            d = fresh_kinematics(m, self.qpos[k])
             np.testing.assert_array_equal(r["body_pos"][k], d.xpos.astype(np.float32))
             np.testing.assert_array_equal(r["cam_pos"][k], d.cam_xpos.astype(np.float32))
             for c in range(m.ncam):
                 mujoco.mju_mat2Quat(cq, d.cam_xmat[c])
                 np.testing.assert_array_equal(r["cam_quat"][k, c], cq.astype(np.float32))
-            prev = fresh_kinematics(m, r["qpos"][k - 1])
+            prev = fresh_kinematics(m, self.qpos[k - 1])
             moving += not np.array_equal(r["cam_pos"][k], prev.cam_xpos.astype(np.float32))
         self.assertGreater(moving, 30)  # the wrist camera moves, so a one-step lag would be visible
 
+    def test_vectorised_contact_forces_match_mujoco(self):
+        s = minisim.MiniSim(n_boxes=12)
+        s.step(300)
+        m, d = s.model, s.data
+        self.assertGreater(d.ncon, 10)
+        f = recorder.contact_forces(m, d, d.contact)
+        ref = np.zeros_like(f)
+        for j in range(d.ncon):
+            mujoco.mj_contactForce(m, d, j, ref[j])
+        np.testing.assert_array_equal(f, ref)
+
     def test_geom_world_derived_offline(self):
-        m, r = self.sim.model, self.pkg.rows
+        m = self.sim.model
         g_pos, g_quat = self.pkg.geom_world(slice(1000, 1001))
-        d = fresh_kinematics(m, r["qpos"][1000])
+        d = fresh_kinematics(m, self.qpos[1000])
         np.testing.assert_allclose(g_pos[0], d.geom_xpos, atol=2e-6)
         q = np.empty((m.ngeom, 4))
         for g in range(m.ngeom):
@@ -175,13 +200,13 @@ class Timing(Base):
         for k in range(400, 1200, 50):
             c = self.pkg.contacts(k)
             pre = mujoco.MjData(m)
-            pre.qpos[:] = r["qpos"][k - 1]
+            pre.qpos[:] = self.qpos[k - 1]
             mujoco.mj_fwdPosition(m, pre)
             self.assertEqual(pre.ncon, len(c["contact_geom"]))
             np.testing.assert_array_equal(c["contact_geom"], pre.contact.geom)
             np.testing.assert_array_equal(c["contact_pos"], pre.contact.pos.astype(np.float32))
             post = mujoco.MjData(m)
-            post.qpos[:] = r["qpos"][k]
+            post.qpos[:] = self.qpos[k]
             mujoco.mj_fwdPosition(m, post)
             if r["surfacevel_pre"][k, 0, 0] != 0 and post.ncon == pre.ncon:
                 self.assertFalse(np.array_equal(post.contact.pos.astype(np.float32), c["contact_pos"]))
@@ -197,7 +222,7 @@ class NonInterference(unittest.TestCase):
     """Recording must not change the solution: the step-by-step state sequence is bitwise identical."""
 
     def run_sim(self, cls=None):
-        s = scene.MiniSim()
+        s = minisim.MiniSim()
         tmp = None
         if cls:
             tmp = pathlib.Path(tempfile.mkdtemp())
@@ -232,11 +257,11 @@ class Reprojection(Base):
         m, r = self.sim.model, self.pkg.rows
         cams = self.pkg.manifest["cameras"]
         seen = {"top": 0, "wrist": 0}
-        with mujoco.Renderer(m, scene.H, scene.W) as ren:
+        with mujoco.Renderer(m, minisim.H, minisim.W) as ren:
             ren.enable_segmentation_rendering()
             for k in range(0, N + 1, 100):
                 d = mujoco.MjData(m)
-                d.qpos[:] = r["qpos"][k]
+                d.qpos[:] = self.qpos[k]
                 mujoco.mj_forward(m, d)
                 g_pos, _ = self.pkg.geom_world(slice(k, k + 1))
                 for name, gname in (("top", "marker"), ("wrist", "target")):  # moving target, moving camera
@@ -248,8 +273,8 @@ class Reprojection(Base):
                         len(xs) < 20
                         or xs.min() == 0
                         or ys.min() == 0
-                        or xs.max() == scene.W - 1
-                        or ys.max() == scene.H - 1
+                        or xs.max() == minisim.W - 1
+                        or ys.max() == minisim.H - 1
                     ):
                         continue  # clipped blobs bias the centroid
                     K = np.array(cams[name]["K"])
@@ -334,19 +359,26 @@ class Tamper(Base):
             reader.Package(d)
 
     def test_semantic_checks_catch_forgeries_with_valid_hashes(self):
-        st, man = self.pkg.static, self.pkg.manifest
+        st, man, pkg = self.pkg.static, self.pkg.manifest, self.pkg
+        ck_step = np.concatenate([s["ckpt_step"] for s in pkg.segments])
+        ck_state = np.concatenate([s["ckpt_state"] for s in pkg.segments])
+        self.assertEqual(reader.check_all(st, man, pkg.rows, ck_step, ck_state), [])
         cases = {
             "belt_travel != cumulative": lambda r: r["belt_travel"].__setitem__(
                 (900, 0), r["belt_travel"][900, 0] + 1e-3
             ),
             "step gap": lambda r: r["step"].__setitem__(slice(800, None), r["step"][800:] + 1),
             "t_sim != step*dt": lambda r: r["t_sim"].__setitem__(slice(800, None), r["t_sim"][800:] - 1.0),
+            # paced run that stalls 0.6 s at step 800 (unpaced test runs are far ahead of the wall clock)
+            "wall-clock guard tripped": lambda r: r["t_wall_ns"].__setitem__(
+                slice(None), (r["t_sim"] * 1e9).astype(np.int64) + np.where(r["step"] >= 800, 600_000_000, 0)
+            ),
             "lag": lambda r: r["body_pos"].__setitem__(slice(1, None), r["body_pos"][:-1].copy()),
         }
         for want, mutate in cases.items():
             rows = {k: v.copy() for k, v in self.pkg.rows.items()}
             mutate(rows)
-            self.assertIn(want, " | ".join(reader.check_rows(st, man, rows)), want)
+            self.assertIn(want, " | ".join(reader.check_all(st, man, rows, ck_step, ck_state)), want)
 
     def test_lagging_recorder_is_caught(self):
         d = self.tmp / "lag"
@@ -358,7 +390,7 @@ class Tamper(Base):
             record(self.pkg_dir, steps=1)
 
     def test_writer_failure_stops_the_batch(self):
-        s = scene.MiniSim()
+        s = minisim.MiniSim()
         rec = recorder.Recorder(s.model, s.data, self.tmp / "werr", belts=["belt"], seg_steps=10)
         rec.out = self.tmp / "does" / "not" / "exist"
         s.add_step_callback(rec.on_step)
@@ -380,6 +412,77 @@ class Tamper(Base):
                 for name in z.namelist():
                     with z.open(name) as a:
                         self.assertFalse(np.lib.format.read_array(a, allow_pickle=False).dtype.hasobject)
+
+
+class SelfContained(Base):
+    """A copied package replays and renders with nothing but its own files."""
+
+    def test_independent_copy_replays_without_sources(self):
+        d = self.copy("indep")
+        hidden = self.tmp / "src_hidden"
+        self.src.rename(hidden)  # the recorded asset source path no longer exists
+        try:
+            self.assertTrue(reader.verify(d)["ok"])
+            r = replay.replay(d)
+            self.assertTrue(r["ok"], r["problems"])
+        finally:
+            hidden.rename(self.src)
+
+    def test_missing_asset_is_caught(self):
+        d = self.copy("no_asset")
+        (d / "assets" / "label.png").unlink()
+        self.assertIn("assets/label.png: missing", " | ".join(reader.verify(d)["problems"]))
+        r = replay.replay(d)
+        self.assertFalse(r["ok"])
+        self.assertIn("asset label.png missing from package", " | ".join(r["problems"]))
+
+    def test_render_from_package_matches_live(self):
+        pm, problems = replay.load_model(reader.Package(self.pkg_dir))
+        self.assertEqual(problems, [])
+        frames = []
+        for m in (self.sim.model, pm):
+            d = mujoco.MjData(m)
+            d.qpos[:] = self.qpos[900]
+            mujoco.mj_forward(m, d)
+            with mujoco.Renderer(m, minisim.H, minisim.W) as ren:
+                for cam in ("top", "label_cam"):
+                    ren.update_scene(d, cam)
+                    frames.append(ren.render())
+        np.testing.assert_array_equal(frames[0], frames[2])
+        np.testing.assert_array_equal(frames[1], frames[3])
+
+    def test_label_texture_orientation_from_package_only(self):
+        """README convention: on a label geom's +z face, image columns run along local +x and row 0 is at local +y."""
+        pkg = reader.Package(self.pkg_dir)
+        st, man, r = pkg.static, pkg.manifest, pkg.rows
+        g = int(np.flatnonzero(st["geom_name"] == "box0_label")[0])
+        tex = man["model"]["textures"][str(st["tex_name"][st["mat_texid"][st["geom_matid"][g]][1]])]
+        img = np.asarray(Image.open(pkg.path / "assets" / tex).convert("RGB"))
+        hx, hy, hz = st["geom_size"][g]
+        c = int(np.flatnonzero(st["cam_name"] == "label_cam")[0])
+        K = np.array(man["cameras"]["label_cam"]["K"])
+        pm, _ = replay.load_model(pkg)
+        d = mujoco.MjData(pm)
+        k = int(pkg.segments[1]["ckpt_step"][0])  # state from the package's own checkpoint, mid-run
+        mujoco.mj_setState(pm, d, pkg.segments[1]["ckpt_state"][0], recorder.STATE_SPEC)
+        mujoco.mj_forward(pm, d)
+        g_pos, g_quat = pkg.geom_world(slice(k, k + 1))
+        with mujoco.Renderer(pm, minisim.H, minisim.W) as ren:
+            ren.update_scene(d, "label_cam")
+            im = ren.render()
+        colours = QUAD[[0, 0, 63, 63], [0, 95, 0, 95]].astype(float)
+        for fx, fy in ((-0.5, 0.5), (0.5, 0.5), (-0.5, -0.5), (0.5, -0.5)):
+            local = np.array([fx * hx, fy * hy, hz])
+            w = g_pos[0, g] + reader.quat_rot(g_quat[0, g].astype(np.float64), local)
+            pc = reader.quat_rot(r["cam_quat"][k, c].astype(np.float64) * [1, -1, -1, -1], w - r["cam_pos"][k, c])
+            u = K[0, 2] + K[0, 0] * pc[0] / -pc[2]
+            v = K[1, 2] - K[1, 1] * pc[1] / -pc[2]
+            seen = im[int(v), int(u)].astype(float)
+            col = int((fx * hx + hx) / (2 * hx) * img.shape[1])
+            row = int((hy - fy * hy) / (2 * hy) * img.shape[0])
+            want = img[row, col].astype(float)
+            nearest = colours[np.argmin(np.linalg.norm(colours - seen, axis=1))]
+            np.testing.assert_array_equal(nearest, want, f"quadrant ({fx}, {fy}) rendered {seen}")
 
 
 if __name__ == "__main__":

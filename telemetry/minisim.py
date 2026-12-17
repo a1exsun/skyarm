@@ -11,20 +11,34 @@ import numpy as np
 W, H = 320, 240
 
 
-def xml(n_boxes: int = 3) -> str:
+# label on box0's top face, same construction as sim/scene.py add_parcel: thin box, 2D texture, visual only
+LABEL = """
+      <geom name="box0_label" type="box" size="0.04 0.03 0.0003" pos="0 0 0.0303" material="box0_label"
+            contype="0" conaffinity="0" mass="0" group="1"/>
+      <camera name="label_cam" pos="0 0 0.25" fovy="40"/>"""
+
+
+def xml(n_boxes: int = 3, label_png: str | None = None) -> str:
     boxes = "".join(
         f"""
     <body name="box{i}" pos="{-0.6 + 0.25 * (i % 6)} {-0.08 + 0.08 * (i // 6 % 3)} {0.07 + 0.1 * (i // 18)}">
       <freejoint/>
       <geom type="box" size="0.05 0.04 0.03" mass="0.5" friction="0.5 0.005 0.0001" rgba=".8 .6 .3 1"/>
-      <site name="s{i}"/>
+      <site name="s{i}"/>{LABEL if i == 0 and label_png else ""}
     </body>"""
         for i in range(n_boxes)
+    )
+    asset = (
+        f"""<asset><texture name="box0_label" type="2d" file="{label_png}"/>
+    <material name="box0_label" texture="box0_label" emission="1" specular="0"/></asset>"""
+        if label_png
+        else ""
     )
     return f"""
 <mujoco model="telemetry_scene">
   <option timestep="0.002" cone="elliptic" impratio="10"/>
   <visual><global offwidth="{W}" offheight="{H}"/></visual>
+  {asset}
   <worldbody>
     <light pos="0 0 3"/>
     <geom name="floor" type="plane" size="3 3 .1" rgba=".9 .9 .9 1"/>
@@ -73,8 +87,9 @@ def belt_speed(t: float) -> float:
 class MiniSim:
     """Same callback contract as sim/runtime.py: controller writes, mj_step, then callbacks in order."""
 
-    def __init__(self, n_boxes: int = 3, photo_eye_x: float = -0.3):
-        self.xml = xml(n_boxes)
+    def __init__(self, n_boxes: int = 3, photo_eye_x: float = -0.3, label_png: str | None = None):
+        self.label_png = label_png
+        self.xml = xml(n_boxes, label_png)
         self.model = mujoco.MjModel.from_xml_string(self.xml)
         self.data = mujoco.MjData(self.model)
         self.model.flg_surfacevel = 1  # compiled with zero surfacevel: must be set by hand (platform probe finding)
@@ -89,9 +104,9 @@ class MiniSim:
     def meta(self) -> dict:
         return {
             "belts": ["belt"],
-            "cameras": {"top": [W, H], "wrist": [W, H]},
+            "cameras": {self.model.camera(i).name: [W, H] for i in range(self.model.ncam)},
             "model_xml": self.xml,
-            "asset_files": [],
+            "asset_files": [self.label_png] if self.label_png else [],
             "dt": self.model.opt.timestep,
             "seed_sha256": None,
             "clock": "continuous",

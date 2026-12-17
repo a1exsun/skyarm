@@ -12,9 +12,11 @@ import os
 import pathlib
 import platform
 import queue
+import shutil
 import subprocess
 import threading
 import time
+import xml.etree.ElementTree as ET
 
 import mujoco
 import numpy as np
@@ -37,6 +39,14 @@ EVENT_KINDS = {
     "mode",
 }
 ZERO_HASH = "0" * 64
+CONTACT_FIELDS = (
+    ("contact_geom", (0, 2), np.int32),
+    ("contact_pos", (0, 3), np.float32),
+    ("contact_normal", (0, 3), np.float32),
+    ("contact_dist", (0,), np.float32),
+    ("contact_friction", (0, 5), np.float32),
+    ("contact_force", (0, 6), np.float32),
+)
 
 
 def sha256_bytes(b: bytes) -> str:
@@ -113,9 +123,35 @@ def static_arrays(m, belt_ids) -> dict:
         "sensor_adr": m.sensor_adr.copy(),
         "sensor_dim": m.sensor_dim.copy(),
         "actuator_name": _names(m, mujoco.mjtObj.mjOBJ_ACTUATOR, m.nu),
+        "geom_group": m.geom_group.copy(),
+        "mat_name": _names(m, mujoco.mjtObj.mjOBJ_MATERIAL, m.nmat),
+        "mat_rgba": m.mat_rgba.copy(),
+        "mat_emission": m.mat_emission.copy(),
+        "mat_texid": m.mat_texid.copy(),
+        "mat_texrepeat": m.mat_texrepeat.copy(),
+        "mat_texuniform": m.mat_texuniform.copy(),
+        "tex_name": _names(m, mujoco.mjtObj.mjOBJ_TEXTURE, m.ntex),
+        "tex_type": m.tex_type.copy(),
+        "tex_width": m.tex_width.copy(),
+        "tex_height": m.tex_height.copy(),
         "belt_geom": np.asarray(belt_ids, dtype=np.int32),
         "timestep": np.float64(m.opt.timestep),
     }
+
+
+def contact_forces(m, d, c) -> np.ndarray:
+    """Contact-frame forces of all active contacts, same values as mj_contactForce."""
+    n = len(c.dim)
+    f = np.zeros((n, 6))
+    if m.opt.cone != mujoco.mjtCone.mjCONE_ELLIPTIC:
+        for j in range(n):  # pyramidal needs MuJoCo's conversion
+            mujoco.mj_contactForce(m, d, j, f[j])
+        return f
+    adr, dim = c.efc_address, c.dim  # elliptic: efc_force already holds the contact-frame force
+    for k in range(int(dim.max())):
+        sel = (adr >= 0) & (dim > k)
+        f[sel, k] = d.efc_force[adr[sel] + k]
+    return f
 
 
 class Recorder:
@@ -175,6 +211,23 @@ class Recorder:
             cams[str(name)] = {"resolution": wh, "fovy_deg": fovy, "K": intrinsics(fovy, *wh) if wh else None}
         if model_xml is not None:  # Sim builds the scene with MjSpec, so this is XML text, kept for addressing
             _atomic_write(self.out / "model.xml", lambda f: f.write(model_xml.encode()))
+        # meshes and label textures are copied in so the package replays and renders with nothing else on disk
+        assets = {}
+        for src in map(pathlib.Path, asset_files):
+            if src.name in assets and sha256_file(src) != assets[src.name]["sha256"]:
+                raise ValueError(f"two different assets named {src.name}: model.xml refers to files by name")
+            (self.out / "assets").mkdir(exist_ok=True)
+            shutil.copyfile(src, self.out / "assets" / src.name)
+            h = sha256_file(self.out / "assets" / src.name)
+            assets[src.name] = {"name": src.name, "source": str(src), "sha256": h, "bytes": src.stat().st_size}
+        textures = {}
+        if model_xml is not None:
+            for t in ET.fromstring(model_xml).iter("texture"):
+                if t.get("file"):
+                    textures[t.get("name")] = pathlib.Path(t.get("file")).name
+        missing = sorted(set(textures.values()) - set(assets))
+        if missing:
+            raise ValueError(f"model textures not among asset_files: {missing}")
         self.manifest = {
             "format": FORMAT,
             "version": VERSION,
@@ -190,7 +243,8 @@ class Recorder:
                 "mjb_sha256": sha256_file(self.out / "model.mjb"),
                 "static_sha256": sha256_file(self.out / "static.npz"),
                 "xml_sha256": sha256_file(self.out / "model.xml") if model_xml is not None else None,
-                "assets": [{"path": str(p), "sha256": sha256_file(p)} for p in sorted(map(str, asset_files))],
+                "assets": [assets[k] for k in sorted(assets)],
+                "textures": textures,
                 "nq": m.nq,
                 "nbody": m.nbody,
                 "ncam": m.ncam,
@@ -229,6 +283,8 @@ class Recorder:
         self._record(
             d, self._kinematics(m, d), ctrl=np.full(m.nu, nan), sv=np.full((len(self.belt_ids), 6), nan), sens=None
         )
+        if not self._seg_ckpts:  # replay always starts from the first row
+            self._seg_ckpts.append((self.step, self._state.copy()))
 
     # ---- hot path -------------------------------------------------------------------------------------------
     def on_step(self, m, d) -> None:
@@ -256,7 +312,6 @@ class Recorder:
         b["step"][i] = self.step
         b["t_sim"][i] = d.time
         b["t_wall_ns"][i] = time.monotonic_ns()
-        b["qpos"][i] = d.qpos
         b["body_pos"][i] = kin.xpos
         b["body_quat"][i] = kin.xquat
         b["cam_pos"][i] = kin.cam_xpos
@@ -271,12 +326,20 @@ class Recorder:
         b["contact_n_pre"][i] = n
         if n:
             c = d.contact
-            f = np.empty((n, 6))
-            for j in range(n):
-                mujoco.mj_contactForce(m, d, j, f[j])
-            self._con.append((c.geom.copy(), c.pos.copy(), c.frame[:, :3].copy(), c.dist.copy(), c.friction.copy(), f))
+            # the contact fields are views into d's arena: copy (and narrow) now, the next step overwrites them
+            f32 = np.float32
+            self._con.append(
+                (
+                    c.geom.astype(np.int32),
+                    c.pos.astype(f32),
+                    c.frame[:, :3].astype(f32),
+                    c.dist.astype(f32),
+                    c.friction.astype(f32),
+                    contact_forces(m, d, c).astype(f32),
+                )
+            )
+        mujoco.mj_getState(m, d, self._state, STATE_SPEC)  # kept every step so close() can checkpoint the last one
         if self.step % self.ckpt_every == 0:
-            mujoco.mj_getState(m, d, self._state, STATE_SPEC)
             self._seg_ckpts.append((self.step, self._state.copy()))
         self._n += 1
         if self._n == self.seg_steps:
@@ -289,7 +352,6 @@ class Recorder:
             "step": np.empty(s, np.int64),
             "t_sim": np.empty(s, np.float64),
             "t_wall_ns": np.empty(s, np.int64),
-            "qpos": np.empty((s, m.nq), np.float64),
             "body_pos": np.empty((s, m.nbody, 3), np.float32),
             "body_quat": np.empty((s, m.nbody, 4), np.float32),
             "cam_pos": np.empty((s, m.ncam, 3), np.float32),
@@ -308,23 +370,8 @@ class Recorder:
         if not self._n:
             return
         arrs = {k: v[: self._n] for k, v in self._buf.items()}
-        con = self._con
-        cat = (lambda j, shape, dt: np.concatenate([c[j] for c in con]).astype(dt)) if con else None
-        for j, (k, shape, dt) in enumerate(
-            [
-                ("contact_geom", (0, 2), np.int32),
-                ("contact_pos", (0, 3), np.float32),
-                ("contact_normal", (0, 3), np.float32),
-                ("contact_dist", (0,), np.float32),
-                ("contact_friction", (0, 5), np.float32),
-                ("contact_force", (0, 6), np.float32),
-            ]
-        ):
-            arrs[k] = cat(j, shape, dt) if con else np.empty(shape, dt)
-        arrs["ckpt_step"] = np.array([s for s, _ in self._seg_ckpts], np.int64)
-        arrs["ckpt_state"] = np.array([x for _, x in self._seg_ckpts], np.float64).reshape(-1, self._state.size)
         self._ckpts.extend(self._seg_ckpts)
-        self._q.put((self._seg, arrs))
+        self._q.put((self._seg, arrs, self._con, self._seg_ckpts))  # concatenation happens on the writer thread
         self._qmax = max(self._qmax, self._q.qsize())
         self._seg += 1
         self._new_buffers()
@@ -335,8 +382,12 @@ class Recorder:
             if self._werr:
                 continue
             try:
-                seg, arrs = item
+                seg, arrs, con, ckpts = item
                 t = time.perf_counter()
+                for j, (k, shape, dt) in enumerate(CONTACT_FIELDS):
+                    arrs[k] = np.concatenate([c[j] for c in con]) if con else np.empty(shape, dt)
+                arrs["ckpt_step"] = np.array([s for s, _ in ckpts], np.int64)
+                arrs["ckpt_state"] = np.array([x for _, x in ckpts], np.float64).reshape(-1, self._state.size)
                 rel = f"steps/{seg:05d}.npz"
                 _atomic_write(self.out / rel, lambda f, a=arrs: np.savez_compressed(f, **a))
                 rec = {
@@ -418,6 +469,8 @@ class Recorder:
         _atomic_write(self.out / "manifest.json", lambda f: f.write(body))
 
     def close(self) -> dict:
+        if not self._ckpts + self._seg_ckpts or (self._ckpts + self._seg_ckpts)[-1][0] != self.step:
+            self._seg_ckpts.append((self.step, self._state.copy()))  # final checkpoint so replay covers the tail
         self._flush()
         self._q.put(None)
         self._writer.join()

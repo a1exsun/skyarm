@@ -32,7 +32,6 @@ ROW_KEYS = {
     "step": np.int64,
     "t_sim": np.float64,
     "t_wall_ns": np.int64,
-    "qpos": np.float64,
     "body_pos": np.float32,
     "body_quat": np.float32,
     "cam_pos": np.float32,
@@ -163,8 +162,24 @@ class Package:
 
 
 # ---- checks -------------------------------------------------------------------------------------------------------
-def check_rows(static, manifest, rows) -> list:
+def realtime_guard(rows, sustained=0.25, instant=0.5):
+    """0001 section 8: invalid if the sim lags the wall clock > 0.25 s for 0.25 s, or > 0.5 s at any instant."""
+    lag = (rows["t_wall_ns"] - rows["t_wall_ns"][0]) / 1e9 - (rows["t_sim"] - rows["t_sim"][0])
+    over = lag > sustained
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], over.astype(np.int8), [0]])))
+    long_run = any(
+        rows["t_sim"][b - 1] - rows["t_sim"][a] >= sustained for a, b in zip(edges[::2], edges[1::2], strict=True)
+    )
+    return float(lag.max()), bool(lag.max() > instant or long_run)
+
+
+def check_all(static, manifest, rows, ck_step, ck_state) -> list:
     """Semantic checks that hold no matter who rewrote the hashes (B6, A6 and the no-lag rule)."""
+    p = check_rows(static, manifest, rows)
+    return p + check_checkpoints(static, manifest, rows, ck_step, ck_state) if not p else p
+
+
+def check_rows(static, manifest, rows) -> list:
     p = []
     dt = float(manifest["dt"])
     model = manifest["model"]
@@ -175,7 +190,6 @@ def check_rows(static, manifest, rows) -> list:
         if rows[k].dtype != dtype:
             p.append(f"{k}: dtype {rows[k].dtype} != {np.dtype(dtype)}")
     shapes = {
-        "qpos": (model["nq"],),
         "body_pos": (model["nbody"], 3),
         "body_quat": (model["nbody"], 4),
         "cam_pos": (model["ncam"], 3),
@@ -199,6 +213,9 @@ def check_rows(static, manifest, rows) -> list:
         p.append(f"t_sim != step*dt, worst {err.max():.3g} s at step {step[err.argmax()]}")
     if np.any(np.diff(rows["t_wall_ns"]) < 0):
         p.append("t_wall_ns not monotonic")
+    lag_max, tripped = realtime_guard(rows)
+    if manifest["clock"] == "continuous" and tripped:
+        p.append(f"wall-clock guard tripped (sim behind wall by up to {lag_max:.3f} s) in a continuous batch")
     # belt_travel must equal the running sum of the surfacevel each step actually used
     sv = rows["surfacevel_pre"][1:, :, 0]
     if np.isnan(sv).any():
@@ -212,21 +229,6 @@ def check_rows(static, manifest, rows) -> list:
         e = np.abs(np.linalg.norm(rows[k], axis=-1) - 1)
         if e.size and e.max() > 1e-5:
             p.append(f"{k} not unit, worst |q|-1 = {e.max():.3g}")
-    # no one-frame lag: a free body's recorded pose must be the qpos of the same row
-    free = [
-        (int(b), int(a))
-        for b, a, t in zip(static["jnt_bodyid"], static["jnt_qposadr"], static["jnt_type"], strict=True)
-        if t == FREE
-    ]
-    free = [(b, a) for b, a in free if static["body_parentid"][b] == 0]
-    for b, a in free:
-        e = np.abs(rows["body_pos"][:, b] - rows["qpos"][:, a : a + 3]).max()
-        q = rows["qpos"][:, a + 3 : a + 7]
-        q = q / np.linalg.norm(q, axis=-1, keepdims=True)
-        eq = np.minimum(np.abs(rows["body_quat"][:, b] - q), np.abs(rows["body_quat"][:, b] + q)).max()
-        if e > 1e-5 or eq > 1e-5:
-            p.append(f"body {static['body_name'][b]} pose differs from same-row qpos (pos {e:.3g}, quat {eq:.3g}): lag")
-            break
     # cameras on a body must sit at body pose * local camera frame of the same row
     bid = static["cam_bodyid"]
     for c in np.flatnonzero(static["cam_mode"] == CAM_FIXED):
@@ -285,6 +287,20 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
             p.append(f"{f}: missing or sha256 mismatch")
     if man["model"].get("xml_sha256") and sha256_file(path / "model.xml") != man["model"]["xml_sha256"]:
         p.append("model.xml: sha256 mismatch")
+    listed = {a["name"]: a["sha256"] for a in man["model"].get("assets", [])}
+    for name, h in listed.items():
+        f = path / "assets" / name
+        if not f.exists():
+            p.append(f"assets/{name}: missing")
+        elif sha256_file(f) != h:
+            p.append(f"assets/{name}: sha256 mismatch")
+    extra = (
+        sorted(x.name for x in (path / "assets").glob("*") if x.name not in listed)
+        if (path / "assets").exists()
+        else []
+    )
+    if extra:
+        p.append(f"unlisted files in assets/: {extra[:3]}")
     for f, h in man.get("files", {}).items():
         if not (path / f).exists() or sha256_file(path / f) != h:
             p.append(f"{f}: missing or sha256 mismatch")
@@ -337,12 +353,12 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
                 p.append(f"{r['file']}: contact arrays {lens} != sum(contact_n_pre)")
         if seg_data:
             rows = {k: np.concatenate([s[k] for s in seg_data]) for k in ROW_KEYS}
-            p += check_rows(st, man, rows)
-            ck = [(s["ckpt_step"], s["ckpt_state"]) for s in seg_data]
-            p += check_checkpoints(man, rows, np.concatenate([c[0] for c in ck]), np.concatenate([c[1] for c in ck]))
+            ck_step = np.concatenate([s["ckpt_step"] for s in seg_data])
+            ck_state = np.concatenate([s["ckpt_state"] for s in seg_data])
+            p += check_all(st, man, rows, ck_step, ck_state)
             if (path / "state.npz").exists():
                 sn = load_npz(path / "state.npz")
-                if not np.array_equal(sn["step"], np.concatenate([c[0] for c in ck])):
+                if not (np.array_equal(sn["step"], ck_step) and np.array_equal(sn["state"], ck_state)):
                     p.append("state.npz checkpoints differ from segment checkpoints")
     except (OSError, ValueError, KeyError) as e:
         p.append(f"unreadable data: {e!r}")
@@ -353,7 +369,11 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
         p += check_events(events, man, int(rows["step"][-1]) if rows and man.get("complete") else None)
     except ValueError as e:
         p.append(f"events.jsonl unreadable: {e}")
+    if rows:
+        lag_max, tripped = realtime_guard(rows)
     summary = {
+        "realtime_lag_max_s": round(lag_max, 4) if rows else None,
+        "realtime_guard_tripped": tripped if rows else None,
         "steps": int(len(rows["step"])) if rows else 0,
         "first_step": int(rows["step"][0]) if rows else None,
         "last_step": int(rows["step"][-1]) if rows else None,
@@ -364,7 +384,7 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
     return {"ok": not p, "problems": p, "summary": summary}
 
 
-def check_checkpoints(man, rows, ck_step, ck_state) -> list:
+def check_checkpoints(static, man, rows, ck_step, ck_state) -> list:
     """Checkpoint state layout starts with time then qpos (mjSTATE_INTEGRATION); both must match the same row."""
     p = []
     if ck_state.shape[1:] != (man["state_size"],):
@@ -372,17 +392,33 @@ def check_checkpoints(man, rows, ck_step, ck_state) -> list:
     if len(ck_step) == 0 or ck_step[0] != rows["step"][0]:
         p.append("no checkpoint at the first recorded step")
     every = man["checkpoint_every"]
-    if np.any(ck_step[1:] % every):
+    if np.any(ck_step[1:-1] % every):  # first and last rows are always checkpointed
         p.append("checkpoint off its period")
     i = np.searchsorted(rows["step"], ck_step)
     ok = (i < len(rows["step"])) & (rows["step"][np.minimum(i, len(rows["step"]) - 1)] == ck_step)
     if not ok.all():
         return p + ["checkpoint for a step without a row"]
-    nq = man["model"]["nq"]
-    if not np.array_equal(ck_state[:, 0], rows["t_sim"][i]) or not np.array_equal(
-        ck_state[:, 1 : 1 + nq], rows["qpos"][i]
-    ):
-        p.append("checkpoint time/qpos differ from the same row")
+    if not np.array_equal(ck_state[:, 0], rows["t_sim"][i]):
+        p.append("checkpoint time differs from the same row")
+    qpos = ck_state[:, 1 : 1 + man["model"]["nq"]]
+    rows = {k: rows[k][i] for k in ("body_pos", "body_quat")}
+    # no one-frame lag: a free body's recorded pose must be the qpos of the same row
+    free = [
+        (int(b), int(a))
+        for b, a, t in zip(static["jnt_bodyid"], static["jnt_qposadr"], static["jnt_type"], strict=True)
+        if t == FREE
+    ]
+    free = [(b, a) for b, a in free if static["body_parentid"][b] == 0]
+    for b, a in free:
+        e = np.abs(rows["body_pos"][:, b] - qpos[:, a : a + 3]).max()
+        q = qpos[:, a + 3 : a + 7]
+        q = q / np.linalg.norm(q, axis=-1, keepdims=True)
+        eq = np.minimum(np.abs(rows["body_quat"][:, b] - q), np.abs(rows["body_quat"][:, b] + q)).max()
+        if e > 1e-5 or eq > 1e-5:
+            p.append(
+                f"body {static['body_name'][b]} pose != same-step checkpoint qpos (pos {e:.3g}, quat {eq:.3g}): lag"
+            )
+            break
     return p
 
 

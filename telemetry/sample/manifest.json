@@ -1,0 +1,161 @@
+{
+ "format": "skyarm-telemetry",
+ "version": 1,
+ "complete": true,
+ "git": {
+  "commit": "513429f3c2c6b31fcea595a24fb85ba25b71c731",
+  "dirty": true
+ },
+ "packages": {
+  "mujoco": "4.1.0",
+  "numpy": "2.5.5",
+  "python": "3.12.11"
+ },
+ "machine": {
+  "platform": "Darwin 27.2.0 arm64",
+  "ncpu": 16,
+  "loadavg_start": [
+   29.421875,
+   29.11328125,
+   48.69287109375
+  ],
+  "loadavg_end": [
+   29.421875,
+   29.11328125,
+   48.69287109375
+  ]
+ },
+ "model": {
+  "mjb_sha256": "0fecc670e17ed940edef6544548768f63596b15f2a4d3972fc1618509bff2789",
+  "static_sha256": "6044bda753854e5fbd3eaa8da963052d93cb96400037baf0344ef7837f676cbb",
+  "xml_sha256": "83241b4737f6826add1d8e1c9297c879cf42a469fcfd0d22706bb642becc7ff9",
+  "assets": [
+   {
+    "name": "sample_label.png",
+    "source": "/path/to/the/skyarm/checkout/directory/telemetry/out/sample_label.png",
+    "sha256": "b3cd928164bc8b57a3b145c5f31c873b1ee9756ec8e8b71665feaa2df4995361",
+    "bytes": 219
+   }
+  ],
+  "textures": {
+   "box0_label": "sample_label.png"
+  },
+  "nq": 23,
+  "nbody": 6,
+  "ncam": 3,
+  "nu": 2,
+  "nsensordata": 7,
+  "flg_surfacevel": 1
+ },
+ "seed_sha256": null,
+ "clock": "continuous",
+ "dt": 0.002,
+ "start_utc": "2026-12-17T05:07:42Z",
+ "belts": [
+  "belt"
+ ],
+ "cameras": {
+  "top": {
+   "resolution": [
+    320,
+    240
+   ],
+   "fovy_deg": 60.0,
+   "K": [
+    [
+     207.84609690826534,
+     0.0,
+     160.0
+    ],
+    [
+     0.0,
+     207.84609690826534,
+     120.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  "wrist": {
+   "resolution": [
+    320,
+    240
+   ],
+   "fovy_deg": 70.0,
+   "K": [
+    [
+     171.37776080905377,
+     0.0,
+     160.0
+    ],
+    [
+     0.0,
+     171.37776080905377,
+     120.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  },
+  "label_cam": {
+   "resolution": [
+    320,
+    240
+   ],
+   "fovy_deg": 40.0,
+   "K": [
+    [
+     329.6972903345547,
+     0.0,
+     160.0
+    ],
+    [
+     0.0,
+     329.6972903345547,
+     120.0
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ]
+  }
+ },
+ "segment_steps": 500,
+ "checkpoint_every": 250,
+ "state_spec": 32767,
+ "state_size": 122,
+ "steps": {
+  "first": 0,
+  "last": 1600,
+  "segments": 4
+ },
+ "events": {
+  "count": 4,
+  "head": "fa08aab57354daa1651d3175a16f58d7feb72da55ecc20d123df295cc7083a30"
+ },
+ "index_head": "4350b0a14f5c5854b00142fb1041a04a4568be55ddaf454254dd70e9db48221e",
+ "files": {
+  "model.mjb": "0fecc670e17ed940edef6544548768f63596b15f2a4d3972fc1618509bff2789",
+  "static.npz": "6044bda753854e5fbd3eaa8da963052d93cb96400037baf0344ef7837f676cbb",
+  "state.npz": "df2f7deb928410bcf28f49d4f0f03a2157c061bd84d50cef1b0083a7910198c6",
+  "events.jsonl": "8307ecf13910fd767450f129fb0f39507af68a7b7b25a19286eb2e31565e0935",
+  "index.jsonl": "50f0c7c9d882d06ec7bfed772035331a47055cf8aeabae6c120eff9e22e8092f"
+ },
+ "stats": {
+  "hot_ns_mean": 27090.57625,
+  "hot_ns_p50": 23917.0,
+  "hot_ns_p99": 74009.99999999999,
+  "hot_ns_max": 602500,
+  "writer_queue_max": 1,
+  "writer_seconds": 0.033,
+  "steps_bytes": 426735
+ }
+}
