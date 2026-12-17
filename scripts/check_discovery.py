@@ -23,6 +23,11 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_unwrap.UnwrapTests.test_fit_from_partial_arc",
+        "test_unwrap.UnwrapTests.test_non_cylinder_and_sliver",
+        "test_unwrap.UnwrapTests.test_visibility",
+        "test_unwrap.UnwrapTests.test_oblique_and_holes",
+        "test_unwrap.UnwrapTests.test_strip_is_native_or_missing",
         "test_instances.InstanceTests.test_depth_split_and_seam",
         "test_instances.InstanceTests.test_oblique_registration_and_invalid_depth",
         "test_instances.InstanceTests.test_packet_contract",

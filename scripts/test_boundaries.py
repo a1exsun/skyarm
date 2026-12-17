@@ -127,6 +127,28 @@ class PublicPacket(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check_packets.verify(changed)
 
+    def test_unwrap_only_registered_pixels(self):
+        tree = ast.parse((checks.ROOT / "perception/unwrap.py").read_text())
+        functions = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
+        expected = {
+            "main": [
+                "top, top_depth, side, side_depth = instances.read_packet("
+                "instances.ROOT / 'input' / f'{index:02d}.npz')",
+                "ids, result, strips = infer(top, top_depth, side, side_depth)",
+            ],
+            "infer": [
+                "ids, base = instances.assign(top, top_depth, side, side_depth)",
+                "reason, stats, model = fit(points)",
+                "strip, source = flatten(model, top, top_depth, side, side_depth)",
+                "read = decoder.decode(strip, None, None)",
+            ],
+            "flatten": ["strip[start:start + 32].ravel()[use] = image.ravel()[native[use]]"],
+        }
+        for name, required in expected.items():
+            writes = [n for n in ast.walk(functions[name]) if isinstance(n, ast.Assign)]
+            ordered = [ast.unparse(n) for n in sorted(writes, key=lambda n: n.lineno)]
+            self.assertEqual([stmt for stmt in ordered if stmt in required], required)
+
     def test_input_before_assignment(self):
         tree = ast.parse((checks.ROOT / "perception/instances.py").read_text())
         functions = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
