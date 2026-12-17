@@ -580,6 +580,11 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_j02_preview.PreviewTest.test_version",
+        "test_j02_preview.PreviewTest.test_origin",
+        "test_j02_preview.PreviewTest.test_input_is_not_landing",
+        "test_j02_preview.PreviewTest.test_rgb_archive",
+        "test_j02_preview.PreviewTest.test_missing_digest",
         "test_j02_receive.TestReceive.test_exact_lengths_and_one_envelope",
         "test_j02_receive.TestReceive.test_pin_precedes_decoding_and_loading",
         "test_j02_receive.TestReceive.test_binary_and_utf8_short_reads",
