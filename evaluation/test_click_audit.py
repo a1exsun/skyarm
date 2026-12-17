@@ -326,3 +326,106 @@ class Nero(unittest.TestCase):
         ]
         self.public.update(heartbeat_ns=[29, 51], attempts=2)
         self.check_issue("session_or_reuse")
+
+    def archive(self, bound=20, release="confirmed"):
+        reg = self.native["registration"]
+        reg["registered_ns"] = 10
+        page = audit.hashlib.sha256(self.public["session"].encode("ascii")).hexdigest()
+        registration = dict(
+            registration=reg,
+            registration_sha256=audit.digest(reg),
+            policy_sha256="a" * 64,
+            files={},
+            source="unverified",
+            case="cube",
+            score=False,
+        )
+        pair = dict(registration_sha256=audit.digest(reg), page_session_sha256=page)
+        binding = dict(pair, binding_sha256=audit.digest(pair), bound_ns=bound)
+
+        def encode(obj):
+            return json.dumps(obj).encode()
+
+        raw = {
+            "native.json": encode(self.native) + b"\n",
+            "binding.json": encode(binding),
+            audit.STATION_REPORT: encode(self.public),
+        }
+        events = [
+            dict(phase=phase, uptime_ns=ns)
+            for phase, ns in zip(
+                "background enable port online closed window_exit archive".split(),
+                [2, 5, 15, 45, 85, 95, 100],
+                strict=True,
+            )
+        ]
+        result = dict(
+            operator="unverified",
+            score=False,
+            status=self.public["status"],
+            station_exit=int(self.public["status"] != "reviewed"),
+            host_exit=0,
+            ended_ns=110,
+            events=events,
+            evidence={k: audit.hashlib.sha256(v).hexdigest() for k, v in raw.items()},
+        )
+        return raw | {
+            "result.json": encode(result),
+            "registration.json": encode(registration),
+            "snapshot/page.sha256": page.encode("ascii"),
+            "release.json": encode(dict(release=release, ns=115)),
+        }
+
+    def foreground(self, raw, issue):
+        result = audit.compare_foreground(raw)
+        self.assertEqual(result["issue"], issue)
+        self.assertIs(result["score"], False)
+        self.assertEqual(result["operator"], "unverified")
+        self.assertEqual(result["alignment"], "incomplete")
+        self.assertNotIn(self.public["session"], json.dumps(result))
+        if issue != "missing_independent_session":
+            self.assertNotIn("paired", result)
+        return result
+
+    def test_foreground_binding(self):
+        raw = self.archive()
+        self.assertEqual(self.foreground(raw, "missing_independent_session")["paired"], 1)
+        for bad in (
+            audit.digest(self.public["session"]).encode(),
+            audit.hashlib.sha256(raw["snapshot/page.sha256"]).hexdigest().encode(),
+            raw["snapshot/page.sha256"] + b"\n",
+        ):
+            self.foreground(raw | {"snapshot/page.sha256": bad}, "page_digest")
+        for late in (41, 42):
+            self.foreground(self.archive(bound=late), "edge_seal")
+        raw["native.json"] += b" "
+        self.foreground(raw, "archive_digest")
+
+    def test_foreground_phases(self):
+        self.foreground(self.archive(release="manual_close"), "release")
+        raw = self.archive()
+        raw["release.json"] = b'{"ns":115,"release":"confirmed","enable_token":"synthetic"}'
+        self.foreground(raw, "schema")
+        raw = self.archive()
+        raw["result.json"] = raw["result.json"].replace(b'"enable"', b'"online"')
+        self.foreground(raw, "phases")
+        self.timeline.pop()
+        self.foreground(self.archive(), "incomplete_timeline")
+
+    def test_foreground_rejection(self):
+        row = self.public["receipts"][0]
+        row.update(
+            result="rejected",
+            reason="interlock",
+            point=None,
+            cmd_sha256=audit.hashlib.sha256(json.dumps(self.event["command"], sort_keys=True).encode()).hexdigest(),
+        )
+        self.event["reply"] = row.copy()
+        self.assertEqual(self.foreground(self.archive(), "missing_independent_session")["rejected"], 1)
+        self.event["reply"] = dict(result="rejected", reason="interlock")
+        self.foreground(self.archive(), "rejected_without_receipt")
+
+    def test_foreground_false_terminal(self):
+        self.timeline[-1]["status"] = "reviewed"
+        self.public.update(status="reviewed", terminal="reviewed")
+        self.foreground(self.archive(), "terminal_mismatch")

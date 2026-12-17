@@ -146,10 +146,12 @@ def compare_nero(public, native=None, binding_sha256=None):
         require(native is not None, "missing_native")
         _edges(native, attempts, public["session"], binding_sha256)
         report["paired"] = len(attempts)
+        report["rejected"] = sum(r["result"] == "rejected" for r in public["receipts"])
+        report["no_action"] = sum(r["result"] == "no_action" for r in public["receipts"])
         report["issue"] = "missing_independent_session"
     except _Issue as exc:
         report["issue"] = str(exc)
-    except (KeyError, TypeError, IndexError, OverflowError, ValueError, RecursionError):
+    except (KeyError, TypeError, IndexError, OverflowError, ValueError, RecursionError, AttributeError):
         report["issue"] = "schema"
     return report
 
@@ -194,6 +196,8 @@ def _timeline(p, report):
             require(not terminal and not stop and len(previews) == 2 and ack is not None, "command_phase")
             require(number(e["command"]["frame"]) == frame and number(e["command"]["ack"]) == ack, "stale_command")
             require(ready_ns < number(e["received_ns"]) < beats[states - 1] + MAX_DELAY_NS, "stale_request")
+            if e["reply"].get("result") == "rejected" and "seq" not in e["reply"]:
+                raise _Issue("rejected_without_receipt")
             min_ack = number(e["reply"]["ack"])
             attempts.append(e)
             ack = None
@@ -237,7 +241,7 @@ def _receipts(p, attempts):
     )
     outcomes = [e for e in p["timeline"] if e["kind"] == "outcome"]
     pending = {}
-    executed = False
+    executed = reviewed = False
     previous = 0
     for seq, e in enumerate(attempts, 1):
         cmd = e["command"]
@@ -299,6 +303,7 @@ def _receipts(p, attempts):
                 executed = True
             if r["reason"] == "reviewed":
                 require(executed and cmd["action"] == "pick_place", "missing_execution")
+                reviewed = True
         result, reason = r["result"], r["reason"]
         if not queued and result == "no_action":
             require(
@@ -346,6 +351,7 @@ def _receipts(p, attempts):
             )
             del pending[key]
     require(not pending and not outcomes, "missing_receipt")
+    require((p["terminal"] == "reviewed") == reviewed, "terminal_mismatch")
     require(executed or (p["first_control"] is None and "execution" not in p), "orphan_control")
 
 
@@ -383,7 +389,12 @@ def _edges(native, attempts, session, pin):
         page = event["click"]
         stamp = _geometry(page, event["command"], seq, stamp)
         cmd = event["command"]
-        if cmd["action"] == "select":
+        if event["reply"]["result"] == "rejected":
+            # A refused request does not establish a new selection or confirmation.
+            if cmd["action"] == "select":
+                selection = None
+                confirmed = False
+        elif cmd["action"] == "select":
             confirmed = False
             selection = (cmd["frame"], cmd["point"]) if event["reply"]["reason"] == "selection" else None
         elif cmd["action"] == "clear":
@@ -466,3 +477,121 @@ def _geometry(c, cmd, seq, stamp):
     else:
         require(point is None, "button_point")
     return c["at_ms"]
+
+
+STATION_REPORT = "snapshot/runner/out/session/report.json"
+FOREGROUND_FILES = (
+    "registration.json",
+    "binding.json",
+    "snapshot/page.sha256",
+    "native.json",
+    STATION_REPORT,
+    "result.json",
+    "release.json",
+)
+
+
+def _unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "duplicate_key")
+    return obj
+
+
+def _invalid_constant(_):
+    raise _Issue("invalid_number")
+
+
+def compare_foreground(raw):
+    """Compare only the seven named byte strings. No paths, control tokens or application inputs."""
+    report = dict(operator="unverified", alignment="incomplete", score=False)
+    try:
+        require(type(raw) is dict and raw.keys() == set(FOREGROUND_FILES), "archive_files")
+        require(all(type(value) is bytes for value in raw.values()), "archive_bytes")
+        data = {
+            name: json.loads(value, object_pairs_hook=_unique, parse_constant=_invalid_constant)
+            for name, value in raw.items()
+            if name.endswith(".json")
+        }
+        result = data["result.json"]
+        fields(result, "status operator score events station_exit host_exit ended_ns evidence")
+        require(result["operator"] == "unverified" and result["score"] is False, "source")
+        require(
+            result["status"] not in ("takeover", "stop", "invalid_control", "control_eof", "background_closed"),
+            "interrupted",
+        )
+        evidence = {
+            name: hashlib.sha256(raw[name]).hexdigest() for name in ("binding.json", "native.json", STATION_REPORT)
+        }
+        require(result["evidence"] == evidence, "archive_digest")
+        station, native = data[STATION_REPORT], data["native.json"]
+        registration, binding = data["registration.json"], data["binding.json"]
+        fields(registration, "registration registration_sha256 policy_sha256 files source case score")
+        fields(binding, "registration_sha256 page_session_sha256 binding_sha256 bound_ns")
+        reg = registration["registration"]
+        require(
+            registration["source"] == "unverified"
+            and registration["case"] == "cube"
+            and registration["score"] is False,
+            "source",
+        )
+        require(
+            digest(reg)
+            == registration["registration_sha256"]
+            == binding["registration_sha256"]
+            == digest(native["registration"]),
+            "registration_changed",
+        )
+        page = hashlib.sha256(token(station["session"], 32).encode("ascii")).hexdigest()
+        require(
+            page == binding["page_session_sha256"] and raw["snapshot/page.sha256"] == page.encode("ascii"),
+            "page_digest",
+        )
+        pin = digest(dict(registration_sha256=digest(reg), page_session_sha256=page))
+        require(pin == binding["binding_sha256"], "binding")
+        _supervision(reg, binding, native, result, data["release.json"])
+        require(
+            result["status"] == station["status"]
+            and number(result["host_exit"]) == 0
+            and number(result["station_exit"]) == int(station["status"] != "reviewed"),
+            "station_status",
+        )
+        report.update(compare_nero(station, native, pin))
+    except _Issue as exc:
+        report["issue"] = str(exc)
+    except (KeyError, TypeError, IndexError, OverflowError, ValueError, RecursionError, AttributeError):
+        report["issue"] = "schema"
+    return report
+
+
+def _supervision(reg, binding, native, result, release):
+    fields(release, "release ns")
+    require(release["release"] == "confirmed", "release")
+    phases = "background enable port online closed window_exit archive".split()
+    events = result["events"]
+    require(type(events) is list and len(events) == len(phases), "phases")
+    stamps = []
+    for phase, event in zip(phases, events, strict=True):
+        fields(event, "phase uptime_ns")
+        require(event["phase"] == phase, "phases")
+        stamps.append(number(event["uptime_ns"]))
+    background, enable, port, online, closed, window_exit, archive = stamps
+    bound = number(binding["bound_ns"])
+    require(
+        background
+        < enable
+        < number(reg["registered_ns"])
+        < port
+        < bound
+        < online
+        < closed
+        < window_exit
+        < archive
+        < number(result["ended_ns"])
+        < number(reg["expires_ns"]),
+        "supervision_clock",
+    )
+    require(result["ended_ns"] < number(release["ns"]), "release_clock")
+    if native["edges"]:
+        require(
+            bound < number(native["edges"][0]["ns"]) <= number(native["edges"][-1]["ns"]) < window_exit, "edge_seal"
+        )
