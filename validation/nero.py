@@ -476,7 +476,12 @@ def audit(folder):
     grip_start = 23 if active == "right" else 14
     landed = np.flatnonzero((trace["table"] > 0) & (np.arange(n) >= 10000))
     let_go = np.flatnonzero((trace["grip"] > 0).any(axis=1))
+    times = d["t"][7500:10000]
+    centered = times - times.mean()
+    slope = 1000 * (centered @ relative[7500:10000]) / (centered @ centered)
     result.update(
+        second_half_link7_mm_s=slope.tolist(),
+        second_half_world_z_mm_s=1000 * (centered @ pos[7500:10000, 2]) / (centered @ centered),
         hold_coupling_mm=1000 * abs(q[5000:10000, grip_start : grip_start + 2].sum(axis=1)).max(),
         slip_local_mm=(1000 * (relative[9999] - relative[5000])).tolist(),
         land_s=DT * landed[0] if len(landed) else None,
