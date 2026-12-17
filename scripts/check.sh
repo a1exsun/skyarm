@@ -177,6 +177,12 @@ tests() {
   # Full runs continue after a failed static section. Never discover unreviewed capture code.
   "$PY" -I scripts/check_boundaries.py || return 1
   local sp d required fail=0
+  local suites=(
+    sim/test_line sim/test_interlocks sim/test_support telemetry/test_physbench
+    perception/test_projection validation/test_validation.Reach validation/test_validation.Bench
+    cockpit/test_station.Interlocks runner/test_batch.CodeHistory runner/test_batch.SupportConfig
+    runner/test_batch.ContinuousConfig evaluation/test_support_audit evaluation/test_line_audit
+  )
   sp=$(vpy sim/.venv)
   if [ ! -x "$sp" ]; then
     untested "sim perception telemetry cockpit evaluation runner validation suites: no sim/.venv (cd sim && uv sync)"
@@ -188,7 +194,7 @@ tests() {
       SKYARM_RUN_SIM=1 SKYARM_SIM_TESTS=1 "$sp" -E -m unittest discover -v -s "$d" -t "$d" 2>&1 |
         tee "$TMPDIR/tests.$$" || fail=1
       # A green suite total can conceal a missing module or a class excluded from discovery.
-      for required in sim/test_line perception/test_projection validation/test_validation sim/test_interlocks sim/test_support cockpit/test_station.Interlocks runner/test_batch.CodeHistory runner/test_batch.SupportConfig runner/test_batch.ContinuousConfig evaluation/test_support_audit; do
+      for required in "${suites[@]}"; do
         if [ "${required%%/*}" = "$d" ] && ! grep -Fq "(${required#*/}." "$TMPDIR/tests.$$"; then
           untested "$required: missing from unittest discovery"
         fi

@@ -71,6 +71,7 @@ ROLES = [
     ("validation/test_validation.py", "audit"),  # synthetic tolerances
     ("perception/station_projection.py", "audit"),  # offline face projections, not a camera input
     ("perception/test_projection.py", "audit"),
+    ("evaluation/line_audit.py", "audit"),  # streaming reductions over strictly verified line contacts
     ("evaluation/test_line_audit.py", "audit"),  # synthetic registration and order fixtures
     ("sim/line.py", "policy"),  # projected layout and occupancy latch
     ("sim/test_line.py", "policy"),
@@ -440,8 +441,10 @@ class Visitor(ast.NodeVisitor):
             self.hit(node, "D2", "standalone witness cannot import project code")
         elif target == "evaluation/capture.py" and self.path != "evaluation/test_capture.py":
             self.hit(node, "D2", "only synthetic tests may import the independent witness")
-        elif self.path == "evaluation/support_audit.py" and target.startswith(("sim/", "cockpit/", "runner/")):
-            self.hit(node, "D2", "support assessment must not import control or station code")
+        elif self.path in {"evaluation/support_audit.py", "evaluation/line_audit.py"} and target.startswith(
+            ("sim/", "cockpit/", "runner/")
+        ):
+            self.hit(node, "D2", "physical assessment must not import control or station code")
         elif target == "perception/station_projection.py" and self.path != "perception/test_projection.py":
             self.hit(node, "D2", "offline projection bounds cannot inform station decisions")
         elif target == "runner/segment.py":

@@ -200,7 +200,9 @@ class SensorBoundaries(unittest.TestCase):
         self.assertEqual(pl.role("evaluation/sub/test_support_audit.py"), "policy")
         self.assertIn("D2", dict(rules("cockpit/picking.py", "import evaluation.support_audit")))
         for src in ("import sim.support", "import cockpit.station", "from sim import skills"):
-            self.assertIn("D2", dict(rules("evaluation/support_audit.py", src)))
+            for audit in ("evaluation/support_audit.py", "evaluation/line_audit.py"):
+                self.assertEqual(pl.role(audit), "audit")
+                self.assertIn("D2", dict(rules(audit, src)))
         self.assertIn("D2", dict(rules("sim/support.py", "import evaluation.support_audit")))
         self.assertIn("B1", dict(rules("cockpit/station.py", "def __init__(self): self.retry = sim.leak_extra")))
 
