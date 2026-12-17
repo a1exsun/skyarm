@@ -18,8 +18,8 @@ WINDOW_SHA = "d46dca4f047f6a6f0b96f2c00b9975324064741c27bb30c5784dea312a84bff1"
 
 # Both the collector and its injectable fixture run with access to local files. Re-review before changing pins.
 WITNESS = {
-    "capture.py": "88a202d8242b9cfc5c40c989c7d06daeaedfd2715e2932963f2189d67889137c",
-    "test_capture.py": "a11973f3ab121667ac65978f9bd4af32df19673f107b4903dbd1cd88dd85021f",
+    "capture.py": "f2e195609f4d12925c2fd21bf934e17c331042e124cc481e5bdb67952ab8a465",
+    "test_capture.py": "3b7824eff725cea7e74ccd9e3a9e42ca7a36bc3f10539b928a88b60022a5b61f",
 }
 
 
