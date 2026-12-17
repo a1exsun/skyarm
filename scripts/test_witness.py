@@ -41,13 +41,26 @@ def main():
                 sealed = [*rows, "heading 本件已结束 · 只读"]
                 label = "text 短码、单号、出口用单个空格分隔。仅在此窗口显示一次"
                 digest = capture.sha(b"ab12cd34")
-                for help_text in (label, label + "。"):
+                combined = "container, Text: 本地答复内容 确认本地答复 " + label.removeprefix("text ") + "。"
+                for help_text in (label, label + "。", combined):
                     self.assertIsNone(capture.station_view([*sealed, help_text], digest)[2])
                     for page, key in ((rows, digest), (sealed, None)):
                         with self.assertRaises(ValueError):
                             capture.station_view([*page, help_text], key)
                 with self.assertRaises(ValueError):
                     capture.station_view([*sealed, label + "。额外文字"], digest)
+
+            def test_reply_field_never_confirms(self):
+                capture = sys.modules["capture"]
+                digest = capture.sha(b"ab12cd34")
+                rows = ["HTML content " + capture.TITLE, "heading 挑战码 " + "a" * 32, "heading 本件已结束 · 只读"]
+                for separator in (" ", ", Value: "):
+                    field = f"text field (settable) 本地答复内容{separator}ab12cd34 SA12345678 Q"
+                    self.assertIsNone(capture.station_view([*rows, field], digest)[2])
+                    with self.assertRaises(ValueError):
+                        capture.station_view([*rows, field], "0" * 64)
+                with self.assertRaises(ValueError):
+                    capture.station_view([*rows, "text 本批前件已读 · PRIVATE"], digest)
 
             def test_no_overwrite(self):
                 self.out.write_bytes(b"keep")
@@ -86,7 +99,7 @@ def main():
 
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(Safety)
         result = unittest.TextTestRunner().run(suite)
-        if not result.wasSuccessful() or result.skipped or result.testsRun < 13:
+        if not result.wasSuccessful() or result.skipped or result.testsRun < 14:
             raise SystemExit("incomplete synthetic witness suite")
 
 
