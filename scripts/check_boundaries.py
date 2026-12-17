@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_soft_grip_branch.py": "ac4163efb0779449230a2fff18d83ff8c69d84d986a893de8aa37ca7fbe5a0f3",
+    "sim/nero_soft_grip_branch.py": "c148bddfc79b569691e960011852ac760e5ac06d760a3f65c412fbcbd0b26758",
     "sim/nero_round_drift.py": "61db6631e7f7986df83691ed7d85f4476d2bf20f46da483ce602c74dae1f5dc9",
     "sim/test_nero_round_yaw.py": "de804972e8d1aa1f5a6893099dc47f7da95180bde6a0333c6944bd5845b9525d",
     "sim/nero_round_yaw.py": "343999349e23dafc1a3f80beb1e8c8317eae33356c84f3b2e95a8594114259fa",
@@ -439,6 +441,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_SOFT_GRIP_BRANCH.md": (1125, "5e0df5cfae2cdc4052b57c6ef03832e2b7822cdc0053432ae24130f70d63786f"),
     "sim/NERO_ROUND_YAW.md": (979, "5243c81d92f41bbb2812bb3988b240018105d442bfd8f9aff8aba1c983ce371b"),
     "sim/FEED_PARALLAX_CAPTURE.md": (1486, "0a8e962a840d9122412d8455ee107f57db102d6198f98173d75a5286ca8956a6"),
     "sim/NERO_SOFT_GRIP_IMPULSE.md": (2148, "c6e57b5627cae34e72fc992605f4a37b5c7b298cd699d14c34ae9284e8c85b31"),

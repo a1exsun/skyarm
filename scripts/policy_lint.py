@@ -270,6 +270,8 @@ RECEIPT_CASE = "telemetry/test_three_witness.py"
 YAW_PLAN = "sim/nero_round_yaw.py"
 YAW_CASE = "sim/test_nero_round_yaw.py"
 YAW_DRIFT = "sim/nero_round_drift.py"
+ROLL_BRANCH = "sim/nero_soft_grip_branch.py"
+ROLL_BRANCH_TEST = "sim/test_nero_soft_grip_branch.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -548,6 +550,8 @@ ROLES = [
     (YAW_PLAN, "policy"),
     (YAW_CASE, "audit"),
     (YAW_DRIFT, "audit"),
+    (ROLL_BRANCH, "audit"),
+    (ROLL_BRANCH_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -740,6 +744,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    ROLL_BRANCH: {"xml", "mujoco", "numpy", "sim"},
     FAN_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
     H08_RUN: {"sys", "pathlib", "json", "numpy", "mujoco", "sim"},
     IMPULSE: {"hashlib", "json", "io", "time", "pathlib", "xml", "shutil", "mujoco", "numpy", "sim"},
@@ -825,6 +830,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    ROLL_BRANCH_TEST: {"unittest", "numpy", "sim"},
     YAW_DRIFT: {"json", "numpy", "sim"},
     YAW_CASE: {"numpy", "unittest", "sim"},
     YAW_PLAN: {"numpy", "sim"},
@@ -1057,6 +1063,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    ROLL_BRANCH_TEST: {ROLL_BRANCH},
+    ROLL_BRANCH: {ROLL_QUERY},
     YAW_DRIFT: {ROUND_AUDIT, ROUND_MOTION, YAW_PLAN},
     YAW_CASE: {YAW_PLAN},
     YAW_PLAN: {ROUND_PLAN, PRESS},
@@ -3364,9 +3372,9 @@ def arm_checks(v, tree):
                     or op.attr.startswith("mj_")
                 ):
                     v.hit(op, "B2", "touch zone comparison is compilation only")
-        if v.path == ROLL_QUERY:
+        if v.path in {ROLL_QUERY, ROLL_BRANCH}:
             allowed = set()
-            if fn.name == "position":
+            if fn.name == ("position" if v.path == ROLL_QUERY else "query"):
                 for op in ast.walk(fn):
                     if isinstance(op, (ast.Expr, ast.Assign)) and ast.unparse(op) in {
                         "m.mj_fwdPosition(model, data)",
@@ -3694,6 +3702,7 @@ def check_source(path, src):
         PARALLAX_TEST,
         H08,
         H08_TEST,
+        ROLL_BRANCH_TEST,
         IMPULSE_TEST,
         THREE_VERIFY_TEST,
         BINDING,
