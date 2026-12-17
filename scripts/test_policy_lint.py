@@ -22,6 +22,18 @@ class StaticRules(unittest.TestCase):
         self.assertEqual(rules("sim/runtime.py", "x = d.xpos[3]\n"), [])
         self.assertEqual(rules("perception/decoder.py", "d.ctrl[0] = 1\n"), [])
 
+    def test_hidden_labels_and_flex_geometry(self):
+        for expr in (
+            "parcel.private_label",
+            "sample['private_labels']",
+            "record.get('label_truth')",
+            "getattr(item, 'true_label')",
+            "data.flexvert_xpos[0]",
+        ):
+            with self.subTest(expr=expr):
+                self.assertEqual([r for r, _ in rules("cockpit/picking.py", expr)], ["B1"])
+        self.assertEqual(rules("cockpit/picking.py", "read(obs['scans'])"), [])
+
     def test_unclassified_file_fails_closed_to_policy(self):
         self.assertEqual(rules("gateway/server.py", "x = d.geom_xpos\n"), [("B1", "reads geom_xpos")])
         self.assertEqual(rules("perception/test_perception.py", "x = d.geom_xpos\n"), [])

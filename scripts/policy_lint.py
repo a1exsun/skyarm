@@ -36,7 +36,10 @@ ROOT = Path(__file__).resolve().parent.parent
 WRITES = {"qpos", "qvel", "xfrc_applied", "qfrc_applied", "eq_active", "mocap_pos", "mocap_quat"}
 TRUTH = WRITES | {"xpos", "xquat", "xmat", "xipos", "ximat", "xanchor", "xaxis", "geom_xpos", "geom_xmat"}
 TRUTH |= {"site_xpos", "site_xmat", "subtree_com", "cvel", "cacc", "cfrc_int", "cfrc_ext", "sensordata", "contact"}
+TRUTH |= {"flexvert_xpos"}
+PRIVATE_LABELS = {"private_label", "private_labels", "hidden_label", "label_truth", "true_label"}
 PRIVATE_FIELDS = {
+    *PRIVATE_LABELS,
     "leak_extra",
     "supply",
     "air_cut",
