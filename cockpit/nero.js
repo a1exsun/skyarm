@@ -14,7 +14,7 @@ async function request(path, options = {}) {
 }
 
 function draw(o) {
-  const p = o.selection?.pose ?? o.pose;
+  const p = o.selection?.pose ?? o.pose ?? { reasons: [] };
   const marked = o.selection?.point;
   for (const name of ["rgb", "depth"]) {
     const g = el(name).getContext("2d");
@@ -47,6 +47,19 @@ function draw(o) {
     stopped: "已收到停止状态 · 待核光幕",
     blocked: "停带未确认",
   }[o.gate];
+  if (o.archived && o.t_sim !== null) el("gate").textContent = `存档 · ${el("gate").textContent}`;
+  if (o.selection?.reviewable && o.gate === "stopped")
+    el("gate").textContent = o.archived ? "存档 · 光幕与选点一致" : "光幕与选点一致";
+  if (o.curtain) el("gate").textContent += ` · ${o.curtain} 列 · 几何 ${o.geometry_t.toFixed(3)} s`;
+  el("points").replaceChildren(
+    ...o.points.map((pt) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = `存档点 (${pt.join(", ")})`;
+      b.onclick = () => send("select", pt);
+      return b;
+    }),
+  );
   el("pose").textContent = p.height
     ? `中心 (${mm(p.x)}, ${mm(p.y)}) mm · ${mm(p.length)} × ${mm(p.width)} × ${mm(p.height)} mm · 长轴 ${p.yaw.toFixed(2)}°（模 ${p.period}°） · 边距 ${mm(p.edge_m)} mm · 顶面覆盖 ${(p.top_fill * 100).toFixed(2)}%`
     : "无定位";
@@ -59,6 +72,11 @@ function draw(o) {
     : marked && !o.selection.reviewable
       ? "点位或光幕未核准"
       : "单帧估计，未校正定位误差";
+  const review = o.selection?.single;
+  if (review)
+    el("reason").textContent += review.matched
+      ? " · 单爪视觉复核一致，未授权夹取"
+      : ` · 单爪拒绝 ${review.reasons.join(" / ")}`;
   el("status").textContent = o.confirmed ? "已确认复看 · 未发机械指令" : `复看版本 ${o.ack}`;
   el("log").replaceChildren(
     ...o.recent.map((r) => {

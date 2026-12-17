@@ -49,7 +49,7 @@ class Review(unittest.TestCase):
         self.p = panel.Panel(lambda: self.now)
         self.result = dict(click=[640, 400], pose=self.pose, confirmed=True, reasons=[])
 
-    def publish(self, n=1, **changes):
+    def publish(self, n=1, review=None, mix=False, **changes):
         receipt = dict(status="stopped", distances=np.zeros((2, 161))) | changes
         header = dict(
             shot=receipt.pop("shot", n),
@@ -58,6 +58,7 @@ class Review(unittest.TestCase):
             sha256=self.pred["sha256"],
             receipt=receipt,
         )
+        use_ramp = ("speed" in receipt) != mix
         self.p.publish(
             self.packet,
             self.pred,
@@ -65,7 +66,9 @@ class Review(unittest.TestCase):
             t_sim=n * 0.5,
             captured=self.now,
             header=header,
-            select=lambda *args: self.result,
+            select=None if use_ramp else lambda *args: self.result,
+            select_ramp=(lambda *args: self.result) if use_ramp else None,
+            review=review,
         )
         self.p.state()
 
@@ -123,12 +126,48 @@ class Review(unittest.TestCase):
 
     def test_ramp_needs_registered_target_speed_and_clock(self):
         ramp = dict(distances=np.zeros((2, 231)), speed=0.0, target=0.30, center=0.302, velocity=0.0)
-        for n, change in enumerate(({}, dict(speed=0.2), dict(center=0.26), dict(status="timeout")), 1):
+        for n, change in enumerate(
+            ({}, dict(speed=0.2), dict(velocity=0.011), dict(center=0.26), dict(status="timeout")), 1
+        ):
             self.publish(n, **(ramp | change))
             self.p.command(self.cmd())
             self.assertEqual(self.p.state()["selection"]["reviewable"], n == 1)
         with self.assertRaises(ValueError):
             self.publish(5, geometry_t=2.5, **ramp)
+
+    def test_archived_click_must_match_exactly(self):
+        header = dict(
+            sha256=self.pred["sha256"],
+            shot=1,
+            t=0.5,
+            geometry_t=0.498,
+            receipt=dict(status="stopped", distances=np.zeros((2, 161))),
+        )
+        self.p.arrival(self.packet, header, [self.result])
+        self.assertEqual(self.p.state()["points"], [[640, 400]])
+        self.assertEqual(self.p.command(self.cmd(point=[641, 400]))["result"], "rejected")
+        self.p.command(self.cmd())
+        self.assertTrue(self.p.state()["selection"]["reviewable"])
+
+    def test_single_review_never_enables_grip(self):
+        ramp = dict(distances=np.zeros((2, 231)), speed=0.0, target=0.30, center=0.302, velocity=0.0)
+        with self.assertRaises(ValueError):
+            self.publish(mix=True, **ramp)
+        with self.assertRaises(ValueError):
+            self.publish(mix=True)
+        for n, reason in enumerate(("non_unique", "near_edge", "grip_size", ""), 1):
+
+            def assess(*args, click, reason=reason):
+                self.assertEqual(click, [640, 400])
+                self.assertEqual(args[3]["distances"].shape, (2, 231))
+                return dict(self.result, reasons=[reason] if reason else [])
+
+            self.publish(n, review=assess, **ramp)
+            self.p.command(self.cmd())
+            self.assertEqual(self.p.state()["selection"]["single"]["matched"], not reason)
+            self.assertEqual(self.p.command(self.cmd("pick"))["result"], "rejected")
+        self.publish(5, review=lambda *a, **k: dict(self.result, click=[641, 400]), **ramp)
+        self.assertEqual(self.p.command(self.cmd())["reason"], "interlock")
 
     def test_pairing(self):
         with self.assertRaises(ValueError):

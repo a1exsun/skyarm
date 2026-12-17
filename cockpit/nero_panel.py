@@ -87,16 +87,24 @@ def unpack(packet, prediction):
     return digest, rgb, d, float(f), pose
 
 
-def archive(digest):
-    for path in sorted((PUBLIC / "public").glob("*.npz")):
+def archive(digest, root=PUBLIC):
+    for path in sorted((root / "public").glob("*.npz")):
         if path.is_symlink() or path.resolve() != path.absolute():
             raise ValueError("redirected input")
         packet = path.read_bytes()
         key = hashlib.sha256(packet).hexdigest()
         if not digest or digest == key:
-            rows = PUBLIC / "predictions.jsonl"
+            rows = root / "predictions.jsonl"
             if rows.resolve() != rows.absolute():
                 raise ValueError("redirected predictions")
+            if root != PUBLIC:
+                meta = path.with_suffix(".json")
+                if meta.resolve() != meta.absolute():
+                    raise ValueError("redirected receipt")
+                raw = meta.read_bytes()
+                stamp = hashlib.sha256(raw).hexdigest()
+                (record,) = [r for r in map(json.loads, rows.read_text().splitlines()) if r["meta"] == stamp]
+                return packet, json.loads(raw), record["picks"]
             (prediction,) = [r for r in map(json.loads, rows.read_text().splitlines()) if r["sha256"] == key]
             return packet, prediction
     raise ValueError("no matching public packet")
@@ -134,8 +142,9 @@ def stop_sample(header, digest, trigger, t_sim):
     if a02:
         ok = (
             ok
-            and all(number(r[k]) for k in ramp - short)
+            and all(number(r[k]) or (type(r[k]) is np.float64 and math.isfinite(r[k])) for k in ramp - short)
             and r["speed"] == 0
+            and abs(r["velocity"]) <= 0.01
             and r["target"] in (0.0, 0.30)
             and abs(r["center"] - r["target"]) <= 0.020
         )
@@ -170,7 +179,19 @@ class Panel:
         self.confirmed = False
         self.ack += 1
 
-    def publish(self, packet, prediction, *, trigger, t_sim=None, captured=None, header=None, select=None):
+    def publish(
+        self,
+        packet,
+        prediction,
+        *,
+        trigger,
+        t_sim=None,
+        captured=None,
+        header=None,
+        select=None,
+        select_ramp=None,
+        review=None,
+    ):
         """The producer pairs the exposure and stop curtain in the same step. None denotes archive review."""
         with self.lock:
             self.invalidate()
@@ -180,7 +201,7 @@ class Panel:
                 raise ValueError("old trigger")
             offline = t_sim is None
             if offline:
-                if self.frame or any(v is not None for v in (captured, header, select)):
+                if self.frame or any(v is not None for v in (captured, header, select, select_ramp, review)):
                     raise ValueError("archive has no clock or stop receipt")
             elif (
                 not number(t_sim)
@@ -188,21 +209,29 @@ class Panel:
                 or (self.frame and (self.when is None or t_sim <= self.when))
                 or not number(captured)
                 or not 0 <= self.clock() - captured <= 5
-                or not callable(select)
             ):
                 raise ValueError("unpaired exposure")
             digest, rgb, d, f, pose = unpack(packet, prediction)
             sample, gate = (None, "archive") if offline else stop_sample(header, digest, trigger, t_sim)
+            ramp = sample is not None and "speed" in sample
+            if not offline:
+                if ramp:
+                    if select is not None or not callable(select_ramp) or (review is not None and not callable(review)):
+                        raise ValueError("expected ramp selector only")
+                elif not callable(select) or select_ramp is not None or review is not None:
+                    raise ValueError("expected short selector only")
             rgb.flags.writeable = d.flags.writeable = False
             pose = json.loads(json.dumps(pose))
             self.arrays = rgb, d, f
-            self.images = {
+            images = {
                 "rgb": png(rgb),
                 "depth": png(np.clip(np.nan_to_num((1.4 - d) * 510), 0, 255).astype(np.uint8)),
             }
+            self.images = images
             self.frame, self.when, self.captured = trigger, t_sim, captured
             self.receipt = sample
-            self.select = select
+            self.select = select_ramp if ramp else select
+            self.review = review
             self.meta = dict(
                 session=self.session,
                 source="unverified",
@@ -212,9 +241,39 @@ class Panel:
                 focal=f,
                 pose=pose,
                 gate=gate,
+                archived=offline,
+                curtain=0 if offline else 231 if ramp else 161,
+                points=[],
                 geometry_t=None if offline else header["geometry_t"],
             )
             self.ready = True
+
+    def arrival(self, packet, header, picks):
+        """Load a sealed exposure with precomputed hits. Never snap a new point to the nearest hit."""
+        digest = hashlib.sha256(packet).hexdigest()
+        sample, gate = stop_sample(header, digest, header["shot"], header["t"])
+        known = {}
+        for pick in picks:
+            u, v = pick["click"]
+            if type(u) is not int or type(v) is not int or not 0 <= u < 1280 or not 0 <= v < 800 or (u, v) in known:
+                raise ValueError("invalid archived point")
+            if pick["pose"] is not None:
+                checked_pose(pick["pose"])
+                known[u, v] = pick
+        if not known:
+            raise ValueError("no archived surface points")
+        with self.lock:
+            self.publish(packet, dict(sha256=digest, pose=next(iter(known.values()))["pose"]), trigger=header["shot"])
+            self.receipt = sample
+            self.meta.update(
+                gate=gate,
+                curtain=231 if "speed" in sample else 161,
+                geometry_t=header["geometry_t"],
+                t_sim=header["t"],
+                pose=None,
+                points=[list(pt) for pt in known],
+            )
+            self.select = lambda rgb, d, f, point, r: known[tuple(point)]
 
     def fresh(self):
         return self.ready and (self.when is None or 0 <= self.clock() - self.captured <= 5)
@@ -310,8 +369,8 @@ class Panel:
             return "no_action", "outside"
         pose = self.meta["pose"]
         valid = False
-        reasons = pose["reasons"]
-        if self.meta["gate"] == "stopped":
+        reasons = pose["reasons"] if pose else []
+        if self.meta["gate"] == "stopped" or self.meta["points"]:
             try:
                 check = self.select(*self.arrays, point.copy(), self.receipt.copy())
                 if set(check) != {"click", "pose", "reasons", "confirmed"} or check["click"] != point:
@@ -325,11 +384,11 @@ class Panel:
                     raise ValueError("unrecognized reasons")
                 if check["pose"] is not None:
                     pose = checked_pose(check["pose"])
-                    valid = check["confirmed"] is True and check["reasons"] == []
+                    valid = self.meta["gate"] == "stopped" and check["confirmed"] is True and check["reasons"] == []
             except (ValueError, TypeError, KeyError, RuntimeError):
                 return "rejected", "interlock"
         x, y = (u - 639.5) * z / f, (399.5 - v) * z / f
-        if not pose["reasons"]:
+        if pose and not pose["reasons"]:
             angle = math.radians(pose["yaw"])
             c, s = math.cos(angle), math.sin(angle)
             dx, dy = x - pose["x"], y - pose["y"]
@@ -338,12 +397,42 @@ class Panel:
                 and abs(c * dy - s * dx) < pose["width"] / 2
                 and abs(1.4 - z - pose["height"]) < 0.003
             )
-            valid = (valid or self.when is None) and inside and pose["top_fill"] >= 0.98 and pose["edge_m"] >= 0.01
+            valid = (
+                (valid or self.meta["gate"] == "archive")
+                and inside
+                and pose["top_fill"] >= 0.98
+                and pose["edge_m"] >= 0.01
+            )
         else:
             valid = False
         if not self.fresh() or not self.connected():
             return "rejected", "stale"
-        self.selection = dict(point=point, reasons=reasons, xyz=[x, y, 1.4 - z], pose=pose, reviewable=valid)
+        single = None
+        if valid and self.review is not None:
+            try:
+                item = self.review(*self.arrays, self.receipt.copy(), click=point.copy())
+                if (
+                    type(item) is not dict
+                    or set(item) != {"click", "pose", "confirmed", "reasons"}
+                    or item["click"] != point
+                    or item["pose"] != pose
+                    or type(item["reasons"]) is not list
+                    or not set(item["reasons"])
+                    <= REASONS
+                    | {"non_unique", "near_edge", "grip_size", "click_boundary", "arrival_unconfirmed", "background"}
+                ):
+                    raise ValueError("unpaired review")
+                single = dict(
+                    reasons=item["reasons"],
+                    matched=item["confirmed"] is True and not item["reasons"] and pose["edge_m"] >= 0.020,
+                )
+            except (KeyError, TypeError, RuntimeError, ValueError):
+                return "rejected", "interlock"
+            if not self.fresh() or not self.connected():
+                return "rejected", "stale"
+        self.selection = dict(
+            point=point, reasons=reasons, xyz=[x, y, 1.4 - z], pose=pose, reviewable=valid, single=single
+        )
         return "no_action", "selection"
 
 
@@ -368,7 +457,8 @@ def gateway(panel):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header(
                 "Content-Security-Policy",
-                "default-src 'self'; img-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src blob:; "
+                "frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
             )
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.end_headers()
@@ -422,12 +512,16 @@ def gateway(panel):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sha256", help="public NPZ digest, default first archive exposure")
+    parser.add_argument("--arrival", action="store_true", help="review archived stop curtain and exact picks")
     parser.add_argument("--seconds", type=int, default=600)
     args = parser.parse_args()
     if not 1 <= args.seconds <= 1800:
         parser.error("expected 1 to 1800 seconds")
     panel = Panel()
-    panel.publish(*archive(args.sha256), trigger=1)
+    if args.arrival:
+        panel.arrival(*archive(args.sha256, PUBLIC.parent / "arrival"))
+    else:
+        panel.publish(*archive(args.sha256), trigger=1)
     with gateway(panel) as server:
         print(f"http://127.0.0.1:{server.server_port}/", flush=True)
         server.timeout = 0.25
