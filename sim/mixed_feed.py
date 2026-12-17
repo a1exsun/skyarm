@@ -4,7 +4,11 @@ import argparse
 import hashlib
 import json
 import math
+import os
+import platform
 import random
+import resource
+import sys
 import time
 from itertools import product
 from pathlib import Path
@@ -203,34 +207,52 @@ def start(xml):
     return m, d
 
 
-def record(m, d, steps, speed):
+def record(m, d, steps, speed, *, timing=None, bare=False, witness=False):
     # mj_step leaves positions, contacts and solved forces at the pre-integration configuration.
     dt = m.opt.timestep
     substeps = round(DT / dt)
-    trace = {k: np.empty((steps, *getattr(d, k).shape)) for k in ("qpos", "qvel", "xpos", "xquat")}
-    trace["nodes"] = np.empty((steps, m.nflexvert, 3))
-    trace["t"] = np.arange(steps) * dt
-    trace["speed"] = np.full(steps, speed)
-    for k in ("stroke", "force", "spin"):
-        trace[k] = np.zeros(steps)
-    trace["body_names"] = np.array([m.body(i).name for i in range(m.nbody)])
-    trace["geom_names"] = np.array([m.geom(i).name for i in range(m.ngeom)])
-    if m.nu:
-        plate = m.geom("plate").id
-        trace["ram_acc"] = np.zeros(steps)
-        for key in ("plate_n", "plate_t"):
-            trace[key] = np.zeros((steps, 3))
-    blocks = []
+    if not bare:
+        trace = {k: np.empty((steps, *getattr(d, k).shape)) for k in ("qpos", "qvel", "xpos", "xquat")}
+        trace["nodes"] = np.empty((steps, m.nflexvert, 3))
+        trace["t"] = np.arange(steps) * dt
+        trace["speed"] = np.full(steps, speed)
+        for k in ("stroke", "force", "spin"):
+            trace[k] = np.zeros(steps)
+        trace["body_names"] = np.array([m.body(i).name for i in range(m.nbody)])
+        trace["geom_names"] = np.array([m.geom(i).name for i in range(m.ngeom)])
+        if m.nu:
+            plate = m.geom("plate").id
+            trace["ram_acc"] = np.zeros(steps)
+            for key in ("plate_n", "plate_t"):
+                trace[key] = np.zeros((steps, 3))
+        blocks = []
+        if witness:
+            trace["flex_names"] = np.array([m.flex(j).name for j in range(m.nflex)])
+            trace["flex_elem"] = m.flex_elem.copy().reshape(-1, 3)
+            trace["flex_elemadr"] = m.flex_elemadr.copy()
+            trace["flex_vertadr"] = m.flex_vertadr.copy()
+            extras = {key: [] for key in ("index", "flex", "vert", "frame", "force")}
+    step_ns = contact_ns = contact_count = 0
+    if timing is not None:
+        snapshots = []
     for frame in range(steps):
         i = frame // substeps
         stroke = 0.0 if speed else min(0.07, max(0, min(i - 400, 1400 - i) * 0.00024))
         drive(m, d, speed, stroke)
-        trace["stroke"][frame] = stroke
-        trace["qpos"][frame] = d.qpos
-        trace["qvel"][frame] = d.qvel
+        if not bare:
+            trace["stroke"][frame] = stroke
+            trace["qpos"][frame] = d.qpos
+            trace["qvel"][frame] = d.qvel
+        if timing is not None:
+            before = time.perf_counter_ns()
         mj.mj_step(m, d)
+        if timing is not None:
+            elapsed = time.perf_counter_ns() - before
+            step_ns += elapsed
         if abs(d.time - (frame + 1) * dt) > 1e-8 or d.warning.number.any():
             raise RuntimeError(f"solver warning or time discontinuity at {i}")
+        if bare:
+            continue
         trace["nodes"][frame] = d.flexvert_xpos
         trace["xpos"][frame] = d.xpos
         trace["xquat"][frame] = d.xquat
@@ -247,13 +269,41 @@ def record(m, d, steps, speed):
                 basis = c.frame.reshape(3, 3) * (1 if c.geom[1] == plate else -1)
                 trace["plate_n"][frame] += load[0] * basis[0]
                 trace["plate_t"][frame] += load[1:3] @ basis[1:]
+        if timing is not None:
+            before = time.perf_counter_ns()
         if d.ncon:
             c = d.contact
             # Elliptic cone: the first constraint row is the normal component.
             addr = c.efc_address
             fn = np.where(addr >= 0, d.efc_force[np.maximum(addr, 0)], 0.0)
             blocks.append(np.column_stack((np.full(d.ncon, frame), c.geom, c.elem, c.dist, fn, c.pos)))
+            if witness:
+                extras["index"].append(np.arange(d.ncon, dtype=np.int32))
+                extras["flex"].append(c.flex.copy())
+                extras["vert"].append(c.vert.copy())
+                extras["frame"].append(c.frame.copy().reshape(-1, 3, 3))
+                forces = np.zeros((d.ncon, 6))
+                for j, load in enumerate(forces):
+                    mj.mj_contactForce(m, d, j, load)
+                extras["force"].append(forces)
+        if timing is not None:
+            extraction = time.perf_counter_ns() - before
+            contact_ns += extraction
+            contact_count += d.ncon
+            snapshots.append((frame, d.time, elapsed, extraction, d.ncon, d.nefc, int(d.solver_niter.sum())))
+    if timing is not None:
+        timing.update(step_ns=step_ns)
+    if bare:
+        return None
+    before = time.perf_counter_ns()
     trace["contacts"] = np.concatenate(blocks)
+    if witness:
+        for key, parts in extras.items():
+            trace["contact_" + key] = np.concatenate(parts)
+    if timing is not None:
+        timing.update(
+            contact_ns=contact_ns + time.perf_counter_ns() - before, contacts=contact_count, snapshots=snapshots
+        )
     return trace
 
 
@@ -503,11 +553,17 @@ def main():
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--v2", action="store_true")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--profile", choices=("offline", "timed", "level", "witness"))
     mode.add_argument("--layers", action="store_true")
     mode.add_argument("--split", choices=("screen", "full"))
     mode.add_argument("--press", choices=("flat", "balance"))
     mode.add_argument("--boundary", choices=("floor", "rails", "overlap", "cells"))
     args = parser.parse_args()
+    if args.profile:
+        if args.v2 or args.audit or not args.tag.isidentifier():
+            parser.error("use a fresh profile tag")
+        profile(ROOT / "profile" / args.tag, args.profile)
+        return
     if (args.layers or args.split or args.press or args.boundary) and not args.v2:
         parser.error("v2 mode required")
     if not args.tag.isidentifier() or len(set(args.seeds)) != len(args.seeds):
@@ -1021,10 +1077,14 @@ def level_xml(xml):
     return ET.tostring(root, encoding="unicode")
 
 
+def unit_normal(triangle):
+    n = np.cross(triangle[1] - triangle[0], triangle[2] - triangle[0])
+    return n / np.linalg.norm(n)
+
+
 def face_bound(outer, inner, reported):
     # A separating projection bounds the minimum distance, without assuming closest features.
-    normal = np.cross(outer[1] - outer[0], outer[2] - outer[0])
-    normal /= np.linalg.norm(normal)
+    normal = unit_normal(outer)
     gap = max(0.0, (outer @ normal).min() - (inner @ normal).max(), (inner @ normal).min() - (outer @ normal).max())
     outside = np.maximum(0.0, np.maximum(reported - inner.max(0), inner.min(0) - reported))
     return dict(
@@ -1073,7 +1133,7 @@ def transport(z, kind):
             outer_faces = layer_mesh(kind, True)[1]
             inner_faces = layer_mesh(kind, False)[1]
             if 0 <= a < len(outer_faces) and 0 <= b < len(inner_faces):
-                result["pair_check"] = face_bound(
+                result["if_outer_inner"] = face_bound(
                     z["nodes"][frame, outer_faces[a]], z["nodes"][frame, np.array(inner_faces[b]) + 70], worst[7:]
                 )
         if len(active):
@@ -1086,6 +1146,176 @@ def transport(z, kind):
                     delta_px=momentum[-1, 0] - momentum[a, 0],
                 )
     return result
+
+
+def witness_check(z):
+    c = z["contacts"]
+    idx = int(c[:, 5].argmin())
+    frame = int(c[idx, 0])
+    ids = z["contact_flex"][idx]
+    if np.any(ids < 0):
+        raise ValueError("peak is not a flex pair")
+    points = []
+    faces = []
+    for side, flex in enumerate(ids):
+        elem = int(c[idx, side + 3])
+        if elem < 0:
+            raise ValueError("peak requires face ids")
+        vertices = z["flex_elem"][z["flex_elemadr"][flex] + elem] + z["flex_vertadr"][flex]
+        faces.append(vertices.tolist())
+        points.append(z["nodes"][frame, vertices])
+    layers = z["flex_names"][ids].tolist()
+    return dict(
+        worst_row=idx,
+        frame=frame,
+        raw_index=int(z["contact_index"][idx]),
+        layers=layers,
+        faces=faces,
+        plane_gaps_mm=[abs(float((c[idx, 7:] - p[0]) @ unit_normal(p))) * 1000 for p in points],
+        shared_vertices=sorted(set(faces[0]) & set(faces[1])),
+        n=z["contact_frame"][idx, 0].tolist(),
+        force_local=z["contact_force"][idx].tolist(),
+        vertex_ids=z["contact_vert"][idx].tolist(),
+        max_force_error=abs(z["contact_force"][:, 0] - c[:, 6]).max(),
+    )
+
+
+def signature(data):
+    return hashlib.sha256(data.qpos.tobytes() + data.qvel.tobytes()).hexdigest()
+
+
+def benchmark(xml, steps, speed, bare, witness=False):
+    model, data = start(xml)
+    measurements = dict(initial=signature(data), dt=model.opt.timestep)
+    cpu = time.thread_time_ns()
+    start_ns = time.perf_counter_ns()
+    trace = record(model, data, steps, speed, timing=measurements, bare=bare, witness=witness)
+    wall = time.perf_counter_ns() - start_ns
+    measurements.update(
+        wall_ns=wall,
+        cpu_ns=time.thread_time_ns() - cpu,
+        final=signature(data),
+        final_time=data.time,
+        rtf=data.time * 1e9 / wall,
+    )
+    return trace, measurements
+
+
+def frozen_input(group, stem):
+    folder = ROOT / "v2" / group
+    sealed = {
+        "cells": "c9d63d2e653d932dfad0f48f5fc5b81a7ceaaf1803684b1d027a4e8ec85d8036",
+        "layers_exact": "c2103b16dd707aef7ec5a90e0748c88e563a3b6b4799546571a9e6b59e7f6ff8",
+    }
+    content = (folder / "ledger.jsonl").read_bytes()
+    if hashlib.sha256(content).hexdigest() != sealed[group]:
+        raise ValueError("changed input ledger")
+    entries = [json.loads(line) for line in content.splitlines()]
+    checks = {"ledger_sha256": sealed[group]}
+    for ext in ("xml", "npz"):
+        path = folder / f"{stem}.{ext}"
+        key = f"{ext}_sha256"
+        expected = next(row[key] for row in entries if row["stem"] == stem and key in row)
+        if digest(path) != expected:
+            raise ValueError(f"changed input {path}")
+        checks[key] = expected
+    return folder, checks
+
+
+def profile(folder, mode):
+    folder.mkdir(parents=True, exist_ok=False)
+    cases = [("layers_exact", "PB_soft")]
+    if mode == "witness":
+        cases = [("layers_exact", "KP_rigid")]
+    elif mode == "timed":
+        cases.extend(("cells", f"{i}_soft_1000us") for i in (47, 101))
+    else:
+        cases.extend(("layers_exact", s) for s in ("PB_rigid", "KP_rigid"))
+    ledger(
+        folder,
+        mode,
+        "rules",
+        cases=cases,
+        source=digest(Path(__file__)),
+        command=sys.argv,
+        python=sys.version,
+        numpy=np.__version__,
+        mujoco=mj.__version__,
+        machine=platform.machine(),
+        system=platform.platform(),
+        clock=str(time.get_clock_info("perf_counter")),
+        start_ns=time.time_ns(),
+        nice=os.getpriority(os.PRIO_PROCESS, 0),
+        threads={k: os.environ.get(k) for k in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")},
+    )
+    for group, stem in cases:
+        try:
+            source, checks = frozen_input(group, stem)
+            xml = (source / f"{stem}.xml").read_text()
+            if mode == "level":
+                xml = level_xml(xml)
+            path = folder / f"{stem}.xml"
+            path.write_text(xml)
+            with np.load(source / f"{stem}.npz", allow_pickle=False) as original:
+                t = original["t"]
+                speed = original["speed"]
+                if not np.all(speed == speed[0]) or not np.all(original["stroke"] == 0):
+                    raise ValueError("non-constant drive")
+                ledger(
+                    folder,
+                    stem,
+                    "planned",
+                    input_group=group,
+                    source=checks,
+                    xml_sha256=digest(path),
+                    steps=len(t),
+                    speed=speed[0],
+                    dt=t[1],
+                )
+                if mode == "offline":
+                    ledger(folder, stem, "diagnosed", **transport(original, stem[:2]))
+                    continue
+                if mode == "timed":
+                    _, bare = benchmark(xml, len(t), speed[0], True)
+                    ledger(folder, stem, "bare", **bare)
+                z, stats = benchmark(xml, len(t), speed[0], False, mode == "witness")
+                np.savetxt(
+                    folder / f"{stem}.csv",
+                    stats.pop("snapshots"),
+                    delimiter=",",
+                    fmt="%.17g",
+                    header="frame,post_time,step_ns,contact_ns,ncon,nefc,solver_iterations",
+                )
+                used = sum(p.stat().st_size for p in ROOT.rglob("*") if p.is_file())
+                if used + 1.02 * sum(a.nbytes for a in z.values()) + 2**22 > 2**31:
+                    raise ValueError("storage budget")
+                archive = folder / f"{stem}.npz"
+                before = time.perf_counter_ns()
+                np.savez_compressed(archive, **z)
+                stats.update(write_ns=time.perf_counter_ns() - before, bytes=archive.stat().st_size)
+                if mode == "timed":
+                    stats["same_initial"] = stats["initial"] == bare["initial"]
+                    stats["same_final"] = stats["final"] == bare["final"]
+                if mode in ("timed", "witness"):
+                    stats["changed"] = [key for key in original.files if not np.array_equal(original[key], z[key])]
+                    if mode == "witness":
+                        stats.update(witness_check(z))
+                else:
+                    stats.update(transport(z, stem[:2]))
+                ledger(
+                    folder,
+                    stem,
+                    "done",
+                    npz_sha256=digest(archive),
+                    **stats,
+                    maxrss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                    end_ns=time.time_ns(),
+                )
+                print(stem, stats["rtf"], stats.get("changed", stats.get("failures")), flush=True)
+                del z
+        except (ValueError, RuntimeError) as error:
+            ledger(folder, stem, "failed", error=str(error))
+            raise
 
 
 if __name__ == "__main__":
