@@ -24,11 +24,11 @@ sys.path.insert(0, str(HERE.parent / "perception"))
 
 def _marks(img: np.ndarray) -> dict:
     """Centroid of each corner mark. Side faces are darker than the top (directional light from above), so the test
-    is channel dominance rather than brightness; a fixed 150 threshold missed green on five faces."""
+    is channel dominance rather than brightness; dark green measures 38 on five faces."""
     x = img.astype(int)
     c = {}
     for k, (ch, o) in {"red": (0, (1, 2)), "green": (1, (0, 2)), "blue": (2, (0, 1))}.items():
-        mask = (x[..., ch] > 50) & (x[..., o[0]] < 0.3 * x[..., ch]) & (x[..., o[1]] < 0.3 * x[..., ch])
+        mask = (x[..., ch] > 25) & (x[..., o[0]] < 0.3 * x[..., ch]) & (x[..., o[1]] < 0.3 * x[..., ch])
         ys, xs = np.nonzero(mask)
         c[k] = (round(float(xs.mean())), round(float(ys.mean()))) if len(xs) > 50 else None
     return c
@@ -71,10 +71,18 @@ def main() -> int:
     for f, r in marked.items():
         c = r["marks"]
         ok = all(c.values()) and c["red"][0] < c["green"][0] and c["red"][1] < c["blue"][1]
-        mirrored = all(c.values()) and c["red"][0] > c["green"][0]
+        image = Image.open(OUT / f"marked_face{f.replace('+', 'p').replace('-', 'm')}.png")
+        flip = _marks(np.asarray(image)[:, ::-1])
+        mirrored = all(flip.values()) and flip["red"][0] > flip["green"][0]
         empty = not any(blank[f]["marks"].values())
-        print(f, "ok" if ok and empty else "WRONG", c, "mirrored" if mirrored else "", "blank clean" if empty else "")
-        if not (ok and empty):
+        print(
+            f,
+            "ok" if ok and empty and mirrored else "WRONG",
+            c,
+            "mirror rejected" if mirrored else "",
+            "blank clean" if empty else "",
+        )
+        if not (ok and empty and mirrored):
             bad.append(f)
     (OUT / "result.json").write_text(json.dumps({"marked": marked, "blank": blank, "bad": bad}, indent=1))
     return 1 if bad else 0
