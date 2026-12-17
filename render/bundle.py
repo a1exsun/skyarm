@@ -323,6 +323,33 @@ def route_caption(events, step, *, single=False, item_id=None):
     return code + lane
 
 
+def edit_shots(B, spec, presets):
+    if spec["manifest"] != B.info["source"]["manifest_sha256"] or spec["bundle"] != sha256(B.path / "bundle.json"):
+        raise ValueError("wrong trajectory for edit")
+    depths = B.rows["contact_deepest"]
+    if np.isnan(depths).any() or np.min(depths) < -0.001:
+        raise ValueError("contact depth exceeds 1 mm or is unknown")
+    out = {}
+    last = -1
+    for i, (preset, caption, start, frames, speed, key, override) in enumerate(spec["shots"]):
+        stop = start + (frames - 1) * speed / 24
+        if not (0 <= key < frames and speed > 0 and last < start <= stop <= B.t_end):
+            raise ValueError("invalid key or non-monotonic edit")
+        out[f"cut{i:02d}"] = {
+            **presets[preset],
+            **override,
+            "caption": caption,
+            "t0": start,
+            "t1": stop,
+            "speed": speed,
+            "key": key,
+        }
+        last = stop
+    if not out:
+        raise ValueError("empty edit")
+    return out
+
+
 def frame_times(t0, t1, speed, fps):
     """Sim time of output frame n: t0 + n * speed / fps, up to and including t1 (non-integer steps are normal)."""
     if not np.isfinite([t0, t1, speed, fps]).all() or t1 < t0 or speed <= 0 or fps <= 0:

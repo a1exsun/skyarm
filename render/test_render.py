@@ -279,6 +279,36 @@ class BundleTest(unittest.TestCase):
         mid = np.array([15 * DT])
         np.testing.assert_allclose(rb.smooth_track(B, 1, mid, 0.004)[0, 0], V * mid[0], atol=1e-4)
 
+    def test_edit_binding_depth_and_time(self):
+        b = self.built()
+        row = ["pick", "proof", 0, 2, 1, 1, {}]
+        spec = {
+            "manifest": b.info["source"]["manifest_sha256"],
+            "bundle": rb.sha256(b.path / "bundle.json"),
+            "shots": [row],
+        }
+
+        def parse_edit():
+            return rb.edit_shots(b, spec, {"pick": {}})
+
+        with self.assertRaisesRegex(ValueError, "depth"):
+            parse_edit()
+        b.rows["contact_deepest"][:] = 0
+        self.assertEqual(parse_edit()["cut00"]["t1"], 1 / 24)
+        for key in ("manifest", "bundle"):
+            old = spec[key]
+            spec[key] = "bad"
+            with self.assertRaisesRegex(ValueError, "trajectory"):
+                parse_edit()
+            spec[key] = old
+        spec["shots"] = [row, row]
+        with self.assertRaisesRegex(ValueError, "monotonic"):
+            parse_edit()
+        spec["shots"] = [row]
+        row[5] = 2
+        with self.assertRaisesRegex(ValueError, "key"):
+            parse_edit()
+
     def test_contact_audit(self):
         B = self.built()
         pairs = B.info["contact_audit"]["pairs"]

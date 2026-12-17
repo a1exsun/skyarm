@@ -410,11 +410,12 @@ def material_for(st, g, look, image, cache):
         return cache.setdefault(("flat", tuple(rgba[:3])), mat_flat("flat", srgb_to_linear(rgba[:3])))
     if belt:
         return mat_belt(f"belt:{gname}")  # one per belt: each has its own recorded travel
+    parcel = gname + "_label0" in st["geom_name"]
     if look == "grey":
-        if gname == "p":
+        if parcel:
             return cache.setdefault("clay_p", mat_paint("clay_p", (0.55, 0.42, 0.28), 0.6, var=0.0))
         return cache.setdefault("clay", mat_paint("clay", (0.55, 0.55, 0.55), 0.55, var=0.0))
-    key = mname.split("/")[-1] if mname else gname
+    key = "p" if parcel else (mname.split("/")[-1] if mname else gname)
     table = {
         "linkgray": lambda: mat_paint("ur_link", (0.52, 0.54, 0.56), 0.32, coat=0.15),
         "urblue": lambda: mat_paint("ur_blue", (0.06, 0.25, 0.52), 0.28, coat=0.5),
@@ -445,7 +446,9 @@ def material_for(st, g, look, image, cache):
         key = "pad"
     elif gname.startswith(("bin_", "outlet_")) and "_frame" not in gname:
         c = LANES.get(gname.split("_")[1], tuple(float(x) for x in srgb_to_linear(rgba[:3])))
-        return cache.setdefault(("tote", c), mat_paint(f"tote{c}", c, 0.45, coat=0.1, bevel=0.003))
+        return cache.setdefault(
+            ("tote", c), mat_paint(f"tote{c}", tuple(v * 0.6 for v in c), 0.65, coat=0.03, bevel=0.003)
+        )
     elif key not in table:
         key = "frame"
     return cache.setdefault(key, table[key]())
@@ -719,8 +722,15 @@ def setup_render(scene, look, engine, device, samples, threads, exposure):
     return chosen
 
 
+def parcel_name(B):
+    names = [str(x).removesuffix("_label0") for x in B.static["geom_name"] if str(x).endswith("_label0")]
+    if len(names) == 1:
+        return names[0]
+    return "p"
+
+
 def target_track(B, times, shot, sigma=0.6):
-    parcel = rb.smooth_track(B, B.body("p"), times, sigma)
+    parcel = rb.smooth_track(B, B.body(parcel_name(B)), times, sigma)
     w = float(shot.get("track", 1.0))
     aim = np.asarray(shot.get("aim", (0, 0, 0)), np.float64)
     return (1 - w) * aim + w * parcel
@@ -770,6 +780,8 @@ def render_shot(args, B, stage, name, shot, frames_dir):
     im.media_type, im.file_format, im.color_mode = "IMAGE", "PNG", "RGB"
     log = []
     for n, t in enumerate(times):
+        if args.proof and n != shot["key"]:
+            continue
         path = frames_dir / f"{name}_{n:05d}.png"
         k = int(np.floor(t / B.dt + 1e-9)) - B.first
         deep = float(B.rows["contact_deepest"][min(k + 1, len(B.rows["step"]) - 1)])  # contacts that drive k->k+1
@@ -813,9 +825,9 @@ def compose(B, scene, shot, log, fps, out, stills):
         img.elements.append(f.name)
     k = r.resolution_y / 720
     single = (
-        list(B.static["body_name"]).count("p") == 1
+        list(B.static["body_name"]).count(parcel_name(B)) == 1
         and len(B.info["textures"]) == 1
-        and [x for x in B.static["geom_name"] if "_label" in x] == ["p_label0"]
+        and [x for x in B.static["geom_name"] if "_label" in x] == [parcel_name(B) + "_label0"]
         and not any(
             src.get(k) is not None for e in B.events for src in (e, e["data"]) for k in ("item_id", "parcel_id")
         )
@@ -834,9 +846,16 @@ def compose(B, scene, shot, log, fps, out, stills):
         t.blend_type = "ALPHA_OVER"
 
     n = len(log)
-    text("仿真离线重渲染  /  程序控制开发版  ·  非 Skydive 成绩", 1, n, (0.023, 0.936), ("LEFT", "CENTER"), 19, 2)
+    window = B.info["source"]["manifest_sha256"] == "ff13a653b59f196617865e3e2c4650f00ac104a3db02f91548c4fd80dcb0747c"
+    title = (
+        "单件开发实测  /  仿真离线重渲染  ·  来源未认证"
+        if window
+        else "开发仿真  /  程序控制  ·  离线重渲染  ·  非正式成绩"
+    )
+    text(title, 1, n, (0.023, 0.936), ("LEFT", "CENTER"), 19, 2)
     for i, e in enumerate(log):
-        route = rb.route_caption(B.events, e["step"], single=single, item_id=None if single else "p")
+        shot = e.get("shot", shot)
+        route = rb.route_caption(B.events, e["step"], single=single, item_id=None if single else parcel_name(B))
         text(shot["caption"] + route, i + 1, 1, (0.023, 0.064), ("LEFT", "CENTER"), 22, 3, bold=True)
         text(
             f"{B.path.name}   /   {e['t']:06.3f} s   ·   {shot['speed']:g}×",
@@ -890,6 +909,8 @@ def compose(B, scene, shot, log, fps, out, stills):
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--bundle", required=True)
+    ap.add_argument("--edit", help="source-bound shot list at 24 fps")
+    ap.add_argument("--proof", action="store_true", help="render the marked frame of each shot")
     ap.add_argument("--out", required=True, help="output directory (frames/, stills/, MP4, render.json)")
     ap.add_argument("--shot", default="handover", help=f"one of {', '.join(SHOTS)}, 'reel', or 'custom'")
     ap.add_argument("--t0", type=float, help="custom shot: start sim time (s)")
@@ -916,7 +937,14 @@ def main(argv):
     B = rb.Bundle(args.bundle)  # refuses a bundle whose files do not match bundle.json
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    if args.shot == "custom":
+    if args.proof and not args.edit:
+        raise ValueError("proof needs edit")
+    if args.edit:
+        spec = json.loads(Path(args.edit).read_bytes())
+        shots = rb.edit_shots(B, spec, SHOTS)
+        if args.fps != 24 or args.limit or args.every != 1 or args.still or args.speed is not None:
+            raise ValueError("edit requires 24 fps and no timing overrides")
+    elif args.shot == "custom":
         shot = {"t0": args.t0, "t1": args.t1, "speed": args.speed or 1.0, "caption": "自定义片段", "lens": 40,
                 "fstop": 5.6, "track": 1.0}  # fmt: skip
         if args.camera and "," in args.camera:
@@ -946,8 +974,13 @@ def main(argv):
     report = {"bundle": B.info["source"], "args": vars(args) | {"res": list(args.res)}, "device": device}
     report["blender"], report["shots"] = bpy.app.version_string, {}
     t_all = time.perf_counter()
+    timeline = []
     for name, shot in shots.items():
-        if args.still:
+        if args.edit:
+            log = render_shot(args, B, stage, name, shot, out / "frames")
+            timeline.extend([{**e, "shot": shot} for e in log])
+            written = []
+        elif args.still:
             log = []
             for t in (float(x) for x in args.still.split(",")):
                 one = {**shot, "t0": t, "t1": t, "speed": 1.0}
@@ -957,6 +990,9 @@ def main(argv):
             log = render_shot(args, B, stage, name, shot, out / "frames")
             written = compose(B, stage.scene, shot, log, args.fps, out / f"{name}.mp4", False)
         report["shots"][name] = {**shot, "frames": log, "written": written}
+    if args.edit:
+        target = out / "stills" if args.proof else out / "film.mp4"
+        report["written"] = compose(B, stage.scene, {}, timeline, args.fps, target, args.proof)
     report["seconds"] = round(time.perf_counter() - t_all, 1)
     lum = [e["luminance"] for v in report["shots"].values() for e in v["frames"] if "luminance" in e]
     if lum and min(lum) < 0.12:
