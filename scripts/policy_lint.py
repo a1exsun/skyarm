@@ -72,6 +72,8 @@ ROLES = [
     ("perception/optics.py", "audit"),  # offline optics measurements against rendered synthetic labels
     ("perception/station_projection.py", "audit"),  # offline face projections, not a camera input
     ("perception/test_projection.py", "audit"),
+    ("evaluation/sealed.py", "audit"),  # isolated assessor, exclusive reservation before sampling
+    ("evaluation/test_sealed.py", "audit"),  # synthetic receipts, ledger and pipe failures
     ("evaluation/line_audit.py", "audit"),  # streaming reductions over strictly verified line contacts
     ("evaluation/test_line_audit.py", "audit"),  # synthetic registration and order fixtures
     ("sim/line.py", "policy"),  # projected layout and occupancy latch
@@ -442,6 +444,13 @@ class Visitor(ast.NodeVisitor):
             self.hit(node, "D2", "standalone witness cannot import project code")
         elif target == "evaluation/capture.py" and self.path != "evaluation/test_capture.py":
             self.hit(node, "D2", "only synthetic tests may import the independent witness")
+        elif target == "evaluation/sealed.py" and self.path not in {
+            "evaluation/prepare.py",
+            "evaluation/test_sealed.py",
+        }:
+            self.hit(node, "D2", "only the preparation process or synthetic tests may import the sealed assessor")
+        elif self.path == "evaluation/sealed.py" and target not in {"evaluation/grade.py", "evaluation/dataset.py"}:
+            self.hit(node, "D2", "sealed assessment must not import a station or operator")
         elif self.path in {"evaluation/support_audit.py", "evaluation/line_audit.py"} and target.startswith(
             ("sim/", "cockpit/", "runner/")
         ):

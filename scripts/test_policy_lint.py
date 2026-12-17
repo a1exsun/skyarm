@@ -249,6 +249,18 @@ class SensorBoundaries(unittest.TestCase):
 
 
 class IndependentWitness(unittest.TestCase):
+    def test_assessor_has_only_one_production_entry(self):
+        for path in ("evaluation/sealed.py", "evaluation/test_sealed.py"):
+            self.assertEqual(pl.role(path), "audit")
+        self.assertEqual(pl.role("evaluation/sub/sealed.py"), "policy")
+        for path in ("evaluation/prepare.py", "evaluation/test_sealed.py"):
+            self.assertEqual(rules(path, "import sealed"), [])
+        for path in ("runner/batch.py", "evaluation/grade.py", "evaluation/trial.py", "cockpit/station.py"):
+            for src in ("import evaluation.sealed", "from evaluation import sealed", "import sealed"):
+                self.assertIn("D2", dict(rules(path, src)))
+        for src in ("import cockpit.station", "import runner.batch", "import sim.runtime"):
+            self.assertIn("D2", dict(rules("evaluation/sealed.py", src)))
+
     def test_standalone(self):
         witness = "evaluation/capture.py"
         fixture = "evaluation/test_capture.py"
