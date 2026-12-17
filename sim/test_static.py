@@ -15,6 +15,37 @@ import sweep
 
 
 class Static(unittest.TestCase):
+    def test_series_plan(self):
+        trials = [experiments.perturbation(i) for i in range(10)]
+        self.assertEqual(len(set(trials)), 10)
+        self.assertEqual(set(y for y, _ in trials), {-0.005, 0.005})
+        with self.assertRaises(ValueError):
+            experiments.perturbation(10)
+        self.assertEqual(experiments.coverage_angles(0.35)[:2], (90, -90))
+        self.assertEqual(experiments.coverage_angles(0.22)[0], 0)
+        self.assertAlmostEqual(experiments.rotation_deg(skills._Ry(np.radians(179)), skills._Ry(np.radians(-179))), 2.0)
+
+    def test_series_limits(self):
+        probe = experiments.Special.__new__(experiments.Special)
+        probe.trial = 0
+        probe.frames = 5
+        probe.nearest = (2, "pad", "rim")
+        for kind, angle, gap, expected in (
+            ("B8", 3.0, 0.01, True),
+            ("B8", 3.01, 0.01, False),
+            ("B9", 0.0, 0.01, True),
+            ("B9", 0.0, 0.00999, False),
+        ):
+            probe.angle, probe.gap = angle, gap
+            report = {"scenario": kind + "_test", "success": True, "parcel_up_axis_z": -1}
+            probe.finish(report, [])
+            self.assertEqual(report["success"], expected)
+        probe.frames = 0
+        for camera in ("scan_side", "scan_bottom"):
+            report = {"scenario": "B7_test", "success": True}
+            probe.finish(report, [{"camera": camera, "status": "ok", "texts": ["SA77310429"]}])
+            self.assertEqual(report["success"], camera == "scan_bottom")
+
     def test_rest(self):
         pos = np.zeros((501, 3))
         q = np.tile([1.0, 0, 0, 0], (501, 1))

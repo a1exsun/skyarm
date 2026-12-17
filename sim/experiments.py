@@ -81,7 +81,7 @@ class Scanner:
         # render and decode times are logged in the decode event
         self.sim.wait(SCAN_LATENCY)
         (self.out / "frames").mkdir(parents=True, exist_ok=True)
-        Image.fromarray(rgb).resize((rgb.shape[1] // 4, rgb.shape[0] // 4)).save(self.out / "frames" / f"{fid}.png")
+        Image.fromarray(rgb).save(self.out / "frames" / f"{fid}.png")
         return fid
 
     def route(self) -> tuple[str, str]:
@@ -339,13 +339,103 @@ def _parcel(name, size, mass, labels=(), x=-1.75, y=0.0, **kw) -> scene.Parcel:
     return scene.Parcel(name, size, mass, (x, y, scene.BELT_Z + size[2] / 2 + 1e-4), labels=list(labels), **kw)
 
 
+def perturbation(trial):
+    if not 0 <= trial < 10:
+        raise ValueError("trial outside fixed denominator")
+    return (-0.005 if trial < 5 else 0.005), np.deg2rad((trial % 5 - 2) * 0.5)
+
+
+def rotation_deg(first, current):
+    return float(np.degrees(np.arccos(np.clip((np.trace(first.T @ current) - 1) / 2, -1.0, 1.0))))
+
+
+class Special:
+    """Audit only. All readings refer to the same pre-integration contact pose."""
+
+    def __init__(self, trial, m):
+        self.trial = trial
+        self.first = None
+        self.angle = 0.0
+        self.gap = float("inf")
+        self.frames = 0
+        self.steps = 0
+        self.pads = {m.geom("right_pad_" + key).id for key in "ab"}
+        self.box = m.geom("p").id
+        self.fingers = [i for i in range(m.ngeom) if m.geom(i).name.startswith(("right_pad_", "right_finger_"))]
+        self.cups = [i for i in range(m.ngeom) if m.geom(i).name.startswith(("left_cup", "left_manifold"))]
+
+    def observe(self, m, d):
+        self.steps += 1
+        # Bounding spheres only cull pairs that provably cannot lower the running minimum.
+        for finger in self.fingers:
+            delta = d.geom_xpos[self.cups] - d.geom_xpos[finger]
+            bound = np.linalg.norm(delta, axis=1) - m.geom_rbound[self.cups] - m.geom_rbound[finger]
+            for i in np.flatnonzero(bound < self.gap):
+                cup = self.cups[i]
+                distance = mujoco.mj_geomDistance(m, d, finger, cup, 5.0, None)
+                if distance < self.gap:
+                    self.gap = distance
+                    self.nearest = (self.steps - 1, m.geom(finger).name, m.geom(cup).name)
+        touching = set()
+        for ct in d.contact:
+            if self.box in (ct.geom1, ct.geom2):
+                touching.update((ct.geom1, ct.geom2))
+        if not self.pads <= touching:
+            return
+        relative = d.site("right_tcp").xmat.reshape(3, 3).T @ d.body("p").xmat.reshape(3, 3)
+        if self.first is None:
+            self.first = relative
+        self.frames += 1
+        angle = rotation_deg(self.first, relative)
+        if self.frames == 1 or angle > self.angle:
+            self.angle = angle
+            self.peak_step = self.steps - 1
+
+    def finish(self, report, reads):
+        y, yaw = perturbation(self.trial)
+        kind = report["scenario"].split("_")[0]
+        bottom = any(
+            r["camera"] == "scan_bottom" and r["status"] == "ok" and (kind != "B7" or r["texts"] == ["SA77310429"])
+            for r in reads
+        )
+        report["special"] = dict(
+            trial=self.trial,
+            y_mm=y * 1000,
+            yaw_deg=np.degrees(yaw),
+            kind=kind,
+            bilateral_steps=self.frames,
+            rotation_deg=self.angle if self.frames else None,
+            peak_step=getattr(self, "peak_step", None),
+            gap_mm=self.gap * 1000,
+            nearest=self.nearest,
+            bottom_read=bottom,
+        )
+        passed = {
+            "B7": bottom and self.frames == 0 and "handover_attempt" not in report,
+            "B8": self.frames > 1 and self.angle <= 3 and report.get("parcel_up_axis_z", 1) < 0,
+            "B9": self.frames > 1 and self.gap >= 0.010,
+        }
+        report["success"] = bool(report["success"] and passed[kind])
+
+
 def _start(name: str, parcels, **simkw) -> tuple[Sim, skills.Cell, Monitor, Scanner]:
+    # Fixed, public perturbations of the initial placement, never the controller estimate.
+    trial = simkw.pop("trial", None)
+    if trial is not None:
+        y, yaw = perturbation(trial)
+        import dataclasses
+
+        (parcel,) = parcels
+        parcels = [dataclasses.replace(parcel, pos=(parcel.pos[0], y, parcel.pos[2]), yaw=yaw)]
     sim = Sim(parcels, **simkw)
     out = OUT / name
     out.mkdir(parents=True, exist_ok=True)
     for f in out.glob("frames/*.png"):
         f.unlink()
     mon = Monitor(sim, out)
+    if trial is not None:
+        mon.special = Special(trial, sim.model)
+        sim.add_step_callback(mon.special.observe)
     if RECORD:
         import subprocess
 
@@ -395,10 +485,31 @@ def _finish(name, sim, mon, report, parcel, expect_outlet, t_wall) -> dict:
         pose_source="sensor estimate (infeed gauge, stop and gap rangefinders); route from decoded label; scripted "
         "skills with known parcel classes: physical validation, not a blind test",
     )
+    if hasattr(mon, "special"):
+        mon.special.finish(report, mon.scanner.reads)
     for renderer in mon.scanner.renderers.values():
         renderer.close()
-    mon.renderer.close()
     return mon.save(report)
+
+
+def coverage_angles(length):
+    # At 399 mm working distance the bottom image is only 364 mm high.
+    # Reserve 20 mm each side for uncertain centering, yaw and tilt.
+    return (90, -90, 0, 180) if length > 0.324 else (0, 90, -90, 180)
+
+
+def covered_scan(sim, cell, scan, est, offset):
+    """Retry unread views from the other orthogonal poses, returning to the handover orientation."""
+    moved = False
+    for angle in coverage_angles(est.size[0]):
+        if sim.estop or not sim.holding["left"]:
+            return False
+        if not scan_bottom(sim, cell, scan, est, offset, yaw=np.deg2rad(angle)):
+            continue
+        moved = True
+        if any(r["status"] == "ok" for r in scan.reads[-2:]):
+            return angle == 0 or scan_bottom(sim, cell, None, est, offset)
+    return moved and sim.holding["left"] and not sim.estop and scan_bottom(sim, cell, None, est, offset)
 
 
 def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, **kw) -> dict:
@@ -411,6 +522,9 @@ def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, **kw) -> 
     est = infeed(sim, cell)
     rep["estimate"] = None if est is None else {"centre": est.centre, "size": est.size}
     mon.frame("at_stop", "top")
+    if est is None:
+        return _finish(name, sim, mon, dict(ok=False, why="infeed_timeout"), "p", ROUTES[pid], t0)
+    scan.frame("before_pick", "scan_top", scene.CAMERA_RES["scan_top"][::-1])
     phase(sim, "pick", CUPS)
     ok, why = cell.suction_pick(est, offset_x=offset_x)
     rep["steps"].append(["suction_pick", ok, why, sim.t])
@@ -418,7 +532,7 @@ def sc_handover_220(name="handover_220", dt=scene.DT, offset_x=-0.025, **kw) -> 
         phase(sim, "carry_left", CUPS)
     if ok:
         rep["held_left"] = mon.rel("p", "left_tcp")
-        ok = scan_bottom(sim, cell, scan, est, offset_x)
+        ok = covered_scan(sim, cell, scan, est, offset_x)
         outlet, why = scan.route()
         rep["steps"].append(["scan_bottom", ok, outlet, why, sim.t])
         ok = ok and outlet in scene.RIGHT_OUTLETS
@@ -468,17 +582,21 @@ def sc_big_350(name="big_350", **kw) -> dict:
     t0 = time.perf_counter()
     rep: dict = {"steps": []}
     est = infeed(sim, cell)
+    if est is None:
+        return _finish(name, sim, mon, dict(ok=False, why="infeed_timeout"), "p", ROUTES[pid], t0)
+    scan.frame("before_pick", "scan_top", scene.CAMERA_RES["scan_top"][::-1])
     phase(sim, "pick", CUPS)
     ok, why = cell.suction_pick(est)
     rep["steps"].append(["suction_pick", ok, why, sim.t])
     if ok:
         phase(sim, "carry_left", CUPS)
     if ok:
-        ok = scan_bottom(sim, cell, scan, est, 0.0)
+        ok = covered_scan(sim, cell, scan, est, 0.0)
         outlet, why = scan.route()
         rep["steps"].append(["scan_bottom", ok, outlet, why, sim.t])
-        ok2, off = handover(sim, cell, est, 0.0)  # must be rejected: height 200 mm > stroke
-        rep["handover_attempt"] = ["rejected" if not ok2 else "accepted", sim.events[-1]["data"]]
+        if "trial" not in kw:
+            ok2, _ = handover(sim, cell, est, 0.0)  # standalone negative: height exceeds stroke
+            rep["handover_attempt"] = ["rejected" if not ok2 else "accepted", sim.events[-1]["data"]]
     if ok:
         ok = place_left(sim, cell, est, 0.0, outlet)
         rep["steps"].append(["place_left", ok, sim.t])
@@ -540,13 +658,16 @@ def sc_flip_300(name="flip_300", extra_tail=0.0, **kw) -> dict:
     t0 = time.perf_counter()
     rep: dict = {"steps": []}
     est = infeed(sim, cell)
+    if est is None:
+        return _finish(name, sim, mon, dict(ok=False, why="infeed_timeout"), "p", ROUTES[pid], t0)
+    scan.frame("before_pick", "scan_top", scene.CAMERA_RES["scan_top"][::-1])
     phase(sim, "pick", CUPS)
     ok, why = cell.suction_pick(est, offset_x=-0.025)
     rep["steps"].append(["suction_pick", ok, why, sim.t])
     if ok:
         phase(sim, "carry_left", CUPS)
     if ok:
-        ok = scan_bottom(sim, cell, scan, est, -0.025)
+        ok = covered_scan(sim, cell, scan, est, -0.025)
         outlet, why = scan.route()
         rep["steps"].append(["scan_bottom", ok, outlet, why, sim.t])
     if ok:
@@ -965,12 +1086,34 @@ SCENARIOS = {
 }
 
 
+def series(kind, tag):
+    scenarios = {"B7": sc_big_350, "B8": sc_flip_300, "B9": sc_handover_220}
+    if kind not in scenarios or not tag.isalnum():
+        raise ValueError("expected B7, B8 or B9 and a new alphanumeric run tag")
+    root = OUT / f"{kind}_{tag}"
+    root.mkdir(parents=True, exist_ok=False)
+    rows = []
+    for trial in range(10):
+        name = f"{kind}_{tag}_{trial:02d}"
+        result = scenarios[kind](name=name, trial=trial)
+        rows.append(dict(name=name, success=result["success"], **result["special"]))
+        passed = sum(r["success"] for r in rows)
+        summary = dict(
+            denominator=10, completed=len(rows), passed=passed, success=len(rows) == 10 and passed >= 9, rows=rows
+        )
+        (root / "summary.json").write_text(json.dumps(summary, default=_json, indent=2))
+        print(json.dumps(rows[-1], default=_json), flush=True)
+    return int(not summary["success"])
+
+
 def main(names: list[str]) -> int:
     global RECORD
     os.chdir(HERE)
     if "--record" in names:
         RECORD = True
         names = [n for n in names if n != "--record"]
+    if names[:1] == ["--series"]:
+        return series(*names[1:])
     results = {}
     for n in names or list(SCENARIOS):
         r = SCENARIOS[n]()
