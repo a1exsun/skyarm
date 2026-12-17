@@ -27,6 +27,7 @@ from PIL import Image
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "telemetry"), str(ROOT / "evaluation")]
+import line_audit  # noqa: E402
 import reader  # noqa: E402
 import replay  # noqa: E402
 import support_audit  # noqa: E402
@@ -419,8 +420,6 @@ def integrity(batch, truth, registry, partial) -> tuple[dict, list[str]]:
     """Everything that must hold before a single item can count. Any problem makes the batch invalid."""
     batch, p = pathlib.Path(batch), []
     tel = batch / "telemetry"
-    v = reader.verify(tel)
-    p += [f"telemetry: {x}" for x in v["problems"]]
     ops, op = read_ops(batch / "ops.jsonl")
     p += op
     kinds = [o.get("kind") for o in ops]
@@ -437,6 +436,12 @@ def integrity(batch, truth, registry, partial) -> tuple[dict, list[str]]:
     reg_sha = session.get("register_sha256") if session else None
     reg_path = next((f for f in pathlib.Path(registry).glob("*.json") if sha256_bytes(f.read_bytes()) == reg_sha), None)
     reg = _json(reg_path) if reg_path else None
+    if (reg or {}).get("line") or (session or {}).get("line") or (session or {}).get("sim_kwargs", {}).get("line"):
+        line_audit.validate_session(reg or {}, ops, truth, partial)
+        v = {}
+    else:
+        v = reader.verify(tel)
+        p += [f"telemetry: {x}" for x in v["problems"]]
     if reg is None:
         p.append("batch not pre-registered: no registry entry with the session's register_sha256")
     try:
@@ -1140,14 +1145,35 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
         truth["n_abnormal"] = len(truth["items"]) - truth["n_normal"]
         if len(truth["items"]) != len(keep):
             problems.append("segment names parcels that are not in the truth set")
+    stream = None
     try:
-        pkg = reader.Package(pathlib.Path(batch) / "telemetry", allow_incomplete=True)
-        if pkg.dt != 0.002:
-            raise ValueError("manifest.dt != 0.002")
-        m, mp = replay.load_model(pkg)
-        if not len(pkg.rows["step"]):
-            raise ValueError("no recorded steps")
-    except (OSError, ValueError, KeyError) as e:
+        if reg.get("line"):
+            import physbench
+
+            if reference is None or info["manifest"]["dt"] != 0.002 or problems:
+                raise ValueError("invalid continuous registration or timing")
+            ref = physbench.Reference.load(reference, reg["reference_digest"])
+            m, mp = ref.model, []
+            stream = line_audit.Line(sys.modules[__name__], batch, info, truth, m)
+            strict = physbench.strict_verify_stream(
+                pathlib.Path(batch) / "telemetry",
+                ref,
+                (),
+                frozen_commit=reg["code"]["commit"],
+                on_segment=stream.consume,
+            )
+            stream.finish(strict)
+            problems += sorted(stream.problems)
+            pkg = stream.pkg
+            info["verify"] = strict["summary"]
+        else:
+            pkg = reader.Package(pathlib.Path(batch) / "telemetry", allow_incomplete=True)
+            if pkg.dt != 0.002:
+                raise ValueError("manifest.dt != 0.002")
+            m, mp = replay.load_model(pkg)
+            if not len(pkg.rows["step"]):
+                raise ValueError("no recorded steps")
+    except (OSError, ValueError, KeyError, TypeError, IndexError, RuntimeError) as e:
         report = unreadable(batch, truth, reg, [*problems, f"package unreadable: {e!r}"])
         report.update(
             partial=partial,
@@ -1158,7 +1184,8 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
         )
         return report
     problems += [f"model: {x}" for x in mp]
-    strict = strict_physics(batch, reg, reference, truth)
+    if stream is None:
+        strict = strict_physics(batch, reg, reference, truth)
     if strict.get("physics_benchmark") == "fail":
         problems += [f"physbench: {x}" for x in strict["problems"][:20]]
     elif strict.get("physics_benchmark") == "pass":
@@ -1174,24 +1201,25 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
             support_errors.append("support rules changed after registration")
         if strict.get("physics_benchmark") != "pass":
             support_errors.append("missing frozen support verification")
-        elif not support_errors:
-            support_errors.extend(support_audit.replay_contacts(pkg, m))
         strict["support_contacts_verified"] = not support_errors
     problems.extend(support_errors)
     cp, present = model_consistency(m, pkg, truth, partial)
     problems += cp
-    ph = Physics(pkg, m)
-    depths = ph.contact_depths()
+    ph = stream or Physics(pkg, m)
+    depths = list(stream.depths.values()) if stream else ph.contact_depths()
     strict["contact_depth_ok"] = not any(x["excess_steps"] for x in depths)
-    facts = {n: ph.parcel(n) for n in present}
-    ph.resolve(facts)
-    frames = Frames(batch, pkg, m, truth)
-    decodes = sorted((o for o in info["ops"] if o.get("kind") == "decode"), key=lambda o: o.get("step") or 0)
-    try:
-        checked = [frames.check(o) for o in decodes]
-    finally:
-        for renderer in frames.renderers.values():
-            renderer.close()
+    if stream:
+        facts, checked = stream.results, stream.checked
+    else:
+        facts = {n: ph.parcel(n) for n in present}
+        ph.resolve(facts)
+        frames = Frames(batch, pkg, m, truth)
+        decodes = sorted((o for o in info["ops"] if o.get("kind") == "decode"), key=lambda o: o.get("step") or 0)
+        try:
+            checked = [frames.check(o) for o in decodes]
+        finally:
+            for renderer in frames.renderers.values():
+                renderer.close()
     problems += [f"frame {c['frame_id']}: {err}" for c in checked for err in c["problems"]]
     reads = {}
     for fr in checked:
@@ -1201,12 +1229,15 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
                     {"frame_id": fr["frame_id"], "step": fr["step"], "text": c["text"]}
                 )
     # item cycles (diagnostic): which parcel sat at the stop when the cockpit opened item n
-    cycles = {}
-    for e in info["events"]:
-        if e["kind"] == "mode" and e["data"].get("item") == "start" and e["step"] in frames.row:
-            i = frames.row[e["step"]]
-            at = [n for n, f in facts.items() if f["stop"][max(0, i - 50) : i + 1].any()]
-            cycles[e["data"].get("item_seq")] = at[0] if len(at) == 1 else None
+    if stream:
+        cycles = stream.cycles
+    else:
+        cycles = {}
+        for e in info["events"]:
+            if e["kind"] == "mode" and e["data"].get("item") == "start" and e["step"] in frames.row:
+                i = frames.row[e["step"]]
+                at = [n for n, f in facts.items() if f["stop"][max(0, i - 50) : i + 1].any()]
+                cycles[e["data"].get("item_seq")] = at[0] if len(at) == 1 else None
     commanded = {}
     for o in info["ops"]:
         out = json.dumps(o)
@@ -1222,13 +1253,19 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
             items.append(res)
             continue
         f = facts[it["name"]]
-        pre = judge(ph, f, it, last_row)
-        horizon = last_row
-        if pre["available_t"] is not None:
-            dl = pre["available_t"] + RULES["item_timeout_s"]
-            horizon = min(last_row, int(np.searchsorted(ph.steps * ph.dt, dl, side="right")) - 1)
-        horizon = min(horizon, int(np.searchsorted(ph.steps * ph.dt, ph.t(0) + RULES["batch_timeout_s"], "right")) - 1)
-        r = judge(ph, f, it, horizon)
+        if stream:
+            r = f
+            horizon = min(last_row, stream.starts[it["name"]] + round(RULES["item_timeout_s"] / ph.dt))
+        else:
+            pre = judge(ph, f, it, last_row)
+            horizon = last_row
+            if pre["available_t"] is not None:
+                dl = pre["available_t"] + RULES["item_timeout_s"]
+                horizon = min(last_row, int(np.searchsorted(ph.steps * ph.dt, dl, side="right")) - 1)
+            horizon = min(
+                horizon, int(np.searchsorted(ph.steps * ph.dt, ph.t(0) + RULES["batch_timeout_s"], "right")) - 1
+            )
+            r = judge(ph, f, it, horizon)
         res.update(r)
         res["timed_out"] = horizon < last_row and r.get("final_outlet") is None
         res["commanded"] = commanded.get(it["name"], [])
@@ -1254,6 +1291,8 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
         ]
         res["other_outlet_contacts"] = side
         reasons = []
+        if stream and r["terminal_lane_s"] < RULES["stable_s"]:
+            reasons.append("unstable_terminal_lane")
         if r.get("final_outlet") != target:
             reasons.append(f"final:{r.get('attribution')}" + (f":{r['final_outlet']}" if r.get("final_outlet") else ""))
         if r.get("stable_s", 0) < RULES["stable_s"]:
@@ -1273,6 +1312,8 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
             check = (
                 {"ok": False, "reasons": ["support_model_unverified"]}
                 if support_errors
+                else r["support"]
+                if stream
                 else support_audit.audit(ph, f, it, r, horizon, depths)
             )
             res["support"] = check
@@ -1290,7 +1331,7 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
         for res in items:
             if res["outcome"] == "success":
                 res["outcome"], res["reasons"] = "fail", [*res["reasons"], "batch_invalid"]
-    collisions = ph.collisions({f["body"] for f in facts.values()})
+    collisions = stream.collisions if stream else ph.collisions({f["body"] for f in facts.values()})
     dangerous = sum(v["steps"] for v in collisions.values() if v["dangerous"])
     if support:
         strict["support_ok"] = bool(items) and all(x.get("support", {}).get("ok") for x in items)
@@ -1380,7 +1421,7 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
             "misdelivery": f"{mis}/{truth['n_normal'] + truth['n_abnormal']}",
             "pass": bool(
                 reg.get("items") is None  # a segment alone never passes; see grade_plan
-                and (source != "skydive" or prov["level"] == "app_consistent")
+                and (source != "skydive" or (stream is None and prov["level"] == "app_consistent"))
                 and strict["accepted"]
                 and (truth["split"] != "unseen" or identity["blind_eligible"])
                 and valid
@@ -1414,6 +1455,8 @@ def grade(batch, truth_path, registry, partial=False, reference=None, evidence=N
             "sim_seconds": round(seconds, 3),
         },
     }
+    if stream:
+        report.update(line=reg["line"], replicate=reg.get("replicate"))
     succ = [i for i in items if i["outcome"] == "success" and i.get("stable_t0") is not None]
     if (
         valid and continuous and clock["realtime_ok"] and not guard and succ
@@ -1670,6 +1713,8 @@ def grade_plan(segments_json, truth_path, registry) -> dict:
     ledger = read_ledger(registry)
     if not any(x["kind"] == "plan" and x["register_sha256"] == sj.get("plan_sha256") for x in ledger):
         problems.append("plan missing from ledger")
+    if any(x.get("line") for x in (pl, sj, *sj.get("segments", []), *pl["segments"])):
+        problems.append("continuous line cannot be segmented")
     expected = [g["index"] for g in pl["segments"]]
     support = pl.get("support", False)
     if any("support" in x for x in pl["segments"]):

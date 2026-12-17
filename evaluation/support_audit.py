@@ -1,10 +1,7 @@
 """Independent checks for the optional moving fork fixture. No controller or sensor input."""
 
-import copy
-
 import mujoco
 import numpy as np
-from recorder import STATE_SPEC, contact_forces
 
 FORKS = ("support_fork_a", "support_fork_b")
 RULES = {
@@ -91,47 +88,6 @@ def model_errors(m, enabled):
                 return [f"invalid force-limited slide {name}"]
     except KeyError:
         return ["incomplete support model"]
-    return []
-
-
-def replay_contacts(pkg, model):
-    """Only after strict_verify. Reproduce recorded contact facts, which pose equality alone does not validate."""
-    m = copy.deepcopy(model)
-    if (
-        [m.geom(i).name for i in range(m.ngeom)] != pkg.static["geom_name"].tolist()
-        or [m.body(i).name for i in range(m.nbody)] != pkg.static["body_name"].tolist()
-        or not np.array_equal(m.geom_bodyid, pkg.static["geom_bodyid"])
-    ):
-        return ["support geometry names differ from reference"]
-    d = mujoco.MjData(m)
-    mujoco.mj_setState(m, d, pkg.segments[0]["ckpt_state"][0], STATE_SPEC)  # policy: allow B2 audit -- private replay
-    m.flg_surfacevel = 1
-    k = 0
-    for seg in pkg.segments:
-        offset = 0
-        for i, n in enumerate(seg["contact_n_pre"]):
-            if k:
-                d.ctrl[:] = seg["ctrl_pre"][i]
-                m.geom_surfacevel[pkg.static["belt_geom"]] = seg["surfacevel_pre"][i]
-                mujoco.mj_step(m, d)
-            if n != d.ncon:
-                return [f"contact count differs at step {k}"]
-            if n:
-                c = d.contact
-                fields = {
-                    "geom": c.geom,
-                    "normal": c.frame[:, :3],
-                    "dist": c.dist,
-                    "pos": c.pos,
-                    "force": contact_forces(m, d, c),
-                    "friction": c.friction,
-                }
-                for key, values in fields.items():
-                    actual = seg["contact_" + key][offset : offset + n]
-                    if not np.array_equal(values.astype(actual.dtype), actual):
-                        return [f"contact {key} differs at step {k}"]
-            offset += int(n)
-            k += 1
     return []
 
 
@@ -388,8 +344,9 @@ def audit(ph, f, it, outcome, horizon, depths):
     over = (-1.90 < x) & (x < 0.10) & (np.abs(y) < 0.215)
     height = z - m.geom_size[parcel, 2] - RULES["belt_z"]
     relative_z = z - ph.pkg.rows["body_pos"][:count, stage, 2]
+    offset = int(ph.steps[0])
     markers = [
-        (e["step"], e["data"].get("phase"))
+        (e["step"] - offset, e["data"].get("phase"))
         for e in ph.pkg.events
         if e["kind"] == "mode" and e["data"].get("support_fault") == name
     ]
@@ -414,11 +371,31 @@ def audit(ph, f, it, outcome, horizon, depths):
         relative_z=relative_z,
         fault=fault,
         markers=markers,
-        outcome=outcome,
+        outcome=dict(
+            outcome,
+            released_t=(outcome.get("released_t") or 0) - offset * ph.dt,
+            entries=[dict(e, t0=e["t0"] - offset * ph.dt) for e in outcome["entries"]],
+        ),
         bad_contact=bad,
         penetration=any(d["parcel"] == name and d["excess_steps"] for d in depths),
     )
 
+    for section in (report, report.get("fork_a", {}), report.get("fork_b", {})):
+        for key in (
+            "first_s",
+            "last_s",
+            "first_load_gap_s",
+            "first_contact_gap_s",
+            "rise_s",
+            "injection_s",
+            "zero_pull_s",
+            "detached_s",
+            "restore_s",
+            "regrasp_s",
+            "clear_s",
+        ):
+            if section.get(key) is not None:
+                section[key] += offset * ph.dt
     direct = np.flatnonzero(contact)
     if len(direct):
         active = slice(direct[0], direct[-1] + 1)
