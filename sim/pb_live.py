@@ -204,7 +204,7 @@ def probe(xml, case):
     timers = {
         name: float((data.timer.duration[i] - before[i]) * 1e6 / steps)
         for name, i in m.mjtTimer.__members__.items()
-        if i < len(before)
+        if i.value < len(before)
     }
     result = dict(state=state, stats=stats, hashes=hashes, support=support, nodes=nodes)
     report = dict(
@@ -269,7 +269,7 @@ def main():
         raise RuntimeError("requires nice 19 and MuJoCo 4.1.0")
     if sha(BASE.with_suffix(".npz")) != "1f8fedcf48a84f4ef971b63d3bc260ebbebfeae1ae2859bd7a30b6573090d5d1":
         raise ValueError("changed baseline")
-    folder = OUT / "pb_live" / "live01"
+    folder = OUT / "pb_live" / "live02"
     if folder.resolve() != folder:
         raise ValueError("redirected output")
     folder.mkdir(parents=True)
