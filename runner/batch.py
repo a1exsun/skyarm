@@ -293,6 +293,9 @@ def segments(run, plan, args, locked, private, rows, window):
             opened=summary["items"],
             end_reason=summary["end_reason"],
         )
+        if args.source != "script":
+            # A path reserved for independent post-run evidence. Never synthesize it from ops.
+            row["evidence"] = str(run / "evidence" / f"{i:02d}.json")
         rows.append(row)
         write(folder / "handoff.json", row)
         # A stuck item cannot be removed by software. Preserve its failed segment and
@@ -309,6 +312,8 @@ def execute(run, args):
     plan = prepare(run, args, registry)
     if args.mode == "layout":
         return 0
+    if args.source != "script":
+        (run / "evidence").mkdir()
     truth = run / "data/truth/truth.json"
     private = {p: p.read_bytes() for p in [truth, *sorted((run / "prepared").glob("*/faults.json"))]}
     files = [run / "prompt", BASELINE]
