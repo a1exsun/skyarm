@@ -185,7 +185,7 @@ def check_model(root, center0=(0, 0, 0.0302), half=(0.03,) * 3, mass=0.18):
     return size.tolist()
 
 
-def contacts(n, steps, geoms, dist, basis, loads, labels, active, finger_rot):
+def contacts(n, steps, geoms, dist, basis, loads, labels, active, finger_rot, hold_start=5000):
     """Map collision body names to signed forces on the free item."""
     if (
         not np.isfinite(dist).all()
@@ -230,7 +230,7 @@ def contacts(n, steps, geoms, dist, basis, loads, labels, active, finger_rot):
     hit_belt = (names == "feed_belt").any(axis=1) & ~rows
     neighboring = np.char.startswith(names, "feed_") & ~item & (names != "feed_belt")
     excluded = flag(invalid | hit_belt)
-    excluded[5000:10000] |= flag(table)[5000:10000]
+    excluded[hold_start : hold_start + 5000] |= flag(table)[hold_start : hold_start + 5000]
     excluded[-250:] |= flag(rows & ~table)[-250:]
     return (
         dict(
@@ -252,20 +252,29 @@ def same(actual, expected, name):
         raise ValueError(name)
 
 
-def compiled(z, mass=0.18, half=(0.03, 0.03, 0.03), mount=0.45):
+def compiled(z, mass=0.18, half=(0.03, 0.03, 0.03), mount=0.45, belt_half=1, second=False):
     """Compare each prefixed block with the sealed single-arm export, remapping object IDs."""
     one = {k[6:]: z[k] for k in z.files if k.startswith("stock_")}
     two = {k[5:]: z[k] for k in z.files if k.startswith("dual_")}
     if one.keys() != two.keys():
         raise ValueError("incomplete model")
     counts = {"body": (11, 22), "jnt": (9, 19), "dof": (9, 24), "actuator": (8, 16), "geom": (24, 50), "eq": (1, 2)}
+    extra = int(second)
+    if second:
+        for key, num in (("body", 1), ("geom", 1), ("jnt", 1), ("dof", 6)):
+            a, b = counts[key]
+            counts[key] = (a, b + num)
+        same(two["geom_size"][2], [0.115, 0.085, 0.035], "second box")
+        same(two["body_mass"][2], 0.55, "second mass")
+        same(two["jnt_type"][1], 0, "second free")
+        same(two["geom_bodyid"][2], 2, "second body")
     for key, n in counts.items():
         attr = dict(body="mass", jnt="axis", dof="damping", actuator="gainprm", geom="bodyid", eq="data")[key]
         if tuple(len(m[key + "_" + attr]) for m in (one, two)) != n:
             raise ValueError(key)
     same(two["geom_bodyid"][:2], [0, 1], "fixture IDs")
-    same(two["geom_size"][:2], [[1, 0.36, 0.02], list(half)], "fixture size")
-    same(two["body_gravcomp"], np.zeros(22), "gravity compensation")
+    same(two["geom_size"][:2], [[belt_half, 0.36, 0.02], list(half)], "fixture size")
+    same(two["body_gravcomp"], np.zeros(22 + extra), "gravity compensation")
     same(two["body_mass"][1], mass, "parcel mass")
     same(two["body_inertia"][1], mass / 3 * (np.sum(np.square(half)) - np.square(half)), "parcel inertia")
     same(two["jnt_type"][0], 0, "parcel free")
@@ -318,7 +327,14 @@ def compiled(z, mass=0.18, half=(0.03, 0.03, 0.03), mount=0.45):
         "eq": "type active0 data solref solimp",
     }
     for idx, side in enumerate(("left", "right")):
-        start = dict(body=2 + 10 * idx, jnt=1 + 9 * idx, dof=6 + 9 * idx, geom=2 + 24 * idx, actuator=8 * idx, eq=idx)
+        start = dict(
+            body=2 + extra + 10 * idx,
+            jnt=1 + extra + 9 * idx,
+            dof=6 + 6 * extra + 9 * idx,
+            geom=2 + extra + 24 * idx,
+            actuator=8 * idx,
+            eq=idx,
+        )
         for key, attrs in fields.items():
             first = int(key == "body")
             loc = slice(start[key], start[key] + counts[key][0] - first)

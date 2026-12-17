@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from validation.pick import bits, public, trigger
+from validation.pick import bits, public, section, trigger
 
 
 class Pick(unittest.TestCase):
@@ -30,3 +30,20 @@ class Pick(unittest.TestCase):
         y[-1, 0] = -0.0
         self.assertFalse(bits(x, y))
         self.assertTrue(bits(y, y.copy()))
+
+    def test_slice_not_translation(self):
+        angle = 0.01
+        turn = np.array([[np.cos(angle), 0, np.sin(angle)], [0, 1, 0], [-np.sin(angle), 0, np.cos(angle)]])
+
+        def center(z):
+            beams = section([0.001, 0, z], turn)
+            hit = np.flatnonzero(beams[0] >= 0)
+            return hit.mean()
+
+        self.assertGreater(abs(center(0.0351) - center(0.034)), 2)
+
+    def test_empty_not_identity(self):
+        first = section([0, 0, 0.1], np.eye(3))
+        second = section([0.05, 0.1, 0.1], np.eye(3))
+        np.testing.assert_array_equal(first, second)
+        self.assertTrue((first == -1).all())
