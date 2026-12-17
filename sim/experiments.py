@@ -480,6 +480,51 @@ def sc_big_350(name="big_350", **kw) -> dict:
     return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
 
 
+def sc_flip_210(name="flip_210"):
+    """Cockpit short-box path with the exposed-face offset and no controller fallback."""
+    pid = "SA77310429"
+    lab = [scene.Label("+z", label_png(pid, "qr"), (0.08, 0.08))]
+    parcel = _parcel("p", (0.21, 0.17, 0.09), 1.0, lab, x=-0.85)
+    sim, cell, mon, scan = _start(name, [parcel])
+    t0 = time.perf_counter()
+    est = infeed(sim, cell)
+    offset = -0.024
+    rep = {"steps": []}
+    ok = _carry_left(sim, cell, est, offset)
+    if ok:
+        ok, off = handover(sim, cell, est, offset)
+    if ok:
+        ok = pitch_down(sim, cell, rise=0.01)
+        sim.wait(0.5)
+    if ok:
+        shift = max(0.0, 0.13 - est.size[0] / 2)
+        ok, info = side_regrasp_flip(sim, cell, est, off + [0, 0, shift])
+        rep["steps"].append([info, sim.t, sim.p.copy()])
+    if ok:
+        ok = scan_bottom(sim, cell, scan, est, -shift)
+        outlet, why = scan.route()
+        rep["steps"].append([outlet, why])
+        ok = ok and outlet == ROUTES[pid] and place_left(sim, cell, est, -shift, outlet)
+    rep["ok"] = ok
+    return _finish(name, sim, mon, rep, "p", ROUTES[pid], t0)
+
+
+def sc_offset_blank_q(name="offset_blank_q"):
+    """A four-view no-read beyond the safe gripper stroke must stay supported by suction."""
+    lab = [scene.Label("+x", label_png(None), (0.08, 0.08), (0.0414, 0.0042))]
+    parcel = _parcel("p", (0.325, 0.194, 0.133), 1.006, lab, x=-1.1705, friction=0.577, yaw=-0.0021)
+    sim, cell, mon, scan = _start(name, [parcel])
+    t0 = time.perf_counter()
+    est = infeed(sim, cell)
+    offset = 0.04223310258288633
+    ok = _carry_left(sim, cell, est, offset)
+    for deg in (0, 90, 180, -90):
+        ok = ok and scan_bottom(sim, cell, scan, est, offset, yaw=np.deg2rad(deg))
+    outlet, why = scan.route()
+    ok = ok and outlet == "Q" and place_left(sim, cell, est, offset, outlet)
+    return _finish(name, sim, mon, dict(ok=ok, why=why), "p", "Q", t0)
+
+
 def sc_flip_300(name="flip_300", extra_tail=0.0, **kw) -> dict:
     """300x220x110 mm, 1.5 kg: suction, handover across 110 mm, right pitches 90 deg down, left re-sucks the former
     bottom face from the side, right releases, left pitches another 90 deg (former bottom up) and places."""
@@ -819,6 +864,8 @@ SCENARIOS = {
     "handover_220": sc_handover_220,
     "big_350": sc_big_350,
     "flip_300": sc_flip_300,
+    "flip_210": sc_flip_210,
+    "offset_blank_q": sc_offset_blank_q,
     "flip_300_rest": lambda: sc_flip_300("flip_300_rest", extra_tail=5.0),
     "neg_no_force": sc_neg_no_force,
     "neg_frictionless": sc_neg_frictionless,
