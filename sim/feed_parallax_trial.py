@@ -58,7 +58,7 @@ class Watch(slope.Watch):
                 self.initial = issued
                 self.speed = issued * dock.ramp((slope.STOP - 1) / slope.STOP)
         if self.zero is None:
-            self.speed = self.limit * dock.ramp((self.step - slope.START) / self.rise)
+            self.speed = self.limit * dock.ramp((k + 1 - slope.START) / self.rise)
 
 
 def save(folder, name, arrays):
