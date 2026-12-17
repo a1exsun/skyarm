@@ -28,6 +28,7 @@ class Marker:
 class Memory(fg.Foreground):
     def __init__(self):
         fg.base.Supervisor.__init__(self)
+        self.diagnostics = {}
         self.snapshot = Marker()
         self.enabled = self.disconnected = False
         self.background = None
@@ -87,6 +88,80 @@ class Memory(fg.Foreground):
 
 
 class ForegroundTests(unittest.TestCase):
+    def test_no_ready_can_still_confirm_release(self):
+        driver = Memory()
+        driver.visible = False
+        with self.assertRaises(TimeoutError):
+            driver.prepare()
+        self.assertIsNone(driver.station)
+        driver.confirm = True
+        self.assertEqual(driver.hold(False), "confirmed")
+        trace = driver.diagnostics
+        self.assertNotIn("ready_received_ns", trace)
+        self.assertEqual(trace["exit_code"], 0)
+        stamps = [
+            trace[key]
+            for key in (
+                "launch_ns",
+                "spawned_ns",
+                "ready_timeout_ns",
+                "prompt_sent_ns",
+                "external_confirmed_ns",
+                "pipe_flushed_ns",
+                "reaped_ns",
+            )
+        ]
+        self.assertEqual(stamps, sorted(stamps))
+        self.assertNotIn(driver.release_token, str(trace))
+
+    def test_pipe_flush_does_not_prove_read_or_clean_exit(self):
+        for hung, code in ((False, 13), (True, -9)):
+            driver = Memory()
+            driver.prepare()
+            driver.background = fixtures.Child()
+            driver.background.hung = hung
+            driver.confirm = True
+            self.assertEqual(driver.hold(False), "release_error")
+            trace = driver.diagnostics
+            self.assertIn("pipe_flushed_ns", trace)
+            self.assertEqual(trace["exit_code"], code)
+            self.assertEqual("terminate_requested_ns" in trace, hung)
+            self.assertEqual("kill_requested_ns" in trace, hung)
+            self.assertEqual(driver.background.signals, ["terminate", "kill"] if hung else [])
+
+    def test_timeout_remains_failed_even_if_child_handles_terminate(self):
+        class Slow(fixtures.Child):
+            def terminate(self):
+                super().terminate()
+                self.code = 0
+
+        driver = Memory()
+        driver.prepare()
+        driver.background = Slow()
+        driver.background.hung = True
+        driver.confirm = True
+        self.assertEqual(driver.hold(False), "release_error")
+        self.assertEqual(driver.background.signals, ["terminate"])
+        self.assertEqual(driver.diagnostics["exit_code"], 0)
+        self.assertIn("terminate_requested_ns", driver.diagnostics)
+        self.assertNotIn("kill_requested_ns", driver.diagnostics)
+
+    def test_broken_pipe_preserves_background_until_manual_close(self):
+        class Broken(Background):
+            def write(self, data):
+                raise BrokenPipeError
+
+        driver = Memory()
+        driver.prepare()
+        driver.background = Broken()
+        driver.confirm = True
+        driver.close_at = 0.2
+        self.assertEqual(driver.hold(False), "release_error")
+        self.assertIn("pipe_failed_ns", driver.diagnostics)
+        self.assertNotIn("pipe_flushed_ns", driver.diagnostics)
+        self.assertEqual(driver.background.signals, [])
+        self.assertEqual(driver.diagnostics["exit_code"], 13)
+
     def test_early_and_wrong_consent(self):
         for commands in (
             [b"enable " + b"a" * 32 + b"\n"],

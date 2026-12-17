@@ -79,6 +79,10 @@ class Foreground(base.Local):
         self.enable_token = secrets.token_hex(16)
         self.release_token = None
         self.disconnected = False
+        self.diagnostics = {}
+
+    def stamp(self, name):
+        self.diagnostics.setdefault(name, base.uptime())
 
     def incoming(self):
         return receive(0)
@@ -128,8 +132,15 @@ class Foreground(base.Local):
         return True
 
     def prepare(self):
+        self.stamp("launch_ns")
         self.start_background()
-        self.wait_for("background", 15, self.ready)
+        self.stamp("spawned_ns")
+        try:
+            self.wait_for("background", 15, self.ready)
+        except TimeoutError:
+            self.stamp("ready_timeout_ns")
+            raise
+        self.stamp("ready_received_ns")
         self.announce(f"READY {self.background.pid} {self.enable_token}")
         super().wait_for("enable", 180, lambda: self.watch(True))
         self.watch()
@@ -171,6 +182,31 @@ class Foreground(base.Local):
         verify_binding(self.reg, self.record, report["session"])
         return super().verify()
 
+    def finish_background(self):
+        """Only called after confirmed external stop and a successful pipe write."""
+        try:
+            self.background.stdin.close()
+        except OSError:
+            self.stamp("close_error_ns")
+        try:
+            code = self.background.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.stamp("terminate_requested_ns")
+            self.background.terminate()
+            try:
+                code = self.background.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.stamp("kill_requested_ns")
+                self.background.kill()
+                try:
+                    code = self.background.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    self.stamp("unreaped_ns")
+                    return "release_error"
+        self.diagnostics["exit_code"] = code
+        self.stamp("reaped_ns")
+        return "confirmed" if code == 0 and "terminate_requested_ns" not in self.diagnostics else "release_error"
+
     def hold(self, complete):
         """No timeout, signal, invalid line or EOF can stand in for external confirmation."""
         if self.background is None:
@@ -181,6 +217,7 @@ class Foreground(base.Local):
         if not self.disconnected and self.background.poll() is None:
             try:
                 self.announce(("SEALED" if complete else "FAILED") + " " + self.release_token)
+                self.stamp("prompt_sent_ns")
             except (OSError, ValueError):
                 self.disconnected = True
         while self.background.poll() is None:
@@ -189,16 +226,21 @@ class Foreground(base.Local):
                 if msg == b"" or (msg is not None and not msg.endswith(b"\n")):
                     self.disconnected = True
                 elif msg == f"stopped {self.release_token}\n".encode():
+                    self.stamp("external_confirmed_ns")
                     if base.send(self.background, b"stopped\n"):
-                        return "confirmed" if base.reap(self.background, 5) == 0 else "release_error"
+                        self.stamp("pipe_flushed_ns")
+                        return self.finish_background()
+                    self.stamp("pipe_failed_ns")
+                    self.disconnected = True
             self.sleep(0.05)
-        self.background.wait(timeout=1)
+        self.diagnostics["exit_code"] = self.background.wait(timeout=1)
+        self.stamp("reaped_ns")
         if not self.disconnected:
             try:
                 self.announce("BACKGROUND_CLOSED")
             except (OSError, ValueError):
                 self.disconnected = True
-        return "manual_close"
+        return "release_error" if "pipe_failed_ns" in self.diagnostics else "manual_close"
 
 
 def session(driver, manifest, policy):
@@ -254,8 +296,13 @@ def session(driver, manifest, policy):
             )
             saved = True
         finally:
-            release = driver.hold(saved and sealed)
-            base.seal(folder / "release.json", base.canonical(dict(release=release, ns=base.uptime())))
+            try:
+                release = driver.hold(saved and sealed)
+                base.seal(folder / "release.json", base.canonical(dict(release=release, ns=base.uptime())))
+            finally:
+                base.seal(
+                    folder / "background.json", base.canonical(dict(clock="CLOCK_UPTIME_RAW", **driver.diagnostics))
+                )
     return int(not sealed or status != "reviewed" or release != "confirmed")
 
 
