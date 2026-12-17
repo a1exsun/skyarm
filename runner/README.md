@@ -2,6 +2,8 @@
 
 在仓库根目录使用 sim 的 Python 3.12、MuJoCo 和已有本机资产。一次只跑一个任务，先确认其他物理测试已结束。默认不打开浏览器、连接真机或启动 Skydive。
 
+默认保留十段无叉开发对照。整批加 `--support` 才使用双叉外展版，登记、独立参考、工位与每段回执必须一致。单模型长带、五批开发试验和封存协议见[连续入口](continuous.md)。
+
 ```sh
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 nice -n 15 sim/.venv/bin/python -IB runner/batch.py layout
@@ -38,7 +40,7 @@ test ! -e "$NEW" && nice -n 15 sim/.venv/bin/python -IB evaluation/grade.py grad
 
 ## 封存和核查
 
-- 正式入口仍为 run，额外参数 `--freeze 完整提交号` 要求干净 HEAD，由独立封存方经标准输入提供十六进制种子。不要在开发测试使用。每个冻结提交只登记一次，保留共享 seeds.jsonl 和 registry/，中断也不得删档重试。入口只做本地台账，不代替独立见证、提交台账或事后公开种子。
+- 分段仅作开发验证，拒绝 `--freeze`。正式连续脚本的种子由评价进程内部生成，禁止从命令行或标准输入传入种子。首次登记后中断须保留失败记录。
 - 启动前 evaluation/prepare.py 独立生成每段物理参考并注册。prepared/plan.json 固定顺序，lock.json 记录提示、输入、参考和登记文件摘要，脚本默认用基线源码作提示。真值与故障文件只在本次生成目录临时移入内存，退出时恢复，强杀可能无法恢复。同用户可读取进程和文件，不能据此声称系统级隔离。
 - 每段只向工位传入该段物理输入、气路故障、公开路由和运行参数。只有吸起达到触发条件才会漏气或断气。查看各段 plant.json 核对实际触发。操作端只走公开 HTTP。段号加会话和 cmd_id 可在 handoff.json、batch/ops.jsonl、batch/telemetry/ 中核对命令与回执。
 - segments.json 按启动顺序交给评价子进程。仅完整、顺序正确且通过评价核验的批次可用。查看 grade/report.json 的 valid、gate、problems 和 wall，退出码零不代表分数达标。缺段、异常退出或没有报告均不得当作完成。失败时保留现场，检查 plant.log 和 operator.log。没有续跑、覆盖或挑选最佳段的入口。
@@ -71,7 +73,9 @@ test ! -e "$NEW" && nice -n 15 sim/.venv/bin/python -IB evaluation/grade.py grad
 
 ## 四段诊断预案（未执行）
 
-首批 `plan_20261217T171145_64b22d02` 保留 30 件分母及原始无效结论。仅选下列四个原段，共 12 件，其余 18 件不测。诊断不计成绩，不回填首批。清单 `out/diagnostic-plan-607706a5bd.json` 已按首批 lock.json 核对原始段输入、图片、路由表与故障文件摘要。预定版本 `607706a5bd8bd793c98f33a5dbbcf178011b963f`。
+首批 `plan_20261217T171145_64b22d02` 保留 30 件分母及原始无效结论。仅选下列四个原段，共 12 件，其余 18 件不测。诊断不计成绩，不回填首批。新清单 `out/diagnostic-plan-f65e4b8156.json` 已按首批 lock.json 核对原始段输入、图片、路由表与故障文件摘要。开发快照 `f65e4b8156ff8a35d77435e191d446b8c582445a` 包含双叉外展、薄件选点、公开读码和参考核验。旧清单仅作历史记录。
+
+本机只读归档在 `out/diagnostic-f65e4b8156/src`。使用前从该目录核对 `shasum -a 256 -c --quiet ../sha256` 并核对清单内 archive_sha256。归档不含 Git 身份。四段统一使用 support_stage/v2，保留原无叉对照。双叉空载外展行程各 0 至 51 mm，限力 40 N，允许误差 0.4 mm。高度低于 26 mm 时工位要求中心偏置和偏航均显式为零，选点不符必须拒绝。runner 不替操作者改点。
 
 | 原段 | 观察点 |
 | --- | --- |
