@@ -124,6 +124,9 @@ final class PanelBrowser: NSObject, WKUIDelegate, WKNavigationDelegate {
   private var initial = true
   var finished: () -> Void = {}
   var invalidated: () -> Void = {}
+  #if OFFSCREEN
+    var configureScheduling: (WKPreferences) -> Void = { _ in }
+  #endif
 
   init(_ panel: Panel) { self.panel = panel }
 
@@ -139,6 +142,9 @@ final class PanelBrowser: NSObject, WKUIDelegate, WKNavigationDelegate {
       config.preferences.javaScriptCanOpenWindowsAutomatically = false
       config.allowsAirPlayForMediaPlayback = false
       config.userContentController.add(rules)
+      #if OFFSCREEN
+        configureScheduling(config.preferences)
+      #endif
       let view = WKWebView(frame: frame, configuration: config)
       view.uiDelegate = self
       view.navigationDelegate = self

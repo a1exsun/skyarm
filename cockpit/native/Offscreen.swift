@@ -8,7 +8,8 @@
     static func main() {
       guard #available(macOS 27.0, *) else { exit(10) }
       let args = CommandLine.arguments
-      let review = args.count == 3 && args.last == "--observe"
+      let unrestrictedScheduling = args.count == 3 && args.last == "--observe-none"
+      let review = unrestrictedScheduling || (args.count == 3 && args.last == "--observe")
       guard args.count == 2 || review, let panel = Panel(args[1])
       else { exit(2) }
       let app = NSApplication.shared
@@ -18,12 +19,25 @@
       print("policy initial=\(initial.rawValue) setter=\(setter) effective=\(effective.rawValue)")
       guard effective == .prohibited else { exit(11) }
       let browser = PanelBrowser(panel)
+      var expected: WKPreferences.InactiveSchedulingPolicy?
+      browser.configureScheduling = { preferences in
+        let original = preferences.inactiveSchedulingPolicy
+        if unrestrictedScheduling { preferences.inactiveSchedulingPolicy = .none }
+        let selected = preferences.inactiveSchedulingPolicy
+        guard selected == (unrestrictedScheduling ? .none : original) else { exit(12) }
+        expected = selected
+        print("scheduling original=\(original.rawValue) selected=\(selected.rawValue)")
+      }
       let frame = CGRect(x: 0, y: 0, width: 1440, height: 900)
       browser.invalidated = { exit(4) }
       browser.open(frame: frame) { view in
         guard app.activationPolicy() == .prohibited, view.window == nil else { exit(5) }
+        let applied = view.configuration.preferences.inactiveSchedulingPolicy
+        print("scheduling applied=\(applied.rawValue)")
+        guard applied == expected else { exit(12) }
         browser.finished = {
           let start = DispatchTime.now()
+          if review { print("loaded", start.uptimeNanoseconds) }
           let times = review ? [1000, 3300, 3670, 4100, 5500, 15500, 21000] : [3000]
           @MainActor func capture(_ index: Int) {
             DispatchQueue.main.asyncAfter(deadline: start + .milliseconds(times[index])) {
@@ -32,6 +46,7 @@
               else { exit(5) }
               let options = WKSnapshotConfiguration()
               options.afterScreenUpdates = false
+              if review { print("requested", index, DispatchTime.now().uptimeNanoseconds) }
               view.takeSnapshot(with: options) { image, error in
                 guard error == nil, let data = image?.tiffRepresentation,
                   let bitmap = NSBitmapImageRep(data: data),
