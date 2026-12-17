@@ -205,3 +205,28 @@ nice -n 19 sim/.venv/bin/python -IB render/nero_raw.py h03 > render/out/h03_plan
 nice -n 19 sim/.venv/bin/python -IB render/nero_raw.py diagram > render/out/h03_direction.svg
 nice -n 19 sim/.venv/bin/python -IB render/nero_raw.py projection > render/out/t01_projection.json
 ```
+
+## H03 离屏实图与 t01 同帧复核
+
+[审阅拼图](out/h03_sheet.jpg) 前四行按上表从左到右，最后两行分别为 t01 第 0、
+243 帧，左旧右新。原画 PNG 无叠字，JPG 含说明。关键近景见
+[交载](out/h03_review/h03_08500.jpg)、[右臂独持](out/h03_review/h03_10499.jpg)、
+[翻转途中](out/h03_review/h03_11500.jpg)、[翻转末](out/h03_review/h03_12999.jpg)。
+对照 [H03 索引](out/h03_review/index.json) 和 [t01 新索引](out/t01_reframe/index.json)。
+
+重算人员确认 16,000 步、16,001 行积分状态及 117,350 条接触逐位一致后，
+本机 Blender 5.3.1 双线程低优先级串行出图。1600×900，H03 12 采样，
+t01 沿用 10 采样，两批与拼图约 24 秒，约 18 MiB。逐图核对时间、视角与原底法向，
+最大世界顶点分量误差小于 0.114 µm。H03 未加载任何后续光学贴图。
+计划轴与距朝上角度为离线叠字。翻转途中右腕局部遮箱，方向另参上节方向图。
+14090 与 14091 仅隔 2 ms，不能只靠外观判断带撑。原始持握超线仍保留。
+
+t01 两幅与旧帧的源摘要、源步、时刻、带程、力值、叠字相同，只变更取景。
+[开场新版](out/t01_reframe/frame_0000.jpg)和[退臂新版](out/t01_reframe/frame_0243.jpg)
+都保留完整指尖，主体占幅相应减小。旧版视频、原帧及索引未覆盖。
+下列离屏入口需新目录和独占时段，函数设置见 README。
+
+```sh
+skyarm_blender render/nero_scene.py -- h03_repeat h03
+skyarm_blender render/nero_scene.py -- t01_repeat reframe
+```
