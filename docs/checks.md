@@ -5,7 +5,7 @@
 两个入口分开：
 
 - **`static`（默认）**：`py web sh swift text boundaries policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
-- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
+- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner、validation 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
 - **缺运行环境不能算过**：没有 `sim/.venv`、没有 `BLENDER`、仍有 skipped 的测试，或本平台没有 `trace.json` 基线，都列为 `UNTESTED`，门禁以“incomplete”结束，退出码 3。
 
 ```sh
@@ -58,7 +58,7 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 | B4 | 运行期不得改物理模型参数：重力、摩擦、gravcomp、碰撞掩码、质量、solref/solimp、margin/gap、等式约束参数、`disableflags`/`enableflags` |
 | B8 | 正式批次的清单必须显式记录 `dt=0.002`（500 Hz），缺失或 4 ms 即使不报吞吐也拒绝。只有能核验为连续、未暂停、不落后且有效的批次才能报节拍或吞吐。以下都算不可核验或不合格：缺 `manifest.json` 或 `events.jsonl`、事件为空、事件时钟与清单不符、`t_sim ≠ step × dt`、墙钟比仿真快 0.5 s 以上却标未暂停。节拍按别名识别（`items_per_hour`、`cycle_time_s`、`UPH`、`takt` 等），在 JSON、清单、HTML、Markdown 中都查，只查批次目录和显式传入的报告文件，不扫普通网页和历史文档。任何计数都要有固定分母（`denominators.total` 或 `denominator`），列出了 `items` 时分母必须等于件数 |
 | D1 | 第一方代码不得导入 `research` 下的模块，也不得把它放进 `sys.path` |
-| D2 | 导入不跨环境，各环境见下文“环境”。`sys.path` 指向别的环境目录、`importlib.import_module`/`__import__` 的常量名都按导入检查，名字是计算出来的直接报错。policy 角色只能导入 policy 角色模块和 numpy、zxingcpp、PIL。`evaluation/`、`render/`、`runner/` 各自只允许本目录代码导入。唯一例外是 `runner/segment.py` 的 `from evaluation.faults import FaultHook`，用于私有物理进程的故障注入，不允许别名、通配符或附带其他符号 |
+| D2 | 导入不跨环境，各环境见下文“环境”。`sys.path` 指向别的环境目录、`importlib.import_module`/`__import__` 的常量名都按导入检查，名字是计算出来的直接报错。policy 角色只能导入 policy 角色模块和 numpy、zxingcpp、PIL。`evaluation/`、`render/`、`runner/`、`validation/` 各自只允许本目录代码导入。唯一例外是 `runner/segment.py` 的 `from evaluation.faults import FaultHook`，用于私有物理进程的故障注入，不允许别名、通配符或附带其他符号 |
 | D3 | 每个第三方导入都必须在所属环境的依赖声明里 |
 
 **环境。**
@@ -66,7 +66,7 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 | 环境 | 文件 | 允许的第三方包 |
 |---|---|---|
 | root | 根目录 MVP | `requirements*.txt` 中声明的 |
-| sim | `sim/`、`perception/`、`telemetry/`、`cockpit/`、`evaluation/`、`runner/` | `sim/pyproject.toml` 中声明的 |
+| sim | `sim/`、`perception/`、`telemetry/`、`cockpit/`、`evaluation/`、`runner/`、`validation/` | `sim/pyproject.toml` 中声明的 |
 | sim（收窄） | 仅 `render/mjref.py` | mujoco、numpy、PIL、zxingcpp |
 | blender | 仅 `render/bundle.py`、`scene.py`、`calib.py`、`test_render.py` | bpy、mathutils、bpy_extras、numpy |
 | tools | `scripts/`、`research/` | 只用标准库 |
@@ -77,6 +77,8 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 - 只有 `telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
 - 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
+- `validation/__init__.py`、`reach.py`、`bench.py`、`test_validation.py` 是独立验收 audit。A2 仅在私有正解数据写入目标姿态。感知 `station_projection.py`、`test_projection.py` 为 audit，投影包络不能被工位当作输入。
+- `sim/line.py`、`sim/test_line.py` 是 policy，读取几何尺寸、占用与停车状态。`evaluation/line_audit.py`、`evaluation/test_line_audit.py` 是 audit，流式评分不许导入策略或工位。
 - `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。`cockpit/station.py` 是唯一持有 Sim 的桥接，为 plant；`cockpit/test_station.py` 为 audit。
 - `runner/segment.py` 持有工位并安装故障钩子，为 plant，只能作为独立进程运行。`runner/batch.py` 负责私有登记、输入哈希核对和串行子进程，为 audit。`runner/test_batch.py` 核对私有故障样本、排程和会话交接，为 audit。
 - `evaluation/dataset.py`、`prepare.py`、`grade.py`、`trial.py`、`test_evaluation.py`、`test_integration.py` 为 audit。`evaluation/faults.py` 是进程内故障钩子，为 plant。
@@ -104,6 +106,12 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 - `sim/support.py` 和 `sim/test_support.py` 为 skill，允许读载荷和驱动有限力的滑台，不允许读包裹或气路真值。控制器要求两个载荷通道、2 ms 步长、每叉至少承担重量的 8%、合计至少 65%，连续 60 ms 才能进入承托。承托期间丢载要锁止。
 - `evaluation/support_audit.py` 和纯数组反例 `evaluation/test_support_audit.py` 为 audit，不能导入控制器和工位代码。独立评分按几何接触方向及法向力核对双叉，检查升高超过 100 mm 前连续 50 ms 的预载与直到再抓当步的持续承托。故障参数保留全漏 400/s、断气和脱离后 0.5 s 恢复。单凭故障事件、单叉载荷或碰到侧壁均不足以证明支撑。
 - `full` 在各目录串行运行 unittest，逐项核对 `test_interlocks`、`test_support`、`test_station.Interlocks`、`test_batch.CodeHistory`、`test_batch.SupportConfig`、`test_support_audit` 的发现记录。缺项或跳过时记录 UNTESTED。静态入口不会启动物理、回放或渲染。
+
+### 整批构型和连续工位
+
+`scripts/test_batch_gate.py` 从计划、登记、独立参考、请求到 Sim 核对构型转发。整批 `support` 是布尔值，无叉保留默认 False。不得从真值、故障或逐段覆盖值推断，带叉和无叉结果分列。带叉 v2 在原 xyz 外增加两条 0–51 mm 外展轴，分别沿 −x、+x，须核对子体、关节、执行器、位置与载荷传感器绑定。高度小于 26 mm 时仅接受显式量规居中吸取，偏置与偏航均为零，余量不足拒绝。其余高度不外展。
+
+`line=None` 分段时每段独立参考。`continuous30_v1` 必须是单次登记、单模型、单参考、连续 2 ms、30 件原顺序、空历史起步。不得导入前批扫码或指令，也不能把多段重建标为连续。按 runner 的 5400 秒容量预算，单批预留 65 GiB，五批起始预留 261 GiB，每批前重检。实际空间不足须保留未启动分母。布局与纯逻辑测试不验证整批运行能力。
 
 ### 正式冻结前核对
 
@@ -160,29 +168,29 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 
 ## 初版验收逐项对照（2026-12-17）
 
-沿用[验收表](architecture/acceptance.md)和 [ADR 0001](architecture/0001-parcel-cell.md)，此处的 B、D 编号与上文策略规则分开。下列入口用于排期，历史数据按各模块报告摘录，不改原表结果。本轮直接核对 A1 与 A3。以下简写「实验」指 [sim/experiments.py](../sim/experiments.py) 的场景，数值见 [sim 记录](../sim/README.md)。
+沿用[验收表](architecture/acceptance.md)和 [ADR 0001](architecture/0001-parcel-cell.md)，此处的 B、D 编号与上文策略规则分开。下列入口用于排期，历史数据按各模块报告摘录，不改原表结果。本轮直接核对 A1 与 A3。[独立台架](../validation/README.md)的纯测只覆盖判据，台架实测另排。以下简写「实验」指 [sim/experiments.py](../sim/experiments.py) 的场景，数值见 [sim 记录](../sim/README.md)。
 
 | 项 | 入口 | 证据与缺口 |
 |---|---|---|
 | A1 | sim/.venv 中导入 mujoco、mink、zxingcpp 并查包版本 | Python 3.12.11，分别为 4.1.0、1.4.0、3.2.2 |
-| A2 | sim/check_reach.py、ik.py | 17/17 固定目标。缺 1000 随机可达姿态与独立正解的 1 mm、0.5° 复核 |
+| A2 | validation/reach.py | 原 17/17 固定目标。新台架待跑 1000 随机姿态，首解和最多五次重启后分列 |
 | A3 | scripts/check.sh mvp | 2.3.0 和 3.2.2 各 7 项通过，两版 trace 逐字节相同，SHA-256 均为 `2fe6063b522e412b73d482e4cb143da9032144385c5f23f28c70faeb7fec26ea` |
 | A4 | 实验 perf、cockpit/station.py | 60 s 无节拍器探针。缺记录负载后含浏览器、网页、渲染的连续 600 s 守卫与实时比 |
 | A5 | telemetry/replay.py | [整机 30000 步](../telemetry/REPORT.md)一致，但 9211026 段 06 第 15517 步分歧，需定位复验 |
 | A6 | telemetry/reader.py、bench.py | 同报告无缺步，皮带累积误差 ≤1e−9 m，队列深度峰值 1。长线全负载待核 |
-| B1 | 缺斜面台架 | 未对照 atan(μ) |
-| B2 | 实验 flip_300 | 缺专门 10 s 持件相对滑移量，放稳后位移不可替代 |
-| B3 | 实验 neg_no_force | 缺逐步增重和理论滑落点 |
-| B4 | 实验 neg_offset、neg_leak | 缺单杯拉、剪、剥三向理论对照 |
+| B1 | validation/bench.py B1 | 未对照 atan(μ) |
+| B2 | validation/bench.py B2 | 缺专门 10 s 持件相对滑移量，放稳后位移不可替代 |
+| B3 | validation/bench.py B3 | 缺逐步增重和理论滑落点 |
+| B4 | validation/bench.py pull、shear、peel | 缺单杯拉、剪、剥三向理论对照 |
 | B5 | 实验 contact_matrix | 三场景 × 三步长成败一致，落点差最大 2.939 mm。另测 4 ms 偏差 7.14 mm，正式限定 2 ms |
-| B6 | sim/platform_probe.py、test_interlocks.py | ±0.3 m/s 探针及逻辑测试。缺光电停位 ≤10 mm 的物理量测 |
-| B6a | telemetry/reader.py 的 contact_friction | 有实际接触列，缺逐样本与声明值对照 |
+| B6 | validation/bench.py B6 | ±0.3 m/s 探针及逻辑测试。缺光电停位 ≤10 mm 的物理量测 |
+| B6a | 台架 B6、telemetry 的 contact_friction | 有实际接触列，缺逐样本与声明值对照 |
 | B7 | 实验 big_350 | fc2eb3c 有单包，缺十次统计 |
 | B8 | 实验 flip_300 | dff96d5 有单包，缺十次统计和指间 ≤3° 核对 |
 | B9 | 实验 handover_220 | fc2eb3c 有偏置交接，缺十次及逐次 ≥10 mm 净空 |
-| B10 | 实验 neg_frictionless | 零摩擦导致吸取前推开，未单独验证夹不起 |
-| B11 | 实验 neg_no_force | 实测 3 N 滑落，缺 0 N |
-| B12 | 实验 neg_offset | 两杯悬空，缺单杯跨缝 |
+| B10 | 台架 B10、实验 neg_frictionless | 零摩擦导致吸取前推开，未单独验证夹不起 |
+| B11 | 台架 B11、实验 neg_no_force | 实测 3 N 滑落，缺 0 N |
+| B12 | 台架 B12、实验 neg_offset | 两杯悬空，缺单杯跨缝 |
 | B13 | 实验 neg_leak | 旧无叉记录有掉件事件。保留无叉对照，带叉恢复分列 |
 | B14 | 实验 big_350 | 有超行程拒绝，缺逐面覆盖 |
 | B15 | 实验 neg_centered_handover | 有居中拒绝，须复核指定插入 60 mm，现用筛选值 55 mm |
@@ -194,8 +202,8 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 | C1 | perception/bench.py | 几何可读正常层 158/158，误码 0/254，限独立采样场景 |
 | C2 | 同上 swap_top | 换标 24/24 符合预期 |
 | C3 | 同上 blank、occluded_full | 空白、全遮各 24/24，未替代整机遮挡回归 |
-| C4 | perception/station_check.py | 底扫 Code128 70/110 mm 为 2.57/4.03 px，前者低于 3。缺 350×250 全底面一或两帧覆盖证明 |
-| C5 | bench.py conflict_cross_face | 24/24 检出，缺工位逐件放行前核对 |
+| C4 | perception/station_check.py、station_projection.py | 底扫 Code128 70/110 mm 为 2.57/4.03 px，前者低于 3。新增投影计算，仍缺 350×250 一或两帧生产图像复核 |
+| C5 | bench.py conflict_cross_face | 24/24 检出，已有底侧码时仍缺顶面冲突核对 |
 | D1 | cockpit/test_server.py、test_protocol.py | 有字节转发及白名单测试，缺同像素只换真值的双运行 |
 | D2 | 同上 | 有出口顺序、双臂协议测试，缺逐状态浏览器样式和点击检查 |
 | D3 | evaluation/trial.py wrong_outlet、test_integration.py | 已见错投计分，缺同次页面无提示证明 |
@@ -217,7 +225,7 @@ F 需先满足 E、冻结、一次性台账及桌面前置条件。9211026 的 1
 | F2 | 同上 | 无效批 0/10，异常类别与原表建议有差异，冻结前列明 |
 | F3 | 同上 | 开发批 1/30，重复号进 A，缺正式结果 |
 | F4 | grade.py grade-plan | 开发失败仍保留 30 分母，须复核连续模式中断与未开始件 |
-| F5 | telemetry/reader.py、grade.py | 每段重建物理，段内连续不能证明整批连续 |
+| F5 | runner/batch.py --line continuous30_v1、grade.py | 每段重建物理，段内连续不能证明整批连续 |
 | F6 | runner/batch.py、grade.py | 851.85 s 含段间 14.71 s，不报连续节拍。缺停带、安全停、脚本对照 |
 | G1 | render/calib.py | 四开发包前方点最大 0.308369 px，正式包待核 |
 | G2 | render/bundle.py、calib.py | 四包采样时钟差 0，正式剪辑时间映射待核 |
