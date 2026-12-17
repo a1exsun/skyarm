@@ -63,6 +63,10 @@ class TestNeroRaw(unittest.TestCase):
             for x, y, _, _, line in labels:
                 self.assertNotIn("future", line)
                 self.assertTrue(y < 84 or x >= 1600 or y >= 984)
+            self.assertIn("待指定", [v[-1] for v in labels])
+            lane = nr.J02_EDIT[case][0]
+            row.update(command=lane, step=shot + 1)
+            self.assertIn(f"指定 {lane}", [v[-1] for v in nr.j02_layout(case, row, [])])
         steps = nr.h_steps()
         self.assertEqual(len(steps), 216)
         self.assertTrue(np.all(np.diff(steps) > 0))

@@ -825,7 +825,7 @@ def j02_layout(case, frame, texts):
         (875, 26, 28, "muted", f"仿真 {frame['t']:.3f} s     #{k}     {rate}"),
         (1630, 26, 25, "accent", "离线开发仿真"),
         (1630, 120, 24, "muted", "开发命令 · 开环指定道"),
-        (1630, 163, 48, "accent", ("待指定" if not command else ("Q   隔离" if lane == "Q" else "B   接收"))),
+        (1630, 163, 48, "accent", ("待指定" if not command else f"指定 {lane}")),
         (1630, 271, 22, "muted", "窄场读数" if k >= shot else "等待拍摄"),
         (1630, 460, 22, "muted", "对箱竖力    N   ↑ 为正"),
         (1630, 511, 26, "white", f"接收带   {belt:+.3f}"),
