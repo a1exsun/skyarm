@@ -121,6 +121,8 @@ def block(z, m, hands, faces):
     up = np.zeros((n, 2))
     tip = np.zeros((n, 2))
     above = np.zeros((n, 2))
+    all_pressure = np.zeros_like(normal)
+    all_up = np.zeros_like(up)
     first_bad = []
     for geom, (body, name, v) in hands.items():
         r = rotations(z["xquat"][:, body])
@@ -155,6 +157,8 @@ def block(z, m, hands, faces):
             )
         legal[ix[ok]] = True
         f = world_wrench(frame[ix], force[ix], sign)[0]
+        np.add.at(all_pressure[:, side], k, force[ix, 0])
+        np.add.at(all_up[:, side], k, f[:, 2])
         np.add.at(normal[:, side], k[ok], force[ix[ok], 0])
         np.add.at(up[:, side], k[ok], f[ok, 2])
     limit = m["dual_actuator_forcerange"]
@@ -163,6 +167,8 @@ def block(z, m, hands, faces):
         above=above,
         tip=tip,
         normal=normal,
+        all_pressure=all_pressure,
+        all_up=all_up,
         up=up,
         belt=total(belt, vertical),
         touch=total(belt),
@@ -215,6 +221,11 @@ def summarize(d):
         hold=(np.arange(len(ok)) >= 18000) & (np.arange(len(ok)) < 19000) & ~ok,
     )
     diff = d["core"] - d["shell"]
+    active = d["all_pressure"] > 0
+    events = {first(v) for v in flags.values() if v.any()}
+    for v in active.T:
+        if v.any():
+            events.update(map(int, np.flatnonzero(v)[[0, -1]]))
     result = dict(
         first={k: first(v) for k, v in flags.items()},
         counts={k: int(v.sum()) for k, v in flags.items()},
@@ -237,10 +248,12 @@ def summarize(d):
                 above_mm=(1000 * d["above"][i]).tolist(),
                 low_mm=(low[i] * 1000).tolist(),
                 centers_mm=(1000 * np.stack((d["shell"][i], d["core"][i]))).tolist(),
+                all_N=d["all_pressure"][i].tolist(),
+                up_N=d["all_up"][i].tolist(),
                 normal_N=d["normal"][i].tolist(),
                 belt_N=d["belt"][i],
             )
-            for i in sorted({14000, 15999, 18000, 18999, 22999, 36999} | {first(v) for v in flags.values() if v.any()})
+            for i in sorted({14000, 15999, 18000, 18999, 22999, 36999} | events)
         },
         stages={},
     )
@@ -256,6 +269,12 @@ def summarize(d):
         w = slice(a, b)
         result["stages"][str(a)] = dict(
             both=int(both[w].sum()),
+            any_pad_steps=active[w].sum(0).tolist(),
+            raw_N=d["all_pressure"][w].mean(0).tolist(),
+            raw_up_N=d["all_up"][w].mean(0).tolist(),
+            tip_change_mm=(1000 * (d["tip"][b - 1] - d["tip"][a])).tolist(),
+            core_change_mm=(1000 * (d["core"][b - 1] - d["core"][a])).tolist(),
+            skin_change_mm=(1000 * (d["shell"][b - 1] - d["shell"][a])).tolist(),
             free=int(((low[w] > 0).all(1) & (d["touch"][w] == 0)).sum()),
             skin_only=int(((low[w, 0] > 0) & (low[w, 1] <= 0)).sum()),
             belt_steps=int((d["belt"][w] > 0).sum()),
@@ -280,6 +299,7 @@ def audit(folder):
     )
     meta, rows = index(folder)
     m = read(folder, meta)
+    check(np.array_equal(m["flex_radius"], [0.0005, 0.0085]) and np.array_equal(m["flex_elemnum"], [136, 48]))
     hands = pads(m)
     faces = np.split(m["flex_elem"].reshape(-1, 3), [136])
     faces[1] = faces[1] + 70
