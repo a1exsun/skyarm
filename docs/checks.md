@@ -34,14 +34,26 @@ scripts/check.sh py policy       # 只跑指定分区
 | B2 | 任何模块不得写 `qpos`、`qvel`、`xfrc_applied`、`qfrc_applied`、`eq_active`、`mocap_pos`、`mocap_quat`：赋值、增量赋值、同一函数内的局部别名、`np.copyto`、`.fill()` 等原地方法、`setattr`；不得调用 `mj_setState`；代码和 MJCF 中不得出现 weld（文档字符串除外） |
 | B8 | 时钟非连续、任一事件 `paused` 不为 false 或批次标为无效时，批次目录下的 JSON 和 Markdown 不得出现节拍或吞吐字段 |
 | D1 | 第一方代码不得导入 `research` 下的模块，也不得把它放进 `sys.path` |
-| D2 | 导入不跨环境，共三个环境：根目录 MVP 用 `requirements*.txt`；`sim/`、`perception/`、`telemetry/`、`cockpit/`、`evaluation/` 用 `sim/pyproject.toml`；`scripts/`、`research/` 只用标准库。policy 角色只能导入 policy 角色模块和 numpy、zxingcpp、PIL。`evaluation/` 以外的文件不得导入 `evaluation/`，评分不能回流到运行 |
+| D2 | 导入不跨环境，各环境见下文“环境”。`sys.path` 指向别的环境目录、`importlib.import_module`/`__import__` 的常量名都按导入检查，名字是计算出来的直接报错。policy 角色只能导入 policy 角色模块和 numpy、zxingcpp、PIL。`evaluation/`、`render/` 以外的文件不得导入这两个目录，离线结果不能回流到运行 |
 | D3 | 每个第三方导入都必须在所属环境的依赖声明里 |
+
+**环境。**
+
+| 环境 | 文件 | 允许的第三方包 |
+|---|---|---|
+| root | 根目录 MVP | `requirements*.txt` 中声明的 |
+| sim | `sim/`、`perception/`、`telemetry/`、`cockpit/`、`evaluation/` | `sim/pyproject.toml` 中声明的 |
+| sim（收窄） | 仅 `render/mjref.py` | mujoco、numpy、PIL、zxingcpp |
+| blender | 仅 `render/bundle.py`、`scene.py`、`calib.py`、`test_render.py` | bpy、mathutils、bpy_extras、numpy |
+| tools | `scripts/`、`research/` | 只用标准库 |
+
+`render/` 下其他文件只能用标准库。环境按确切路径给，角色另行授予：`render/` 的文件在读过代码之前都按 policy 处理。
 
 **角色。** 在 `scripts/policy_lint.py` 的 `ROLES` 里按路径列出。未列出的文件按最严的 policy 处理，必须先分类。
 
 - 只有 `sim/`、`telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
 - 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
-- `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。
+- `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。`cockpit/station.py` 是唯一持有 Sim 的桥接，为 plant。`evaluation/dataset.py`、`grade.py` 为 audit，`evaluation/faults.py` 是进程内故障钩子，为 plant。
 - 根目录只有 9 个 MVP 文件是 plant，新增的根目录文件按 policy 处理。
 - 路径先规范化，所以 `sim/../cockpit/x.py`、`cockpit/sim/x.py` 这类嵌套同名或回溯路径借不到别的目录的角色。
 - 文件里自称角色的注释或变量都不生效。
@@ -60,6 +72,7 @@ scripts/check.sh py policy       # 只跑指定分区
 - B1 只按属性名判断，不知道对象是不是 `MjData`；同名字段会误报，改名或重新分类角色。
 - 角色按路径划分。网关、技能选点等新模块出现时要把路径加进 `ROLES`，否则按 policy 处理。
 - 同一进程里的对象引用看不到。例如 `cockpit/server.py` 和 `baseline.py` 与持有 Sim 的桥接同进程，可以经 `submit.__self__.sim` 拿到 Sim。这条路要靠浏览器一侧的白名单 JSON 和 B5 非干涉测试来挡。
+- `sys.path.insert(0, p)` 中 `p` 是变量时看不到，例如循环变量。
 - D3 只检查 Python。Node 脚本（如 `cockpit/e2e.mjs`）只过 Biome，npm 依赖的声明和安装位置不在这里检查。
 - B8 只检查 git 能看到的批次目录，以及手动传入的 `--batch` 目录。批次通常写在被忽略的 `out/` 下，正式批次要手动跑 `python3 -I scripts/policy_lint.py --batch DIR`。报告格式尚未定稿，字段名按正则匹配。B6 的时钟、步号和 `belt_travel` 一致性不在这里。
 - B3 到 B7 尚无可检查的代码或数据，未实现。
