@@ -68,6 +68,12 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+INTERACTIVE = "runner/nero_interactive.py"
+REALTIME_TEST = "telemetry/test_realtime_replay.py"
+REALTIME = "telemetry/realtime_replay.py"
+TRANSFER_TEST = "sim/test_nero_transfer.py"
+TRANSFER = "sim/nero_transfer.py"
+RAIL_SCORE = "sim/feed_rail_score.py"
 HANDOVER_TEST = "sim/test_nero_handover.py"
 P03 = "sim/nero_pick_p03.py"
 HANDOVER = "sim/nero_handover.py"
@@ -168,6 +174,12 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (INTERACTIVE, "plant"),
+    (REALTIME_TEST, "audit"),
+    (REALTIME, "audit"),
+    (TRANSFER_TEST, "plant"),
+    (TRANSFER, "plant"),
+    (RAIL_SCORE, "audit"),
     (HANDOVER_TEST, "plant"),
     (P03, "plant"),
     (HANDOVER, "plant"),
@@ -383,6 +395,8 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    REALTIME: {"hashlib", "io", "json", "numpy", "PIL", "mujoco", "nero_replay", "pick_replay"},
+    TRANSFER: {"hashlib", "io", "json", "pathlib", "sys", "numpy", "mujoco", "sim"},
     P03: {"io", "json", "pathlib", "numpy", "mujoco", "sim"},
     HANDOVER: {"math", "mujoco", "numpy", "sim"},
     PICK_VERIFY: {"argparse", "hashlib", "io", "math", "json", "numpy", "mujoco", "nero_replay", "press_replay"},
@@ -421,8 +435,25 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    INTERACTIVE: {
+        "runner",
+        "cockpit",
+        "argparse",
+        "io",
+        "json",
+        "os",
+        "queue",
+        "sys",
+        "threading",
+        "time",
+        "pathlib",
+        "numpy",
+    },
+    REALTIME_TEST: {"unittest", "numpy", "realtime_replay"},
+    TRANSFER_TEST: {"unittest", "numpy", "sim"},
+    RAIL_SCORE: {"json", "pathlib", "numpy", "sim"},
     HANDOVER_TEST: {"unittest", "numpy", "sim"},
-    RAIL_TEST: {"unittest", "xml", "sim"},
+    RAIL_TEST: {"unittest", "xml", "numpy", "sim"},
     RAIL: {"json", "pathlib", "shutil", "sys", "xml", "sim"},
     LAYERS_TEST: {"numpy", "unittest", "sim"},
     LAYERS: {"numpy"},
@@ -486,10 +517,16 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    INTERACTIVE: {PANEL, STATION},
+    REALTIME_TEST: {REALTIME},
+    REALTIME: {REINTEGRATE, PICK_VERIFY},
+    TRANSFER_TEST: {TRANSFER},
+    TRANSFER: {ARM, OUTFEED, PRESS, TRIAL},
+    RAIL_SCORE: {D01_SCORE},
     HANDOVER_TEST: {HANDOVER},
     P03: {SENSE, ARRIVAL, ARM, PICK, LAYERS, TRIAL},
     HANDOVER: {ARM, PRESS},
-    RAIL_TEST: {RAIL},
+    RAIL_TEST: {RAIL, RAIL_SCORE},
     RAIL: {ARRIVAL},
     LAYERS_TEST: {LAYERS},
     LAYERS: set(),
@@ -597,6 +634,7 @@ SIM_LIMITS = {
     RECTIFY: {"numpy", "PIL"},
     RECTIFY_SCORE: {"numpy", "PIL"},
     UNDER: {"numpy", "mujoco", "PIL"},
+    REALTIME: {"numpy", "mujoco", "PIL"},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
     DELTA: {"numpy", "mujoco"},
@@ -1768,6 +1806,28 @@ def arm_checks(v, tree):
             and not any(isinstance(op, ast.Call) and ast.unparse(op.func) == "m.MjData" for op in ast.walk(fn))
         ):
             v.hit(fn, "B2", "static poses must allocate private data in this function")
+        if v.path == TRANSFER:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Assign):
+                    for target in op.targets:
+                        if any(
+                            isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"}
+                            for a in ast.walk(target)
+                        ):
+                            if fn.name != "run" or ast.unparse(op) not in {
+                                "data.ctrl[:] = command",
+                                "model.flg_surfacevel = 1",
+                                "model.geom_surfacevel[receiver, 0] = speed",
+                            }:
+                                v.hit(
+                                    op, "B4", "only preplanned native commands and receiver surface speed are permitted"
+                                )
+                if (
+                    isinstance(op, ast.Attribute)
+                    and op.attr in TRUTH | PRIVATE_FIELDS
+                    and fn.name in {"plan", "program"}
+                ):
+                    v.hit(op, "B1", "trajectory planning must not observe the parcel")
         if v.path == P03 and fn.name == "ranges":
             rays = [ast.unparse(op) for op in ast.walk(fn) if isinstance(op, ast.Call) and _attr(op.func) == "mj_ray"]
             if rays != ["m.mj_ray(model, data, start, ray, None, True, -1, None)"]:

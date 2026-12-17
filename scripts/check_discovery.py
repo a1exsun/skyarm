@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # Required modules, classes and critical methods. A green sibling cannot replace a removed stream case.
 REQUIRED = {
     "sim": (
+        "test_nero_transfer.Transfer.test_program",
+        "test_nero_transfer.Transfer.test_fixture",
+        "test_feed_rail.Rails.test_letter_under_rail",
+        "test_feed_rail.Rails.test_optics",
         "test_nero_handover.Handover.test_small",
         "test_nero_handover.Handover.test_b9",
         "test_nero_handover.Handover.test_stock",
@@ -124,6 +128,8 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_pick.Pick.test_disjoint",
+        "test_pick.Pick.test_nearest",
         "test_pick.Pick.test_empty_not_identity",
         "test_pick.Pick.test_slice_not_translation",
         "test_pick.Pick.test_bits",
@@ -182,6 +188,8 @@ REQUIRED = {
         "test_mixed.Audit.test_false_arrival",
     ),
     "render": (
+        "test_nero_raw.TestNeroRaw.test_surface_time",
+        "test_nero_raw.TestNeroRaw.test_fixture",
         "test_nero_raw.TestNeroRaw.test_mesh",
         "test_nero_raw.TestNeroRaw.test_rotation",
         "test_nero_raw.TestNeroRaw.test_clock",
@@ -196,6 +204,9 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_realtime_replay.Audit.test_terminal",
+        "test_realtime_replay.Audit.test_exposure",
+        "test_realtime_replay.Audit.test_heartbeat",
         "test_pick_replay.Audit.test_control",
         "test_pick_replay.Audit.test_terminal",
         "test_pick_replay.Audit.test_segment",

@@ -222,6 +222,13 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(path, code), (path, code))
         self.assertTrue(rules(pl.STATION, "from validation import pick"))
 
+    def test_receiver_drive(self):
+        for code in ("data.ctrl[:] = data.xpos", "model.geom_surfacevel[item, 0] = speed", "model.flg_surfacevel = 0"):
+            self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + code))
+        self.assertTrue(rules(pl.TRANSFER, "def plan():\n    return data.xpos"))
+        self.assertTrue(rules(pl.REALTIME, "from runner import nero_station"))
+        self.assertTrue(rules(pl.DRUM_BATCH, "from sim import feed_drum_score"))
+
     def test_layer_occlusion(self):
         ray = "def ranges(model, data):\n    return m.mj_ray(model, data, start, ray, None, True, -1, None)"
         self.assertFalse(rules(pl.P03, ray))

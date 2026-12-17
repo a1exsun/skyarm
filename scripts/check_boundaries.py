@@ -144,9 +144,14 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_transfer.py": "d6cfe2d6bc58875e3854645cd708300cfbc876f0f200358fe3afbf80a23c71f5",
+    "sim/nero_transfer.py": "985659d3d34e454e85ea65bd0e4a3a1017ae0e3c746df018c76fd5da38836dcf",
+    "telemetry/test_realtime_replay.py": "a136aeeca699953d927ef1857a14fc31d284ffbf30c09622220369b0d3eff0f6",
+    "telemetry/realtime_replay.py": "8c18edaccdfda4939653a49e3c78624dfdac3f7c4f9f69f5825e2e976d093615",
+    "sim/feed_rail_score.py": "0b93d9b760782e559148851c55aeefb815fee4a4dfd7694de0b5e1416bc70f42",
     "sim/test_nero_handover.py": "0045e13dee47a7028b20ee1538db0c4135941dd79591d798cbabb4da335d73e1",
     "sim/nero_handover.py": "f6c0632ecd22aff56883560e5c4edec746e32f1bbc10fe483786d5054c3a6c53",
-    "sim/test_feed_rail.py": "a4b6240985448cf91ed7e465b0ce14c6aeb6b9bf33ea6ddff039570413c31eba",
+    "sim/test_feed_rail.py": "e72bcccb3704141ebff7272a51f5232d7673ce8bda152e2b856c431e5a037f9f",
     "sim/feed_rail.py": "c19adacaa32f38a98116edb331caca4ad2494ae8972f63e8799b12c2b5ad80c2",
     "sim/nero_pick_p03.py": "7d4832762d883440f9ccc229157e455c9e7b8a445d92655491d56c3eac896ae1",
     "sim/test_nero_pick_layers.py": "b153dbaeba7d7c8afd63ef5c7db64c4b6ec0828ba7a45dfbfeef33a57f9613cd",
@@ -171,8 +176,8 @@ EXPERIMENTS = {
     "runner/test_nero_station.py": "7b12ac845deb883bc36b42e313bfab613eea004790e39919e287c5dc3d0bc88f",
     "runner/nero_client.py": "9d69eeec2d3f2166f4cfb5545a71d35fe1421fc3a6da87d6d72a6408d2c7bc38",
     "runner/nero_station.py": "5e6e6d30aae2da5076ea05fe159ce0a3d288b9fb19b14d30d6e2a968cdaec3d9",
-    "validation/test_pick.py": "3257dfab79087c6e2e48de6be9d6862a856111c8a92c4fb3ccf1792d13ae6e6a",
-    "validation/pick.py": "f58a433b51e091df963275f9714d3574fa62a94bfe8c994338a390a2499868f6",
+    "validation/test_pick.py": "0e7cb011702681f7e1742e164a4ab4aed98cdb8f94222636d47225eb1103a1ef",
+    "validation/pick.py": "0f668879a9157bf3909f995ed04af7a140fcb63e558eca377dab0c1353f9ff70",
     "cockpit/native/Host.swift": "d338f7e21e0a0864418ce4159a06e8d7d841b2fa58583404d83b8dde59801f95",
     "cockpit/native/Checks.swift": "7c924a81a9221979c421b4753f9003aefa053b429d675cb37ed0748b9ec6530c",
     "cockpit/native/Audit.swift": "7be77c06b35d208b21f7bd27f95add82dbd64140a22c537bc6615be0cdfdd758",
@@ -211,8 +216,8 @@ EXPERIMENTS = {
     "validation/nero.py": "c4d319e31c15368022bb190bd0e671215514548569b03a8852b14f667ea3bde6",
     "sim/test_nero_press.py": "b7354455036f0d79d6dac527a99302b046ef32247a0489681cc3f26b3d84a1ce",
     "render/nero_scene.py": "23efc0e9c212f0f56502553ae5526414c422313829e4b9876f9679ba301e327d",
-    "render/test_nero_raw.py": "b255767c12d94dd86ad1e74359595f871359684988e9f04a767628724ada1e6e",
-    "render/nero_raw.py": "e4f96a7ef1f211e7bd873f243e5b22602433085442aeab1733d4a2710e63f10e",
+    "render/test_nero_raw.py": "484951ffe9548c771ddc8e95c47dd09b21f7b9b50260def27caaa6ace73d9bd3",
+    "render/nero_raw.py": "b60b23fc1b0b10bb32e9487ecf8e6fbfccaf566570f8d13164247131d3bcbd5a",
     "perception/belt_predict.py": "ddd085a7d96e3b96acd87dfb58f3df02e5bfc0aeaa3281312edc0d62fd454ecc",
     "perception/belt_score.py": "eea3228507e41897ce5f389415cfff9965b6a5033f4c8f7bf53c1c420a08e340",
     "perception/belt_capture.py": "c62cc8d6318d0d81d243cf30d5cbac486d50b0680ebe547b2198966f10ddea51",
@@ -244,6 +249,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_TRANSFER.md": (2776, "0c36124621c1bd57ded977a3e5debb9d55a8c1ec4427fd4bec2fd19b28d20382"),
     "sim/NERO_HANDOVER.md": (1495, "b29ed4b29ae89c4274f35a99d078523c92bd94f462bbefa301d650e6d3dc1a38"),
     "sim/FEED_RAIL.md": (1596, "174fc98b19f1c5208df56bfe40dfbb7fbeb44af242539c48ec51b96ae45e2ad8"),
     "sim/NERO_PICK_P03.md": (2905, "37ef9fa2c7a54d69230cb0ffbfc65f9d7341de0dfa4422d30a2a382877fabeb6"),
