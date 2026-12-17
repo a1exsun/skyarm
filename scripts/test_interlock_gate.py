@@ -52,13 +52,26 @@ def station_errors(source):
         errors.append("pick missing gauge cross-check")
     for key, var in (("receipts", "r"), ("scans", "s")):
         fields = [
-            ast.unparse(value)
+            value
             for node in ast.walk(methods["observe"])
             if isinstance(node, ast.Dict)
             for k, value in zip(node.keys, node.values, strict=True)
             if isinstance(k, ast.Constant) and k.value == key
         ]
-        if fields != [f"[{var} for {var} in self.{key} if {var}['item_seq'] == self.item_seq]"]:
+        if len(fields) != 1 or not isinstance(fields[0], ast.ListComp) or len(fields[0].generators) != 1:
+            errors.append(f"unexpected {key} projection")
+            continue
+        gen = fields[0].generators[0]
+        required = set()
+        for expr in gen.ifs:
+            terms = expr.values if isinstance(expr, ast.BoolOp) and isinstance(expr.op, ast.And) else [expr]
+            required.update(ast.unparse(t) for t in terms)
+        if (
+            ast.unparse(gen.iter) != f"self.{key}"
+            or ast.unparse(gen.target) != var
+            or ast.unparse(fields[0].elt) != var
+            or f"{var}['item_seq'] == self.item_seq" not in required
+        ):
             errors.append(f"{key} must belong to the open item")
     return errors
 
@@ -94,6 +107,7 @@ class Contracts(unittest.TestCase):
             ('if ok and cmd["skill"] == "place"', 'if cmd["skill"] == "place"'),
             ('if r["item_seq"] == self.item_seq', "if True"),
             ('if s["item_seq"] == self.item_seq', "if True"),
+            ('if r["item_seq"] == self.item_seq', 'if r["item_seq"] == self.item_seq or True'),
             ("picking.confirm_extent(self._gauge, extent)", "pass"),
         ):
             with self.subTest(before=before):

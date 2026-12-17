@@ -164,7 +164,7 @@ open(sys.argv[1], "w").write(benchmark.replay(d, {"baseline": r, "qwen": r}))' "
 tests() {
   # Full runs continue after a failed static section. Never discover unreviewed capture code.
   "$PY" -I scripts/check_boundaries.py || return 1
-  local sp d fail=0
+  local sp d required fail=0
   sp=$(vpy sim/.venv)
   if [ ! -x "$sp" ]; then
     untested "sim perception telemetry cockpit evaluation runner suites: no sim/.venv (cd sim && uv sync)"
@@ -173,8 +173,14 @@ tests() {
       if [ -z "$(files "$d/test*.py")" ]; then untested "$d: no test*.py" && continue; fi
       echo "-- $d"
       # SKYARM_RUN_SIM=1 opts into suites that start physics; any test still skipped is reported, never passed.
-      SKYARM_RUN_SIM=1 SKYARM_SIM_TESTS=1 "$sp" -E -m unittest discover -s "$d" -t "$d" 2>&1 |
+      SKYARM_RUN_SIM=1 SKYARM_SIM_TESTS=1 "$sp" -E -m unittest discover -v -s "$d" -t "$d" 2>&1 |
         tee "$TMPDIR/tests.$$" || fail=1
+      # A green suite total can conceal a missing module or a class excluded from discovery.
+      for required in sim/test_interlocks sim/test_support cockpit/test_station.Interlocks runner/test_batch.CodeHistory evaluation/test_support_audit; do
+        if [ "${required%%/*}" = "$d" ] && ! grep -Fq "(${required#*/}." "$TMPDIR/tests.$$"; then
+          untested "$required: missing from unittest discovery"
+        fi
+      done
       if ! grep -Eq '^Ran [1-9][0-9]* tests? in ' "$TMPDIR/tests.$$"; then untested "$d: no completed tests"; fi
       if grep -q 'skipped=' "$TMPDIR/tests.$$"; then untested "$d: $(grep -o 'skipped=[0-9]*' "$TMPDIR/tests.$$")"; fi
     done
