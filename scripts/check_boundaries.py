@@ -144,6 +144,9 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/drum_pair.py": "77836bf52cf97020c937d899ac5335b079d3c2ffe6e96bf374ad09b0c7db7dee",
+    "perception/drum_unwrap.py": "d731f8ecffc2bb3a1afc2a894b577b8e11e83c20a7da41816493da0c1a779cb5",
+    "perception/test_drum_unwrap.py": "6e8c073f411acdde905b27afd0760946c36c8dbe78743f0505300afef6920f54",
     "validation/enclosure/matrix_pb01_base.json": "94e82da9fbfb9dd06e6ba4599e6f0726c1e1142fd4e1a9db5799941cdf67438a",
     "validation/enclosure/matrix_pb01_cg.json": "89ee1132bd03515e4d439257f55fa0cd91ae7c596fb7afc2877bd72d6714087c",
     "validation/enclosure/matrix_pb01_dense.json": "c9dd51b94bfe14352822cacea4da38697132cbab4dd8f6388de1f8803c24b646",

@@ -134,6 +134,33 @@ class FeedControls(unittest.TestCase):
             normal_force = sum(x * y for x, y in zip(row["world_N"], row["normal"], strict=True))
             self.assertAlmostEqual(normal_force, row["force_N"], places=12)
 
+    def test_off_surface_load_coverage(self):
+        import math
+
+        root = checks.ROOT / "validation/enclosure"
+        for case in ("base", "cg", "dense"):
+            source = json.loads((root / f"matrix_pb01_{case}.json").read_text())
+            report = json.loads((root / f"load_pb01_{case}.json").read_text())
+            self.assertEqual(report["sha256"], {k: source["sha256"][k] for k in (case + ".xml", case + ".npz")})
+            records = report["records"]
+            self.assertEqual(len({r["row"] for r in records}), len(records))
+            self.assertEqual(len(records), source["suspect_count"])
+            self.assertAlmostEqual(report["impulses_Ns"][0], sum(r["fn_N"] for r in records) * 0.0005, places=14)
+            frame = report["frame2411"]
+            target = frame["target"]
+            self.assertEqual((target["frame"], target["faces"]), (2411, [58, 19]))
+            vectors = {"normal_N", "world_N", "normal_Nmm", "total_Nmm", "side_Nmm"}
+            for row in records:
+                self.assertGreater(max(row["error_mm"]), 1)
+                known = case == "base" and row["row"] == target["row"]
+                self.assertEqual((vectors | {"local"}) & row.keys(), vectors | {"local"} if known else set())
+                bound = math.dist(*row["points_mm"]) * row["fn_N"] * math.hypot(1, 0.38)
+                self.assertAlmostEqual(row["bound_Nmm"], bound, places=12)
+            for entry in (frame, target):
+                self.assertTrue(vectors <= entry.keys())
+                for a, b, total in zip(*entry["side_Nmm"], entry["total_Nmm"], strict=True):
+                    self.assertAlmostEqual(a + b, total, places=11)
+
     def test_single_step_path(self):
         tree = ast.parse((checks.ROOT / "sim/mixed_feed.py").read_text())
         record = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "record")
@@ -215,6 +242,27 @@ class PublicPacket(unittest.TestCase):
                 self.assertEqual(r["samples"], fit[r["view"]])
                 self.assertEqual((r["core"], r["finder"], r["other"]), ("0", "0", "0"))
                 self.assertEqual(int(r["samples"]), sum(int(r[k]) for k in ("bare", "paper_margin", "quiet")))
+
+    def test_single_frame_pairs_have_one_attempt(self):
+        tree = ast.parse((checks.ROOT / "perception/drum_unwrap.py").read_text())
+        main = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main")
+        (loop,) = [n for n in main.body if isinstance(n, ast.For)]
+        self.assertEqual(ast.unparse(loop.iter), "range(26)")
+        self.assertEqual(
+            [ast.unparse(n) for n in loop.body[:2]],
+            [
+                "gray, depth, focal = read_packet(ROOT / 'input' / f'{index:02d}.npz')",
+                "result, arrays = infer(gray, depth, focal)",
+            ],
+        )
+        calls = [
+            ast.unparse(n)
+            for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and ast.unparse(n.func) in {"decoder.decode", "unwrap.fit", "flatten"}
+        ]
+        self.assertCountEqual(
+            calls, ["unwrap.fit(points)", "flatten(model, gray, depth, focal)", "decoder.decode(strip, None, None)"]
+        )
 
     def test_changed_manifest_is_rejected(self):
         from unittest.mock import patch
