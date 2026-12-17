@@ -103,9 +103,18 @@ class FeedControls(unittest.TestCase):
                 "node_mm=2.0, peak_fraction=0.1, momentum_ns=0.01)"
             ],
         )
+        grid = [
+            ast.unparse(stmt)
+            for stmt in ast.parse(source).body
+            if isinstance(stmt, ast.Assign) and ast.unparse(stmt.targets[0]) == "GRID_LIMITS"
+        ]
+        self.assertEqual(grid, ["GRID_LIMITS = dict(**SOLVER_LIMITS, end_mm=5.0)"])
         for name in policy.ENGINE:
             self.assertEqual(names.count(name), 1, name)
         for old, new in [
+            ("common_ids(coarse)]", "common_ids(False)]"),
+            ('reference["t"][::stride]', 'z["t"]'),
+            ("timing=timing, witness=True", "timing=timing, witness=False"),
             ('failures.append("baseline_drift")', "pass"),
             ('("t", "speed", "stroke")', '("t", "speed")'),
             ('option.set("solver", "CG")', 'option.set("solver", "PGS")'),

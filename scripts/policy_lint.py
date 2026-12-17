@@ -1129,10 +1129,17 @@ def sensor_checks(visitor, tree):
 
 # Reviewed diagnostic boundaries, independent of edits to reports and unrelated feed cases.
 ENGINE = {
+    "layer_mesh": "e1a07ccf185974a4c9288d7836f25924dbdc06377ec3ac1ffc83143f0f7be411",
+    "layer": "29258a19b57962534043b35e2ce15db765d47aab6932dfd1d2cae074384fd707",
+    "layer_xml": "4f2b83aee410d9558dbfb700a4cfc4707215517b778061c008abbd2b159ac1bc",
+    "grid_xml": "59f4ca523c48a2e84881f514eeb8be3f83e8d5a3fd8630390a4cdb47d90e69c7",
+    "common_ids": "8e3906adbff0c2312f00eca010cb966c7aa5c582691301d5055b4f67ee9e6829",
+    "grid_metrics": "8f0f872401852681e5e8447111dd9ae8928acf16156aaf320ac1e6d86171e0b5",
+    "grid_matrix": "5acf3ef43e1cf20dc48d652d21aa138b7ca4a1ac2718ed6d29528119526e2a54",
     "solver_matrix": "e55d24fe93e5de78fe8468504ac502353875b5a51b849ef033ffae911400024e",
     "solver_run": "05c7da4a3c2137addc9512e5db4aa144721e6f83fe257941e4f777ea69ffa09a",
     "reduce_witness": "181193ca03c952079ba5a1b9fabffb02e6ec24146ed3cafba8800c4404ca8662",
-    "packet_metrics": "fd2f5df5e2ea5a8121b3261e0f85d3bfa8361b76e97b79c41e2c154c7bb542c0",
+    "packet_metrics": "c6e92475c4abce6d352dc4ac1cbe9174dfd60ab05ead264c18aad74ec612f1cc",
     "benchmark": "e054e152b087e73d04993522058584b8ecaeb7fb5ca6d7bba6489e8cf5ad6d48",
     "start": "f7f6ecfddb0b3990d689d689db00eed3ec52316cca03edcbb2947c844eb5d707",
     "solver_xml": "fdfc6a3e63322642899800cd4eae94efe488a9dc83a1bbe520fd97a83bddc1e6",
@@ -1208,8 +1215,8 @@ def feed_checks(visitor, tree):
                 ast.unparse(n) for n in ast.walk(fn) if isinstance(n, ast.Call) and ast.unparse(n.func) == "layer"
             ]
             if layers != [
-                "layer(root, kind, 'outer', 0.03, False)",
-                "layer(root, kind, 'inner', 0.15 if kind == 'PB' else 0.11, rigid)",
+                "layer(root, kind, 'outer', 0.03, False, coarse)",
+                "layer(root, kind, 'inner', 0.15 if kind == 'PB' else 0.11, rigid, coarse)",
             ]:
                 visitor.hit(fn, "B2", "require separate inner and outer models")
         if fn.name == "layer":
