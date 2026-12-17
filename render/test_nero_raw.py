@@ -35,6 +35,15 @@ class TestNeroRaw(unittest.TestCase):
         for case, (_, shot, first, stable, last, _) in nr.J02_EDIT.items():
             rows = list(nr.j02_samples(case))
             actual = [k for k, name, _, _ in rows if name != "optical"]
+            start = 10 * list(nr.J02_EDIT).index(case)
+            batches = [nr.j02_batch(case, b) for b in range(start, start + 10)]
+            self.assertEqual([k for batch in batches for k in batch], actual)
+            self.assertEqual(list(map(len, batches)), [24] * 9 + [23])
+            with self.assertRaises(ValueError):
+                nr.j02_batch(case, 10 - start)
+            for b, a in [(-1, 0), (20, 0), (1, 100), (1, "../"), (True, 0)]:
+                with self.assertRaises(ValueError):
+                    nr.j02_tag(b, a)
             self.assertTrue(np.all(np.diff(actual) > 0))
             self.assertEqual((actual[0], actual[-1]), (0, shot + 13550))
             self.assertEqual(sum(row[3] for row in rows), 275)

@@ -325,8 +325,24 @@ def paper_vertices(case, h, center):
 J02_CONTACT = (10113, 10115, 10116, 10777)
 
 
-def printed(case, *, contact=False):
+def j02_tag(batch, attempt):
+    check(type(batch) is int and 0 <= batch < 20 and type(attempt) is int and 0 <= attempt < 100, "batch id")
+    return f"j02b_{batch:02d}_{attempt:02d}"
+
+
+def j02_batch(case, batch):
+    j02_tag(batch, 0)
+    check(case == tuple(J02_EDIT)[batch // 10], "batch source")
+    steps = [k for k, name, _, _ in j02_samples(case) if name != "optical"]
+    start = (batch % 10) * 24
+    return steps[start : start + 24]
+
+
+def printed(case, *, contact=False, batch=None):
     pin, steps, ids, _ = J02[case]
+    if batch is not None:
+        check(not contact, "one mode")
+        steps = j02_batch(case, batch)
     if contact:
         check(case == "conflict", "Q only")
         steps = J02_CONTACT

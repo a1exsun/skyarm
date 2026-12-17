@@ -1,5 +1,6 @@
 """Offline NERO development views, using only frozen geometry and recorded states."""
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -355,7 +356,53 @@ def printed_stills(case, out, *, contact=False):
     return log
 
 
+def printed_batch(batch, out):
+    case = tuple(nr.J02_EDIT)[batch // 10]
+    frames = {f["step"]: f for f in nr.j02_edit(case)["frames"] if f["view"] is not None}
+    for i, (k, pose, m, meshes, visuals, log, z, travel) in enumerate(nr.printed(case, batch=batch)):
+        if i == 0:
+            bpy.ops.wm.read_factory_settings(use_empty=True)
+            scene = bpy.context.scene
+            sc.setup_render(scene, "full", "CYCLES", "METAL", 10, 2, 0)
+            scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1600, 900, 100
+            parts = build(scene, m, meshes, visuals, log["boxes"], travel, tape=False, muted_q=True)
+            printed_paper(scene, case, m, parts)
+            studio(scene, "overview", (0, 0, 0))
+            log.update(case=case, batch=batch, q_dye=nr.Q_DYE)
+        for g, distance in travel.items():
+            mat = scene.objects[log["boxes"][g]].data.materials[0]
+            mat.node_tree.nodes[mat["travel"]].inputs[1].default_value = (-distance, 0, 0)
+        frame = frames[k]
+        camera = set_view(scene, frame["view"])
+        error = place(parts, pose)
+        stem = f"{case}_{k:05d}"
+        path = out / (stem + ".png")
+        scene.render.image_settings.file_format = "PNG"
+        scene.render.filepath = str(path)
+        bpy.ops.render.render(write_still=True)
+        log["images"].append(
+            dict(
+                step=k,
+                t=float(z["t"][k]),
+                camera=camera,
+                world_error_m=error,
+                travel=travel,
+                bodies=pose.tolist(),
+                sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+            )
+        )
+    return log
+
+
 def main(tag, shots):
+    if len(shots) == 3 and shots[0] == "j02_batch":
+        batch, attempt = map(int, shots[1:])
+        nr.check(tag == nr.j02_tag(batch, attempt), "batch output")
+        out = feed.output(tag)
+        log = printed_batch(batch, out)
+        with (out / "index.json").open("x", encoding="utf-8") as f:
+            json.dump(log, f, allow_nan=False)
+        return
     if shots in (["j02"], ["j02_contact"]):
         out = feed.output(tag)
         log = (
