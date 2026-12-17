@@ -142,7 +142,8 @@ class Cell:
         self.sim.set_traj(side, [T], [q])
         return self.wait_arms() if wait else True
 
-    def move_l(self, side: str, pos, R, speed: float = V_LIN, wait: bool = True) -> bool:
+    def linear_ik(self, side, pos, R):
+        """Solve every waypoint before changing any commands."""
         q = self.sim.data.ctrl[self.sim.arm_act[side]].copy()
         p0, R0 = self.ik[side].fk(q)
         pos = np.asarray(pos, float)
@@ -155,11 +156,18 @@ class Cell:
             q, ok, ep, er = self.ik[side].solve(p0 + (pos - p0) * a, Ri, q, iters=100)
             if not ok:
                 self.sim.event("command", arm=side, data={"move_l": "ik_fail", "at": a})
-                return False
+                return None
             qs.append(q)
-        if not self._sweep_ok(side, np.array(qs), "move_l", qs[0]):
+        return np.array(qs), dist, _log(R0.T @ np.asarray(R, float))[0]
+
+    def move_l(self, side: str, pos, R, speed: float = V_LIN, wait: bool = True) -> bool:
+        plan = self.linear_ik(side, pos, R)
+        if plan is None:
             return False
-        angle = _log(R0.T @ np.asarray(R, float))[0]
+        qs, dist, angle = plan
+        if not self._sweep_ok(side, qs, "move_l", qs[0]):
+            return False
+        n = len(qs)
         T = max(0.3, 1.875 * dist / speed, 1.875 * angle / W_LIN)
         self.sim.set_traj(side, _minjerk_times(n, T), np.array(qs))
         return self.wait_arms() if wait else True
@@ -291,7 +299,7 @@ def scan_bottom(sim: Sim, cell: Cell, mon, est, offset_x, standoff=0.40, yaw=0.0
     is called once per scanner as the trigger."""
     c = [scene.SCAN[0], scene.SCAN[1], scene.BELT_Z + standoff + est.size[2] / 2]
     pos, R = left_target(est, offset_x, c, yaw)
-    ok = cell.move_j("left", pos, R)
+    ok = cell.move_j("left", pos, R) or cell.move_via("left", pos, R, max(pos[2], 1.15))
     sim.event("command", arm="left", data={"skill": "scan_bottom", "ok": ok})
     if ok:
         sim.wait(0.3)
@@ -427,9 +435,13 @@ def pitch_down(sim: Sim, cell: Cell, rise: float = 0.05) -> bool:
 def side_regrasp_flip(sim: Sim, cell: Cell, est: Estimate, off: np.ndarray, frame=None) -> tuple[bool, dict]:
     """After pitch_down: yaw the hanging parcel 180 deg so its former bottom faces the left arm, left sucks that face
     from the side, right releases and parks, left pitches 90 deg so the former bottom faces up. Afterwards the left
-    holds the parcel like a centred top pick (offset_x = 0)."""
+    holds the parcel with the requested axial offset retained in its swept envelope."""
     info: dict = {}
     p, R = cell.tcp_cmd("right")
+    # Keep the final side approach on the negative wrist-2 branch. At x=0.38
+    # the 210 mm box instead sends wrist 3 into its upper limit during pitch.
+    if est.size[0] < 0.26:
+        p = np.array([max(p[0], 0.42), p[1], p[2]])
     ok = cell.move_l("right", p, np.diag([-1.0, -1.0, 1.0]) @ R, speed=0.2)
     info["yaw_180"] = ok
     sim.wait(1.0)  # let the hanging parcel stop swinging before the cups touch it
@@ -465,19 +477,31 @@ def side_regrasp_flip(sim: Sim, cell: Cell, est: Estimate, off: np.ndarray, fram
         cell.allow = []
         return False, info
     L, W, h = est.size
-    cell.hold("left", (L, W, h), [0.0, 0.0, h / 2])  # tool x = world up (parcel length), tool z = +x (height)
+    # The caller may move the cup centre below the fingers on short boxes.
+    shift = off[2] - (L / 2 - 0.025)
+    cell.hold("left", (L, W, h), [shift, 0.0, h / 2])
+    pl, Rl = cell.tcp_cmd("left")
+    pr, Rr = cell.tcp_cmd("right")
+    retreat = pr - Rr[:, 2] * 0.15
+    target = (pl + [-0.05, 0, 0], _Ry(np.pi / 2) @ Rl)
+    pitch = cell.linear_ik("left", *target)
+    if pitch is None or pitch[0][-1, 4] >= 0 or cell.linear_ik("right", retreat, Rr) is None:
+        info["withdrawal_ik"] = False
+        cell.allow = []
+        cell.suction_release()
+        return False, info
     sim.holding["right"] = False
     sim.grip(est.size[2] + 0.04)
     cell.hold("right", None)
     sim.wait(0.4)
-    pr, Rr = cell.tcp_cmd("right")
-    cell.move_l("right", pr - Rr[:, 2] * 0.15, Rr)  # back out along the approach axis (upwards)
+    withdrawn = cell.move_l("right", retreat, Rr)
     cell.allow = []
     sim.set_holding("left", True, empty)
     phase(sim, "carry_left", CUPS)
-    cell.move_j("right", PARK_RIGHT, ik.down(0))
-    pl, Rl = cell.tcp_cmd("left")
-    ok = cell.move_l("left", pl + [-0.05, 0, 0.0], _Ry(np.pi / 2) @ Rl, speed=0.2)  # former bottom up
+    if not withdrawn or not cell.move_j("right", PARK_RIGHT, ik.down(0)):
+        info["withdrawal"] = False
+        return False, info
+    ok = cell.move_l("left", *target, speed=0.2)
     info["rotate_up"] = ok
     return ok, info
 

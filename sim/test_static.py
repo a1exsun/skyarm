@@ -4,6 +4,7 @@ Usage: .venv/bin/python -m unittest test_static -v
 """
 
 import unittest
+from types import SimpleNamespace
 
 import experiments
 import numpy as np
@@ -64,6 +65,27 @@ class SweepGeometry(unittest.TestCase):
         import scene
 
         cls.scene, cls.sw = scene, sweep.Sweep()
+
+    def test_short_pitch_branch(self):
+        # Commanded side-grasp pose from the failed 210 mm run. No physics state writes.
+        q = np.array([3.12394806, -1.06959446, 2.25556484, -4.14917634, 0.01833879, 4.52649686])
+        sim = SimpleNamespace(model=self.sw.m, data=SimpleNamespace(ctrl=q), arm_act={"left": slice(None)})
+        events = []
+        sim.event = lambda kind, arm, data: events.append(data)
+        cell = skills.Cell(sim)
+        arm = cell.ik["left"]
+        p, R = arm.fk(q)
+        target = skills._Ry(np.pi / 2) @ R
+        self.assertIsNone(cell.linear_ik("left", p - [0.05, 0, 0], target))
+        self.assertEqual(events[-1]["at"], 11 / 32)
+        shifted = p + [0.04, 0, 0]
+        seed, ok, *_ = arm.solve(shifted, R, q)
+        self.assertTrue(ok)
+        sim.data.ctrl = seed
+        path, _, _ = cell.linear_ik("left", shifted - [0.05, 0, 0], target)
+        self.assertLess(path[-1, 4], 0)
+        cell.hold("left", (0.21, 0.17, 0.09), [0.025, 0, 0.045])
+        self.assertIsNone(cell.sweep.check("left", path, np.array(self.scene.HOME["right"])))
 
     def test_home_is_clear(self):
         H = self.scene.HOME
