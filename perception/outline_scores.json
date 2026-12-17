@@ -1,0 +1,2148 @@
+[
+  {
+    "index": 0,
+    "expected": [],
+    "trace": {
+      "states": "37c35fc40031cd18d3de0158d1c7b956b81eb9a58fd7c9b38216d5ad61204691",
+      "contacts": "75a15b935b9d6f1868306f86072807398beb7eae6ac730bd4eaef15ed58647b0",
+      "count": 8032,
+      "curtain": "844e17814752a25d56bb2d717ea1c4a83523975acdc1822ce7a76ee45f94e0fa",
+      "steps": 2011
+    },
+    "p01_match": true,
+    "errors": [
+      0.08143023997896678,
+      0.00019132263438592645,
+      1.055287015116619,
+      0.33233314431785743,
+      1.7053025658242404e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "b737655347c51be9336d0094aa8f56fb0af420fa44a85b62487179d1c3a68394",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [],
+        "prediction": {
+          "margin_px": 245.00088289120362,
+          "radius_px": 27.158165237235625,
+          "support": [],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              261.0,
+              311.0
+            ],
+            [
+              438.0,
+              311.0
+            ],
+            [
+              438.0,
+              488.0
+            ],
+            [
+              261.0,
+              488.0
+            ]
+          ],
+          "unknown_px": 17.231809036745737,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 12.48
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [],
+        "prediction": {
+          "margin_px": 306.8761036140047,
+          "radius_px": 33.94770654654453,
+          "support": [],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              326.0,
+              389.0
+            ],
+            [
+              547.0,
+              389.0
+            ],
+            [
+              547.0,
+              610.0
+            ],
+            [
+              326.0,
+              610.0
+            ]
+          ],
+          "unknown_px": 21.311207905338897,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 18.23
+          },
+          "full": true
+        },
+        "passed": true
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 1,
+    "expected": [
+      "SA18572643"
+    ],
+    "trace": {
+      "states": "37c35fc40031cd18d3de0158d1c7b956b81eb9a58fd7c9b38216d5ad61204691",
+      "contacts": "75a15b935b9d6f1868306f86072807398beb7eae6ac730bd4eaef15ed58647b0",
+      "count": 8032,
+      "curtain": "844e17814752a25d56bb2d717ea1c4a83523975acdc1822ce7a76ee45f94e0fa",
+      "steps": 2011
+    },
+    "p01_match": true,
+    "errors": [
+      0.08143023997896678,
+      0.00019132263438592645,
+      1.055287015116619,
+      0.33233314431785743,
+      1.7053025658242404e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "78a5665828891e3e5d388ca46998a592871a12714e6de4027630204a546d2def",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 245.00088289120362,
+          "radius_px": 27.158165237235625,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA18572643"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              261.0,
+              311.0
+            ],
+            [
+              438.0,
+              311.0
+            ],
+            [
+              438.0,
+              488.0
+            ],
+            [
+              261.0,
+              488.0
+            ]
+          ],
+          "unknown_px": 17.231809036745737,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA18572643"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    279,
+                    373
+                  ],
+                  [
+                    334,
+                    373
+                  ],
+                  [
+                    334,
+                    427
+                  ],
+                  [
+                    279,
+                    427
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 12.71
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 306.8761036140047,
+          "radius_px": 33.94770654654453,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA18572643"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              326.0,
+              389.0
+            ],
+            [
+              547.0,
+              389.0
+            ],
+            [
+              547.0,
+              610.0
+            ],
+            [
+              326.0,
+              610.0
+            ]
+          ],
+          "unknown_px": 21.311207905338897,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA18572643"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    349,
+                    465
+                  ],
+                  [
+                    417,
+                    466
+                  ],
+                  [
+                    417,
+                    534
+                  ],
+                  [
+                    349,
+                    535
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 18.04
+          },
+          "full": true
+        },
+        "passed": true
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 2,
+    "expected": [
+      "SA28371564"
+    ],
+    "trace": {
+      "states": "37c35fc40031cd18d3de0158d1c7b956b81eb9a58fd7c9b38216d5ad61204691",
+      "contacts": "75a15b935b9d6f1868306f86072807398beb7eae6ac730bd4eaef15ed58647b0",
+      "count": 8032,
+      "curtain": "844e17814752a25d56bb2d717ea1c4a83523975acdc1822ce7a76ee45f94e0fa",
+      "steps": 2011
+    },
+    "p01_match": true,
+    "errors": [
+      0.08143023997896678,
+      0.00019132263438592645,
+      1.055287015116619,
+      0.33233314431785743,
+      1.7053025658242404e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "339f252f870c98e693401e48bce2d9c57a6773863521a0a5a9b4a0d43e6a472b",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 245.00088289120362,
+          "radius_px": 27.158165237235625,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA28371564"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              261.0,
+              311.0
+            ],
+            [
+              438.0,
+              311.0
+            ],
+            [
+              438.0,
+              488.0
+            ],
+            [
+              261.0,
+              488.0
+            ]
+          ],
+          "unknown_px": 17.231809036745737,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    365,
+                    373
+                  ],
+                  [
+                    420,
+                    373
+                  ],
+                  [
+                    420,
+                    427
+                  ],
+                  [
+                    365,
+                    427
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 12.51
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 306.8761036140047,
+          "radius_px": 33.94770654654453,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA28371564"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              326.0,
+              389.0
+            ],
+            [
+              547.0,
+              389.0
+            ],
+            [
+              547.0,
+              610.0
+            ],
+            [
+              326.0,
+              610.0
+            ]
+          ],
+          "unknown_px": 21.311207905338897,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    457,
+                    466
+                  ],
+                  [
+                    524,
+                    466
+                  ],
+                  [
+                    525,
+                    534
+                  ],
+                  [
+                    457,
+                    535
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 18.29
+          },
+          "full": true
+        },
+        "passed": true
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 3,
+    "expected": [
+      "SA18572643",
+      "SA28371564"
+    ],
+    "trace": {
+      "states": "37c35fc40031cd18d3de0158d1c7b956b81eb9a58fd7c9b38216d5ad61204691",
+      "contacts": "75a15b935b9d6f1868306f86072807398beb7eae6ac730bd4eaef15ed58647b0",
+      "count": 8032,
+      "curtain": "844e17814752a25d56bb2d717ea1c4a83523975acdc1822ce7a76ee45f94e0fa",
+      "steps": 2011
+    },
+    "p01_match": true,
+    "errors": [
+      0.08143023997896678,
+      0.00019132263438592645,
+      1.055287015116619,
+      0.33233314431785743,
+      1.7053025658242404e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "9f1ff478aaec012253aa36babeb85dcd881f435d42ab8e00b041724383e14e3d",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true,
+          true
+        ],
+        "prediction": {
+          "margin_px": 245.00088289120362,
+          "radius_px": 27.158165237235625,
+          "support": [
+            true,
+            true
+          ],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              261.0,
+              311.0
+            ],
+            [
+              438.0,
+              311.0
+            ],
+            [
+              438.0,
+              488.0
+            ],
+            [
+              261.0,
+              488.0
+            ]
+          ],
+          "unknown_px": 17.231809036745737,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "conflict",
+            "texts": [
+              "SA18572643",
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    279,
+                    373
+                  ],
+                  [
+                    334,
+                    373
+                  ],
+                  [
+                    334,
+                    427
+                  ],
+                  [
+                    279,
+                    427
+                  ]
+                ],
+                "pass": "0"
+              },
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    365,
+                    373
+                  ],
+                  [
+                    420,
+                    373
+                  ],
+                  [
+                    420,
+                    427
+                  ],
+                  [
+                    365,
+                    427
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 13.12
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": false,
+        "local": false,
+        "full": true,
+        "misassigned": false,
+        "accepted": false,
+        "shadow": null,
+        "sources": [
+          true,
+          true
+        ],
+        "prediction": {
+          "margin_px": 306.8761036140047,
+          "radius_px": 33.94770654654453,
+          "support": [
+            true,
+            true
+          ],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              326.0,
+              389.0
+            ],
+            [
+              547.0,
+              389.0
+            ],
+            [
+              547.0,
+              610.0
+            ],
+            [
+              326.0,
+              610.0
+            ]
+          ],
+          "unknown_px": 21.311207905338897,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "conflict",
+            "texts": [
+              "SA18572643",
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    349,
+                    465
+                  ],
+                  [
+                    417,
+                    466
+                  ],
+                  [
+                    417,
+                    534
+                  ],
+                  [
+                    349,
+                    535
+                  ]
+                ],
+                "pass": "0"
+              },
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    457,
+                    466
+                  ],
+                  [
+                    524,
+                    466
+                  ],
+                  [
+                    525,
+                    534
+                  ],
+                  [
+                    457,
+                    535
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [
+              {
+                "format": "QRCode",
+                "corners": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ]
+                ],
+                "pass": "0",
+                "error": "FormatError (Invalid symbol size) @ QRDecoder.cpp:316"
+              }
+            ],
+            "ms": 18.18
+          },
+          "full": true
+        },
+        "passed": false
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 4,
+    "expected": [],
+    "trace": {
+      "states": "fa91e39b1fa7b736c88b04df88edabde2a0dc8243a74ce3e614a6f771a89336a",
+      "contacts": "41a0556467529e4f6e64c04c5ce86a09c6d21f7f7e481440e8dd11903a41c2c9",
+      "count": 7992,
+      "curtain": "e0c19de846642eea9ac15f90df73998cf56c6aa5e4e700a961bc27f316482266",
+      "steps": 2001
+    },
+    "p01_match": true,
+    "errors": [
+      0.1759233623803001,
+      0.00019132263435750474,
+      0.25935762627076997,
+      0.25935762627076997,
+      1.6342482922482304e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "9157c1c9a46fa26c5291714d38e326ee2fd839cbd88da25394c937f87aa38871",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [],
+        "prediction": {
+          "margin_px": 189.38969470431186,
+          "radius_px": 27.158165237235625,
+          "support": [],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              336.99999999999994,
+              289.0
+            ],
+            [
+              462.5,
+              414.5
+            ],
+            [
+              337.5,
+              539.5
+            ],
+            [
+              211.99999999999994,
+              414.0
+            ]
+          ],
+          "unknown_px": 16.919212057280298,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 12.56
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [],
+        "prediction": {
+          "margin_px": 237.3621183803898,
+          "radius_px": 33.94770654654453,
+          "support": [],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              422.0,
+              361.0
+            ],
+            [
+              579.0,
+              518.0
+            ],
+            [
+              422.00000000000006,
+              675.0
+            ],
+            [
+              265.0,
+              518.0
+            ]
+          ],
+          "unknown_px": 20.441908290413885,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 18.63
+          },
+          "full": true
+        },
+        "passed": true
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 5,
+    "expected": [
+      "SA18572643"
+    ],
+    "trace": {
+      "states": "fa91e39b1fa7b736c88b04df88edabde2a0dc8243a74ce3e614a6f771a89336a",
+      "contacts": "41a0556467529e4f6e64c04c5ce86a09c6d21f7f7e481440e8dd11903a41c2c9",
+      "count": 7992,
+      "curtain": "e0c19de846642eea9ac15f90df73998cf56c6aa5e4e700a961bc27f316482266",
+      "steps": 2001
+    },
+    "p01_match": true,
+    "errors": [
+      0.1759233623803001,
+      0.00019132263435750474,
+      0.25935762627076997,
+      0.25935762627076997,
+      1.6342482922482304e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "a2ff40925860f2a35fe450bde10d33101bebfa0e03501af128e3b3eebf3b14a6",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 189.38969470431186,
+          "radius_px": 27.158165237235625,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA18572643"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              336.99999999999994,
+              289.0
+            ],
+            [
+              462.5,
+              414.5
+            ],
+            [
+              337.5,
+              539.5
+            ],
+            [
+              211.99999999999994,
+              414.0
+            ]
+          ],
+          "unknown_px": 16.919212057280298,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA18572643"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    337,
+                    515
+                  ],
+                  [
+                    298,
+                    477
+                  ],
+                  [
+                    337,
+                    438
+                  ],
+                  [
+                    375,
+                    477
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 12.72
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 237.3621183803898,
+          "radius_px": 33.94770654654453,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA18572643"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              422.0,
+              361.0
+            ],
+            [
+              579.0,
+              518.0
+            ],
+            [
+              422.00000000000006,
+              675.0
+            ],
+            [
+              265.0,
+              518.0
+            ]
+          ],
+          "unknown_px": 20.441908290413885,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA18572643"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    421,
+                    644
+                  ],
+                  [
+                    372,
+                    596
+                  ],
+                  [
+                    421,
+                    548
+                  ],
+                  [
+                    469,
+                    596
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 18.92
+          },
+          "full": true
+        },
+        "passed": true
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 6,
+    "expected": [
+      "SA28371564"
+    ],
+    "trace": {
+      "states": "fa91e39b1fa7b736c88b04df88edabde2a0dc8243a74ce3e614a6f771a89336a",
+      "contacts": "41a0556467529e4f6e64c04c5ce86a09c6d21f7f7e481440e8dd11903a41c2c9",
+      "count": 7992,
+      "curtain": "e0c19de846642eea9ac15f90df73998cf56c6aa5e4e700a961bc27f316482266",
+      "steps": 2001
+    },
+    "p01_match": true,
+    "errors": [
+      0.1759233623803001,
+      0.00019132263435750474,
+      0.25935762627076997,
+      0.25935762627076997,
+      1.6342482922482304e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "6965de3c77de4b000fcad61a0575c0bd8af4ba068be504c886f2269b79c69563",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 189.38969470431186,
+          "radius_px": 27.158165237235625,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA28371564"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              336.99999999999994,
+              289.0
+            ],
+            [
+              462.5,
+              414.5
+            ],
+            [
+              337.5,
+              539.5
+            ],
+            [
+              211.99999999999994,
+              414.0
+            ]
+          ],
+          "unknown_px": 16.919212057280298,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    276,
+                    454
+                  ],
+                  [
+                    237,
+                    416
+                  ],
+                  [
+                    276,
+                    378
+                  ],
+                  [
+                    314,
+                    416
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 12.97
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 237.3621183803898,
+          "radius_px": 33.94770654654453,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA28371564"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              422.0,
+              361.0
+            ],
+            [
+              579.0,
+              518.0
+            ],
+            [
+              422.00000000000006,
+              675.0
+            ],
+            [
+              265.0,
+              518.0
+            ]
+          ],
+          "unknown_px": 20.441908290413885,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    345,
+                    568
+                  ],
+                  [
+                    297,
+                    520
+                  ],
+                  [
+                    344,
+                    472
+                  ],
+                  [
+                    393,
+                    520
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 18.37
+          },
+          "full": true
+        },
+        "passed": true
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 7,
+    "expected": [
+      "SA18572643",
+      "SA28371564"
+    ],
+    "trace": {
+      "states": "fa91e39b1fa7b736c88b04df88edabde2a0dc8243a74ce3e614a6f771a89336a",
+      "contacts": "41a0556467529e4f6e64c04c5ce86a09c6d21f7f7e481440e8dd11903a41c2c9",
+      "count": 7992,
+      "curtain": "e0c19de846642eea9ac15f90df73998cf56c6aa5e4e700a961bc27f316482266",
+      "steps": 2001
+    },
+    "p01_match": true,
+    "errors": [
+      0.1759233623803001,
+      0.00019132263435750474,
+      0.25935762627076997,
+      0.25935762627076997,
+      1.6342482922482304e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "da88984a614f7bc3212379656bb7e50fc795024a2a11de63c8df74dc3c636d42",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true,
+          true
+        ],
+        "prediction": {
+          "margin_px": 189.38969470431186,
+          "radius_px": 27.158165237235625,
+          "support": [
+            true,
+            true
+          ],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              336.99999999999994,
+              289.0
+            ],
+            [
+              462.5,
+              414.5
+            ],
+            [
+              337.5,
+              539.5
+            ],
+            [
+              211.99999999999994,
+              414.0
+            ]
+          ],
+          "unknown_px": 16.919212057280298,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "conflict",
+            "texts": [
+              "SA18572643",
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    276,
+                    454
+                  ],
+                  [
+                    237,
+                    416
+                  ],
+                  [
+                    276,
+                    378
+                  ],
+                  [
+                    314,
+                    416
+                  ]
+                ],
+                "pass": "0"
+              },
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    337,
+                    515
+                  ],
+                  [
+                    298,
+                    477
+                  ],
+                  [
+                    337,
+                    438
+                  ],
+                  [
+                    375,
+                    477
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 13.26
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true,
+          true
+        ],
+        "prediction": {
+          "margin_px": 237.3621183803898,
+          "radius_px": 33.94770654654453,
+          "support": [
+            true,
+            true
+          ],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              422.0,
+              361.0
+            ],
+            [
+              579.0,
+              518.0
+            ],
+            [
+              422.00000000000006,
+              675.0
+            ],
+            [
+              265.0,
+              518.0
+            ]
+          ],
+          "unknown_px": 20.441908290413885,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "conflict",
+            "texts": [
+              "SA18572643",
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    345,
+                    568
+                  ],
+                  [
+                    297,
+                    520
+                  ],
+                  [
+                    344,
+                    472
+                  ],
+                  [
+                    393,
+                    520
+                  ]
+                ],
+                "pass": "0"
+              },
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    421,
+                    644
+                  ],
+                  [
+                    372,
+                    596
+                  ],
+                  [
+                    421,
+                    548
+                  ],
+                  [
+                    469,
+                    596
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 18.82
+          },
+          "full": true
+        },
+        "passed": true
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 8,
+    "expected": [
+      "SA18572643",
+      "SA28371564"
+    ],
+    "trace": {
+      "states": "81d76723637b45dada5661e4b9b8d8e8ffa79665be064cb214f13ff51c5f7182",
+      "contacts": "d9c680912cece6fc4b1cc361397630b31f73e8ca0ef99a601c72e669aaf882eb",
+      "count": 7992,
+      "curtain": "45ac893c76becad322424c2243a4d772fc39ad17d078f6e083128effe1e9a921",
+      "steps": 2001
+    },
+    "p01_match": null,
+    "errors": [
+      0.17592336213113827,
+      0.00019132263435395203,
+      0.25935762627076997,
+      0.25935762627076997,
+      2.5579538487363607e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "8cba7bab28ed4d186e95e5f0a84971d8a752b589e57a681f5f5889382c4a42b5",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true,
+          true
+        ],
+        "prediction": {
+          "margin_px": 189.3896947043117,
+          "radius_px": 27.158165237235625,
+          "support": [
+            true,
+            true
+          ],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              212.0,
+              384.99999999999994
+            ],
+            [
+              337.5,
+              259.49999999999994
+            ],
+            [
+              462.5,
+              384.5
+            ],
+            [
+              337.0,
+              510.0
+            ]
+          ],
+          "unknown_px": 16.919212057280326,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "conflict",
+            "texts": [
+              "SA18572643",
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    375,
+                    323
+                  ],
+                  [
+                    337,
+                    362
+                  ],
+                  [
+                    298,
+                    323
+                  ],
+                  [
+                    337,
+                    285
+                  ]
+                ],
+                "pass": "0"
+              },
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    314,
+                    384
+                  ],
+                  [
+                    276,
+                    423
+                  ],
+                  [
+                    238,
+                    384
+                  ],
+                  [
+                    276,
+                    346
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 12.76
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true,
+          true
+        ],
+        "prediction": {
+          "margin_px": 237.3621183803897,
+          "radius_px": 33.94770654654453,
+          "support": [
+            true,
+            true
+          ],
+          "associated": [],
+          "reasons": [
+            "unsupported_or_not_single"
+          ],
+          "outline": [
+            [
+              422.0,
+              323.99999999999994
+            ],
+            [
+              579.0,
+              480.99999999999994
+            ],
+            [
+              422.0,
+              638.0
+            ],
+            [
+              265.0,
+              481.0
+            ]
+          ],
+          "unknown_px": 20.441908290413885,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "conflict",
+            "texts": [
+              "SA18572643",
+              "SA28371564"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    469,
+                    404
+                  ],
+                  [
+                    421,
+                    452
+                  ],
+                  [
+                    373,
+                    405
+                  ],
+                  [
+                    421,
+                    356
+                  ]
+                ],
+                "pass": "0"
+              },
+              {
+                "text": "SA28371564",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    393,
+                    480
+                  ],
+                  [
+                    345,
+                    528
+                  ],
+                  [
+                    296,
+                    480
+                  ],
+                  [
+                    345,
+                    432
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 19.02
+          },
+          "full": true
+        },
+        "passed": true
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 9,
+    "expected": [
+      "SA18572643"
+    ],
+    "trace": {
+      "states": "bb8e46a09f2e31551f077b36319b296394e9e6e0d674027e1a348915291dedc0",
+      "contacts": "0ba120a30ca78225e72258a5e0b3ea5d3908af566d7c73785b90111b6ebcc986",
+      "count": 8032,
+      "curtain": "949bdc910c8064dee04874c78745b5ff18453b0959a6642813f86bff8e227a15",
+      "steps": 2011
+    },
+    "p01_match": null,
+    "errors": [
+      0.03968131909240197,
+      0.00019132263431487218,
+      1.40040383715192,
+      1.3505905146259494,
+      3.552713678800501e-13
+    ],
+    "located": true,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757
+    ],
+    "worst_step": [
+      395,
+      395
+    ],
+    "prediction": "2ae40f8d5c2b18ab0159cb7c66db120ff4735895b5132c87c3cd456c5066b848",
+    "status": "stopped",
+    "upstream": [],
+    "scans": [
+      {
+        "height": 800,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 17.74353975219151,
+          "radius_px": 27.158165237235625,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA18572643"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              381.5919780457009,
+              40.829183629412626
+            ],
+            [
+              470.7150450046474,
+              195.19486372867095
+            ],
+            [
+              316.6208348754012,
+              284.161197427354
+            ],
+            [
+              227.49776791645473,
+              129.79551732809568
+            ]
+          ],
+          "unknown_px": 17.6111554708884,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA18572643"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    275,
+                    174
+                  ],
+                  [
+                    322,
+                    147
+                  ],
+                  [
+                    349,
+                    194
+                  ],
+                  [
+                    302,
+                    222
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 12.98
+          },
+          "full": true
+        },
+        "passed": true
+      },
+      {
+        "height": 1000,
+        "tested": true,
+        "correct": true,
+        "local": true,
+        "full": true,
+        "misassigned": false,
+        "accepted": true,
+        "shadow": null,
+        "sources": [
+          true
+        ],
+        "prediction": {
+          "margin_px": 22.804424690239387,
+          "radius_px": 33.94770654654453,
+          "support": [
+            true
+          ],
+          "associated": [
+            "SA18572643"
+          ],
+          "reasons": [],
+          "outline": [
+            [
+              477.11121593216774,
+              51.15931064833484
+            ],
+            [
+              588.5188925819407,
+              244.12306695894642
+            ],
+            [
+              395.90544456622774,
+              355.3284930203603
+            ],
+            [
+              284.49776791645473,
+              162.36473670974874
+            ]
+          ],
+          "unknown_px": 21.663204183466057,
+          "read": {
+            "frame_id": 0,
+            "camera": "top",
+            "status": "ok",
+            "texts": [
+              "SA18572643"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    344,
+                    218
+                  ],
+                  [
+                    403,
+                    184
+                  ],
+                  [
+                    437,
+                    243
+                  ],
+                  [
+                    378,
+                    277
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 18.33
+          },
+          "full": true
+        },
+        "passed": true
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": null
+  },
+  {
+    "index": 10,
+    "expected": [
+      "SA18572643",
+      "SA28371564"
+    ],
+    "trace": {
+      "states": "35305946ed2643f6285097b1c1b5bea464e45cfa873d200549c4e9eb26563abb",
+      "contacts": "75a15b935b9d6f1868306f86072807398beb7eae6ac730bd4eaef15ed58647b0",
+      "count": 8032,
+      "curtain": "844e17814752a25d56bb2d717ea1c4a83523975acdc1822ce7a76ee45f94e0fa",
+      "steps": 2011
+    },
+    "p01_match": null,
+    "errors": [
+      11.876201595171949,
+      0.00019132263438592645,
+      1.055287015116619,
+      23.92187585470382,
+      1.7053025658242404e-13
+    ],
+    "located": false,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757,
+      58.90397700803145,
+      68.00000000000001
+    ],
+    "worst_step": [
+      395,
+      395,
+      1535,
+      0
+    ],
+    "prediction": "2aa9a14efa4448e86968ad683c522f817f7057363ff4ad7a8ccb4d9a942aeaf0",
+    "status": "stopped",
+    "upstream": [
+      "arrival_unconfirmed"
+    ],
+    "scans": [
+      {
+        "height": 800,
+        "tested": false,
+        "passed": false
+      },
+      {
+        "height": 1000,
+        "tested": false,
+        "passed": false
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": {
+      "active": 196,
+      "projected": 126,
+      "confirmed": 126,
+      "hit": true
+    }
+  },
+  {
+    "index": 11,
+    "expected": [
+      "SA28371564"
+    ],
+    "trace": {
+      "states": "35305946ed2643f6285097b1c1b5bea464e45cfa873d200549c4e9eb26563abb",
+      "contacts": "75a15b935b9d6f1868306f86072807398beb7eae6ac730bd4eaef15ed58647b0",
+      "count": 8032,
+      "curtain": "844e17814752a25d56bb2d717ea1c4a83523975acdc1822ce7a76ee45f94e0fa",
+      "steps": 2011
+    },
+    "p01_match": null,
+    "errors": [
+      8.938100796345077,
+      0.00019132263438592645,
+      1.055287015116619,
+      18.371395216965944,
+      1.7053025658242404e-13
+    ],
+    "located": false,
+    "minimum_mm": [
+      354.81526946981745,
+      474.81526946981757,
+      58.90437284820187,
+      68.00000000000001
+    ],
+    "worst_step": [
+      395,
+      395,
+      1659,
+      0
+    ],
+    "prediction": "0260ab629507844b70a2074a048a90ec92a4a1834eb52ccf639ff53f2febbcac",
+    "status": "stopped",
+    "upstream": [
+      "arrival_unconfirmed"
+    ],
+    "scans": [
+      {
+        "height": 800,
+        "tested": false,
+        "passed": false
+      },
+      {
+        "height": 1000,
+        "tested": false,
+        "passed": false
+      }
+    ],
+    "wide_sources": [],
+    "wide_shadow": {
+      "active": 196,
+      "projected": 126,
+      "confirmed": 126,
+      "hit": true
+    }
+  }
+]
