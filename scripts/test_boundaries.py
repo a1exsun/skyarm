@@ -44,6 +44,10 @@ class Window(unittest.TestCase):
             (b"--disable-background-mode", b"--no-startup-window"),
             (b"FileHandle.standardInput.readDataToEndOfFile()", b"sleep(999999)"),
             (b"app.forceTerminate()", b"app.isTerminated"),
+            (b"removeItem(at: profile)", b"removeItem(at: output)"),
+            (b"lstat(profile.path", b"stat(profile.path"),
+            (b"current.st_ino == created.st_ino", b"true"),
+            (b"current.st_dev == created.st_dev", b"true"),
             (b"exit(1)", b"RunLoop.main.run()"),
         ):
             with self.subTest(after=after):

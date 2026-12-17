@@ -13,7 +13,7 @@ def structure(node):
 
 
 # Pin the entire reviewed launch surface, including cleanup and the code before the dry-run branch.
-WINDOW_SHA = "01418b0c113c6f65aa771d3cbe1d65639faaf71ec8c46cd1dce2c0790c8fce0c"
+WINDOW_SHA = "d46dca4f047f6a6f0b96f2c00b9975324064741c27bb30c5784dea312a84bff1"
 
 
 # Both the collector and its injectable fixture run with access to local files. Re-review before changing pins.
