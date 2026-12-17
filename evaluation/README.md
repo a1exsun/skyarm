@@ -326,3 +326,37 @@ sim/.venv/bin/python -I evaluation/grade.py evidence "$BATCH" \
 ## 9. 边界
 
 没有正式实时整批或未见成绩。软袋按刚体处理，没有圆筒。可达性只做静态筛选。同用户运行，没有系统级输入来源验证。
+
+## 10. 合成专窗点击的离线对照
+
+`click_audit.compare(registration, pinned_sha256, clicks, commands, session)` 是独立的纯函数。只接收已最小化的内存字典和列表，不打开文件、窗口或网络，不向评分器提供输入。没有新增采集端。用以下命令只跑合成反例。
+
+```sh
+nice -n 15 python3 -I -m unittest discover -s evaluation -t evaluation -p test_click_audit.py
+```
+
+### 预登记和挑战边界
+
+一次调用覆盖一个独立登记的专窗会话及其全部 1–30 件。登记方须在运行前单独保管完整件序、有效期、窗口短码和另一条独立会话短码。换窗口、换会话或中途接管须终止本次记录，不得拼接。多次登记仍须在外部逐项核对完整台账，单次对照无法发现被整体删去的登记。
+
+- `registration` 仅含 `window`、`session`、`registered_ns`、`expires_ns`、按件序排列的 `commitments`。两个短码为不同的 16 位小写十六进制随机值，不使用用户、设备或进程标识。所有 SHA-256 值为 64 位小写十六进制。
+- 设计上由独立会话端每件新取 32 个随机字节，内层 `challenge_sha256` 仅经独立记录提供给离线核对方。原文不进工位、命令行、报告或日志。工位仅得到外层 `commitment(window, session, item, challenge_sha256)` 的结果，不能据此回填会话端动作。外层摘要绑定协议版本、两短码和从 1 起的件号。
+- `pinned_sha256` 是运行前由独立保管方保存的 `digest(registration)`，使用排序键和无空格分隔符的 JSON 字节。禁止从待查记录临时重算后充当预登记。登记方负责唯一发放、过期和防跨次重放。函数仅核对传入的承诺，不能验证保管者身份、随机性或登记时间的真实性。
+
+### 三份输入
+
+所有时间均为同一单调时钟域的非负整数纳秒，不能混用墙钟。严格按原始顺序提交，不做排序、最近邻配对或补录。目标 `target` 是预先约定的窗口局部控件编号 0–255，或归一化到 0–1023 的窗口局部整数点 `[x,y]`，三方须一致。仅限合成专窗，禁止桌面绝对坐标、文本、截图、原始 PID 或额外字段。
+
+| 输入 | 字段与约束 |
+|---|---|
+| `clicks` | 窗口自身实际收到的点击列表。每行仅含全程从 1 连续的 `seq`、`ns`、`window`、`item`、`commitment`、`target`。可选 `os_match` 为布尔值或空，缺失视为未知，不一致则中止对照。 |
+| `commands` | 工位独立记录的处理流水摘要。每行含 `click_seq`、`ns`、`window`、`item`、`commitment`、`target`、`cmd_sha256`、`result`、`reason`。时间取收令或无动作决定时刻，终态按唯一命令标识摘要绑定。拒绝、失败和丢弃也保留。无动作须有当时记录的 `no_action` 行和空命令摘要，不因缺少命令自行推定。结果和原因只接受 `REASONS` 的固定组合。 |
+| `session` | 独立会话摘要，只含 `session`、`takeover` 和完整有序 `items`。接管标记必须明确为假。每件仅含 `opened_ns`、`closed_ns`、`challenge_sha256` 和非空 `actions`，每个动作只含发送时刻 `ns` 和 `target`。没有可用的独立记录就保留缺项。 |
+
+事件须在本件区间内，动作发送早于点击接收，收令不早于点击，三条流水各自严格递增。发送至收令暂取 2 秒诊断上限，未做实窗标定。缺件、复用、越界或其他不一致时，`alignment=incomplete`，`issue` 报首个原因，`rows` 仅为此前匹配的逐条结果。完全对应时为 `consistent`，包括明确拒绝和无动作。两者一律 `operator=unverified`，不产生来源等级或关卡结论。即使用不同格式和时钟检查排除了直接复制，也无法排除同账号重写三份材料、转发挑战或隐瞒接管。
+
+### AppKit 可选诊断评估
+
+苹果的 [NSWindow.sendEvent(_:)](https://developer.apple.com/documentation/appkit/nswindow/sendevent%28_%3A%29) 负责向窗口分派事件，也会经过键盘事件。若日后另行授权原生专窗，可仅在自身合成按钮收到鼠标点击时核对，保留正常分派，不主动调用该方法。按钮动作与原始鼠标事件并非一一对应，不能由点击推定动作已执行。此方案不适用于从外部检查浏览器窗口。
+
+[CGEventField.eventSourceUnixProcessID](https://developer.apple.com/documentation/coregraphics/cgeventfield/eventsourceunixprocessid) 提供事件来源进程号。即便可取得，也最多与本次预期来源作内存比对，仅保留一致、不一致或未知。缺字段、来源不明确时记未知。进程号无法证明具体操作者、排除转发或区分人工接管。这里没有实现事件采集、系统监控、全局钩子、按键记录、跨窗检查、进程枚举或权限变更。
