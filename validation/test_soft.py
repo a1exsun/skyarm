@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from validation.soft import chords, echoes, hold, on_pad, span
+from validation.soft import chords, echoes, hold, on_pad, residual, span
 
 
 class Soft(unittest.TestCase):
@@ -33,3 +33,19 @@ class Soft(unittest.TestCase):
         r = np.array([[[1, 0, 0], [0, 0, 1], [0, -1, 0]]])
         np.testing.assert_allclose(span(r, [0.03, 0.21]), [[0.03, 0.21, 0.03]])
         np.testing.assert_allclose(chords([0, 0, 0.005], r[0], [0.03, 0.21])[0, :, 280], 0.149)
+
+    def test_contact_not_on_claimed_face(self):
+        nodes = np.zeros((1, 105, 3))
+        nodes[0, [1, 2], :2] = np.eye(2)
+        nodes[0, 70:73] = nodes[0, :3] + [0, 0, 0.009]
+        data = dict(
+            flexvert_xpos=nodes,
+            contact_flex=np.array([[0, 1], [1, 0]]),
+            contact_elem=np.zeros((2, 2), int),
+            contact_vert=np.full((2, 2), -1),
+            contact_dist=np.zeros(2),
+            contact_pos=np.array([[0.2, 0.2, 0.0005], [0.2, 0.2, 0.0025]]),
+        )
+        face = np.array([[0, 1, 2]])
+        err = residual(data, np.zeros(2, int), [face, face + 70], [0.0005, 0.0085])
+        np.testing.assert_allclose(err, [0, 0.002], atol=1e-14)
