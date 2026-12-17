@@ -185,10 +185,10 @@ def contact_slip(d, name, p, r, stop, dt=DT):
     return 1000 * dt * (slip[w > 0] / w[w > 0]).sum()
 
 
-def arrival(hit, sub, force, weight, edge, bottom, z):
+def arrival(hit, sub, force, weight, edge, bottom, z, half_width=0.35):
     if np.any(z < 0):
         return "dropped"
-    if np.any(edge > 0.35):
+    if np.any(edge > half_width):
         return "overhang"
     half = 10 * sub
     if hit is None or hit < half or hit + half >= len(force):
@@ -204,6 +204,7 @@ def arrival(hit, sub, force, weight, edge, bottom, z):
 
 
 def feed(d, xml, dt=DT, detailed=False):
+    half_width = float(xml.find(".//geom[@name='belt']").get("size").split()[1])
     names = list(d["body_names"])
     nodes = d["nodes"]
     p = {"bag": nodes.mean(axis=1)}
@@ -235,13 +236,13 @@ def feed(d, xml, dt=DT, detailed=False):
         row = dict(
             item=name,
             entry_ms=entry if dt == DT or entry is None else entry * dt * 1000,
-            over_frames=int(np.sum(edge[name] > 0.35)),
-            over_read_mm=1000 * (edge[name][end] - 0.35) if hit is not None else None,
+            over_frames=int(np.sum(edge[name] > half_width)),
+            over_read_mm=1000 * (edge[name][end] - half_width) if hit is not None else None,
             min_y_mm=1000 * pos[:, 1].min(),
             max_y_mm=1000 * pos[:, 1].max(),
             read_ms=hit if dt == DT or hit is None else hit * dt * 1000,
             belt=d["speed"][0],
-            over_mm=1000 * (edge[name].max() - 0.35),
+            over_mm=1000 * (edge[name].max() - half_width),
             lag_mm=1000 * ((d["speed"][:end] * dt).sum() - pos[end, 0] + pos[0, 0]),
             slip_mm=contact_slip(d, name, pos, rot[name], end, dt) if name in rot else None,
             spin_rad=None,
@@ -252,13 +253,15 @@ def feed(d, xml, dt=DT, detailed=False):
             if name == "bag":
                 bottom = nodes[:, :, 2].min(axis=1) - 0.003
                 mass = 0.48
-                outside = (nodes[:, :, 1].min(axis=1) > 0.353) | (nodes[:, :, 1].max(axis=1) < -0.353)
+                outside = (nodes[:, :, 1].min(axis=1) > half_width + 0.003) | (
+                    nodes[:, :, 1].max(axis=1) < -half_width - 0.003
+                )
             else:
                 support = extent(rot[name], sizes[name])
                 bottom = pos[:, 2] - support[:, 2]
                 mass = float(xml.find(f".//geom[@name='{name}']").get("mass"))
-                outside = abs(pos[:, 1]) - support[:, 1] > 0.35
-            reason = arrival(hit, sub, force, 9.81 * mass, edge[name], bottom, pos[:, 2])
+                outside = abs(pos[:, 1]) - support[:, 1] > half_width
+            reason = arrival(hit, sub, force, 9.81 * mass, edge[name], bottom, pos[:, 2], half_width)
             if outside.any():
                 reason = "dropped"
             if hit is not None and hit >= 10 * sub and hit + 10 * sub < len(pos):
@@ -266,6 +269,12 @@ def feed(d, xml, dt=DT, detailed=False):
                     reason = "untracked"
             row.update(
                 arrival=reason,
+                half_width_mm=1000 * half_width,
+                over_700_mm=1000 * (edge[name].max() - 0.35),
+                support_before_N=force[hit - 10 * sub : hit].mean() if hit is not None and hit >= 10 * sub else None,
+                support_after_N=force[hit + 1 : hit + 1 + 10 * sub].mean()
+                if hit is not None and hit + 10 * sub < len(pos)
+                else None,
                 last_support_ms=active.max() / sub if active.size else None,
                 z_min_mm=1000 * pos[:, 2].min(),
                 read_z_mm=1000 * pos[hit, 2] if hit is not None else None,
@@ -617,6 +626,7 @@ def comparisons(runs):
 def audit_folder(root, mode):
     pilot = mode == "pilot"
     hashes = {}
+    retries = []
     runs = {}
     if pilot:
         expected = {"press_soft", "42_soft", "47_soft"}
@@ -635,9 +645,10 @@ def audit_folder(root, mode):
         schedule.update(f"{seed}_soft_1000us" for seed in (47, 101, 102))
         if mode in ("balance", "flat"):
             schedule = {s for s in schedule if s.startswith("press")}
-        if mode in ("floor", "rails", "rails_inside"):
+        if mode in ("floor", "rails", "rails_inside", "overlap"):
             schedule = {"47_soft_1000us", "101_soft_1000us"}
-        plans, terminal = attempts(events)
+        retries = [e for e in events if e["status"] == "audit_retry" and e["stem"] == mode]
+        plans, terminal = attempts(e for e in events if e not in retries)
         if plans.keys() | terminal.keys() != schedule:
             raise ValueError("missing or extra attempt")
         expected = {s for s, r in terminal.items() if r["status"] == "done"}
@@ -657,6 +668,8 @@ def audit_folder(root, mode):
         run = runs[stem] = inspect_run(root / f"{stem}.npz")
         if not pilot:
             plan = plans[stem]
+            if any(r["half_width_mm"] != (360 if mode == "overlap" else 350) for r in run.get("items", [])):
+                raise ValueError("unexpected belt width")
             if (
                 run["soft"] != ("_soft_" in stem)
                 or not stem.endswith(f"_{1000 // run['substeps']}us")
@@ -667,6 +680,7 @@ def audit_folder(root, mode):
                 raise ValueError("plan drift")
             run["rejected_y"] = sum(max(0, len(r.get("trials", [])) - 1) for r in plan["rows"])
     return dict(
+        audit_retries=retries,
         comparisons=comparisons(runs),
         hashes=hashes,
         runs=runs,
@@ -680,7 +694,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--audit", choices=["pilot", "formal", "balance", "flat", "floor", "rails", "rails_inside"])
+    parser.add_argument(
+        "--audit", choices=["pilot", "formal", "balance", "flat", "floor", "rails", "rails_inside", "overlap"]
+    )
     args = parser.parse_args()
     if not args.audit:
         legacy(args)

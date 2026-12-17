@@ -146,3 +146,8 @@ class Audit(unittest.TestCase):
         self.assertEqual(classify(), "overhang")
         z[15] = -12.436
         self.assertEqual(classify(), "dropped")
+
+    def test_width_is_case_specific(self):
+        args = (12, 1, np.ones(25), 1, np.full(25, 0.352), np.zeros(25), np.full(25, 0.03))
+        self.assertEqual(arrival(*args), "overhang")
+        self.assertEqual(arrival(*args, 0.36), "normal")
