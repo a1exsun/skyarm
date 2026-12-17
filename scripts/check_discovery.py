@@ -129,6 +129,11 @@ REQUIRED = {
         "test_batch.SealedConfig.test_synthetic_handshake_and_input_tamper",
     ),
     "evaluation": (
+        "test_evaluation.Integrity.test_summary_refuses_mixed_and_debug_sources",
+        "test_evaluation.Integrity.test_provenance_never_claims_skydive_without_evidence",
+        "test_evaluation.Integrity.test_retired_reports_and_script_control",
+        "test_evaluation.Integrity.test_plan_source_gate",
+        "test_evaluation.Integrity.test_window_receipts_never_upgrade_source",
         "test_support_audit",
         "test_line_audit.Line.test_late_failure_discards_reduction",
         "test_line_audit.Line.test_session_boundaries",
