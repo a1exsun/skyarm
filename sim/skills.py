@@ -315,7 +315,13 @@ class Cell:
             return False, "vacuum_lost_on_lift unsafe_return"
         # The reserved stop is still clear of following items. Descend vertically
         # with vacuum and the original drop watch active until support is confirmed.
-        if not self.move_l("left", contact, R, speed=0.12):
+        # Clear the 60 mm stop before descending. Re-seat at belt height, under suction.
+        back = [xy[0] - 0.008, xy[1]]
+        if not self.move_l("left", [*back, self.tcp_cmd("left")[0][2]], R, speed=0.05):
+            return False, "vacuum_lost_on_lift backoff"
+        if not self.move_l("left", [*back, top - 0.002], R, speed=0.13) or not watch.can_return(sim.p):
+            return False, "vacuum_lost_on_lift descent"
+        if not self.move_l("left", contact, R, speed=0.02):
             return False, "vacuum_lost_on_lift descent"
         if not (
             sim.holding["left"]
