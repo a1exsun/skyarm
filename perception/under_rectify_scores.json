@@ -1,0 +1,808 @@
+{
+  "grid": {
+    "start": [
+      2475,
+      -492
+    ],
+    "shape": [
+      1126,
+      1050
+    ],
+    "sha256": "f285ee59d118cc52db43e60bc6caf5951509105eb8bbbdd4e76dbf2b0667323e"
+  },
+  "reads": "8ba015f8e79bbb54c8e226309f20d1b33f682a25a47e9fbe27bc1a61adf14b8e",
+  "rows": [
+    {
+      "sha256": "c313e461340a2f2815ed797c5bf767735199d6f88ee7e7a8465377a35af27ede",
+      "runs": {
+        "light": {
+          "sha256": "77b3c613b74876343f07988daa12674ce3e683fd9afc26f788e72f06e23b83bf",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 33.42
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "miss"
+        },
+        "plane": {
+          "sha256": "58586729512bb2553b59bd6404cd34f846f60ad914b3777915d713af70187989",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "ok",
+            "texts": [
+              "SA18572643"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    384,
+                    342
+                  ],
+                  [
+                    672,
+                    345
+                  ],
+                  [
+                    672,
+                    630
+                  ],
+                  [
+                    387,
+                    630
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [
+              {
+                "format": "RMQRCode",
+                "corners": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ]
+                ],
+                "pass": "0",
+                "error": "FormatError (Invalid symbol size) @ QRDecoder.cpp:316"
+              }
+            ],
+            "ms": 12.82
+          },
+          "accepted": [
+            "SA18572643"
+          ],
+          "sources": [
+            {
+              "valid": true,
+              "unique": 78063,
+              "corners": [
+                [
+                  983,
+                  368
+                ],
+                [
+                  1918,
+                  371
+                ],
+                [
+                  1888,
+                  636
+                ],
+                [
+                  1021,
+                  636
+                ]
+              ]
+            }
+          ],
+          "result": "correct"
+        },
+        "both": {
+          "sha256": "1286004b765416a5b876e18abd3b4190dbb28b4c8366df28338e7dc7d7018f1a",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "ok",
+            "texts": [
+              "SA18572643"
+            ],
+            "codes": [
+              {
+                "text": "SA18572643",
+                "format": "QRCode",
+                "corners": [
+                  [
+                    384,
+                    345
+                  ],
+                  [
+                    675,
+                    345
+                  ],
+                  [
+                    675,
+                    630
+                  ],
+                  [
+                    384,
+                    630
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [
+              {
+                "format": "RMQRCode",
+                "corners": [
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    0
+                  ]
+                ],
+                "pass": "0",
+                "error": "FormatError (Invalid symbol size) @ QRDecoder.cpp:316"
+              }
+            ],
+            "ms": 12.63
+          },
+          "accepted": [
+            "SA18572643"
+          ],
+          "sources": [
+            {
+              "valid": true,
+              "unique": 77998,
+              "corners": [
+                [
+                  983,
+                  371
+                ],
+                [
+                  1928,
+                  371
+                ],
+                [
+                  1897,
+                  636
+                ],
+                [
+                  1012,
+                  636
+                ]
+              ]
+            }
+          ],
+          "result": "correct"
+        },
+        "native": {
+          "read": {
+            "sha256": "c313e461340a2f2815ed797c5bf767735199d6f88ee7e7a8465377a35af27ede",
+            "status": "none",
+            "codes": [],
+            "texts": [],
+            "errors": [],
+            "ms": 34.11
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "miss"
+        }
+      },
+      "expected": "SA18572643",
+      "union": [
+        "SA18572643"
+      ],
+      "result": "correct"
+    },
+    {
+      "sha256": "efe1ea2a35d10b623c5e94b7f9a99850c818761d7ae0f04b9a3f0312bb090267",
+      "runs": {
+        "light": {
+          "sha256": "69312d4a770a6420df55dd0c2462d73e512b199cd7aebb5bbdf8ab59a7b56e38",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "ok",
+            "texts": [
+              "SA75298143"
+            ],
+            "codes": [
+              {
+                "text": "SA75298143",
+                "format": "Code128",
+                "corners": [
+                  [
+                    713,
+                    374
+                  ],
+                  [
+                    2195,
+                    374
+                  ],
+                  [
+                    2151,
+                    630
+                  ],
+                  [
+                    758,
+                    630
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 33.42
+          },
+          "accepted": [
+            "SA75298143"
+          ],
+          "sources": [
+            {
+              "valid": true,
+              "unique": 381131,
+              "corners": [
+                [
+                  713,
+                  374
+                ],
+                [
+                  2195,
+                  374
+                ],
+                [
+                  2151,
+                  630
+                ],
+                [
+                  758,
+                  630
+                ]
+              ]
+            }
+          ],
+          "result": "correct"
+        },
+        "plane": {
+          "sha256": "c71c3b6623b0abb34526a67ddc1ec0d7b19227f6cc5c5cae631fb097664ca74d",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "ok",
+            "texts": [
+              "SA75298143"
+            ],
+            "codes": [
+              {
+                "text": "SA75298143",
+                "format": "Code128",
+                "corners": [
+                  [
+                    301,
+                    349
+                  ],
+                  [
+                    757,
+                    349
+                  ],
+                  [
+                    758,
+                    625
+                  ],
+                  [
+                    301,
+                    625
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 12.4
+          },
+          "accepted": [
+            "SA75298143"
+          ],
+          "sources": [
+            {
+              "valid": true,
+              "unique": 118458,
+              "corners": [
+                [
+                  715,
+                  375
+                ],
+                [
+                  2193,
+                  375
+                ],
+                [
+                  2151,
+                  631
+                ],
+                [
+                  759,
+                  631
+                ]
+              ]
+            }
+          ],
+          "result": "correct"
+        },
+        "both": {
+          "sha256": "8f8a5ad3cd1ca70519f2a42b906d39583e1e0fb49d3c82559824bd1f4ddf8f48",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "ok",
+            "texts": [
+              "SA75298143"
+            ],
+            "codes": [
+              {
+                "text": "SA75298143",
+                "format": "Code128",
+                "corners": [
+                  [
+                    301,
+                    349
+                  ],
+                  [
+                    757,
+                    349
+                  ],
+                  [
+                    757,
+                    625
+                  ],
+                  [
+                    301,
+                    625
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 12.78
+          },
+          "accepted": [
+            "SA75298143"
+          ],
+          "sources": [
+            {
+              "valid": true,
+              "unique": 118200,
+              "corners": [
+                [
+                  715,
+                  375
+                ],
+                [
+                  2193,
+                  375
+                ],
+                [
+                  2148,
+                  631
+                ],
+                [
+                  759,
+                  631
+                ]
+              ]
+            }
+          ],
+          "result": "correct"
+        },
+        "native": {
+          "read": {
+            "sha256": "efe1ea2a35d10b623c5e94b7f9a99850c818761d7ae0f04b9a3f0312bb090267",
+            "status": "ok",
+            "codes": [
+              {
+                "text": "SA75298143",
+                "format": "Code128",
+                "corners": [
+                  [
+                    713,
+                    374
+                  ],
+                  [
+                    2195,
+                    374
+                  ],
+                  [
+                    2151,
+                    630
+                  ],
+                  [
+                    757,
+                    630
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "texts": [
+              "SA75298143"
+            ],
+            "errors": [],
+            "ms": 34.69
+          },
+          "accepted": [
+            "SA75298143"
+          ],
+          "sources": [
+            {
+              "valid": true,
+              "unique": 381131,
+              "corners": [
+                [
+                  713,
+                  374
+                ],
+                [
+                  2195,
+                  374
+                ],
+                [
+                  2151,
+                  630
+                ],
+                [
+                  757,
+                  630
+                ]
+              ]
+            }
+          ],
+          "result": "correct"
+        }
+      },
+      "expected": "SA75298143",
+      "union": [
+        "SA75298143"
+      ],
+      "result": "correct"
+    },
+    {
+      "sha256": "588f56a89aec9aae6d547d92756ad12852770d562a3d2370557e43aa61c214ed",
+      "runs": {
+        "light": {
+          "sha256": "7b1d03a1a0d5d5656411c7098c01eea0da71af80a54e9b933dacc43526679f1d",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "ok",
+            "texts": [
+              "SA75298143"
+            ],
+            "codes": [
+              {
+                "text": "SA75298143",
+                "format": "Code128",
+                "corners": [
+                  [
+                    1830,
+                    270
+                  ],
+                  [
+                    1830,
+                    693
+                  ],
+                  [
+                    1000,
+                    696
+                  ],
+                  [
+                    1000,
+                    269
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "errors": [],
+            "ms": 35.44
+          },
+          "accepted": [
+            "SA75298143"
+          ],
+          "sources": [
+            {
+              "valid": true,
+              "unique": 355668,
+              "corners": [
+                [
+                  1830,
+                  270
+                ],
+                [
+                  1830,
+                  693
+                ],
+                [
+                  1000,
+                  696
+                ],
+                [
+                  1000,
+                  269
+                ]
+              ]
+            }
+          ],
+          "result": "correct"
+        },
+        "plane": {
+          "sha256": "6b5422d4e3a4b061a67f757da2a190f51dacccd15ad4ed87c7476a982193b5be",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 12.36
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "miss"
+        },
+        "both": {
+          "sha256": "9e11cf102b0392354342f7f540fd95fad986e24975ad02b7f3583dbf3b027e8e",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 12.51
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "miss"
+        },
+        "native": {
+          "read": {
+            "sha256": "588f56a89aec9aae6d547d92756ad12852770d562a3d2370557e43aa61c214ed",
+            "status": "ok",
+            "codes": [
+              {
+                "text": "SA75298143",
+                "format": "Code128",
+                "corners": [
+                  [
+                    1830,
+                    270
+                  ],
+                  [
+                    1830,
+                    697
+                  ],
+                  [
+                    1000,
+                    696
+                  ],
+                  [
+                    1000,
+                    269
+                  ]
+                ],
+                "pass": "0"
+              }
+            ],
+            "texts": [
+              "SA75298143"
+            ],
+            "errors": [],
+            "ms": 34.42
+          },
+          "accepted": [
+            "SA75298143"
+          ],
+          "sources": [
+            {
+              "valid": true,
+              "unique": 356499,
+              "corners": [
+                [
+                  1830,
+                  270
+                ],
+                [
+                  1830,
+                  697
+                ],
+                [
+                  1000,
+                  696
+                ],
+                [
+                  1000,
+                  269
+                ]
+              ]
+            }
+          ],
+          "result": "correct"
+        }
+      },
+      "expected": "SA75298143",
+      "union": [
+        "SA75298143"
+      ],
+      "result": "correct"
+    },
+    {
+      "sha256": "8fa228be9040e4ac13538d21ba7abae32264c8e824c9344f73625ba3cc60f559",
+      "runs": {
+        "light": {
+          "sha256": "fe05b47e736759054a83f67cc69292d1ca8d6063afc09d7135740a4b2720434a",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 32.22
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "negative"
+        },
+        "plane": {
+          "sha256": "c021c96a24b9533d10a739661a30356cb25e7fac751dd8220d35fd4157a70376",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 12.17
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "negative"
+        },
+        "both": {
+          "sha256": "225660c2708ff67cb6cd1afc934efc26c8b47e52903dd489971ca433293d3053",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 11.75
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "negative"
+        },
+        "native": {
+          "read": {
+            "sha256": "8fa228be9040e4ac13538d21ba7abae32264c8e824c9344f73625ba3cc60f559",
+            "status": "none",
+            "codes": [],
+            "texts": [],
+            "errors": [],
+            "ms": 33.26
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "negative"
+        }
+      },
+      "expected": null,
+      "union": [],
+      "result": "negative"
+    },
+    {
+      "sha256": "1ae5c831c282755a1c86da65d61b03993aace40144538cf1a4047ad389a2befc",
+      "runs": {
+        "light": {
+          "sha256": "7022e9ebedbcc7ab7d247217e00e401773de7d900ad1b100dc438ef79210f027",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 31.88
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "negative"
+        },
+        "plane": {
+          "sha256": "f637d410dd557c375b44bf8cb5c67c2b433bc48c25931065869c554736e7ace6",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 12.3
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "negative"
+        },
+        "both": {
+          "sha256": "f637d410dd557c375b44bf8cb5c67c2b433bc48c25931065869c554736e7ace6",
+          "read": {
+            "frame_id": 0,
+            "camera": "under",
+            "status": "none",
+            "texts": [],
+            "codes": [],
+            "errors": [],
+            "ms": 11.81
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "negative"
+        },
+        "native": {
+          "read": {
+            "sha256": "1ae5c831c282755a1c86da65d61b03993aace40144538cf1a4047ad389a2befc",
+            "status": "none",
+            "codes": [],
+            "texts": [],
+            "errors": [],
+            "ms": 33.62
+          },
+          "accepted": [],
+          "sources": [],
+          "result": "negative"
+        }
+      },
+      "expected": null,
+      "union": [],
+      "result": "negative"
+    }
+  ]
+}
