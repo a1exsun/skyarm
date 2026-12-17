@@ -8,7 +8,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 # Required modules, classes and critical methods. A green sibling cannot replace a removed stream case.
 REQUIRED = {
-    "sim": ("test_line", "test_interlocks", "test_support"),
+    "sim": (
+        "test_line",
+        "test_interlocks",
+        "test_support",
+        "test_mixed_feed.MixedFeed.test_closed_skin",
+        "test_mixed_feed.MixedFeed.test_placement",
+        "test_mixed_feed.MixedFeed.test_refuse_overlap",
+    ),
     "perception": ("test_projection",),
     "validation": ("test_validation.Reach", "test_validation.Bench"),
     "telemetry": (

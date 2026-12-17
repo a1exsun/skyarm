@@ -125,6 +125,7 @@ ROLES = [
     ("sim/experiments.py", "plant"),
     ("sim/fetch_assets.py", "plant"),
     ("sim/ik.py", "plant"),
+    ("sim/test_mixed_feed.py", "policy"),  # experiment fixtures only
     ("sim/mixed_feed.py", "plant"),  # standalone measurements, no station or policy imports
     ("sim/platform_probe.py", "plant"),
     ("sim/runtime.py", "plant"),
@@ -553,6 +554,17 @@ def feed_checks(visitor, tree):
     for fn in tree.body:
         if visitor.path != FEED or not isinstance(fn, ast.FunctionDef):
             continue
+        if fn.name == "record":
+            # The belt setting comes from the run. The ram schedule depends only on the step index.
+            schedule = "stroke = 0.0 if speed else min(0.07, max(0, min(i - 400, 1400 - i) * 0.00024))"
+            for n in ast.walk(fn):
+                if isinstance(n, ast.Assign) and ast.unparse(n) == schedule:
+                    allowed.add(n.targets[0])
+                if isinstance(n, ast.Name) and n.id in {"speed", "stroke"} and isinstance(n.ctx, ast.Store):
+                    if n not in allowed:
+                        visitor.hit(n, "B1", "review open-loop belt and plate schedule")
+                if isinstance(n, ast.Call) and ast.unparse(n) == "drive(m, d, speed, stroke)":
+                    allowed.add(n.func)
         if fn.name == "drive":
             for stmt in fn.body:
                 if ast.unparse(stmt) in FEED_DRIVE:
@@ -590,6 +602,8 @@ def feed_checks(visitor, tree):
             value = node.id
         else:
             continue
+        if value == "drive" and isinstance(node, ast.Name):
+            visitor.hit(node, "B1", "only record may call the open-loop drive with speed and stroke")
         if value in FEED_PRIVATE:
             visitor.hit(node, "B1", "mixed feed cannot consume private labels")
         if value in {"add_equality", "attach_body", "eq_active0", "ctrl", "geom_surfacevel", "flg_surfacevel"}:

@@ -135,6 +135,21 @@ class MixedFeed(unittest.TestCase):
         self.assertTrue(rules("validation/bench.py", "from validation import mixed"))
         self.assertTrue(rules("validation/other.py", "import validation.test_mixed"))
 
+    def test_motion_cannot_select_drive(self):
+        record = """def record(m, d, steps, speed):
+    for i in range(steps):
+        stroke = 0.0 if speed else min(0.07, max(0, min(i - 400, 1400 - i) * 0.00024))
+        drive(m, d, speed, stroke)
+"""
+        self.assertFalse(rules(pl.FEED, record))
+        for src in (
+            record.replace("if speed", "if d.ncon"),
+            record.replace("drive(", "stroke += d.time; drive("),
+            record.replace("speed, stroke", "d.xpos[0, 0], stroke"),
+            record.replace("stroke =", "speed = d.time; stroke ="),
+        ):
+            self.assertIn("B1", [r for r, _ in rules(pl.FEED, src)])
+
     def test_open_loop_only(self):
         good = """def drive(model, data, speed, load):
     model.flg_surfacevel = 1
