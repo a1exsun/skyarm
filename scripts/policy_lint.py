@@ -68,6 +68,10 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+INLET_SCORE = "sim/feed_transfer_score.py"
+INLET_RUN = "sim/feed_transfer_trial.py"
+INLET_TEST = "sim/test_feed_transfer.py"
+INLET = "sim/feed_transfer.py"
 SOFT_RUN_TEST = "sim/test_nero_soft_grip_trial.py"
 SOFT_SCORE = "sim/nero_soft_grip_score.py"
 SOFT_RUN = "sim/nero_soft_grip_trial.py"
@@ -184,6 +188,10 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (INLET_SCORE, "audit"),
+    (INLET_RUN, "plant"),
+    (INLET_TEST, "policy"),
+    (INLET, "policy"),
     (SOFT_RUN_TEST, "audit"),
     (SOFT_SCORE, "audit"),
     (SOFT_RUN, "plant"),
@@ -415,6 +423,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    INLET_RUN: {"json", "pathlib", "sys", "shutil", "xml", "numpy", "mujoco", "sim"},
     SOFT_RUN: {"hashlib", "json", "pathlib", "shutil", "time", "zipfile", "xml", "numpy", "mujoco", "sim"},
     TRANSFER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay"},
     HANDOVER_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
@@ -459,6 +468,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    INLET_SCORE: {"json", "pathlib", "hashlib", "numpy", "xml"},
+    INLET_TEST: {"unittest", "numpy", "sim"},
+    INLET: {"numpy"},
     SOFT_RUN_TEST: {"unittest", "numpy", "sim"},
     SOFT_SCORE: {"numpy", "json", "hashlib", "pathlib", "sim"},
     TRANSFER_VERIFY_TEST: {"unittest", "numpy", "transfer_replay"},
@@ -547,6 +559,10 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    INLET_SCORE: set(),
+    INLET_RUN: {CELL_FEED, INLET, ARRIVAL, ARM, TRANSFER},
+    INLET_TEST: {INLET},
+    INLET: set(),
     SOFT_RUN_TEST: {SOFT_RUN, SOFT_SCORE},
     SOFT_SCORE: {PB_LIVE},
     SOFT_RUN: {ARM, SOFT, PRESS, TRIAL, CELL_FEED},
@@ -1899,7 +1915,7 @@ def arm_checks(v, tree):
                     and fn.name in {"plan", "program"}
                 ):
                     v.hit(op, "B1", "trajectory planning must not observe the parcel")
-        if v.path == P03 and fn.name == "ranges":
+        if (v.path, fn.name) in {(P03, "ranges"), (INLET_RUN, "sample")}:
             rays = [ast.unparse(op) for op in ast.walk(fn) if isinstance(op, ast.Call) and _attr(op.func) == "mj_ray"]
             if rays != ["m.mj_ray(model, data, start, ray, None, True, -1, None)"]:
                 v.hit(fn, "B1", "all groups and bodies must occlude the beam, with no identity output")
@@ -1998,6 +2014,15 @@ def arm_checks(v, tree):
             if not isinstance(node, ast.Call):
                 continue
             if (
+                v.path == INLET_RUN
+                and _attr(node.func) in {"command", "step", "belt", "update", "mj_step"}
+                and (
+                    fn.name != "advance"
+                    or ast.unparse(node) not in {"gate.update(distances)", "station.belt(gate.speed)", "station.step()"}
+                )
+            ):
+                v.hit(node, "B1", "drive only from the curtain gate")
+            if (
                 v.path == ARRIVAL
                 and _attr(node.func) in {"command", "update", "belt"}
                 and ast.unparse(node) not in {"gate.update(distances)", "station.belt(0.0)"}
@@ -2010,7 +2035,7 @@ def arm_checks(v, tree):
                 and (v.path != ARM or ast.unparse(node) != "setattr(spec.option, name, getattr(arm.option, name))")
             ):
                 v.hit(node, "B4", "unreviewed model override")
-        if v.path == SENSE and fn.name == "update" and ast.unparse(fn.args) != "self, distances":
+        if v.path in {SENSE, INLET} and fn.name == "update" and ast.unparse(fn.args) != "self, distances":
             v.hit(fn, "B1", "only opposed distances may reach the stop gate")
         for n in ast.walk(fn):
             if isinstance(n, ast.Assign) and ast.unparse(n) in writes:
@@ -2103,7 +2128,7 @@ def check_source(path, src):
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")
             if path == PANEL and name == "HTTPServer" and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)":
                 v.hit(n, "D2", "review panel is loopback only")
-            if path in {SELECT, POSE, SENSE, PICK} and name in {
+            if path in {SELECT, POSE, SENSE, PICK, INLET, LAYERS} and name in {
                 "load",
                 "save",
                 "savez",
@@ -2227,7 +2252,7 @@ def check_source(path, src):
                 }
             ):
                 v.hit(node, "B2", "unexpected mesh output path")
-    arm_private = arm_checks(v, tree) if path in ARM_LIBS or path == SENSE else set()
+    arm_private = arm_checks(v, tree) if path in ARM_LIBS or path in {SENSE, INLET} else set()
     fk = nero_private_lines(v, tree) if path == NERO else set()
     if path in STATIC_FK:
         fk = face_private_lines(v, tree)

@@ -256,6 +256,12 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.SOFT_RUN, "def capture():\n    station.command(side, data.qpos, width)"))
         self.assertTrue(rules(pl.SOFT_RUN, "from sim import nero_soft_grip_score"))
 
+    def test_inlet_feedback(self):
+        self.assertTrue(rules(pl.INLET_RUN, "def advance():\n    station.belt(data.time)"))
+        self.assertTrue(rules(pl.INLET_RUN, "def sample():\n    return data.xpos"))
+        self.assertTrue(rules(pl.INLET, "np.load(path)"))
+        self.assertTrue(rules(pl.INLET_RUN, "from sim import feed_transfer_score"))
+
     def test_receiver_drive(self):
         for call in ("measure(name)", "analyze(batch, name)", "np.load(trace)"):
             self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + call))

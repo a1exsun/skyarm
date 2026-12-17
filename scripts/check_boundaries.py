@@ -144,6 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_feed_transfer.py": "34a20f36a83beaf636460d3d4851b4e097328a231e75820294e512e19e925199",
+    "sim/feed_transfer_score.py": "f98ebb84a09e2264d15dcff5bb327d60de8ff215efc2557523f86387a5248b06",
+    "sim/feed_transfer_trial.py": "628c62a93625bb97f7a05ea33bdb73ce1592b9e786d2083b9d0663eaca4db09f",
+    "sim/feed_transfer.py": "01342386617f68af748d55232644bb387c193e1601af291f3f5364ae092435da",
     "sim/test_nero_soft_grip_trial.py": "d2ecee373bf15c3fcb4ca16dc8831dd59aab049c081d03a7e2a36e87a577a902",
     "sim/nero_soft_grip_score.py": "f774a928585905f65bc5aece8c54cd4ff116d481b92a39acfe9d0800c6beea36",
     "sim/nero_soft_grip_trial.py": "637c2305291d2ed485093223b5991a659b12356602ad8dc47a6ba39ebb794988",
@@ -260,6 +264,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/FEED_TRANSFER.md": (1809, "fcacc12e25e54ab964da454fe7f1126e3e3f6b35bb1baad7c9a710e792c96f9f"),
     "sim/NERO_SOFT_GRIP_TRIAL.md": (3004, "b938bf0b206dc8e0beee2f476bef0f554bf84b838646257bd614bfd5dcc2f079"),
     "cockpit/native/OBSERVE.md": (1640, "373c07bd58e2e1f8ed20dcad021bea190a0348ab01a465c6399ea4d74e7b3781"),
     "validation/nero/H03.md": (1764, "a72671464fc9453ff34b87af6fd9ecf912a7d61a384d989bcfc85425494380ac"),
