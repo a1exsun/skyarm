@@ -20,9 +20,9 @@ UPPER_LINKS = ("shoulder_link", "upper_arm_link", "forearm_link")
 
 
 class Sweep:
-    def __init__(self, forks=None):
+    def __init__(self, forks=None, line=None):
         self.forks = forks
-        spec = scene.build([])
+        spec = scene.build([], line=line)
         if forks is not None:
             support.attach(spec, scene.BELT_Z)
         # The phantom has its own jointless child body so it can be moved by body_pos (MuJoCo's per-body BVH is

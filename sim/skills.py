@@ -39,7 +39,7 @@ class Cell:
     def __init__(self, sim: Sim):
         self.sim = sim
         self.ik = {s: ik.ArmIK(sim.model, s) for s in ("left", "right")}
-        self.sweep = Sweep(getattr(sim, "forks", None))
+        self.sweep = Sweep(getattr(sim, "forks", None), getattr(sim, "line", None))
         self.allow: list[tuple[str, str]] = []  # name-prefix pairs the sweep check ignores for the current step
         self.held = {"left": False, "right": False}
 
@@ -315,8 +315,7 @@ class Cell:
             return True, "quarantine_required" if retry else "held"
         if retry or not watch.can_return(sim.p):
             return False, "vacuum_lost_on_lift unsafe_return"
-        # The reserved stop is still clear of following items. Descend vertically
-        # with vacuum and the original drop watch active until support is confirmed.
+        # Keep the reserved stop and the original drop watch active until support is confirmed.
         # Clear the 60 mm stop before descending. Re-seat at belt height, under suction.
         back = [xy[0] - 0.008, xy[1]]
         if not self.move_l("left", [*back, self.tcp_cmd("left")[0][2]], R, speed=0.05):
@@ -486,7 +485,7 @@ def scan_bottom(sim: Sim, cell: Cell, mon, est, offset_x, standoff=0.40, yaw=0.0
 def place_left(sim: Sim, cell: Cell, est, offset_x: float, outlet: str) -> bool:
     x, y, yaw = scene.OUTLETS[outlet]
     # Preserve the full 20 mm outlet clearance even when carrying a thin mailer.
-    gap = max(0.006, 0.0205 - est.size[2])
+    gap = max(0.0 if getattr(sim, "line", None) else 0.006, 0.0205 - est.size[2])
     if gap > 0.009:
         return False
     zc = scene.BELT_Z + gap + est.size[2] / 2

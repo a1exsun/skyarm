@@ -9,6 +9,7 @@ import pathlib
 import time
 
 import interlocks
+import line as conveyor
 import mujoco
 import numpy as np
 import scene
@@ -53,9 +54,15 @@ class Sim:
         grip_force: float = scene.GRIP_FORCE,
         leak_extra: float = 0.0,
         support: bool = False,
+        line: str | None = None,
     ):
+        if type(support) is not bool:
+            raise ValueError("support must be boolean")
         self.parcels = parcels
-        self.spec = scene.build(parcels, dt)
+        self.line = line
+        if line is not None:
+            scene.check_line_layout(parcels, line)
+        self.spec = scene.build(parcels, dt, line=line)
         if support:
             forks.attach(self.spec, scene.BELT_Z)
         self.model = m = self.spec.compile()
@@ -78,6 +85,8 @@ class Sim:
         mujoco.mj_forward(m, d)
         self.belt_ids = [m.geom(f"belt_{z[0]}").id for z in scene.ZONES]
         self.outlet_ids = {k: m.geom(f"outlet_{k}").id for k in scene.OUTLETS}
+        self.indexers = {k: conveyor.Indexer() for k in scene.OUTLETS} if line else {}
+        self.lanes = {k: [m.geom(name).id for name in conveyor.drives(k)] for k in self.indexers}
         self.outlet_hold: set[str] = set()  # outlets whose take-away is paused while an arm places
         self.belt_cmd = np.zeros(len(self.belt_ids))  # PLC target speeds
         self.belt_travel = np.zeros(len(self.belt_ids))
@@ -142,7 +151,9 @@ class Sim:
         ]
         return {
             # every geom with a runtime surfacevel: infeed zones then powered outlets
-            "belts": [m.geom(i).name for i in self.belt_ids] + [m.geom(g).name for g in self.outlet_ids.values()],
+            "belts": [m.geom(i).name for i in self.belt_ids]
+            + [m.geom(g).name for g in self.outlet_ids.values()]
+            + [m.geom(g).name for ids in self.lanes.values() for g in ids],
             "cameras": {m.camera(i).name: list(scene.CAMERA_RES[m.camera(i).name]) for i in range(m.ncam)},
             "model_xml": self.spec.to_xml(),
             "asset_files": files,
@@ -171,6 +182,14 @@ class Sim:
         s["finger_opening"] = float(self.sensor("right_finger_a_pos")[0] + self.sensor("right_finger_b_pos")[0])
         s["grip_force"] = float(self.sensor("right_grip_force")[0])
         s["belt_speed"] = self.model.geom_surfacevel[self.belt_ids, 0].tolist()
+        if self.indexers:
+            s["outlet_travel"] = {k: float(index.travel) for k, index in self.indexers.items()}
+            s["outlet_stopped"] = {
+                k: bool(
+                    not index.armed and index.target is None and self.model.geom_surfacevel[self.outlet_ids[k], 0] == 0
+                )
+                for k, index in self.indexers.items()
+            }
         s["belt_travel"] = self.belt_travel.tolist()
         return s
 
@@ -256,7 +275,19 @@ class Sim:
         for k, g in self.outlet_ids.items():
             run = 0.0 if (k in self.outlet_hold or self.estop) else scene.OUTLET_SPEED
             v = self.model.geom_surfacevel[g, 0]
-            self.model.geom_surfacevel[g, 0] = v + np.clip(run - v, -BELT_ACCEL * dt, BELT_ACCEL * dt)
+            if self.indexers and not self.estop:
+                index = self.indexers[k]
+                near, far, end = (0 <= self.sensor(f"take_{k}_{key}")[0] < 0.332 for key in ("near", "far", "end"))
+                request = index.request(near or far, k in self.outlet_hold, end, v == 0)
+                if index.stop_reason:
+                    self.event("belt", data={"outlet": k, "stop_reason": index.stop_reason})
+                    self.trigger_estop()
+                run = scene.OUTLET_SPEED if request else 0.0
+            v += np.clip(run - v, -BELT_ACCEL * dt, BELT_ACCEL * dt)
+            self.model.geom_surfacevel[g, 0] = v
+            if self.indexers:
+                self.model.geom_surfacevel[self.lanes[k], 0] = v
+                self.indexers[k].travel += v * dt
 
     def _vacuum(self) -> None:
         d, dt = self.data, self.model.opt.timestep

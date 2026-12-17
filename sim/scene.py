@@ -13,6 +13,7 @@ u x v = outward normal):
 import dataclasses
 import pathlib
 
+import line as conveyor
 import mujoco
 import numpy as np
 
@@ -385,7 +386,62 @@ def arm_spec(side: str) -> mujoco.MjSpec:
 FIRM = dict(solref=[0.004, 1.0], solimp=[0.98, 0.995, 0.001, 0.5, 2])
 
 
-def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
+def line_positions(sizes, yaws):
+    return conveyor.positions(sizes, yaws, BELT_Z)
+
+
+def check_line_layout(parcels, line):
+    if line != conveyor.LINE:
+        raise ValueError("unknown continuous line")
+    positions = line_positions([p.size for p in parcels], [p.yaw for p in parcels])
+    for p, expected in zip(parcels, positions, strict=True):
+        if np.shape(p.pos) != (3,) or not np.allclose(p.pos, expected, atol=1e-8, rtol=0.0):
+            raise ValueError("incorrect continuous infeed position")
+
+
+def _lane(spec, ob, k, x, y, yaw, col):
+    """Synchronous transfer across a coplanar seam. Keep the pedestal and lower jaw clear."""
+
+    def belt(name, lo, hi, side, half):
+        _box(
+            ob,
+            name,
+            ((hi - lo) / 2, half, 0.01),
+            ((hi + lo) / 2, side, BELT_Z - 0.01),
+            col,
+            friction=[0.8, 0.005, 0.0001],
+            surfacevel=[0.0] * 6,
+            **FIRM,
+        )
+
+    start = OUTLET_HALF[0]
+    if k == "C":
+        for side, sign in (("a", -1), ("b", 1)):
+            belt("bin_C_bridge_" + side, start, 0.65, 0.052 * sign, 0.011)
+        start = 0.65
+    elif k == "Q":
+        belt("bin_Q_bridge", start, 0.56, 0.0, 0.095)
+        start = 0.56
+    end = start + conveyor.LENGTH
+    belt(f"bin_{k}_floor", start, end, 0.0, 0.17)
+    for sign in (-1, 1):
+        _box(
+            ob,
+            f"bin_{k}_wy{sign:+d}",
+            (conveyor.LENGTH / 2, 0.004, 0.008),
+            (start + conveyor.LENGTH / 2, sign * 0.174, BELT_Z + 0.008),
+            col,
+            **FIRM,
+        )
+    _box(ob, f"bin_{k}_wx", (0.005, 0.178, 0.008), (end + 0.005, 0, BELT_Z + 0.008), col, **FIRM)
+    c, s = np.cos(yaw), np.sin(yaw)
+    for suffix, dx in (("near", 0.0), ("far", 0.16), ("end", end - 0.20)):
+        _rangefinder(spec, f"take_{k}_{suffix}", (x + c * dx - s * 0.166, y + s * dx + c * 0.166, BEAM_Z), (s, -c, 0))
+
+
+def build(parcels: list[Parcel], dt: float = DT, line=None) -> mujoco.MjSpec:
+    if line is not None and line != conveyor.LINE:
+        raise ValueError("unknown continuous line")
     spec = mujoco.MjSpec()
     spec.modelname = "skyarm_g1"
     spec.option.timestep = dt
@@ -418,8 +474,15 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
 
     # conveyor: frame below, one geom per accumulation zone, side guides and the end stop
     gray = (0.25, 0.25, 0.27, 1)
-    _box(wb, "belt_frame", (1.05, BELT_HALF_W + 0.03, (BELT_Z - 0.04) / 2), (-0.9, 0, (BELT_Z - 0.04) / 2), gray)
+    lo = conveyor.START if line else ZONES[0][1]
+    middle = (lo + STOP_X) / 2 if line else -0.90
+    half = (STOP_X - lo) / 2
+    _box(
+        wb, "belt_frame", (half + 0.05, BELT_HALF_W + 0.03, (BELT_Z - 0.04) / 2), (middle, 0, (BELT_Z - 0.04) / 2), gray
+    )
     for name, x0, x1 in ZONES:
+        if name == "z1":
+            x0 = lo
         _box(
             wb,
             f"belt_{name}",
@@ -432,8 +495,8 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
         _box(
             wb,
             f"guide_{'l' if s > 0 else 'r'}",
-            (1.0, 0.01, 0.025),
-            (-0.9, s * (GUIDE_Y + 0.01), BELT_Z + 0.025),
+            (half, 0.01, 0.025),
+            (middle, s * (GUIDE_Y + 0.01), BELT_Z + 0.025),
             (0.7, 0.7, 0.1, 1),
             friction=[0.05, 0.005, 0.0001],
         )
@@ -470,7 +533,7 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
             (0.15, 0.15, 0.15, 1),
             friction=[0.8, 0.005, 0.0001],
             **FIRM,
-            surfacevel=[OUTLET_SPEED, 0, 0, 0, 0, 0],
+            surfacevel=[0.0 if line else OUTLET_SPEED, 0, 0, 0, 0, 0],
         )
         _box(ob, f"outlet_{k}_frame", (hx, hy, (BELT_Z - 0.02) / 2), (0, 0, (BELT_Z - 0.02) / 2), gray)
         for sgn in (1, -1):
@@ -482,6 +545,9 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
                 col,
                 friction=[0.1, 0.005, 0.0001],
             )
+        if line:
+            _lane(spec, ob, k, x, y, yaw, col)
+            continue
         # bins stay inside the 0.36 m outlet pitch (audit: C/D/Q bins used to overlap by 60 mm)
         bx, t, bz, by = hx + 0.26, BIN_WALL, BELT_Z, (0.135 if k == "Q" else BIN_HALF_Y)
         if k == "C":
