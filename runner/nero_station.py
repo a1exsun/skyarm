@@ -14,12 +14,25 @@ from pathlib import Path
 
 import numpy as np
 
-from cockpit import nero_live, nero_panel
-from perception import belt_pose, belt_select
-from sim import feed_sense, feed_trial, nero, nero_pick
-
 HERE = Path(__file__).resolve().parent
 PIN = "32289339462acb2070eae4227c99016918e6e8381837a7f8bca6a171ada60e6a"
+SOURCES = {
+    HERE.parent / group / name
+    for group, names in {
+        "runner": "nero_station.py nero_client.py",
+        "cockpit": "nero_live.py nero_panel.py nero.html nero.js nero.css",
+        "perception": "belt_pose.py belt_select.py",
+        "sim": (
+            "feed_trial.py feed_cell.py feed_sense.py mixed_feed.py nero.py nero_pick.py nero_press.py nero_trial.py"
+        ),
+    }.items()
+    for name in names.split()
+}
+BEFORE = {path: path.read_bytes() for path in SOURCES} if __name__ == "__main__" else {}
+
+from cockpit import nero_live, nero_panel  # noqa: E402
+from perception import belt_pose, belt_select  # noqa: E402
+from sim import feed_sense, feed_trial, nero, nero_pick  # noqa: E402
 
 
 def digest(raw):
@@ -35,6 +48,56 @@ def save(path, raw):
 
 def record(path, obj):
     save(path, json.dumps(obj, allow_nan=False, indent=1).encode())
+
+
+def changed(snapshot):
+    return sorted(str(p) for p, body in snapshot.items() if not p.is_file() or p.read_bytes() != body)
+
+
+class Pace:
+    """One monotonic epoch for all phases, including review and camera work."""
+
+    def __init__(self, clock=time.monotonic_ns, sleep=time.sleep):
+        self.clock, self.sleep = clock, sleep
+        self.start = None
+        self.over = None
+        self.count = 0
+        self.peak = 0
+        self.tripped = False
+
+    def wait(self, k):
+        if k != self.count:
+            raise ValueError("nonconsecutive step")
+        if self.start is None:
+            self.start = self.clock()
+        target = self.start + k * 2_000_000
+        now = self.clock()
+        while now < target:
+            self.sleep((target - now) / 1e9)
+            now = self.clock()
+        lag = now - target
+        self.peak = max(self.peak, lag)
+        if lag <= 250_000_000:
+            self.over = None
+        elif self.over is None:
+            self.over = target
+        if lag > 500_000_000 or self.over is not None and target - self.over >= 250_000_000:
+            self.tripped = True
+            raise TimeoutError("clock_lag")
+        self.count += 1
+        return now
+
+
+class ObservedPanel(nero_live.LivePanel):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.heartbeats = []
+
+    def state(self):
+        with self.lock:
+            result = super().state()
+            self.heartbeats.append(time.monotonic_ns())
+            return result
 
 
 class Mailbox:
@@ -80,8 +143,9 @@ class Cell:
         self.station = nero.Station(scene)
         self.gate = feed_sense.RampGate(**drive)
         self.box = Mailbox()
-        self.panel = nero_live.LivePanel(source="script", submit=self.box.submit)
-        channels = "t speed phase ctrl qpos qvel xpos xquat actuator_force warnings niter sample_step distances"
+        self.panel = ObservedPanel(source="script", submit=self.box.submit)
+        self.pace = Pace()
+        channels = "wall_ns t speed phase ctrl qpos qvel xpos xquat actuator_force warnings niter sample_step distances"
         self.log = {k: [] for k in channels.split()}
         self.hit = {k: [] for k in "step index geom flex elem vert dist pos frame force friction solref solimp".split()}
         self.report = dict(
@@ -91,11 +155,25 @@ class Cell:
         self.stable = True
         self.curtain = []
 
-    def step(self, phase):
+    def step(self, phase, control=None):
         gate = self.gate
         k = gate.step
         data = self.station.data
+        self.pace.wait(k)
+        if self.box.stop.is_set():
+            raise InterruptedError("interrupted")
+        if control is not None:
+            key, side, q, opening = control
+            if not self.panel.allowed(key):
+                raise InterruptedError("signal_lost" if self.panel.stopped else "stale")
+            self.station.command(side, q, opening)
+        wall = time.monotonic_ns()
+        if control is not None:
+            if self.report["first_control"] is None:
+                self.report.update(first_control=k, first_control_ns=wall)
+            self.report.update(last_control=k, last_control_ns=wall)
         for key, value in dict(
+            wall_ns=wall,
             t=data.time,
             speed=gate.speed,
             phase=phase,
@@ -105,6 +183,7 @@ class Cell:
         ).items():
             self.log[key].append(value)
         receipt = feed_trial.advance(self.station, gate)
+        self.report["last_step_end_ns"] = time.monotonic_ns()
         feed_trial.capture(self.station.model, data, k, self.log, self.hit)
         if k % gate.every == 0:
             self.curtain.append(receipt)
@@ -161,12 +240,7 @@ class Cell:
         self.report["side"] = side
         data = self.station.data
         for phase, q, opening, loaded in nero_pick.commands(park, stroke):
-            if self.box.stop.is_set() or not self.panel.allowed(key):
-                return "interrupted"
-            if self.report["first_control"] is None:
-                self.report["first_control"] = self.gate.step
-            self.station.command(side, q, opening)
-            self.step(phase)
+            self.step(phase, (key, side, q, opening))
             fingers = [data.joint(f"{side}_gripper_joint{i}").qpos[0] for i in (1, 2)]
             force = data.actuator(f"{side}_gripper").force[0]
             fault = nero_pick.alarm(self.station.encoders(side), fingers, force, q, pose["width"], loaded)
@@ -213,17 +287,22 @@ class Cell:
                 issued, cmd = self.box.pending.get_nowait()
             except queue.Empty:
                 for _ in range(self.gate.every):
+                    if self.box.stop.is_set():
+                        return "interrupted"
                     self.step("review")
-                time.sleep(0.01)
                 continue
             self.report.update(request=cmd, received=issued, dequeue_step=self.gate.step)
             reason = "execution"
             try:
                 reason = "stale" if time.monotonic() - issued > 2 else self.execute(cmd)
+            except InterruptedError as exc:
+                reason = str(exc)
+            except TimeoutError:
+                reason = "timeout"
             finally:
                 status = "done" if reason == "completed" else "failed"
                 self.report["delivered"] = self.panel.finish(cmd["id"], status, reason)
-            return reason
+            return "clock_lag" if self.pace.tripped else reason
         return "timeout"
 
     def serve(self):
@@ -233,6 +312,8 @@ class Cell:
             try:
                 port = httpd.server_port
                 print(f"script http://127.0.0.1:{port}/", flush=True)
+                if changed(BEFORE):
+                    return "source_changed"
                 with subprocess.Popen(
                     [sys.executable, "-IB", HERE / "nero_client.py", str(port)],
                     stdin=subprocess.DEVNULL,
@@ -241,7 +322,10 @@ class Cell:
                     cwd=self.folder,
                 ) as client:
                     try:
-                        result = self.supervise(client)
+                        try:
+                            result = self.supervise(client)
+                        except InterruptedError:
+                            result = "interrupted"
                         if self.box.emergency:
                             self.panel.finish(self.box.emergency["id"], "done", "completed")
                         self.report["client_exit"] = client.wait(timeout=3)
@@ -259,11 +343,19 @@ class Cell:
         arrays = {k: np.asarray(v) for k, v in self.log.items()} | {
             "contact_" + k: np.asarray(v) for k, v in self.hit.items()
         }
-        arrays.update(final_qpos=data.qpos, final_qvel=data.qvel, final_t=data.time)
+        arrays.update(final_qpos=data.qpos, final_qvel=data.qvel, final_t=data.time, final_ctrl=data.ctrl)
         with io.BytesIO() as buf:
             np.savez_compressed(buf, **arrays)
             save(self.folder / "trace.npz", buf.getvalue())
+        drift = changed(BEFORE)
         self.report.update(
+            clock=dict(
+                epoch_ns=self.pace.start, peak_lag_ns=self.pace.peak, paused=False, lag_tripped=self.pace.tripped
+            ),
+            heartbeat_ns=self.panel.heartbeats,
+            source_changes=drift,
+            source_consistent=not drift,
+            certified=False,
             steps=self.gate.step,
             receipts=self.panel.events,
             files={p.name: feed_trial.digest(p) for p in self.folder.iterdir() if p.is_file()},
@@ -285,6 +377,13 @@ def main():
     folder = HERE / "out" / f"nero-{time.time_ns()}"
     folder.mkdir(parents=True)
     print(folder, flush=True)
+    if changed(BEFORE):
+        raise ValueError("source changed during import")
+    with io.BytesIO() as buf:
+        np.savez_compressed(
+            buf, **{str(p.relative_to(HERE.parent)): np.frombuffer(raw, dtype=np.uint8) for p, raw in BEFORE.items()}
+        )
+        save(folder / "sources.npz", buf.getvalue())
     save(folder / "scene.xml", scene)
     record(
         folder / "intent.json",
@@ -295,26 +394,12 @@ def main():
             plan=PIN,
             stock=nero.MANIFEST,
             xml=digest(scene),
-            code={
-                str(p): feed_trial.digest(p)
-                for p in [
-                    Path(__file__),
-                    HERE / "nero_client.py",
-                    *[
-                        Path(x.__file__)
-                        for x in (
-                            nero,
-                            nero_pick,
-                            feed_sense,
-                            feed_trial,
-                            belt_pose,
-                            belt_select,
-                            nero_live,
-                            nero_panel,
-                        )
-                    ],
-                ]
-            },
+            code={str(p): digest(body) for p, body in BEFORE.items()},
+            python=sys.version,
+            numpy=np.__version__,
+            mujoco=sys.modules["mujoco"].__version__,
+            clock="monotonic_1x",
+            dt=0.002,
         ),
     )
     cell = Cell(folder, scene.decode(), plan["drives"][case])
@@ -322,10 +407,17 @@ def main():
     try:
         cell.arrive()
         cell.report["status"] = cell.serve()
+    except TimeoutError:
+        cell.report["status"] = "clock_lag" if cell.pace.tripped else "timeout"
     finally:
         cell.archive_trace()
     print(cell.report["status"], flush=True)
-    return int(cell.report["status"] != "completed" or cell.report["client_exit"] != 0 or not cell.report["delivered"])
+    return int(
+        cell.report["status"] != "completed"
+        or cell.report["client_exit"] != 0
+        or not cell.report["delivered"]
+        or not cell.report["source_consistent"]
+    )
 
 
 if __name__ == "__main__":

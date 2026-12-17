@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from cockpit import nero_live, nero_panel
+from cockpit import nero_panel
 from runner import nero_client, nero_station
 
 
@@ -28,11 +28,48 @@ def exposure(n, now, status="stopped"):
     return nero_station.publish_args(frame, receipt, now)
 
 
+class Timing(unittest.TestCase):
+    def test_continuous_no_skip(self):
+        self.now = 0
+
+        def sleep(seconds):
+            self.now += round(seconds * 1e9)
+
+        pace = nero_station.Pace(lambda: self.now, sleep)
+        self.assertEqual(pace.wait(0), 0)
+        self.assertEqual(pace.wait(1), 2_000_000)
+        self.now += 20_000_000
+        self.assertEqual(pace.wait(2), 22_000_000)
+        self.assertEqual(pace.peak, 18_000_000)
+        with self.assertRaises(ValueError):
+            pace.wait(4)
+        self.assertEqual(pace.wait(3), 22_000_000)
+        self.now += 500_000_000
+        with self.assertRaises(TimeoutError):
+            pace.wait(4)
+        self.assertTrue(pace.tripped)
+
+    def test_sustained_lag(self):
+        now = 0
+        pace = nero_station.Pace(lambda: now)
+        pace.wait(0)
+        for k in range(1, 126):
+            now = 300_000_000 + k * 2_000_000
+            pace.wait(k)
+        with self.assertRaises(TimeoutError):
+            pace.wait(126)
+
+    def test_source_change(self):
+        p = nero_station.HERE / "nero_client.py"
+        self.assertEqual(nero_station.changed({p: p.read_bytes()}), [])
+        self.assertEqual(nero_station.changed({p: b"other"}), [str(p)])
+
+
 class Station(unittest.TestCase):
     def setUp(self):
         self.now = 1.0
         self.box = nero_station.Mailbox()
-        self.panel = nero_live.LivePanel(source="script", submit=self.box.submit, clock=lambda: self.now)
+        self.panel = nero_station.ObservedPanel(source="script", submit=self.box.submit, clock=lambda: self.now)
         self.panel.publish(**exposure(1, self.now))
         self.server = nero_panel.gateway(self.panel)
         worker = threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True)
@@ -81,6 +118,16 @@ class Station(unittest.TestCase):
         self.now += 2.1
         self.assertFalse(self.panel.allowed(key))
         self.assertTrue(self.client.state()["live"]["stopped"])
+        self.assertTrue(self.panel.heartbeats)
+
+    def test_five_second_expiry_despite_heartbeat(self):
+        key = self.select()
+        self.now += 0.1
+        self.assertTrue(self.panel.recheck(key, **exposure(2, self.now), continuous=True))
+        for _ in range(6):
+            self.now += 1
+            self.client.state()
+        self.assertFalse(self.panel.allowed(key))
 
     def test_preempt(self):
         self.assertTrue(self.box.submit({"action": "refresh"}))
