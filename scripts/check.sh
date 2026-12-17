@@ -4,7 +4,7 @@
 # Runs in bash.
 #
 # Usage: scripts/check.sh [--rev REV] [static | full | SECTION...]
-#   static (default) py web sh text policy html research commits negatives. Linters and pure unit tests only: never
+#   static (default) py web sh text boundaries policy html research commits negatives. Linters and pure unit tests only: never
 #                    starts a simulation, replay, Blender, demo.py or a server. This is the entry for the Mac.
 #   full             static, then mvp (demo.py regression) and tests + render (every module's own suite, with physics and
 #                    rendering). The entry for a later full re-verification; run it alone, at low priority.
@@ -95,6 +95,11 @@ text() {
 sh() {
   on_files "${SHELLCHECK[@]}" -- '*.sh'
   on_files "${SHFMT[@]}" -d -- '*.sh'
+}
+
+boundaries() {
+  "$PY" -I scripts/check_boundaries.py
+  "$PY" -I scripts/test_boundaries.py
 }
 
 policy() {
@@ -241,7 +246,7 @@ negatives() {
   return "$fail"
 }
 
-static=(py web sh text policy html research commits negatives)
+static=(py web sh text boundaries policy html research commits negatives)
 all=("${static[@]}" mvp tests render)
 case "${1:-static}" in
   static) set -- "${static[@]}" ;;
