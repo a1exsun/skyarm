@@ -13,6 +13,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 import mujoco
 import numpy as np
@@ -22,6 +23,7 @@ ROOT = HERE.parent
 sys.path[:0] = [str(HERE)]
 import dataset  # noqa: E402
 import grade  # noqa: E402
+import prepare  # noqa: E402
 
 AUDIT = ROOT / "out" / "audit-g1" / "samples"
 
@@ -88,6 +90,33 @@ class Judge(unittest.TestCase):
         self.assertEqual(r["final_outlet"], "D")
         self.assertEqual(r["drops"][0]["kind"], "free_fall")
         self.assertGreater(r["release_gap_m"], grade.RULES["release_gap_m"])
+
+    def test_short_fall_after_losing_vacuum_is_a_drop(self):
+        r = _placed(fall_steps=45, fall_m=0.044).judge()  # 44 mm in 0.09 s: under the old 0.1 s flight rule
+        self.assertEqual(r["drops"][0]["kind"], "free_fall")
+
+    def test_contacts_are_filed_under_the_pose_they_were_computed_on(self):
+        """Row i of the package holds the contacts mj_step evaluated on the state of row i-1 (2 ms earlier)."""
+        segs = [{"contact_n_pre": np.array([0, 2, 0, 1])}, {"contact_n_pre": np.array([3])}]
+        keep, rows = grade.contact_rows(segs)
+        self.assertEqual(rows.tolist(), [0, 0, 2, 3, 3, 3])
+        self.assertTrue(keep.all())
+        bad = grade.contact_rows([{"contact_n_pre": np.array([1, 0])}])  # contacts in row 0 cannot belong anywhere
+        self.assertEqual((bad[0].tolist(), bad[1].tolist()), ([False], []))
+
+    def test_contact_depth_limits_and_peak_time(self):
+        ph = object.__new__(grade.Physics)
+        ph.zones = {"parcel": 0, "tool": 1, "finger_link": 2}
+        ph.gzone = np.array([0, 1, 2])
+        ph.gname = ["p", "right_pad_a", "right_finger_a_link"]
+        ph.c_geom = np.array([[0, 1], [1, 0], [0, 1], [2, 0]])
+        ph.c_row = np.array([1, 2, 2, 3])
+        ph.c_fn = np.array([5.0, 10.0, 20.0, 3.0])
+        ph.depth = np.array([1.0, 9.1, 3.0, 0.01])
+        ph.dt, ph.steps = 0.002, np.arange(4)
+        pad, link = ph.contact_depths()
+        self.assertEqual((pad["peak_s"], pad["excess_steps"], pad["impact_n"]), (0.004, 1, 30.0))
+        self.assertEqual((link["limit_mm"], link["excess_steps"]), (0.0, 1))
 
     def test_straddle_and_adjacent_wall_are_unattributed(self):
         fx = _placed()
@@ -194,25 +223,115 @@ class Integrity(unittest.TestCase):
         self.assertTrue(grade.read_ops(p)[1])
 
     def test_summary_refuses_mixed_and_debug_sources(self):
-        def rep(track, n=18):
-            f = self.tmp / f"{track}_{n}.json"
-            counts = {"normal_success": n, "abnormal_quarantined": 10, "misdelivery": 0, "dangerous_collision_steps": 0}
-            f.write_text(json.dumps({"track": track, "split": "dev", "valid": True, "counts": counts,
-                                     "denominators": {"total": 30}}))  # fmt: skip
+        reg = self.tmp / "reg"
+        dataset.build(dataset.DEV_SEED, self.tmp / "dev", "dev", "x")
+        truth = self.tmp / "dev/truth/truth.json"
+
+        def rep(track, name, partial=False):
+            f = self.tmp / f"{name}.json"
+            h, _ = grade.register(truth, track, "continuous", reg, batch_id=name)
+            counts = {
+                "normal_success": 18,
+                "abnormal_quarantined": 10,
+                "misdelivery": 0,
+                "dangerous_collision_steps": 0,
+            }
+            f.write_text(
+                json.dumps(
+                    {
+                        "track": track,
+                        "split": "dev",
+                        "valid": True,
+                        "counts": counts,
+                        "batch_id": name,
+                        "partial": partial,
+                        "register_sha256": h,
+                        "seed_sha256": "x",
+                        "denominators": {"total": 30},
+                    }
+                )
+            )
             return f
 
-        self.assertEqual(grade.summarize([rep("script")])["denominator"], 30)
+        a = rep("script", "a")
+        self.assertEqual(grade.summarize([a], reg)["denominator"], 30)
+        b = rep("script", "b")
+        for files in ([a], [b], [a, a]):
+            with self.assertRaisesRegex(ValueError, "whole ledger"):
+                grade.summarize(files, reg)
+        self.assertEqual(grade.summarize([a, b], reg)["denominator"], 60)
+        with self.assertRaisesRegex(ValueError, "partial"):
+            grade.summarize([a, b, rep("script", "c", True)], reg)
+        oracle = rep("oracle_truth", "d")
         with self.assertRaisesRegex(ValueError, "mixed sources"):
-            grade.summarize([rep("script"), rep("oracle_truth")])
+            grade.summarize([a, oracle], reg)
         with self.assertRaisesRegex(ValueError, "never enters a score summary"):
-            grade.summarize([rep("oracle_truth")])
-        with self.assertRaisesRegex(ValueError, "mixed sources"):
-            grade.summarize([rep("skydive"), rep("script")])
+            grade.summarize([oracle], reg)
+        with self.assertRaisesRegex(ValueError, "without verified"):
+            grade.summarize([rep("skydive", "e")], reg)
+        ledger = reg / "ledger.jsonl"
+        ledger.write_bytes(b"".join(ledger.read_bytes().splitlines(keepends=True)[:-1]))
+        with self.assertRaisesRegex(ValueError, "omits"):
+            grade.read_ledger(reg)
+
+    def test_layout_and_missing_plan(self):
+        dev, reg = self.tmp / "dev", self.tmp / "registry"
+        truth = dataset.build(dataset.DEV_SEED, dev, "dev", "x")
+        tp = dev / "truth/truth.json"
+        plan = prepare.prepare(dev, reg, self.tmp / "layout", "script", "a" * 64, layout_only=True)
+        self.assertFalse(reg.exists())
+        self.assertEqual([n for g in plan["segments"] for n in g["names"]], [i["name"] for i in truth["items"]])
+        self.assertTrue(all(1 <= len(g["names"]) <= 3 for g in plan["segments"]))
+        h, _ = grade.plan(tp, dev / "station", "script", "continuous", reg)
+        path = self.tmp / "index.json"
+        for order in ([], [1, 0], [0, 0]):
+            path.write_text(
+                json.dumps({"plan_sha256": h, "segments": [{"index": i, "batch_dir": str(self.tmp)} for i in order]})
+            )
+            report = grade.grade_plan(path, tp, reg)
+            self.assertFalse(report["valid"])
+            self.assertEqual(report["denominators"]["total"], 30)
+            self.assertEqual(report["counts"]["normal_success"], 0)
+            self.assertNotIn("throughput_per_hour", report)
+            self.assertTrue(any("reordered" in x for x in report["problems"]))
+        next((dev / "station/labels").glob("*.png")).write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "label hash"):
+            prepare.prepare(dev, reg, self.tmp / "bad", "script", "a" * 64, layout_only=True)
+
+    def test_unseen_without_ledger(self):
+        dev = self.tmp / "dev"
+        truth = dataset.build(dataset.DEV_SEED, dev, "dev", "x")
+        tp = dev / "truth/truth.json"
+        tp.write_text(json.dumps({**truth, "split": "unseen"}))
+        with self.assertRaisesRegex(ValueError, "seed ledger"):
+            grade.register(tp, "script", "continuous", self.tmp / "reg")
+        with self.assertRaisesRegex(ValueError, "seed ledger"):
+            grade.plan(tp, dev / "station", "script", "continuous", self.tmp / "reg")
 
     def test_provenance_never_claims_skydive_without_evidence(self):
         self.assertIn("不得称为 Skydive", grade.provenance_text({"source": "skydive"}))
         t = grade.provenance_text({"source": "skydive", "provenance_sha256": "ab"})
-        self.assertIn("未做系统级来源验证", t)
+        self.assertIn("不得称为 Skydive", t)
+        p = self.tmp / "evidence"
+        start = "2026-01-01T00:00:00Z"
+        info = {
+            "ops": [{"kind": "session", "challenge": "x"}, {"kind": "command", "cmd": {"cmd_id": "a"}}],
+            "manifest": {"start_utc": start},
+            "register": {"source": "skydive"},
+        }
+        pkg = SimpleNamespace(rows={"t_wall_ns": [0, 2_000_000_000]})
+        ev = {
+            "format": "skyarm-provenance-evidence",
+            "challenge": "x",
+            "cmd_ids": ["a"],
+            "start_utc": start,
+            "end_utc": "2026-01-01T00:00:03Z",
+        }
+        for bad in ("junk", [], {}, dict(ev, end_utc=start), dict(ev, challenge="y"), dict(ev, cmd_ids=["b"])):
+            p.write_text(json.dumps(bad))
+            self.assertEqual(grade.check_evidence(p, info, pkg)["level"], "none")
+        p.write_text(json.dumps(ev))
+        self.assertEqual(grade.check_evidence(p, info, pkg)["level"], "app_consistent")
         self.assertNotIn("已证明", t)
         self.assertIn("不是任何策略", grade.provenance_text({"source": "oracle_truth"}))
 
@@ -247,6 +366,7 @@ class PlantRules(unittest.TestCase):
       </worldbody>{eq}</mujoco>"""
 
     class Pkg:
+        manifest = {"dt": 0.002}
         segments = [{"contact_geom": np.zeros((0, 2), np.int32), "contact_friction": np.zeros((0, 5))}]
 
     def check(self, g="0 0 -9.81", gc=0, mu=0.4, eq=""):
@@ -256,6 +376,14 @@ class PlantRules(unittest.TestCase):
 
     def test_clean(self):
         self.assertEqual(self.check(), [])
+
+    def test_both_clocks_require_two_ms(self):
+        m = mujoco.MjModel.from_xml_string(self.XML.format(g="0 0 -9.81", gc=0, mu=0.4, eq=""))
+        pkg = self.Pkg()
+        pkg.manifest = {"dt": 0.001}
+        self.assertIn("manifest.dt != 0.002", grade.plant_rules(m, pkg, {"items": []}, set()))
+        m.opt.timestep = 0.001
+        self.assertTrue(any("timestep" in x for x in grade.plant_rules(m, self.Pkg(), {"items": []}, set())))
 
     def test_each_cheat_is_reported(self):
         self.assertTrue(self.check(g="0 0 -5"))
@@ -322,6 +450,12 @@ class Dataset(unittest.TestCase):
         with self.assertRaises(ValueError):
             dataset.unseen(b"short", "other", led, self.tmp / "u3")
         text = led.read_text() + "".join(p.read_text() for p in (self.tmp / "u1").rglob("*.json"))
+        tp = self.tmp / "u1/truth/truth.json"
+        self.assertEqual(
+            grade.seed_record(json.loads(tp.read_bytes()), grade.sha256_bytes(tp.read_bytes()), led), "c0ffee"
+        )
+        with self.assertRaisesRegex(ValueError, "missing"):
+            grade.seed_record(json.loads(tp.read_bytes()), "changed", led)
         self.assertNotIn(seed.hex(), text)
         self.assertIn(grade.sha256_bytes(b"c0ffee" + seed), led.read_text())
 
@@ -354,7 +488,7 @@ class AuditSamples(unittest.TestCase):
         ph = grade.Physics(pkg, m)
         f = ph.parcel("p")
         ph.resolve({"p": f})
-        return grade.judge(ph, f, {}, ph.S - 1)
+        return grade.judge(ph, f, {}, ph.S - 2)
 
     def test_high_release_into_d_without_drop_log(self):
         r = self.judge("highrelease")
