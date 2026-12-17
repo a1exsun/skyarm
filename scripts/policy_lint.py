@@ -55,7 +55,7 @@ PRIVATE_FIELDS = {
 PLANT_HANDLES = {"sim", "parcels", "seal", "truth"}  # first-party objects that carry truth; policy never touches them
 # Runtime physics model parameters: changing them mid-run makes grasps or drops easier (gravity off, friction x10).
 MODEL_WRITES = {"gravity", "geom_friction", "pair_friction", "body_gravcomp", "geom_contype", "geom_conaffinity"}
-MODEL_WRITES |= {"ccd_tolerance", "ccd_iterations"}
+MODEL_WRITES |= {"ccd_tolerance", "ccd_iterations", "solver", "jacobian"}
 MODEL_WRITES |= {"geom_priority", "body_mass", "geom_solref", "geom_solimp", "geom_margin", "geom_gap", "eq_data"}
 MODEL_WRITES |= {"eq_obj1id", "eq_obj2id", "eq_type", "disableflags", "enableflags"}
 # Overwrite, reset or copy the whole integrator state: a teleport unless it is init, replay or a private copy.
@@ -958,9 +958,11 @@ def sensor_checks(visitor, tree):
 
 # Reviewed diagnostic boundaries, independent of edits to reports and unrelated feed cases.
 ENGINE = {
+    "solver_xml": "fdfc6a3e63322642899800cd4eae94efe488a9dc83a1bbe520fd97a83bddc1e6",
+    "island_stats": "41a13b7b234911d3cfd4d31497597d8aa5ad5b5a08679c515c40c3f018bd5ae1",
     "tight_pb": "adae4793a12fe922d7ff3f760d1ff02ec5edf342eb45b90c3916fcdd4a350e57",
     "micro": "bacfebf01f1d25bd21aa476c2c63656e03bd8f4459acce3d98ee3918999c7119",
-    "record": "4ccc3211f21ebe7e2bfab450c1be4070eefa19810114a89378e87839d9c7b1bc",
+    "record": "b992cbea2259981e3765df0177e9f14b7313721f4884e91ae33a776ee62554f7",
     "switch_ccd": "d2fa71edd65f7cd3730fd05eb795ccc5ff1d3b60a5df5740b63d72ac9ba1e1ab",
     "contact_window": "775cb0a369adf9ee93feffb18b18ea68c011018636dcebee3b0c7089f33081c0",
     "engine_times": "75fcc7080cb766d346639b1cc8522d14e23b60f3047e97a357b68bde6772ed3b",

@@ -86,6 +86,40 @@ class FeedControls(unittest.TestCase):
         self.assertIn("folder.mkdir(parents=True, exist_ok=False)", profile)
         self.assertIn("np.savez_compressed(archive, **z)", profile)
 
+    def test_diagnostic_functions_are_present_once(self):
+        import policy_lint as policy
+
+        source = (checks.ROOT / policy.FEED).read_text()
+        names = [fn.name for fn in ast.parse(source).body if isinstance(fn, ast.FunctionDef)]
+        for name in policy.ENGINE:
+            self.assertEqual(names.count(name), 1, name)
+        for old, new in [
+            ('option.set("solver", "CG")', 'option.set("solver", "PGS")'),
+            ('timing["convergence"].append(island_stats(d))', "d.qvel[:] = 0"),
+        ]:
+            self.assertIn(old, source)
+            self.assertIn("B4", {r for _, r, _ in policy.check_source(policy.FEED, source.replace(old, new))})
+
+    def test_original_witness_and_level_controls(self):
+        root = checks.ROOT / "validation/enclosure"
+        witness = json.loads((root / "contact_layers_exact_KP_rigid.json").read_text())
+        for stem in ("KP_rigid", "PB_rigid", "PB_soft"):
+            original = json.loads((root / f"layers_exact_{stem}.json").read_text())
+            level = json.loads((root / f"level_{stem}.json").read_text())
+            self.assertEqual(level["ridge_sha256"], original["sha256"])
+            self.assertEqual(level["frames"], 3000)
+            if stem == "KP_rigid":
+                self.assertEqual(witness["sha256"], original["sha256"])
+        frames = witness["frames"]
+        self.assertEqual([r["frame"] for r in frames], list(range(1739, 1746)))
+        peak = max(frames, key=lambda r: r["depth_mm"])
+        self.assertEqual((peak["frame"], peak["row"], peak["index"]), (1742, 627763, 145))
+        self.assertAlmostEqual(peak["depth_mm"], 1.9814939747894045)
+        self.assertAlmostEqual(peak["global_overlap_mm"], 0.01845488055893263)
+        for row in frames:
+            normal_force = sum(x * y for x, y in zip(row["world_N"], row["normal"], strict=True))
+            self.assertAlmostEqual(normal_force, row["force_N"], places=12)
+
     def test_single_step_path(self):
         tree = ast.parse((checks.ROOT / "sim/mixed_feed.py").read_text())
         record = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "record")
@@ -131,6 +165,30 @@ class FeedControls(unittest.TestCase):
 
 
 class PublicPacket(unittest.TestCase):
+    def test_visibility_verifies_before_attribution(self):
+        tree = ast.parse((checks.ROOT / "perception/visibility.py").read_text())
+        run = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "run")
+        self.assertEqual(ast.unparse(run.body[0]), "verify()")
+        calls = sorted((n.lineno, ast.unparse(n)) for n in ast.walk(run) if isinstance(n, ast.Call))
+        self.assertEqual(
+            [call for _, call in calls if call.startswith(("compare(", "purity(", "classify("))],
+            [
+                "compare(gray, packet[view])",
+                "compare(depth, packet[view + '_depth'])",
+                "purity(stem, prediction, views, packet)",
+                "classify(xyz, axes, index, views[index], name)",
+            ],
+        )
+
+    def test_changed_manifest_is_rejected(self):
+        from unittest.mock import patch
+
+        import check_packets
+
+        with patch.dict(check_packets.PREDICTION, {"v3_frozen.sha256": "0" * 64}):
+            with self.assertRaisesRegex(ValueError, "changed v3 evidence"):
+                check_packets.check_predictions(False)
+
     def test_changed_or_reordered_packets(self):
         import csv
 

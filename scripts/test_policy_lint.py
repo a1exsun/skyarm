@@ -318,7 +318,12 @@ class ReplayIsolation(unittest.TestCase):
 class MixedFeed(unittest.TestCase):
     def test_no_ordinary_ccd_override(self):
         for path in (pl.FEED, "sim/runtime.py", pl.REPLAY):
-            for src in ("m.opt.ccd_tolerance = 1e-10", "m.opt.ccd_iterations += 1"):
+            for src in (
+                "m.opt.ccd_tolerance = 1e-10",
+                "m.opt.ccd_iterations += 1",
+                "m.opt.solver = 1",
+                "m.opt.jacobian = 0",
+            ):
                 self.assertTrue(rules(path, src))
         self.assertTrue(rules(pl.FEED, "record(m, d, steps, speed, probe=settings)"))
 
