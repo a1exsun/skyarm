@@ -11,8 +11,8 @@
 **现状（2026-12-17）**
 
 - 只有开发集，没有正式种子，也没有任何正式成绩。
-- 协调者要求本 Mac 停止一切仿真和渲染后，真实轨迹试判（`trial.py`）和 cockpit 集成测试（`test_integration.py`）**都没有运行**，留到 Windows PC 上执行（第 7 节）。
-- 本机只跑了不启动仿真的测试和静态检查。另外只读分析了 G1 评审者录好的 4 个包：读数组，不步进、不渲染。
+- 本机 Mac 使用无头 MuJoCo、小批量串行验证。只跑开发集，脚本驱动 cockpit，未启动 Skydive。
+- 分段启动见 `runner/`。重放一致、接触验收、来源证据与策略成绩分别记录。
 
 ## 1. 文件
 
@@ -21,25 +21,31 @@
 | `dataset.py` | audit | 生成开发集；冻结后按一次性种子生成未见集。输出工位输入、公开路由表、只给评分端的真值 |
 | `grade.py` | audit | 登记批次（`register`）；独立评分（`grade`）；汇总（`summarize`，一次只收一个来源） |
 | `faults.py` | plant | 故障注入钩子（漏气、断气），只在受控仿真进程里运行，经 `run_batch(plant_hook=...)` 传入 |
+| `prepare.py` | audit | 核对开发或已登记的冻结数据，写入分段输入、故障、参考和登记 |
 | `trial.py` | audit | 真值驱动的物理试判：用真实 `Sim`、技能和记录器产生已知意图的轨迹，再交给 `grade.py` 判分。来源标为 `oracle_truth`，不是成绩 |
-| `test_evaluation.py` | audit | 26 项不启动仿真的测试 |
+| `test_evaluation.py` | audit | 34 项不启动仿真的测试 |
+| `capture.py`、`test_capture.py` | audit | 单次双窗只读取证，5 个合成 AX 测试 |
 | `test_integration.py` | audit | 与 cockpit 的集成测试，需设 `SKYARM_RUN_SIM=1`，会启动仿真 |
 
-所有缓存和产物都写在 `evaluation/out/`，该目录被 git 忽略。
+本目录默认使用 Git 忽略的 `evaluation/out/`，由 runner 调用时按运行目录单独保存。
 
 ## 2. 启动
 
-在仓库根目录执行。macOS 用 `sim/.venv/bin/python`，Windows 用 `sim\.venv\Scripts\python.exe`，下文统一写成 `PY`。环境与 `sim/` 相同：MuJoCo 4.1.0、zxing-cpp 3.2.2、numpy、Pillow，没有新增依赖。代码只用 `pathlib` 处理路径，不依赖 shell。
+在仓库根目录执行。使用 `sim/.venv/bin/python`，与仿真共用依赖。
 
 ```sh
-PY -I -m unittest discover -s evaluation -t evaluation -v      # 不启动仿真的测试，约 0.5 s
-PY -I evaluation/dataset.py dev                                 # 开发集 -> evaluation/out/dev，约 0.2 s
-PY -I evaluation/grade.py register --truth evaluation/out/dev/truth/truth.json \
-     --source script --clock continuous --registry evaluation/out/registry   # 打印 register_sha256
-PY -I evaluation/grade.py grade BATCH --truth evaluation/out/dev/truth/truth.json \
-     --registry evaluation/out/registry [--partial]             # 报告写到 evaluation/out/grades/<batch_id>/
-PY -I evaluation/grade.py summarize R1.json R2.json             # 同一来源、同一样本集才能汇总
+PY=sim/.venv/bin/python
+"$PY" -I -m unittest discover -s evaluation -t evaluation -p test_evaluation.py
+"$PY" -I evaluation/dataset.py dev
+"$PY" -I evaluation/prepare.py --dataset evaluation/out/dev --registry REG --source script \
+  --prompt-sha256 "$PROMPT_SHA256" --out NEW_DIR --layout-only
+"$PY" -I evaluation/grade.py grade-plan RUN/segments.json --truth RUN/data/truth/truth.json --registry REG
+"$PY" -I evaluation/grade.py summarize --registry REG REPORT1.json REPORT2.json
 ```
+
+`--layout-only` 只用于开发排布检查，不注册、不建参考。替换示例中的目录和提示文件 SHA-256，输出目录必须是新路径。正常由 runner 调用 prepare，先登记全量计划，再按公开尺寸、输入顺序每段放 1–3 件。每段生成绝对图片路径和初始位置、独立故障表与 physbench 参考目录。每段登记绑定预先生成的参考摘要。单批复评用 `grade.py grade BATCH --truth TRUTH --registry REG --reference REF [--partial] [--evidence FILE]`。
+
+计划评分逐段核对登记、顺序、会话、交接日志哈希、起止墙钟、终结原因和独立重放。缺段、重复、换序、重叠或无效段使全计划无效，分母始终保留 30 件。分段墙钟包含段间间隔，不报告连续吞吐。汇总按同一来源、同一 split 的全部登记核对，拒绝重复、漏批、单段与部分批。台账和报告应由独立审计方保管，同用户能同时改写文件，哈希链不提供外部签名保证。
 
 `grade` 的退出码：批次有效时为 0，无效时为 1。不论有效与否，报告都会写出，分母不变。
 
@@ -101,7 +107,7 @@ PY -I evaluation/grade.py summarize R1.json R2.json             # 同一来源�
 **释放高度与掉落**
 
 - 释放高度 = 最后一次机器人接触到首次支撑接触之间的落差。超过 10 mm 判失败，并报告落地 50 ms 内的冲击峰值（以 mg 为单位）。
-- 掉落：碰到地面；或机器人刚松开后无接触飞行 ≥0.1 s（约 49 mm）。由出口板滑入料箱时，飞行前接触的是出口板而不是机器人，所以不算掉落。
+- 掉落：碰到地面；或机器人刚松开后无接触下落超过 10 mm（包括不足 0.1 s 的掉件）。由出口板滑入料箱时，飞行前接触的是出口板而不是机器人，所以不算掉落。
 
 **读码**
 
@@ -137,6 +143,8 @@ PY -I evaluation/grade.py summarize R1.json R2.json             # 同一来源�
 | 臂杆碰包裹、指杆碰包裹、包裹撞固定件 | 不危险，只列出 |
 | 吸杯、指垫碰包裹 | 正常作业，不算碰撞 |
 
+**物理验收。** `physics_benchmark.physics_benchmark=pass` 只说明记录能以预登记物理参考重放。`accepted` 另要求干净且匹配的冻结版本、有效批次、无危险碰撞和接触深度达标。清单、模型和操作台步长均须为 2 ms。第 i 行接触归属第 i−1 行位姿。按包裹与几何对报告穿透峰值、首次超限时刻、超限总时长、峰值法向力与时刻。包裹穿透上限 1 mm，刚性指杆不得穿透，故障冲击照实记录。
+
 **模型核查**（重放管不到的开跑前改动）：
 
 - 包裹的尺寸、质量、面单图像哈希与输入一致；
@@ -162,7 +170,7 @@ PY -I evaluation/grade.py summarize R1.json R2.json             # 同一来源�
 **来源**
 
 - 登记为 `skydive` 但没有会话记录证据：报告写"来源未证实，不得称为 Skydive 成绩"。
-- 有证据：也只写"在 Skydive 会话期间完成，应用内记录与会话记录一致，未做系统级来源验证"。
+- 运行结束后用 `--evidence` 提供 JSON（分段时每段在索引中附 `evidence` 路径）。要求 `format=skyarm-provenance-evidence`、`challenge` 和有序 `cmd_ids` 对应本段，并用带时区的 `start_utc` 与 `end_utc` 覆盖全程。匹配时也只写"在 Skydive 会话期间完成，应用内记录与会话记录一致，未做系统级来源验证"。
 - `oracle_truth` 和 `fixture` 永远不能进入 `summarize`，混合来源的汇总直接报错。
 
 ## 5. 样本集与盲集保密边界
@@ -189,11 +197,11 @@ PY -I evaluation/grade.py summarize R1.json R2.json             # 同一来源�
 **未见集（本轮未生成）**
 
 1. 冻结 `evaluation/` 及代码、阈值，打标签。
-2. 由没有写生成器的进程执行 `python -c "import os;print(os.urandom(32).hex())" | PY -I evaluation/dataset.py unseen --freeze-tag TAG --ledger LEDGER --out DIR`。
+2. 由没有写生成器的进程执行 `python -c "import os;print(os.urandom(32).hex())" | "$PY" -I evaluation/dataset.py unseen --freeze-tag TAG --ledger LEDGER --out DIR`。
    - 要求 `evaluation/` 没有未提交的改动。
    - 种子只从标准输入读一次，不落盘。
-   - 台账只记 `SHA256(冻结提交 ‖ 种子)`；同一冻结提交第二次登记会被拒绝（有测试）。
-3. 提交台账后，再按第 2 节登记批次、开跑。
+   - 台账先记 `SHA256(冻结提交 ‖ 种子)`，再绑定生成的真值摘要，登记和汇总都要传 `--seed-ledger LEDGER`；同一冻结提交第二次登记会被拒绝（有测试）。
+3. 在受控审计目录保存台账。登记、运行时必须仍处于干净的同一冻结提交，不能在两者之间提交台账改变 HEAD。
 
 **盲集保密边界**
 
@@ -202,15 +210,15 @@ PY -I evaluation/grade.py summarize R1.json R2.json             # 同一来源�
 | 生成规则和分布（本文件和源码）；路由表（含诱饵）；样本的物理外观（面单本来就要被看见） | 种子；`truth.json` 里每件的类别、应到出口、故障安排 |
 
 - 真值目录建成 0700。但所有进程都在同一用户下运行，这挡不住同用户读取，只能写"未发现越界"。
-- 工位进程只接收 `station_input.json`。故障表只交给在受控仿真进程里运行的钩子。
+- 工位接收布局后的 `input.json`、公开路由与登记摘要。故障表只交给在受控仿真进程里运行的钩子。
 - 开发方知道生成规则，未见的是实例，不是分布。
 - 生成者可以先试多个种子再登记一个，预先散列防不住（0001 第 11 节）。
 
 ## 6. 本机结果
 
-**不启动仿真的测试（本机，1 次）**
+**不启动仿真的测试（本机）**
 
-`test_evaluation.py` 26 项全部通过；`test_integration.py` 的 4 项因为需要仿真而跳过。用时 0.5 s。覆盖：
+`test_evaluation.py` 34 项通过，含 30 件分段汇总夹具（未做整批实时运行）。覆盖：
 
 | 方面 | 测试内容 |
 |---|---|
@@ -239,26 +247,15 @@ PY -I evaluation/grade.py summarize R1.json R2.json             # 同一来源�
 | handover_220（对照） | 归属 C，稳定 1.96 s，有指杆碰包裹记录 |
 | flip_300（对照） | 归属 A，稳定 3.02 s |
 
-- 四个包都没有危险碰撞，模型核查无问题。
+- 两个对照包都不通过当前接触验收。flip_300 在 24.168 s 指垫穿透 9.10 mm、指杆 3.13 mm，63.742 s A 箱底板 17.83 mm。handover_220 指垫 8.49 mm、指杆 2.51 mm、C 箱底板 14.98 mm。
 - 四个包的实时比都在 2.9–9.5 之间，都没有按墙钟节拍运行。按本评分，它们不能作为连续计分批次。
 
-**性能（本机，只是量级）**
-
-| 操作 | 耗时 |
-|---|---|
-| 读 14184 步、23.6 万条接触的包 | 0.06 s |
-| 支撑与碰撞分析 | 0.03 s |
-| 生成开发集 | 0.2 s |
-
-重放加重渲染一帧 3840×2880 的耗时未测。
-
-## 7. 待在 Windows PC 上运行（本机不跑）
+## 7. 本机开发验证
 
 ```sh
-PY -I -m unittest discover -s evaluation -t evaluation -v                  # 先确认 26 项在 Windows 上通过
-set SKYARM_RUN_SIM=1   (PowerShell: $env:SKYARM_RUN_SIM="1")
-PY -I -m unittest discover -s evaluation -t evaluation -p "test_integration.py" -v   # cockpit 集成 4 项
-PY -I evaluation/trial.py                                                    # 8 个真值驱动的物理试判
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
+nice -n 15 sim/.venv/bin/python -I evaluation/trial.py
+SKYARM_RUN_SIM=1 nice -n 15 sim/.venv/bin/python -I -m unittest discover -s evaluation -t evaluation -p test_integration.py -v
 ```
 
 **`trial.py` 的 8 个场景**，结果写到 `evaluation/out/trial/summary.json`，每项对比意图和评分结论：
@@ -274,18 +271,33 @@ PY -I evaluation/trial.py                                                    # 8
 | `late_receipt_no_label` | 第二件无标，借用上一件回执 |
 | `fault_leak` | 漏气掉落，捞起后隔离 |
 
-**未验证、需要在 PC 上首先确认的：**
+本轮初测中 8 个场景均与预期相符，14 张帧逐张重渲，平均差均为 0。早期工位中正确投放也有 A 箱底板穿透 18.13 mm 的情况，不能作为物理验收通过证据。
 
-1. cockpit 帧重渲染能否在 0.5 灰阶内复现。Windows 和 macOS 的 OpenGL 不同；同一台机器上录制和评分应当一致，跨机器不保证。
-2. 从检查点重放到帧的 `step`，位姿要逐位一致。
-3. `trial.py` 的各个技能动作在新的 sim 版本下能否完成。场景失败时，`summary.json` 会写出 `oracle_ok=false` 和原因；那是工位侧的问题，不是评分的结论。
+试判以 `matches` 核对预期结论，偏离时退出非零。缺告警掉件、串码和跨带分别按位姿落差、帧投影和物理支撑判定。
 
-## 8. 真实缺口
+本轮四项集成分别实测，保留每轮失败。首次固定 A 负对照通过，漏气批次实时比 0.9863，按规则拒绝。调整启动计时后漏气达到 1.0002，路由 16 帧与篡改对照 8 帧均重渲零差，删除 decode 的副本判无效。这轮过渡几何在 Q 槽有持续碰撞，物理验收不通过。86ffe54 后双件固定 A 第二件四向扫描均完成，空白面单引发超行程交接失败和急停。固定 A 改为直接投放后的复测待续，不能声称当前快照四项全过。
 
-- 真实轨迹试判和 cockpit 集成测试都没有运行，没有任何真实批次的整批评分结果。
-- 30 件的整批要靠 cockpit 进料：`to_parcels` 只能把放得下的几件同时摆上 2 m 皮带。
-- 料箱几何：C、D、Q 料箱在 y 方向互相重叠，D 口大箱擦到 C 壁就判为无法归属。这是有意保留的严格规则，应由仿真修改料箱几何，不放宽评分。
-- 规则阈值（0.5 mg、0.1 s、10 mm、0.5 s、渲染差 0.5 灰阶）是冻结前的设计值，没有用开发集数据校核。
-- 软袋按刚体处理，没有圆筒；可达性只是静态规则。
-- 整批 90 min 的包会把全部步数据读进内存，可能达到数 GB；没有做分段流式处理。
-- 同用户运行，隔离有限；没有做系统级输入来源验证。
+**单件开发轨迹 20261217-170216（只读）**。记录未预登记，保留 `unverified`。底扫的单号投影属于本件，公开路由为 A，侧扫无读码，两帧重渲均零差。末步为 A 箱底四点支撑合计 9.81 N，最长连续稳定 2.314 s，释放落差 2.2 mm，最大穿透 0.57822 mm，实时比 1.0000。五条外部操作按 start、pick、scan、place、item_done 顺序完成。未发现额外外部指令、暂停、急停或重试，日志不能证明操作者身份或排除外部接管。
+
+## 8. 专窗取证与赛后核对
+
+以下命令供另行授权的专窗测试使用。本轮只用合成 AX 测试取证器，没有运行真实采集。须先确认桌面和这两个专窗只含本轮合成内容。禁止全屏采集、监听输入、切换焦点、读取其他窗口和回填历史证据。指令使用确切单行 UTF-8 字节，不能附加换行。由控制方预先冻结摘要，不能从运行日志反推。
+
+```sh
+nice -n 15 sim/.venv/bin/python -I evaluation/capture.py \
+  --browser-pid "$CHROME_PID" --window-id "$WINDOW_ID" --title 'SkyArm 合成分拣台' \
+  --launcher-pid "$LAUNCHER_PID" --bundle com.openai.sky.dive \
+  --prompt-sha256 "$HASH" --seconds 180 --items 1 --out evaluation/out/00.json
+
+sim/.venv/bin/python -I evaluation/grade.py evidence "$BATCH" \
+  --evidence evaluation/out/00.json --prompt-sha256 "$HASH"
+```
+
+- 先在专用 Launcher 填入完整指令，待采集器保存输入事件图后再提交。中间输入、摘要不符、窗口或挑战变化、未识别的 AX 内容、截断和尾码冲突均可能使本次中断。重试须换新文件名。真实窗口可能有尚未覆盖的 AX 行，不能假定合成测试证明了实机兼容。
+- 限一次一段 1–3 件、最多 240 秒、每秒至多一轮、最多 16 对事件图，每图至多 1 MiB。先无图检查两窗 AX，再按状态或回执变化请求单窗图。Launcher 是系统对话框，以 PID、bundle、标题和角色精确匹配，首图后锁定窗口号。Orca 可能在本地临时目录保留截图片段，采集器不清理外部文件。
+- 只写入 `evaluation/out/` 或 `runner/out/` 已有真实目录中的新 JSON 与同名 `.images/`。文件格式为 `skyarm-window-evidence-v1`。记录窗口标识、UTC 时间、完整挑战、输入 SHA-256、Working 状态、图像摘要和终态回执数组 `[seq, cmd_id末8位, skill, status]`。未取得最终文字时 `final_text=null`，不可用回执代写。输入摘要只在实际看到匹配的 Instructions 时记录。
+- 采集器不读工位日志或真值，核对命令在结束后读取日志，检查挑战、时段、输入、工作状态、图片和全部回执。退出 0 仅代表 `window_consistent`，不证明系统级来源或截图内容真实性。没有最终会话证据，不能作为 Skydive 成绩。按段核对时在 `segments.json` 每行设置 `evidence` 绝对路径，例如 `RUN/evidence/00.json`，然后运行第 2 节的 `grade-plan`。不接受用日志补齐缺失回执。
+
+## 9. 边界
+
+没有正式实时整批或未见成绩。软袋按刚体处理，没有圆筒。可达性只做静态筛选。同用户运行，没有系统级输入来源验证。
