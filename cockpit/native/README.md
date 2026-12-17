@@ -53,9 +53,27 @@ window session registered_ns expires_ns pinned_sha256 commitment1 ... commitment
 
 启动方须在工位终态后发送 `finish` 加 LF。正常封存允许零点击，输出原格式 JSON 并同步文件，退出 0 仅表示写出成功。登记无效、提前 EOF、接管、未知行、过期、半对边缘、窗口关闭或失焦、主导航失败等均异常退出 13。已登记时尝试写 stopped=true，未登记、强行终止或输出故障时可能无可用 JSON。监督方须将异常退出、超时和残缺输出视为失败并锁停关联工位。Host 不向工位发送动作，不判断作业成败。
 
-### 独立普通背景
+### 显式准备和一次让焦
 
-Backdrop.swift 是独立无参数程序，不加载 WebKit，不访问工位。修订版 13d1e01 只做过静态检查、编译与合成协议测试。以 `swiftc -parse-as-library -j 1 -warnings-as-errors Backdrop.swift -o out/Backdrop-v2` 编译背景，以 `-D BACKDROP_CHECKS` 编译独立纯测到另一文件。纯测分支不导入 AppKit。原 out/Backdrop 与[首次失败记录](../../docs/checks.md)保留。
+v2 原档 `runner/out/foreground-dfe81b096f491c5d4e85506a5bb853b0` 中，完整外框和关闭控件均通过检查，应用仍未激活，窗口也未成为键窗。15 秒未就绪，随后读到停止确认并退出 0。本机 SDK 的 NSApplication.h 说明 activate 不保证成功，yieldActivation 仅允许目标稍后自行请求激活。v3 沿用普通二进制和私有管道。以下只做过编译及纯测，实际前台顺序待核。
+
+在 cockpit/native 目录串行构建，输出应放入同一受监督快照目录。旧 Host 源可从 6f5d672 取得，旧背景源可从 13d1e01 取得。旧二进制与新入口分开保留。
+
+```sh
+swiftc -j 1 -warnings-as-errors -parse-as-library Backdrop.swift -o out/Backdrop-v3
+swiftc -j 1 -warnings-as-errors -D HOST_V3 Audit.swift Host.swift -o out/Host-v3
+swiftc -j 1 -warnings-as-errors -parse-as-library -D BACKDROP_CHECKS Backdrop.swift -o out/BackdropChecks-v3
+swiftc -j 1 -warnings-as-errors -D HOST_V3 -D OFFSCREEN Audit.swift Host.swift Checks.swift -o out/Checks-v3
+```
+
+1. 监督方单独持有背景管道，核验本次两个子进程和摘要。背景显示后写 `prepared`，监督方限时 15 秒等待。随后单独留 180 秒供授权方在空闲期间准备 Launcher、确认屏幕范围并点左上“准备 NERO 背景”。若窗口被挡，可先由授权方正常切回。按钮不采集工位输入。所有协议行以 LF 结束。
+2. 按钮只生效一次，背景写 `activating`，如尚未激活仅普通请求一次。此时开始 15 秒实际就绪检查，沿用下述完整外框、前台和键窗条件。写出 `ready` 后至让焦前失焦即报 `inactive`，永久拒绝让焦。不得切换到其他应用再回来，也不得在运行中补点。外部通过独立控制管道启用。
+3. Host-v3 仅接受单件监督参数，启动完成后向独立 stderr 写 `prepared`。监督方须核对该首行和本次存活子进程，向背景发送一次 `yield <Host 十进制 PID>`。背景仅对该目标核对进程号、存活和同目录 Host-v3 真实路径，复查自身焦点与外框后调用 yieldActivation。仅 `yielded` 允许发送原登记行。此时仍未证明 Host 获焦。无效、重复、失焦或超时均锁停。
+4. 登记有效后 Host 展示空专窗，必要时普通请求激活一次。仅应用激活、专窗为键窗且可见才开始创建页面，挂载及导航完成再核，仍限 30 秒，工位失联阈值仍为 2 秒。失焦即中止，不追焦。背景保留到 `stopped` 或用户关闭。普通窗口不能屏蔽其他内容，须另核遮挡、菜单栏、Dock、通知和人工停止路径。操作者始终 unverified。
+
+### 独立普通背景（v2 历史协议）
+
+Backdrop.swift 是独立无参数程序，不加载 WebKit，不访问工位。以下构建须使用 13d1e01 当时的源文件。以 `swiftc -parse-as-library -j 1 -warnings-as-errors Backdrop.swift -o out/Backdrop-v2` 编译背景，以 `-D BACKDROP_CHECKS` 编译独立纯测到另一文件。纯测分支不导入 AppKit。原 out/Backdrop 与[首次失败记录](../../docs/checks.md)保留。
 
 监督方先单独提供背景的标准输入、输出管道。普通无边框黑色窗口以一个屏幕的完整 frame 为目标，关闭按钮放在可用区域内。背景尚未激活时仅请求一次 `NSApp.activate()`，系统可拒绝或延后。只有实际策略为 regular、应用已激活、本窗为键窗且可见、本窗外框与完整屏幕边界相等、关闭控件位于可用区域内时，才允许发一次 `ready`。监督方仍等待最多 15 秒。准备期间允许切换到 Launcher。此时不启动工位或操作面。外部核查实际可见范围并明确启用后，监督方才能另启工位与 Host。背景不接收启用指令。工位在线不证明 Host 已经获得键窗，Host 获焦后再失焦仍异常退出并由监督方锁停。
 
