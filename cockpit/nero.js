@@ -94,7 +94,7 @@ function draw(o) {
     lastLive = o;
     el("live").hidden = false;
     el("unused").hidden = true;
-    el("source").textContent = o.source === "script" ? "脚本 · 来源未证实" : "仿真 · 来源未证实";
+    el("source").textContent = o.source === "script" ? "脚本请求 · 实操来源未证实" : "仿真 · 实操来源未证实";
     el("stop").hidden = false;
     const enabled = (key) => o.live.enabled.includes(key);
     el("stop").disabled = !enabled("estop");
@@ -103,6 +103,18 @@ function draw(o) {
     el("confirm").disabled = !enabled("confirm");
     el("clear").disabled = !enabled("clear") || !marked;
     el("link").textContent = o.fresh ? "已连接" : "历史画面 · 执行前须复拍";
+    const m = o.live.motion;
+    el("trajectory").textContent = m ? (m.ended ? "动作已结束" : "动作结束未确认") : "尚未执行";
+    el("physical").textContent = "抓取物理结果未独立判定";
+    el("authority").textContent = m ? "再次动作未授权 · 禁止再抓和走带" : "";
+    const reviewState = {
+      sampling: "正在采样",
+      review_only: "仅可复看",
+      manual: "需人工复核",
+      not_requested: "未请求独立复拍",
+    };
+    el("review").textContent =
+      `原回执 ${o.live.arrival ?? "未知"}${m ? ` · ${reviewState[m.review] ?? "未确认"}` : ""}`;
     const phase = {
       idle: "等待选点",
       queued: "已排队",
@@ -125,6 +137,12 @@ function draw(o) {
       const reasons = [...check.reasons, ...(check.single?.reasons ?? [])];
       el("reason").textContent =
         `#${check.frame} 复核拒绝 · ${reasons.join(" / ") || "连续性或光幕未确认"} · 请重新选点`;
+    }
+    if (m) {
+      if (!o.fresh) el("link").textContent = "历史画面 · 已锁定";
+      if (!o.live.stopped) el("phase").textContent = o.live.pending ? "等待工位回执" : "本次操作已锁定";
+      if (check && !check.passed) el("reason").textContent = "复核未通过 · 禁止再次动作";
+      el("status").textContent = `动作 #${m.id.slice(-8)} · 请核对回执`;
     }
     if (o.live.pending) el("status").textContent = `#${o.live.pending.slice(-8)} · 等待实际回执`;
   }

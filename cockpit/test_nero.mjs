@@ -126,3 +126,27 @@ await pendingMove;
 assert.equal(get("pick").disabled, true);
 assert.match(get("phase").textContent, /锁定/);
 assert.match(get("log").children[0].textContent, /dropped interrupted/);
+
+o.live = {
+  enabled: ["estop"],
+  pending: null,
+  stopped: false,
+  phase: "idle",
+  arrival: "lost",
+  motion: { id: sent[0].id, ended: true, review: "review_only" },
+};
+o.ack++;
+o.recent = [{ id: sent[0].id, seq: 11, action: "pick_place", result: "done", reason: "reviewed" }];
+await poll();
+assert.match(get("trajectory").textContent, /动作已结束/);
+assert.match(get("review").textContent, /lost · 仅可复看/);
+assert.match(get("authority").textContent, /再次动作未授权/);
+assert.match(get("physical").textContent, /未独立判定/);
+assert.match(get("source").textContent, /实操来源未证实/);
+for (const id of ["confirm", "refresh", "pick"]) assert.equal(get(id).disabled, true);
+assert.equal(get("stop").disabled, false);
+o.live.motion.review = "manual";
+o.live.arrival = "jump";
+o.ack++;
+await poll();
+assert.match(get("review").textContent, /jump · 需人工复核/);
