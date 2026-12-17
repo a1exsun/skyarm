@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_soft_grip_trial.py": "d2ecee373bf15c3fcb4ca16dc8831dd59aab049c081d03a7e2a36e87a577a902",
+    "sim/nero_soft_grip_score.py": "f774a928585905f65bc5aece8c54cd4ff116d481b92a39acfe9d0800c6beea36",
     "sim/nero_soft_grip_trial.py": "637c2305291d2ed485093223b5991a659b12356602ad8dc47a6ba39ebb794988",
     "telemetry/test_transfer_replay.py": "8f9f507586eeadcba45b7fe41b922ec5acf899c8d7144a8b41c19b3760e3e9a4",
     "telemetry/transfer_replay.py": "6ae0c9e2d0a3018b6fb6db15698965213c1adae16eed7c2a4ef6550bb072706d",
@@ -186,7 +188,7 @@ EXPERIMENTS = {
     "runner/nero_client.py": "9d69eeec2d3f2166f4cfb5545a71d35fe1421fc3a6da87d6d72a6408d2c7bc38",
     "runner/nero_station.py": "63b5d447c214a1832cbae73b46fdb237000dfebb0fb928172757795fc7a5a601",
     "validation/test_pick.py": "fedd1a8d99dd5313944b2907015e5f96bcb815cb9b0d834705262f486470d864",
-    "validation/pick.py": "4b860632eafcc63ecfa0453426e142a9ed20bf454322a742f4002c1cad6228c0",
+    "validation/pick.py": "77ce31b04cebdc3e1dea2481010659b9cb18edb493d3d59826f78238a9c361d0",
     "cockpit/native/Host.swift": "ee0bbbef4100283c4c309ea79bb55123b3c4ec92a40cd14922dd65f21816905c",
     "cockpit/native/Checks.swift": "9e4d7e31628d92bdfbcbd737d297128c44f46bf7217da8a83063a28d7dd88736",
     "cockpit/native/Audit.swift": "066e64598812c178d77b95336e6429726964eb689f859d01fbfa02b719e28353",
