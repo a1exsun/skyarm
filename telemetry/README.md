@@ -7,6 +7,7 @@
 | 文件 | 作用 | 依赖 |
 |---|---|---|
 | `recorder.py` | 活仿真里的记录器，挂在 `Sim.add_step_callback` 上 | MuJoCo、numpy |
+| `mixed_replay.py` | [混合进料 v2 独立重积分与容量实测](MIXED_REPLAY.md) | MuJoCo、numpy |
 | `reader.py` | 离线读包、插值取样、一致性验证，命令行入口 | 只要 numpy |
 | `replay.py` | 只用包内文件重载模型，从检查点逐位重放 | MuJoCo、numpy |
 | `minisim.py` | 简化但真实的 MuJoCo 动态场景，接口与 `sim/runtime.py` 相同 | MuJoCo |
