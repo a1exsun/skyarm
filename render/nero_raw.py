@@ -252,9 +252,15 @@ def load_run(transfer=False, *, handover=False):
             np.allclose(p[:3, 3], pos) and np.allclose(p[:3, :3], rot([np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)])),
             "mount",
         )
-    manifest = read(
-        ROOT / "research/nero.sha256", pins["nero.sha256"] if transfer or handover else report["stock_manifest_sha256"]
+    meshes, visuals, error = stock_meshes(
+        m, pins["nero.sha256"] if transfer or handover else report["stock_manifest_sha256"]
     )
+    audit = dict(report=pin, **extra, hashes=pins, pose_max=float(err), bounds_max_m=error, final_t=float(z["final_t"]))
+    return poses, z, m, meshes, visuals, audit
+
+
+def stock_meshes(m, digest):
+    manifest = read(ROOT / "research/nero.sha256", digest)
     assets = {name: read(STOCK / name, pin) for pin, name in (line.split() for line in manifest.decode().splitlines())}
     xml = ET.fromstring(assets["nero_arm.xml"])
     visuals = xml.findall(".//worldbody//geom[@group='1']")
@@ -272,10 +278,96 @@ def load_run(transfer=False, *, handover=False):
             v = v @ local.T + np.fromstring(geom.get("pos", "0 0 0"), sep=" ")
             meshes[key] = (v, f, geom.get("material", "gripper_gray"))
         errors.append(bounds(meshes[key][0], m, g))
-    audit = dict(
-        report=pin, **extra, hashes=pins, pose_max=float(err), bounds_max_m=max(errors), final_t=float(z["final_t"])
+    return meshes, dict(zip(gids, [e.get("mesh") for e in visuals] * 2, strict=True)), max(errors)
+
+
+J02 = {
+    "single": (
+        "74fd33ccfea418e07a362b6af9a716f22f6c3f0ecd3d7b7de86e9cb07079dbbd",
+        (0, 3551, 8925),
+        (1,),
+        ((1, 0, 0), (0, 1, 0)),
+    ),
+    "turn": (
+        "be3ccdc986d8b5adb7bb0f7d138b5479db57c985a76ee60afca60c9a50bb21d7",
+        (9226, 11500),
+        (0,),
+        ((-1, 0, 0), (0, 0, 1)),
+    ),
+    "conflict": (
+        "f2677adac26ce23f1e577e6c6293fe1ecea1a2c632405988855f92353dd89f75",
+        (3391, 10113, 15440),
+        (0, 1),
+        ((1, 0, 0), (0, 0, 1)),
+    ),
+}
+PAPERS = (
+    "1f47bc1afd84ea544742d11c9cd3b7334c3d453d793528b7824e908e9b37f6c9",
+    "e939ffc5dedbf2f5ab6809b2461a72e663adb6c97f5be182d7ca2814f6ac14c9",
+)
+
+
+def paper_file(index):
+    check(type(index) is int and index in (0, 1), "paper")
+    file = ROOT / "perception/prints" / ("0.png" if index == 0 else "1.png")
+    read(file, PAPERS[index])
+    return file
+
+
+def paper_vertices(case, h, center):
+    _, _, ids, axes = J02[case]
+    u, v = np.array(axes)
+    shift = 0 if len(ids) == 1 else (2 * h - 1) * 0.0145
+    check(np.allclose(center, np.cross(u, v) * 0.0301 + shift * u, atol=1e-9, rtol=0), "paper offset")
+    return center + (0.0275 if len(ids) == 1 else 0.014) * np.array([-u + v, u + v, u - v, -u - v])
+
+
+def printed(case):
+    pin, steps, ids, _ = J02[case]
+    folder = ROOT / "sim/out/nero_printed/j02" / case / "trial"
+    report = json.loads(read(folder / "report.json", pin))
+    hashes = report["sha256"]
+    for name in ("initial.xml", "rack.xml", "receipts.json", "frame1.npz", "frame2.npz", "frame3.npz", "frame4.npz"):
+        read(folder / name, hashes[name])
+    with np.load(io.BytesIO(read(folder / "model.npz", hashes["model.npz"])), allow_pickle=False) as model:
+        m = dict(model)
+    meshes, visuals, error = stock_meshes(m, "127e4032d2743a9cae5b79f5de3b3f25ff024d5eaa429e086d38b2ae4670b979")
+    with np.load(io.BytesIO(read(folder / "trace.npz", hashes["trace.npz"])), allow_pickle=False) as trace:
+        z = {
+            k: trace[k]
+            for k in (
+                "t",
+                "final_t",
+                "xpos",
+                "xquat",
+                "qpos",
+                "feed",
+                "speed",
+                "contact_step",
+                "contact_geom",
+                "contact_pos",
+            )
+        }
+    clock(z["t"], z["final_t"], report["steps"])
+    check(
+        np.array_equal(z["qpos"][:, 1:4], z["xpos"][:, 2]) and np.allclose(z["qpos"][:, 0], z["xpos"][:, 1, 1]),
+        "rack clock",
     )
-    return poses, z, m, meshes, dict(zip(gids, [e.get("mesh") for e in visuals] * 2, strict=True)), audit
+    speeds = np.column_stack((z["feed"], z["speed"]))
+    travel = np.cumsum(speeds * 0.002, axis=0) - speeds * 0.002
+    log = dict(
+        report=pin,
+        boxes=report["geoms"][:15],
+        bounds_max_m=error,
+        papers=[PAPERS[i] for i in ids],
+        hashes=hashes,
+        images=[],
+    )
+    for k in steps:
+        pose = np.tile(np.eye(4), (len(m["name_body"]), 1, 1))
+        pose[:, :3, 3] = z["xpos"][k]
+        pose[:, :3, :3] = rot(z["xquat"][k])
+        yield k, pose, m, meshes, visuals, log, z, dict(zip([0, *report["receivers"]], travel[k].tolist(), strict=True))
 
 
 # Cuts are also batch boundaries. Frame 267 is the exclusive end, at simulated 44.5 s.
