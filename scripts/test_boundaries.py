@@ -1,5 +1,6 @@
 """Mutation tests use strings, never live apps, system logs or captures."""
 
+import ast
 import sys
 import unittest
 from pathlib import Path
@@ -19,6 +20,33 @@ class Discovery(unittest.TestCase):
         skipped = log + f"{stream.split('.')[-1]} ({stream}) ... skipped 'disabled'\n"
         self.assertEqual(discovery.missing("telemetry", skipped), [stream])
         self.assertEqual(discovery.missing("telemetry", log + f"{stream.split('.')[-1]} ({stream}) ... ok\n"), [])
+
+
+class OfflineMesh(unittest.TestCase):
+    def test_input_and_output_are_separate(self):
+        tree = ast.parse((checks.ROOT / "render/feed.py").read_text())
+        functions = {fn.name: fn for fn in tree.body if isinstance(fn, ast.FunctionDef)}
+        expected = {
+            "read": [
+                "path = SOURCE / case",
+                "path != SOURCE and not Path(case).is_absolute() and path.resolve() == path "
+                "and path.is_relative_to(SOURCE)",
+                "not file.is_symlink()",
+                "np.load(io.BytesIO(raw['npz']), allow_pickle=False)",
+            ],
+            "output": [
+                "out = ROOT / 'out'",
+                "out.resolve() == out and re.fullmatch('[a-zA-Z0-9_-]+', tag)",
+                "folder = out / tag",
+                "folder.mkdir(exist_ok=False)",
+            ],
+        }
+        for name, snippets in expected.items():
+            nodes = {checks.structure(n) for n in ast.walk(functions[name])}
+            for snippet in snippets:
+                stmt = ast.parse(snippet).body[0]
+                with self.subTest(function=name, expression=snippet):
+                    self.assertIn(checks.structure(stmt.value if isinstance(stmt, ast.Expr) else stmt), nodes)
 
 
 class Witness(unittest.TestCase):
