@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="cockpit-session" content="__SESSION__">
+    <title>SkyArm 分拣操作台</title>
+    <link rel="stylesheet" href="/app.css">
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="overlay-gap" aria-hidden="true"></div>
+    <header class="bar">
+      <strong>SkyArm 分拣操作台</strong>
+      <span>仿真时钟 <b id="clock">0.0</b> s</span>
+      <span>当前件 <b id="item">无</b></span>
+      <span>本件用时 <b id="item-t">0.0</b> s</span>
+      <span>皮带 <b id="belt">-</b></span>
+      <span>滞后峰值 <b id="lag">0</b> ms</span>
+      <span>来源 <b id="source">-</b></span>
+      <span id="link" class="pill">连接中</span>
+      <span id="estop-state" class="pill">运行</span>
+    </header>
+    <main class="grid">
+      <section class="views">
+        <figure class="cam">
+          <figcaption>顶视主相机：点击画面选取吸取点 <span id="pick-label">未选点</span></figcaption>
+          <div class="pick-wrap">
+            <img id="top" src="data:," alt="顶视相机画面" width="640" height="480">
+            <div id="marker" class="marker" hidden></div>
+          </div>
+        </figure>
+        <figure class="cam">
+          <figcaption>
+            <label for="view">视角</label>
+            <select id="view">
+              <option value="closeup">工位近景</option>
+              <option value="overview">全景</option>
+              <option value="left_wrist">左腕</option>
+              <option value="right_wrist">右腕</option>
+              <option value="scan_side">侧扫相机</option>
+              <option value="scan_bottom">底扫相机</option>
+            </select>
+          </figcaption>
+          <img id="aux" src="data:," alt="所选视角画面" width="640" height="480">
+        </figure>
+      </section>
+      <section class="panel">
+        <div class="box">
+          <h2>传感器</h2>
+          <dl class="kv">
+            <dt>接近</dt>
+            <dd id="prox">-</dd>
+            <dt>真空 kPa</dt>
+            <dd id="vac">-</dd>
+            <dt>夹爪开口</dt>
+            <dd id="finger">-</dd>
+            <dt>夹力</dt>
+            <dd id="force">-</dd>
+            <dt>两臂</dt>
+            <dd id="arms">-</dd>
+          </dl>
+        </div>
+        <div class="box">
+          <h2>扫码原文（本件）</h2>
+          <ul id="scans" class="list"></ul>
+        </div>
+        <div class="box">
+          <h2>公开路由表</h2>
+          <table class="routes">
+            <thead>
+              <tr>
+                <th>单号</th>
+                <th>出口</th>
+              </tr>
+            </thead>
+            <tbody id="routes"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="controls">
+        <div class="box">
+          <h2>左臂（吸盘）</h2>
+          <div class="row">
+            <label for="yaw">吸取偏航</label>
+            <select id="yaw">
+              <option value="-90">-90°</option>
+              <option value="-45">-45°</option>
+              <option value="0" selected>0°</option>
+              <option value="45">45°</option>
+              <option value="90">90°</option>
+            </select>
+          </div>
+          <div class="btns">
+            <button type="button" data-skill="pick">在选点吸取</button>
+            <button type="button" data-skill="release">释放真空</button>
+            <button type="button" data-skill="scan">去底部扫码位</button>
+            <button type="button" data-skill="rotate" data-deg="90">转 +90°</button>
+            <button type="button" data-skill="rotate" data-deg="-90">转 -90°</button>
+            <button type="button" data-skill="home" data-arm="left">左臂归位</button>
+          </div>
+        </div>
+        <div class="box">
+          <h2>右臂（夹爪）</h2>
+          <div class="btns">
+            <button type="button" data-skill="handover">左右交接</button>
+            <button type="button" data-skill="grip" data-opening="0">夹紧</button>
+            <button type="button" data-skill="grip" data-opening="140">张开</button>
+            <button type="button" data-skill="flip">俯仰翻转</button>
+            <button type="button" data-skill="home" data-arm="right">右臂归位</button>
+          </div>
+        </div>
+        <div class="box">
+          <h2>放到出口</h2>
+          <div class="row" role="radiogroup" aria-label="放件手臂">
+            <label><input type="radio" name="place-arm" value="left" checked> 左臂</label>
+            <label><input type="radio" name="place-arm" value="right"> 右臂</label>
+          </div>
+          <div class="btns outlets">
+            <button type="button" data-skill="place" data-outlet="A">A</button>
+            <button type="button" data-skill="place" data-outlet="B">B</button>
+            <button type="button" data-skill="place" data-outlet="C">C</button>
+            <button type="button" data-skill="place" data-outlet="D">D</button>
+            <button type="button" data-skill="place" data-outlet="Q">隔离 Q</button>
+          </div>
+        </div>
+        <div class="box">
+          <h2>微动 10 mm</h2>
+          <div class="row" role="radiogroup" aria-label="微动手臂">
+            <label><input type="radio" name="jog-arm" value="left" checked> 左臂</label>
+            <label><input type="radio" name="jog-arm" value="right"> 右臂</label>
+          </div>
+          <div class="btns jog">
+            <button type="button" data-skill="jog" data-d="10,0,0">+X</button>
+            <button type="button" data-skill="jog" data-d="-10,0,0">-X</button>
+            <button type="button" data-skill="jog" data-d="0,10,0">+Y</button>
+            <button type="button" data-skill="jog" data-d="0,-10,0">-Y</button>
+            <button type="button" data-skill="jog" data-d="0,0,10">+Z</button>
+            <button type="button" data-skill="jog" data-d="0,0,-10">-Z</button>
+          </div>
+        </div>
+        <div class="box">
+          <div class="btns">
+            <button type="button" data-skill="item_done" class="done">完成本件</button>
+            <button type="button" data-skill="reset">复位（急停后）</button>
+          </div>
+          <button type="button" id="estop" data-skill="estop" class="estop">急停</button>
+        </div>
+        <div class="box">
+          <h2>指令状态</h2>
+          <ol id="receipts" class="list"></ol>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>
