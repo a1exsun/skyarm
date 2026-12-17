@@ -345,8 +345,80 @@ def dual_capture(key):
         print(first + j, step, flush=True)
 
 
-def dual_audit():
+def check_packets():
+    with (HERE / "dual_scores.csv").open() as stream:
+        frozen = list(csv.DictReader(stream))
+    if len(frozen) != 28:
+        raise ValueError("missing packet hashes")
+    for index, row in enumerate(frozen):
+        path = DUAL / "input" / f"{index:02d}.npz"
+        if (
+            path.resolve() != path
+            or int(row["index"]) != index
+            or hashlib.sha256(path.read_bytes()).hexdigest() != row["input_sha256"]
+        ):
+            raise ValueError("changed input")
+
+
+def strip_audit(stem, result, bodies):
+    private = DUAL / "unwrap"
+    rows = []
+    with (
+        np.load(private / f"{stem}.npz", allow_pickle=False) as strips,
+        np.load(DUAL / "input" / f"{stem}.npz", allow_pickle=False) as packet,
+    ):
+        ids = strips["ids"]
+        if not np.array_equal(ids, np.load(DUAL / "prediction" / f"{stem}.npy", allow_pickle=False)):
+            raise ValueError("baseline components changed")
+        raw = np.concatenate([packet[k].ravel() for k in ("top", "side")])
+        depth = np.concatenate([packet[k].ravel() for k in ("top_depth", "side_depth")])
+        for trial in result["trials"]:
+            group = trial["group"]
+            hist = np.bincount(bodies[ids == group])
+            purity = hist.max() / hist.sum()
+            entity = TAGS[hist.argmax()] if purity >= 0.95 else "mixed"
+            row = dict(
+                packet=stem,
+                group=group,
+                entity=entity,
+                purity=round(float(purity), 5),
+                reason=trial["reason"],
+                points=trial["points"],
+                radius=trial.get("radius", ""),
+                rms=trial.get("rms", ""),
+                p95=trial.get("p95", ""),
+                top=0,
+                side=0,
+                missing=0,
+                status="",
+                raw_texts="",
+                complete_texts="",
+            )
+            if trial["reason"] == "accepted":
+                pixels = strips[f"pixels_{group}"]
+                src = strips[f"source_{group}"]
+                mask = src >= 0
+                if src.min() < -1 or src.max() >= raw.size or not np.all(pixels[~mask] == 127):
+                    raise ValueError("invalid provenance")
+                if not np.array_equal(pixels[mask], raw[src[mask]]) or np.any(depth[src[mask]] == 0):
+                    raise ValueError("source pixel mismatch")
+                read = trial["read"]
+                row.update(
+                    top=int(np.sum(mask & (src < raw.size // 2))),
+                    side=int(np.sum(src >= raw.size // 2)),
+                    missing=int(np.sum(~mask)),
+                    status=read["status"],
+                    raw_texts=" ".join(read["texts"]),
+                    complete_texts=" ".join(c["text"] for c in read["codes"] if c["complete"]),
+                )
+            rows.append(row)
+    return rows
+
+
+def dual_audit(unwrapped=False):
     """Join immutable predictions with sampled entity IDs only after inference."""
+    check_packets()
+    details = []
     prediction = DUAL / "prediction"
     rows = []
     for index in range(28):
@@ -356,6 +428,12 @@ def dual_audit():
         bodies = np.load(DUAL / "audit" / f"{stem}.npy", allow_pickle=False)
         if components.shape != bodies.shape or components.shape != (400, 400):
             raise ValueError("misaligned audit grid")
+        if unwrapped:
+            candidate = json.loads((DUAL / "unwrap" / f"{stem}.json").read_text())
+            if candidate["baseline"]["assigned"] != result["assigned"]:
+                raise ValueError("baseline assignment changed")
+            details.extend(strip_audit(stem, candidate, bodies))
+            result["assigned"] = candidate["assigned"]
         same = index % 14 == 13
         assigned = result["assigned"]
         first, second = (assigned.get(CODES[name], 0) for name in ("box", "letter"))
@@ -387,14 +465,23 @@ def dual_audit():
             row[name] = "mixed" if purity < 0.95 else "correct" if owner == expected else "wrong"
         row["input_sha256"] = hashlib.sha256((DUAL / "input" / f"{stem}.npz").read_bytes()).hexdigest()
         rows.append(row)
-    with (DUAL / "scores.csv").open("x") as stream:
+    if unwrapped:
+        with (DUAL / "unwrap" / "fits.csv").open("x") as stream:
+            writer = csv.DictWriter(stream, fieldnames=list(details[0]), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(details)
+    with (DUAL / ("unwrap/scores.csv" if unwrapped else "scores.csv")).open("x") as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(rows)
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "audit":
+    if sys.argv[1] == "verify-input":
+        check_packets()
+    elif sys.argv[1] == "audit-unwrap":
+        dual_audit(True)
+    elif sys.argv[1] == "audit":
         dual_audit()
     elif sys.argv[1] == "dual":
         dual_capture(sys.argv[2])
