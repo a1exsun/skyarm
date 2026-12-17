@@ -193,6 +193,20 @@ class BundleTest(unittest.TestCase):
         (self.out / "poses.npz").unlink()
         self.assertTrue(rb.check(self.out))
 
+    def test_event_order_and_identity(self):
+        events = [
+            {"kind": "decode", "step": 7282, "data": {"status": "ok", "texts": ["SA51902866"], "item_id": "p"}},
+            {"kind": "command", "step": 30145, "data": {"skill": "place", "outlet": "A", "item_id": "p"}},
+            {"kind": "command", "step": 30145, "data": {"skill": "place", "outlet": "B", "item_id": "q"}},
+        ]
+        self.assertEqual(rb.route_caption(events, 7281, single=True), "")
+        self.assertEqual(rb.route_caption(events, 7282, single=True), "  /  SA51902866")
+        self.assertEqual(rb.route_caption(events, 30145), "")
+        self.assertEqual(rb.route_caption(events, 30145, item_id="p"), "  /  SA51902866  ·  指令出口 A")
+        self.assertNotIn("出口", rb.route_caption(events, 30145, single=True))
+        del events[1]["data"]["item_id"]
+        self.assertNotIn("出口", rb.route_caption(events, 30145, item_id="p"))
+
     def test_invalid_timing(self):
         for end, speed in [(1, 0), (-1, 1), (1, float("nan"))]:
             with self.assertRaises(ValueError):

@@ -290,6 +290,27 @@ def project(K, cam_pos, cam_quat, pts):
     return np.stack([K[0, 2] + K[0, 0] * local[..., 0] / z, K[1, 2] - K[1, 1] * local[..., 1] / z], -1)
 
 
+def route_caption(events, step, *, single=False, item_id=None):
+    """Only evidence already recorded for the tracked item. A command never implies arrival."""
+    if not single and item_id is None:
+        return ""
+    codes, outlets = set(), set()
+    for ev in events:
+        if ev["step"] > step:
+            continue
+        data = ev["data"]
+        ids = {src[k] for src in (ev, data) for k in ("item_id", "parcel_id") if src.get(k) is not None}
+        if item_id is not None and ids != {item_id}:
+            continue
+        if ev["kind"] == "decode" and data.get("status") == "ok":
+            codes.update(x for x in data.get("texts", []) if x)
+        if ev["kind"] == "command" and data.get("skill") == "place" and data.get("outlet"):
+            outlets.add(data["outlet"])
+    code = f"  /  {next(iter(codes))}" if len(codes) == 1 else ""
+    lane = f"  ·  指令出口 {next(iter(outlets))}" if len(outlets) == 1 else ""
+    return code + lane
+
+
 def frame_times(t0, t1, speed, fps):
     """Sim time of output frame n: t0 + n * speed / fps, up to and including t1 (non-integer steps are normal)."""
     if not np.isfinite([t0, t1, speed, fps]).all() or t1 < t0 or speed <= 0 or fps <= 0:
