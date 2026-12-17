@@ -51,3 +51,18 @@ uvx ruff@0.17.7 check sim/feed_cell.py sim/test_feed_cell.py
 5a0f5b730e7eb45a67e84ec87ecd4ad188aee4996aa410891316b453d26dba22
 24950b8126e89778910dba13e14d4e65fbb62725bd43f2e5dd16c5a353b185fe
 ```
+
+## 到件短验 a01 预登记
+
+保留原默认 legacy 与台架原包，不覆盖。db8b677 新增显式 `material="parcel_v2"`。仅包裹刚体设 priority 1 和摩擦三元组 (0.52, 0.003, 0.0001)，双层袋两层 priority 1，保留 (0.38, 0.002, 0.0001)。均为接触模型假设，未标定实物。带面和原厂指爪均不修改。同优先级按较大摩擦混合，旧刚件 0.52 对 1.0 会得到 1.0。高优先级同时选取包裹 solref 和 solimp，刚件 (0.004, 1)，袋 (0.001, 1)，solimp 均为默认值。刚件与带原等权混合时间常数 0.0025 s，步长 0.002 s 下默认安全下限 0.004 s 仍有效。原指爪默认时间常数 0.02 s，改优先级也会改变指面接触柔度，不是摩擦单因素对照。包裹互碰仍为同优先级混合。
+
+0a6b5a3 的 StopGate 只收 10 ms 一帧的两侧距离，单位 m，−1 无返回。沿 x 从 −550 到 +250 mm，每隔 5 mm 一对，原点 y=±359 mm、z=5 mm，沿相反 y 方向读取最近表面，不取对象号。仅跟踪最下游分量，邻件要求至少三列空白，单侧缺失、轮廓内凹超 10 mm、跳变、跟踪丢失、超程或超时均锁停并记失败。至少三次有效跟踪，投影中心达 −5 mm 发停，下一积分步生效。完全重合、凸形拼接或不穿过光幕的遮挡可能不可分辨。该回执不授予抓取许可。
+
+按顺序各独立从零运行一次。legacy/side 为 seed 1 侧立 small 旧新材料，cube/offset 为 seed 0/2 的 probe，edge 为 seed 2 近边 letter，roll 为 seed 1 横向 drum，pair 为 seed 0 的 letter 与 small。除 legacy 外均用 parcel_v2。双臂不执行抓取，初速为 XML 随机来料速度，单件或双件同一时钟，禁止重置。每例 6 s 到件限时，停后再记 0.75 s。到件要求状态 stopped、首件中心终值 |x|≤20 mm、末 0.25 s 中心速度≤10 mm/s、全程无离带或侧向外伸、末帧仍有带面正支撑、无警告或迭代触顶、穿透≤1 mm。逐件记录触发后位移、朝向及邻件。只做刚件开发短验，不计抓取和连续成绩。软袋仍须另验。
+
+```sh
+export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+nice -n 19 sim/.venv/bin/python -m sim.feed_trial a01
+```
+
+目录 sim/out/feed_arrival 共限 192 MiB，保留计划、源码及场景摘要、每步状态、接触、光幕及失败。全程原始接触对应积分前几何，速度命令自下一步起改变。
