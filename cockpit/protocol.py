@@ -150,6 +150,7 @@ OBS = {
     "vacuum_kpa": [_NUM],
     "finger_opening_mm": _NUM,
     "grip_force_n": _NUM,
+    "support": {"enabled": _BOOL, "stage": _STR, "position_mm": [_NUM], "loads_n": [_NUM]},
     "arms": {"left": _STR, "right": _STR},
     "busy": _BOOL,
     "alarms": [_STR],  # sensor-only: drop_left, drop_right, vacuum_low

@@ -120,6 +120,28 @@ function render(o) {
   text($("vac"), o.vacuum_kpa.map((x) => x.toFixed(0)).join(" / "));
   text($("finger"), `${o.finger_opening_mm.toFixed(0)} mm`);
   text($("force"), `${o.grip_force_n.toFixed(0)} N`);
+  const forks = o.support;
+  $("support-title").hidden = !forks.enabled;
+  $("support").hidden = !forks.enabled;
+  if (forks.enabled) {
+    const stages = {
+      idle: "待命",
+      waiting: "待命",
+      loaded: "预载",
+      transfer: "接管",
+      venting: "泄压",
+      regrasp: "复吸",
+      resealed: "复吸确认",
+      clear: "已退叉",
+      recovered: "复吸已退叉",
+      failed: "失败",
+    };
+    const [x, y, z, a, b] = forks.position_mm;
+    text(
+      $("support"),
+      `${stages[forks.stage]} · 载荷 ${forks.loads_n.join(" / ")} N · XYZ ${x}/${y}/${z} mm · 外展 ${a}/${b} mm`,
+    );
+  }
   const armName = { idle: "空闲", moving: "运动", estop: "急停" };
   text($("arms"), `左 ${armName[o.arms.left] || o.arms.left} · 右 ${armName[o.arms.right] || o.arms.right}`);
   const prior = $("prior");

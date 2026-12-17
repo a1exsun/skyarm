@@ -329,6 +329,19 @@ class Interlocks(unittest.TestCase):
                 if expected == "place":
                     self.assertEqual(c.send.call_args.args[1], {"arm": "left", "outlet": "Q"})
 
+    def test_support_status_exposes_five_encoders_and_two_probes(self):
+        st = SimpleNamespace(support=False)
+        self.assertFalse(station.Station._support_status(st)["enabled"])
+        st.support = True
+        st.sim = Mock()
+        st.sim.forks.position.return_value = [-0.01, 0.46, 0.08, 0.051, 0.05]
+        st.sim.forks.loads.return_value = [4.1, 3.8]
+        st._bearing = SimpleNamespace(stage="loaded")
+        self.assertEqual(
+            station.Station._support_status(st),
+            {"enabled": True, "stage": "loaded", "position_mm": [-10, 460, 80, 51, 50], "loads_n": [4.1, 3.8]},
+        )
+
     def test_scan_requires_parked_blades(self):
         st = Mock(support=True)
         st._forks_clear.return_value = False

@@ -606,6 +606,17 @@ class Station:
             self.ops.write("estop", reason="link_lost", step=self.sim.step_count)
             self._abort = True
 
+    def _support_status(self):
+        if not self.support:
+            return {"enabled": False, "stage": "off", "position_mm": [], "loads_n": []}
+        forks = self.sim.forks
+        return {
+            "enabled": True,
+            "stage": self._bearing.stage if self._bearing else "idle",
+            "position_mm": [round(x * 1000, 2) for x in forks.position()],
+            "loads_n": [round(x, 2) for x in forks.loads()],
+        }
+
     def _update_status(self):
         sim, s = self.sim, self.sim.sensors()
         v3 = s["belt_speed"][2]
@@ -627,6 +638,7 @@ class Station:
             },
             "vacuum_kpa": [round(float(x), 1) for x in s["vacuum_kpa"]],
             "finger_opening_mm": round(s["finger_opening"] * 1000, 1),
+            "support": self._support_status(),
             "grip_force_n": round(abs(s["grip_force"]), 1),
             "arms": {a: "estop" if sim.estop else "moving" if sim.moving(a) else "idle" for a in ("left", "right")},
         }

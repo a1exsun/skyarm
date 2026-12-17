@@ -220,6 +220,9 @@ select {
   max-height: 130px;
   overflow: auto;
 }
+.panel:has(#support:not([hidden])) .route-scroll {
+  max-height: 98px;
+}
 .routes th {
   background: white;
   position: sticky;
