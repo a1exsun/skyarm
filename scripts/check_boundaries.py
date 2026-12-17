@@ -144,6 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "cockpit/test_j01.mjs": "be64dc51d2115542336a8b8f1653db708497605a38d254bc13f781c1d024fbd4",
+    "cockpit/j01.js": "6e36ffd4b10be4afe9b18da93301c0c848ffb66d6505744d3f81ff990861f653",
+    "cockpit/j01.html": "4d4d27d85c7ea854407fb83551c12d6e641a66be80de6e6a6b68e70aa4463cef",
+    "cockpit/j01.css": "da998af7fc5f407afcf62860857057b4b298b7ba780871d42b9c6ade1c5748fb",
     "sim/nero_integrated_score.py": "4d060e3d5aaa963ac4c5ceab3e8e2665235103aee851cbfcb0feac1ca59aae65",
     "sim/test_nero_soft_grip_native.py": "a1d8d3aa302df102682236e7640a46c3c42f44675e26fdedb5aa03a882aa4000",
     "sim/nero_soft_grip_native.py": "2c1ea160a3b560c34e137e40ae2a98274a00477461d2ff034ca53b3ec975dd38",

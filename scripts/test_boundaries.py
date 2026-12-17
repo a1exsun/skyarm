@@ -38,6 +38,10 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("cockpit/j01.js", "t.actual_lane !== requestedLane", "false"),
+            ("cockpit/j01.js", "shown.fresh === true", "true"),
+            ("cockpit/j01.js", 'r.result === "done"', 'r.result === "queued"'),
+            ("cockpit/j01.js", "r.request_ack === ack", "true"),
             ("sim/nero_integrated_score.py", "recorded != expected", "False"),
             ("sim/nero_integrated_trial.py", "idx.validate(reference)", "pass"),
             ("sim/nero_integrated_trial.py", "idx.permit(lane, enc, ranges, True, True)", "True"),

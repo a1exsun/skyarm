@@ -127,6 +127,7 @@ boundaries() {
   "$PY" -I -B scripts/test_witness.py
   node cockpit/test_reply.mjs
   node cockpit/test_nero.mjs
+  node cockpit/test_j01.mjs
 }
 
 policy() {
