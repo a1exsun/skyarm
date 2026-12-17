@@ -144,6 +144,7 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/flag_scores.json": "40208f728bfb145be4240112807e1d13750c1e695633a66dae06eb68e52317bf",
     "sim/test_feed_shuttle.py": "0390acc02fba6f9a66258892011eafcbf54276ecbbb3cd011c431a26ab77247b",
     "sim/feed_shuttle.py": "a0fa9c096f0597de8283a163ce59b688bad8160d7e2af2f8ff2207718a94a339",
     "cockpit/test_j02_policy.py": "287da1c1d6edd7740ae376b2a381510a24f8eef87d4b28728556b40def3b30e5",
@@ -462,6 +463,8 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "perception/PAPER_FLAG_RESULTS.md": (2442, "ac2c820704985bbde72c97fbf7f32fc68d773bfabc1a0f06d04d6ebbe91556f7"),
+    "sim/NERO_ROUND_R02_RESULTS.md": (4155, "c2186e92300ca5acc39c5a93a1831ce373e5732c69492ce99cf25a343c39b146"),
     "telemetry/THREE_PIPE.md": (4075, "df9f0388010a3385fbd16b64db150d614312e08c2dd44a2edd116966ae850355"),
     "render/FOLLOW.md": (11161, "4b6081e342f6abf18e054f27db7ee9867b9c52c0d6fc38844ec557865638fe77"),
     "cockpit/J02_POLICY.md": (3664, "1bac8b070c27f27dbd77ddb834870e86b71a3ef15fad19658c03361d67c85ce9"),
