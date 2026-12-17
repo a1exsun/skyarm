@@ -11,6 +11,7 @@ import mink
 import mujoco
 import numpy as np
 import scene
+import support
 
 MARGIN = 0.020
 TILT_MAX = np.deg2rad(20.0)
@@ -19,8 +20,11 @@ UPPER_LINKS = ("shoulder_link", "upper_arm_link", "forearm_link")
 
 
 class Sweep:
-    def __init__(self):
+    def __init__(self, forks=None):
+        self.forks = forks
         spec = scene.build([])
+        if forks is not None:
+            support.attach(spec, scene.BELT_Z, scene.FIRM)
         # The phantom has its own jointless child body so it can be moved by body_pos (MuJoCo's per-body BVH is
         # built at compile time in body coordinates). It is compiled at the largest parcel so its bounds cover any
         # later, smaller size; parked = 1 mm cube inside the flange adapter.
@@ -69,6 +73,9 @@ class Sweep:
         other = "right" if side == "left" else "left"
         base = np.zeros(m.nq)
         base[self.adr[other]] = q_other
+        if self.forks is not None:
+            for axis, value in zip(support.AXES, self.forks.position(), strict=True):
+                base[m.joint(axis).qposadr[0]] = value
         for k, q in enumerate(qs):
             qq = base.copy()
             qq[self.adr[side]] = q

@@ -9,6 +9,7 @@ import ik
 import interlocks
 import numpy as np
 import scene
+import support
 from runtime import Sim
 from sweep import Sweep, tilt_ok
 
@@ -38,7 +39,7 @@ class Cell:
     def __init__(self, sim: Sim):
         self.sim = sim
         self.ik = {s: ik.ArmIK(sim.model, s) for s in ("left", "right")}
-        self.sweep = Sweep()
+        self.sweep = Sweep(getattr(sim, "forks", None))
         self.allow: list[tuple[str, str]] = []  # name-prefix pairs the sweep check ignores for the current step
         self.held = {"left": False, "right": False}
 
@@ -266,6 +267,8 @@ class Cell:
         if watch.reason or not 0.15 <= payload <= 30:
             return False, "pick_interlock wrist"
         sim.set_holding("left", True, empty)
+        if sim.forks is not None:
+            return self._assisted_pick(est, offset_x, xy, top, R, empty, float(payload), watch)
         lifted = self.move_l("left", [*xy, top + 0.15], R, speed=0.15)
         sim.wait(0.2)
         if not lifted or sim.estop or not sim.holding["left"]:
@@ -295,6 +298,54 @@ class Cell:
         if not self._supported():
             return False, "pick_interlock shifted"
         return False, "returned"
+
+    def _assisted_pick(self, est, offset_x, xy, top, R, empty, payload, watch):
+        sim = self.sim
+        forks = sim.forks
+        # Clear the blade by 12 mm before horizontal insertion.
+        if not self.move_l("left", [*xy, top + support.BASE + 0.012], R, speed=0.10) or watch.reason:
+            return False, "pick_interlock clearance"
+        if not forks.insert(float(est.centre[0]), payload):
+            return False, "pick_interlock preload"
+        self.allow.append(("phantom_left", "support_fork_"))
+        if not self.move_l("left", [*xy, top + 0.15], R, speed=0.01):
+            return False, "pick_interlock transfer"
+        recovered = forks.mode == "support"
+        if recovered:
+            if not forks.ready or sim.estop:
+                return False, "vacuum_lost_on_lift support"
+            sim.pick_watch = None
+            self.suction_release()
+            z = scene.BELT_Z + support.BASE + forks.position()[2] + est.size[2]
+            if not self.move_l("left", [*xy, z + 0.05], R, speed=0.08):
+                return False, "pick_interlock separation"
+            sim.wait(0.8)
+            if sim.estop or not forks.ready or max(sim.p) >= 1:
+                return False, "pick_interlock vent"
+            if not self.move_l("left", [*xy, z - 0.005], R, speed=0.06):
+                return False, "pick_interlock reacquire"
+            sim.valve[:] = True
+            sim.event("vacuum", arm="left", data={"valve": "on"})
+            watch = interlocks.VacuumWatch()
+            sealed = sim.run_until(lambda: watch.update(sim.t, sim.p) or watch.reason or sim.estop, 0.9)
+            sim.log_vacuum()
+            if not sealed or watch.reason or sim.estop or not forks.ready:
+                return False, "pick_interlock reseal"
+            sim.pick_watch = watch
+            self.hold("left", est.size, [-offset_x, 0.0, est.size[2] / 2])
+            sim.set_holding("left", True, empty)
+            forks.mode = "lower"
+            if not self.move_l("left", [*xy, z + 0.025], R, speed=0.06) or watch.reason:
+                return False, "vacuum_lost_on_lift regrasp"
+            if not 0.15 <= sim.tool_load("left") - empty <= 30:
+                return False, "pick_interlock regrasp_load"
+        if watch.reason or not sim.holding["left"] or not forks.withdraw():
+            return False, "pick_interlock withdrawal"
+        if recovered and not self.move_l("left", [*xy, top + 0.15], R, speed=0.08):
+            return False, "pick_interlock relift"
+        if watch.reason or sim.estop or not sim.holding["left"]:
+            return False, "vacuum_lost_on_lift"
+        return True, "quarantine_required" if recovered else "held"
 
     def suction_release(self) -> None:
         self.sim.set_holding("left", False)

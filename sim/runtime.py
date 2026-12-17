@@ -12,6 +12,7 @@ import interlocks
 import mujoco
 import numpy as np
 import scene
+import support as forks
 
 BELT_SPEED = 0.25  # m/s nominal
 BELT_ACCEL = 2.0  # m/s^2 ramp for start and stop
@@ -51,9 +52,12 @@ class Sim:
         clock: str = "continuous",
         grip_force: float = scene.GRIP_FORCE,
         leak_extra: float = 0.0,
+        support: bool = False,
     ):
         self.parcels = parcels
         self.spec = scene.build(parcels, dt)
+        if support:
+            forks.attach(self.spec, scene.BELT_Z, scene.FIRM)
         self.model = m = self.spec.compile()
         self.data = d = mujoco.MjData(m)
         self.seed_sha256, self.clock = seed_sha256, clock
@@ -81,6 +85,7 @@ class Sim:
         self.meter = interlocks.Meter(scene.GAUGE_UPSTREAM, scene.ZONES[2][1] - eye, scene.STOP_X - eye)
         self.pick_lock = False
         self.pick_watch = None
+        self.forks = forks.Forks(self) if support else None
         self.lengths: list[tuple[float, float]] = []  # FIFO of (length, height) measured at eye_z2
         self.cup_act = [m.actuator(f"left_cup{c}_vacuum").id for c in range(len(scene.CUP_XY))]
         self.cup_body = [m.body(f"left_cup{c}").id for c in range(len(scene.CUP_XY))]
@@ -343,6 +348,8 @@ class Sim:
                         arm="left",
                         data={"alarm": watch.reason, "rate_kpa_s": watch.slope, "kpa": self.p.round(2).tolist()},
                     )
+            if self.forks is not None:
+                self.forks.tick()
             self._arms()
             mujoco.mj_step(m, d)
             self.belt_travel += m.geom_surfacevel[self.belt_ids, 0] * m.opt.timestep
