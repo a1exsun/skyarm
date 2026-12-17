@@ -226,6 +226,10 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_nero_station.Station.test_five_second_expiry_despite_heartbeat",
+        "test_nero_station.Timing.test_source_change",
+        "test_nero_station.Timing.test_sustained_lag",
+        "test_nero_station.Timing.test_continuous_no_skip",
         "test_nero_station.Station.test_preempt",
         "test_nero_station.Station.test_disconnect",
         "test_nero_station.Station.test_discontinuity",

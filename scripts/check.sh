@@ -97,7 +97,7 @@ sh() {
 }
 
 swift() {
-  local reviewed=(cockpit/native/Audit.swift cockpit/native/Checks.swift cockpit/native/Host.swift cockpit/window.swift)
+  local reviewed=(cockpit/native/Audit.swift cockpit/native/Checks.swift cockpit/native/Host.swift cockpit/native/Offscreen.swift cockpit/window.swift)
   local path
   [ "$(files '*.swift' | LC_ALL=C sort)" = "$(printf '%s\n' "${reviewed[@]}")" ] ||
     { echo "unexpected Swift inventory" >&2 && return 1; }
@@ -109,6 +109,7 @@ swift() {
   "${checker[@]}" cockpit/window.swift
   "${checker[@]}" cockpit/native/Audit.swift cockpit/native/Host.swift
   "${checker[@]}" cockpit/native/Audit.swift cockpit/native/Checks.swift
+  "${checker[@]}" -D OFFSCREEN cockpit/native/Audit.swift cockpit/native/Host.swift cockpit/native/Offscreen.swift
 }
 
 boundaries() {

@@ -23,7 +23,7 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 |---|---|
 | `py` | Ruff 0.17.7 lint 和格式；覆盖校验：每个第一方 `.py` 都必须真的被 Ruff 检查，只排除 `research/clones` 和 `research/work` |
 | `web` | Biome 2.6.11 对 JS/CSS/HTML（含内联脚本和样式）的格式与 lint，html-validate 11.29.0 校验 HTML。文件按 git 模式列出，所以 `cockpit/` 等任意深度的新网页都在内，只有 `results/` 例外。出现没有门禁的语言（TS、Vue、Svelte、Sass、Less 等）即失败 |
-| `swift` | 限 `cockpit/window.swift` 及 `cockpit/native/` 的 Audit、Host、Checks 三份 Swift 源文件，分别核对旧入口、Audit 与 Host、Audit 与 Checks，用本机 Xcode 的 `xcrun swift-format lint --strict` 和 `swiftc -warnings-as-errors -typecheck`。不运行 Swift 程序，类型和格式各有一个反例 |
+| `swift` | 限 `cockpit/window.swift` 及 `cockpit/native/` 的 Audit、Host、Checks、Offscreen 四份 Swift 源文件，分别核对旧入口、主程序、纯测和 OFFSCREEN 目标，用本机 Xcode 的 `xcrun swift-format lint --strict` 和 `swiftc -warnings-as-errors -typecheck`。不运行 Swift 程序，类型和格式各有一个反例 |
 | `boundaries` | 检查窗口助手、runner 跨段管道与独立证据路径，运行内存变异反例，见下文 |
 | `sh` | ShellCheck 0.12.0 和 shfmt 3.15（两格缩进） |
 | `text` | 根目录 `.gitattributes` 为 `* -text`：不做换行转换，`core.autocrlf` 改写不了哈希证据。每个文本文件必须是 LF，出现 CR 即失败 |
@@ -45,7 +45,10 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 - 原厂提交 `10eb262`。快照核 `research/nero.sha256`，本机另用 `nice -n 19 python3 -IB scripts/check_stock.py --assets` 核对 13 项原件和 `nero_arm.xml` 的网格引用。未带原件的快照无法证明本机资产完整。装配只做路径核验、左右前缀、基座外参和外部场景，继承原厂积分器、摩擦锥和阻抗比。关节、惯量、力限、排碰和爪耦合不可改。独立审计另比编译值与实际接触参数。
 - `sim/nero.py` 的重力计算和 `nero_press.py` 的规划各用私有单臂副本。测试仅在独立数据摆静态姿态。动态提箱在创建工位前生成整段原厂控制指令，不能从记录段回馈物位或接触。已知规格试位不证明随机件闭环成功。按[指端预登记](../validation/nero/PRESS.md)分开报告四指、双腕、卸压和仅撤爪对照，保留失败与缺测。
 - `feed_cell.py` 只能引用被动双层袋生成函数。`feed_sense.py` 每 10 ms 读取对向距离。161 列停带与 231 列减速分开核验，后一种还需公开停位和速度回执。停带、轮廓吻合均不能证明单件身份、持续支撑或允许起抓。
-- 单帧定位只收原生 RGB、深度和焦距。点选另收像素坐标与同步光幕回执。采集、预测、独立评分分进程，封存物位不得回流。操作台仅供复看，未实现的技能禁用。`evaluation/click_audit.py` 只比较内存中的合成事件，操作者始终未证实。
+- 单帧定位只收原生 RGB、深度和焦距。点选另收像素坐标与同步光幕回执。采集、预测、独立评分分进程，封存物位不得回流。离线操作台仅供复看，未实现的技能禁用。`evaluation/click_audit.py` 只比较内存中的合成事件，操作者始终未证实。
+- `runner/nero_station.py` 仅作本机脚本开发。一个待执行命令，急停单列。执行前重拍同点并复核光幕连续性，每步检查心跳、急停和单调时钟。记录源码变化和首末控制时刻，禁止从封存状态规划。专用视图仅允许指定回环端口，局部点击不认证身份。离屏测试只取本视图快照，静检不执行视图。
+- `AdaptiveGate` 只按公开光幕调整带速。原 lost 和 timeout 保留。提离后重新观测须显式请求、连续 16 帧稳定和同刻视觉核对，仅返回 review。单爪规划仅用公开位姿与空臂运动学，出口加宽基座只核静态几何。双层袋步长与线程对照独立归档，禁止替换基线。
+- 顶扫和底扫分开记录，预测只收原生整帧 RGB。底扫从固定初态重积分，只写原控制并核对状态与力。私有轨迹、贴图归属和评分不得回流预测。单帧读码不能证明归件。
 - `validation/nero.py` 只读归档。五包重积分从原厂初态逐行写控制，禁止从记录恢复中间状态。`render/nero_raw.py` 只对补测归档做离线运动学和网格检查，Blender 仅写独占输出目录。重建一致、重积分一致都不能证明抓取通过。详见[机械双爪草案](architecture/0002-mechanical-grippers.md)。
 
 ## 窗口和取证边界

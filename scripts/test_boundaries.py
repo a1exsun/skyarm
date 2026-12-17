@@ -13,6 +13,7 @@ import check_boundaries as checks  # noqa: E402
 class CellSources(unittest.TestCase):
     def test_only_reviewed_sources(self):
         cases = [
+            ("cockpit/native/Offscreen.swift", "view.window == nil", "true"),
             ("cockpit/native/Host.swift", "event.window === self", "true"),
             (
                 "cockpit/native/Host.swift",
