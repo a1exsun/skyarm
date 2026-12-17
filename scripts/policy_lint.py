@@ -37,7 +37,7 @@ WRITES = {"qpos", "qvel", "xfrc_applied", "qfrc_applied", "eq_active", "mocap_po
 TRUTH = WRITES | {"xpos", "xquat", "xmat", "xipos", "ximat", "xanchor", "xaxis", "geom_xpos", "geom_xmat"}
 TRUTH |= {"site_xpos", "site_xmat", "subtree_com", "cvel", "cacc", "cfrc_int", "cfrc_ext", "sensordata", "contact"}
 TRUTH |= {"flexvert_xpos"}
-PRIVATE_LABELS = {"private_label", "private_labels", "hidden_label", "label_truth", "true_label"}
+PRIVATE_LABELS = {"label", "labels", "private_label", "private_labels", "hidden_label", "label_truth", "true_label"}
 PRIVATE_FIELDS = {
     *PRIVATE_LABELS,
     "leak_extra",
@@ -248,6 +248,18 @@ class Visitor(ast.NodeVisitor):
         self.aliases = [{}]
         self.env, self.deps = env_of(path)
         self.dir = Path(path).parent
+        # Exact physical inventory for rebuilding the model, not an operator observation.
+        inventory = (
+            "[{'face': lab.face, 'size': list(lab.size), 'offset': list(lab.offset), "
+            "'png_sha256': sha256_file(lab.png)} for lab in p.labels]"
+        )
+        self.inventory_labels = {
+            id(g.generators[0].iter)
+            for fn in tree.body
+            if path == "cockpit/station.py" and isinstance(fn, ast.FunctionDef) and fn.name == "_parcel_spec"
+            for g in ast.walk(fn)
+            if isinstance(g, ast.ListComp) and ast.unparse(g) == inventory
+        }
         self.initial_leak = (
             {
                 id(v)
@@ -401,6 +413,8 @@ class Visitor(ast.NodeVisitor):
                 and ast.unparse(node) == "sim.supply"
             ):
                 self.hit(node, "B1", f"changes injected pneumatic state {node.attr}")
+        if self.funcs == ["_parcel_spec"] and id(node) in self.inventory_labels:
+            return
         if self.funcs == ["__init__"] and id(node) in self.initial_leak:
             return
         if (
@@ -546,7 +560,7 @@ FEED_DRIVE = {
     "model.geom_surfacevel[model.geom('belt').id, 0] = speed",
     "if model.nu:\n    data.ctrl[0] = load",
 }
-FEED_PRIVATE = PRIVATE_LABELS | {"label", "labels", "truth", "route", "routes", "faults", "destination"}
+FEED_PRIVATE = PRIVATE_LABELS | {"truth", "route", "routes", "faults", "destination"}
 
 
 def feed_checks(visitor, tree):

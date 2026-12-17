@@ -25,6 +25,8 @@ class StaticRules(unittest.TestCase):
     def test_hidden_labels_and_flex_geometry(self):
         for expr in (
             "parcel.private_label",
+            "item.labels",
+            "record.get('label')",
             "sample['private_labels']",
             "record.get('label_truth')",
             "getattr(item, 'true_label')",
@@ -33,6 +35,19 @@ class StaticRules(unittest.TestCase):
             with self.subTest(expr=expr):
                 self.assertEqual([r for r, _ in rules("cockpit/picking.py", expr)], ["B1"])
         self.assertEqual(rules("cockpit/picking.py", "read(obs['scans'])"), [])
+
+    def test_labels_only_in_inventory(self):
+        src = (
+            "def _parcel_spec(p): return [{'face': lab.face, 'size': list(lab.size), 'offset': list(lab.offset), "
+            "'png_sha256': sha256_file(lab.png)} for lab in p.labels]"
+        )
+        self.assertFalse(rules("cockpit/station.py", src))
+        for bad in (
+            src.replace("_parcel_spec", "_sk_pick"),
+            src.replace("sha256_file(lab.png)", "lab.payload"),
+            "def _parcel_spec(p): return p.labels",
+        ):
+            self.assertIn("B1", [r for r, _ in rules("cockpit/station.py", bad)])
 
     def test_unclassified_file_fails_closed_to_policy(self):
         self.assertEqual(rules("gateway/server.py", "x = d.geom_xpos\n"), [("B1", "reads geom_xpos")])
@@ -560,7 +575,7 @@ class RuntimeTamper(unittest.TestCase):
             with self.subTest(field):
                 self.assertEqual(self.codes("cockpit/server.py", f"x = d.{field}[3]\n"), ["B1"])
                 self.assertEqual(self.codes("sim/skills.py", f"x = sim.data.{field}[3]\n"), ["B1"])
-        self.assertEqual(self.codes("cockpit/server.py", "x = sim.parcels[0].labels, st.seal\n"), ["B1", "B1"])
+        self.assertEqual(self.codes("cockpit/server.py", "x = sim.parcels[0].labels, st.seal\n"), ["B1", "B1", "B1"])
         self.assertEqual(self.codes("sim/skills.py", 'x = sim.data.body("p").xpos\n'), ["B1"])
         self.assertEqual(
             rules("sim/skills.py", "import mujoco\nimport scene\nq = sim.arm_q\nsim.data.ctrl[0] = q\n"), []
