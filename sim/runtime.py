@@ -72,7 +72,9 @@ class Sim:
         fa, fb = (m.jnt_qposadr[m.joint(f"right_finger_{j}").id] for j in "ab")
         d.qpos[fa] = scene.FINGER_STROKE  # policy: allow B2 init -- gripper starts open
         d.qpos[fb] = scene.FINGER_STROKE  # policy: allow B2 init -- gripper starts open
-        d.ctrl[m.actuator("right_grip").id] = scene.FINGER_STROKE
+        self.grip_axis = m.actuator("right_grip").id
+        self.grip_target = scene.FINGER_STROKE
+        d.ctrl[self.grip_axis] = self.grip_target
         mujoco.mj_forward(m, d)
         self.belt_ids = [m.geom(f"belt_{z[0]}").id for z in scene.ZONES]
         self.outlet_ids = {k: m.geom(f"outlet_{k}").id for k in scene.OUTLETS}
@@ -184,7 +186,7 @@ class Sim:
 
     def grip(self, opening: float) -> None:
         """Commanded opening in metres (0 = close fully, force-limited)."""
-        self.data.ctrl[self.model.actuator("right_grip").id] = np.clip(opening / 2, 0.0, scene.FINGER_STROKE)
+        self.grip_target = np.clip(opening / 2, 0.0, scene.FINGER_STROKE)
 
     def trigger_estop(self, cut_air: bool = False) -> None:
         self.estop = True
@@ -325,6 +327,8 @@ class Sim:
                 self.event("drop", arm="right", data={"opening": o, "grasp_opening": self.grasp_opening})
 
     def _arms(self) -> None:
+        # A concurrent request during mj_step or recording belongs to the next step.
+        self.data.ctrl[self.grip_axis] = self.grip_target
         for s in ("left", "right"):
             tr = self.traj[s]
             if tr is not None:

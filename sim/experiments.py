@@ -859,7 +859,18 @@ def sc_perf(name="perf", seconds=60.0) -> dict:
     return {**rep, "outlet_truth": None, "t_sim": None, "t_wall": None, "collisions": []}
 
 
+def sc_grip_boundary(name="grip_boundary"):
+    """An intervening request between the solver and recorder must not rewrite the completed step."""
+    sim = Sim([])
+    recorded = []
+    sim.add_step_callback(lambda m, d: sim.grip(0.0))
+    sim.add_step_callback(lambda m, d: recorded.append(float(d.ctrl[m.actuator("right_grip").id])))
+    sim.step(2)
+    return dict(name=name, success=recorded == [scene.FINGER_STROKE, 0.0], recorded=recorded)
+
+
 SCENARIOS = {
+    "grip_boundary": sc_grip_boundary,
     "offset_scan_a": sc_offset_scan_a,
     "handover_220": sc_handover_220,
     "big_350": sc_big_350,
