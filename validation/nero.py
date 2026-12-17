@@ -123,7 +123,7 @@ def rotations(q):
     ).reshape(-1, 3, 3)
 
 
-def check_model(root):
+def check_model(root, center0=(0, 0, 0.0302), half=(0.03,) * 3, mass=0.18):
     """Allow only the minimal unassembled box fixture, without scene overrides."""
     if any(e.tag not in {"option", "worldbody", "compiler"} for e in root) or len(root.findall("worldbody")) != 1:
         raise ValueError("extra scene component")
@@ -164,10 +164,10 @@ def check_model(root):
 
     if (
         set(body.attrib) != {"pos", "name"}
-        or not np.array_equal(vec(body, "pos"), [0, 0, 0.0302])
-        or not np.array_equal(vec(piece, "size"), [0.03] * 3)
+        or not np.array_equal(vec(body, "pos"), center0)
+        or not np.array_equal(vec(piece, "size"), half)
         or np.any(vec(piece, "pos"))
-        or float(piece.get("mass", "0")) != 0.18
+        or float(piece.get("mass", "0")) != mass
         or not np.array_equal(vec(piece, "friction"), [1, 0.005, 0.0001])
     ):
         raise ValueError("probe mismatch")
@@ -179,7 +179,7 @@ def check_model(root):
         or size[1] != 0.36
         or size[2] <= 0
         or center[2] + size[2] != 0
-        or (abs(center[:2]) + 0.03 > size[:2]).any()
+        or (abs(np.array(center0[:2])) + half[:2] > size[:2]).any()
     ):
         raise ValueError("edge or gap")
     return size.tolist()
@@ -596,8 +596,253 @@ def return_metrics(bottom, depth, box, normal, support, robot, velocity, stop, w
     )
 
 
+def press_loads(d, x, r):
+    n = len(x)
+    t, g = d["contact_step"], d["contact_geom"]
+    if (
+        not len(t)
+        or t.dtype.kind != "i"
+        or g.dtype.kind != "i"
+        or t.min() <= 0
+        or t.max() >= n
+        or np.any(np.diff(t) < 0)
+        or g.min() < 0
+        or g.max() >= 50
+        or np.any(g[:, 0] == g[:, 1])
+    ):
+        raise ValueError("contact identity")
+    rows = (g == 1).any(axis=1)
+    side = (g[:, 1] == 1).astype(int)
+    other = g[np.arange(len(t)), 1 - side]
+    basis = d["contact_frame"].reshape(-1, 3, 3)
+    load = d["contact_force"]
+    if (load[:, 0] < -1e-10).any():
+        raise ValueError("negative normal")
+    f, tau = world_wrench(basis, load, side)
+    normal = basis[:, 0] * (2 * side - 1)[:, None]
+    p = d["contact_pos"]
+    torque = tau + np.cross(p - x[t, 0], f)
+    total = np.zeros((n, 3))
+    moment = np.zeros_like(total)
+    np.add.at(total, t[rows], f[rows])
+    np.add.at(moment, t[rows], torque[rows])
+    belt = rows & (other == 0)
+    support = np.zeros(n)
+    np.add.at(support, t[belt], f[belt, 2])
+    push = np.zeros((n, 4))
+    lift = np.zeros_like(push)
+    ok = belt.copy()
+    for i, (geom, body) in enumerate(zip((23, 25, 47, 49), (2, 3, 5, 6), strict=True)):
+        idx = np.flatnonzero(rows & (other == geom))
+        step = t[idx]
+        inv = r[step, body].transpose(0, 2, 1)
+        local = p[idx] - normal[idx] * d["contact_dist"][idx, None] / 2 - x[step, body]
+        face = tip_face(np.einsum("nij,nj->ni", inv, local), np.einsum("nij,nj->ni", inv, normal[idx]))
+        valid = idx[face & (normal[idx, 1] * (-1 if i < 2 else 1) > 0)]
+        ok[valid] = True
+        np.add.at(push[:, i], t[valid], load[valid, 0])
+        np.add.at(lift[:, i], t[valid], f[valid, 2])
+    left = rows & (other >= 2) & (other < 26)
+    left_load = np.zeros(n)
+    np.add.at(left_load, t[left], np.linalg.norm(f[left], axis=1))
+    robot_force = np.zeros_like(total)
+    np.add.at(robot_force, t[rows & ~belt], f[rows & ~belt])
+    return dict(
+        left_load=left_load,
+        robot_force=robot_force,
+        push=push,
+        lift=lift,
+        total=total,
+        moment=moment,
+        support=support,
+        belt=np.bincount(t[belt], minlength=n) > 0,
+        robot=np.bincount(t[rows & ~belt], minlength=n) > 0,
+        forbidden=np.unique(g[~ok], axis=0).tolist(),
+        bad_rows=int((~ok).sum()),
+        mu=np.unique(d["contact_friction"][rows, :2]).tolist(),
+    )
+
+
+def press_audit(folder):
+    report = json.loads((folder / "report.json").read_text())
+    name = folder.name
+    mu = {
+        "b7_mu052": 0.52,
+        "b7_mu03": 0.3,
+        "b7_mu06": 0.6,
+        "b7_withdraw": 0.52,
+        "b7_nopress": 0.52,
+        "large_mu052": 0.52,
+    }[name]
+    if report["run"] != name or report["stock_manifest_sha256"] != digest(MANIFEST):
+        raise ValueError("identity")
+    for file in ("scene.xml", "trace.npz", "model.npz"):
+        if digest(folder / file) != report["sha256"][file]:
+            raise ValueError(file)
+    large = name == "large_mu052"
+    withdraw = name == "b7_withdraw"
+    half = np.array([0.2, 0.145, 0.07] if large else [0.175, 0.125, 0.1])
+    mass = 1.1 if large else 2.5
+    center = [0.3, 0, 0.0702 if large else 0.1002]
+    root = ET.parse(folder / "scene.xml").getroot()
+    geom = root.find("worldbody/body/geom")
+    if (
+        geom.attrib.pop("priority") != "1"
+        or geom.attrib.pop("solref") != ".004 1"
+        or geom.get("friction") != f"{mu} .003 .0001"
+    ):
+        raise ValueError("material")
+    geom.set("friction", "1 .005 .0001")
+    check_model(root, center, half, mass)
+    with np.load(folder / "model.npz", allow_pickle=False) as model:
+        m = compiled(model, mass, half)
+    same(m["geom_friction"][1], [mu, 0.003, 0.0001], "material")
+    same(m["geom_priority"][:2], [0, 1], "priority")
+    same(m["geom_solref"][1], [0.004, 1], "contact")
+    if report["bodies"] != ["feed_000", *m["name_body"][m["geom_bodyid"][[21, 23, 25, 45, 47, 49]]]]:
+        raise ValueError("body mapping")
+    with np.load(folder / "trace.npz", allow_pickle=False) as data:
+        d = dict(data)
+    if not all(np.isfinite(a).all() for a in d.values()):
+        raise ValueError("nonfinite")
+    start, stop, n = 6250, 7750 if withdraw else 11250, 9000 if withdraw else 15250
+    same(d["t"], np.arange(n) * DT, "time")
+    same(d["final_t"], n * DT, "end")
+    same(d["belt"], np.zeros((n, 6)), "belt")
+    q = np.vstack([d["qpos"], d["final_qpos"]])
+    v = np.vstack([d["qvel"], d["final_qvel"]])
+    same(q[0], np.r_[center, 1, np.zeros(21)], "initial")
+    same(v[0], np.zeros(24), "initial velocity")
+    same(np.diff(q[:, :3], axis=0), DT * v[1:, :3], "translation")
+    same(np.diff(q[:, 7:], axis=0), DT * v[1:, 6:], "joint timing")
+    x = d["xpos"]
+    same(x[:, 0], q[:-1, :3], "position")
+    same(d["xquat"][:, 0], q[:-1, 3:7], "orientation")
+    r = rotations(d["xquat"].reshape(-1, 4)).reshape(n, 7, 3, 3)
+    ctrl = d["ctrl"]
+    same(ctrl, np.clip(ctrl, *m["actuator_ctrlrange"].T), "control")
+    same(ctrl[:, [7, 15]], np.full((n, 2), 0.05), "open")
+    ids = m["actuator_trnid"][:, 0]
+    command = (ctrl - q[:-1, m["jnt_qposadr"][ids]]) * m["actuator_gainprm"][:, 0] + v[:-1, m["jnt_dofadr"][ids]] * m[
+        "actuator_biasprm"
+    ][:, 2]
+    same(d["actuator_force"], np.clip(command, *m["actuator_forcerange"].T), "drive")
+    peaks = abs(d["actuator_force"]).max(axis=0).reshape(2, 8)
+    rail = q[:, [14, 15, 23, 24]] * [1, -1, 1, -1]
+    loads = press_loads(d, x, r)
+    weight = mass * 9.81
+    force = loads["total"] - [0, 0, weight]
+    impulse = np.diff(v[:, :3], axis=0) * mass - DT * force
+    turns = rotations(q[:, 3:7])
+    h = np.einsum("tij,tj->ti", turns, v[:, 3:6] * m["body_inertia"][1])
+    angular = np.diff(h, axis=0) - DT * loads["moment"]
+    local_tau = np.einsum("tji,tj->ti", turns[:-1], loads["moment"])
+    constraint = np.column_stack((loads["total"], local_tau))
+    same(d["qfrc_constraint"][:, :6], constraint, "free joint wrench")
+    omega = v[:, 3:6]
+    inertia = m["body_inertia"][1]
+    discrete = np.diff(omega, axis=0) * inertia + DT * (np.cross(omega[:-1], omega[:-1] * inertia) - local_tau)
+    dp = np.linalg.norm(impulse, axis=1).max()
+    dh = np.linalg.norm(angular, axis=1).max()
+    motion = press_motion(x, r, half)
+    push = loads["push"]
+    arms = push.reshape(n, 2, 2).sum(axis=2)
+    hold = hold_metrics(motion, x[:, 0], push, loads["lift"], loads["belt"], v[:-1, :3], weight, start, stop)
+    depth = np.zeros(n)
+    np.maximum.at(depth, d["contact_step"], -d["contact_dist"])
+    end = return_metrics(
+        motion["bottom"], depth, x[:, 0], push, loads["support"], loads["robot"], v[:-1, :3], stop, weight
+    )
+    fail = hold["failed"] + end["failed"]
+    if loads["bad_rows"] or loads["mu"] != [mu]:
+        fail.append("contact")
+    if dp > 1e-6 or dh > 1e-5 or np.linalg.norm(discrete, axis=1).max() > 1e-5:
+        fail.append("balance")
+    if report["warnings"] or d["niter"].max() >= 100:
+        fail.append("solver")
+    if withdraw or name == "b7_nopress":
+        fail.append("control_only")
+    out = dict(
+        report_sha256=digest(folder / "report.json"),
+        inputs=report["sha256"],
+        frames=n,
+        warnings=report["warnings"],
+        hold=hold,
+        release=end,
+        failures=fail,
+        mu=loads["mu"],
+        forbidden=loads["forbidden"],
+        bad_rows=loads["bad_rows"],
+        dp_Ns=dp,
+        dh_Nms=dh,
+        torque_Nm=peaks[:, :7].tolist(),
+        grip_N=peaks[:, 7].tolist(),
+        rail_over_mm=(1000 * abs(rail - rail.clip(0, 0.05)).max(axis=0)).tolist(),
+        rail_constraint_N=abs(d["qfrc_constraint"][:, [13, 14, 22, 23]]).max(axis=0).tolist(),
+        hold_arm_mean_N=arms[start:stop].mean(axis=0).tolist(),
+        hold_arm_min_N=arms[start:stop].min(axis=0).tolist(),
+        hold_arm_max_N=arms[start:stop].max(axis=0).tolist(),
+        terminal_speed_mm_s=1000 * np.linalg.norm(v[-251:, :3], axis=1).max(),
+    )
+    second = slice((start + stop) // 2, stop)
+    times = d["t"][second]
+    times = times - times.mean()
+    vz = np.column_stack(
+        (
+            x[second, 0, 2],
+            x[second, 0, 2, None] - x[second][:, [1, 4], 2],
+            x[second, 0, 2, None] - motion["ends"][second, :, 2],
+        )
+    )
+    out["second_half_z_mm_s"] = (1000 * (times @ vz) / (times @ times)).tolist()
+    out["second_half_tilt_deg"] = motion["tilt"][second].max()
+    excess = abs(rail - rail.clip(0, 0.05))
+    out.update(
+        rail_peak_frame=excess.argmax(axis=0).tolist(),
+        hold_over_mm=(1000 * excess[start:stop].max(axis=0)).tolist(),
+        discrete_Nms=np.linalg.norm(discrete, axis=1).max(),
+        peak_moment_Nm=np.linalg.norm(loads["moment"], axis=1).max(),
+        lift_peak_N=loads["robot_force"][:, 2].max(),
+        hold_belt_steps=int(loads["belt"][start:stop].sum()),
+        max_bottom_mm=1000 * motion["bottom"].max(),
+        last_touch_mm=1000 * motion["bottom"][np.flatnonzero(loads["robot"])[-1]] if loads["robot"].any() else None,
+        solver_peak=int(d["niter"].max()),
+    )
+    if withdraw or name == "b7_nopress":
+        base = folder.parent / "b7_mu052"
+        ref = json.loads((base / "report.json").read_text())
+        if digest(base / "trace.npz") != ref["sha256"]["trace.npz"] or any(
+            report["sha256"][k] != ref["sha256"][k] for k in ("scene.xml", "model.npz")
+        ):
+            raise ValueError("control reference")
+        cut = 7750 if withdraw else 3500
+        with np.load(base / "trace.npz", allow_pickle=False) as original:
+            for key in ("qpos", "qvel", "ctrl", "xpos", "xquat"):
+                count = cut + int(key != "ctrl")
+                if not np.array_equal(original[key][:count], d[key][:count]):
+                    raise ValueError("prefix")
+            if not withdraw:
+                same(d["goal"], original["goal"], "no pressure path")
+                same(d["carry"], original["carry"], "no pressure load")
+                same(d["press"], np.zeros((n, 2)), "no pressure")
+            else:
+                same(ctrl[:, 8:], original["ctrl"][:n, 8:], "right arm")
+        out["prefix_steps"] = cut
+        out["reference_trace"] = ref["sha256"]["trace.npz"]
+    if withdraw:
+        out["after_left_all_N"] = loads["left_load"][8000:].max()
+        out["last_robot_frame"] = int(np.flatnonzero(loads["robot"])[-1]) if loads["robot"].any() else None
+        land = np.flatnonzero(loads["support"][stop:] > 0)
+        out["land_frame"] = stop + int(land[0]) if len(land) else None
+        out["after_left_peak_N"] = arms[8000:, 0].max()
+        out["after_belt_steps"] = int(loads["belt"][8000:].sum())
+    return out
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--press", action="store_true")
     parser.add_argument("folders", type=Path, nargs="+")
     args = parser.parse_args()
-    print(json.dumps({p.name: audit(p) for p in args.folders}, allow_nan=False, indent=2))
+    run = press_audit if args.press else audit
+    print(json.dumps({p.name: run(p) for p in args.folders}, allow_nan=False, indent=2))

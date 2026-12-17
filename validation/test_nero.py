@@ -10,6 +10,7 @@ from validation.nero import (
     contacts,
     hold_metrics,
     lower_clearance,
+    press_loads,
     press_motion,
     return_metrics,
     tip_face,
@@ -171,3 +172,19 @@ class Press(unittest.TestCase):
         self.x[100, 2, 2] += 0.002
         self.x[100, 3, 2] -= 0.002
         self.assertIn("slip", self.metrics()["failed"])
+
+    def test_press_wrench_and_palm(self):
+        d = dict(
+            contact_step=np.array([1, 2, 3]),
+            contact_geom=np.array([[47, 1], [1, 47], [45, 1]]),
+            contact_frame=np.array([[[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, -1, 0], [0, 0, 1], [-1, 0, 0]], np.eye(3)]),
+            contact_pos=np.tile([0.005, -0.125, 0.213], (3, 1)),
+            contact_dist=np.zeros(3),
+            contact_force=np.array([[10, 2, 0, 0, 0, 0], [10, -2, 0, 0, 0, 0], [7, 0, 0, 0, 0, 0]]),
+            contact_friction=np.ones((3, 5)),
+        )
+        a = press_loads(d, self.x, self.r)
+        np.testing.assert_allclose(a["lift"][1:3, 2], 2)
+        np.testing.assert_allclose(a["moment"][1:3, 2], 0.05)
+        self.assertEqual(a["forbidden"], [[45, 1]])
+        self.assertFalse(a["push"][3].any())
