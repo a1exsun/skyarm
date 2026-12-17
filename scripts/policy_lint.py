@@ -770,6 +770,8 @@ def instance_checks(visitor, tree):
     for n in ast.walk(tree):
         if n in allowed:
             continue
+        if isinstance(n, ast.ImportFrom) and n.module and n.module.split(".")[0] == "numpy":
+            visitor.hit(n, "D2", "camera stages must use qualified NumPy operations")
         if isinstance(n, ast.Call) and _attr(n.func) == "read_packet":
             if ast.unparse(n) != "instances.read_packet(instances.ROOT / 'input' / f'{index:02d}.npz')":
                 visitor.hit(n, "D2", "unwrap only the original registered packet")
@@ -806,7 +808,7 @@ def instance_checks(visitor, tree):
             visitor.hit(n, "B1", "no expected codes, material truth or video frames")
         if (
             isinstance(n, ast.Call)
-            and _attr(n.func) == "load"
+            and ast.unparse(n.func).split(".")[-1] == "load"
             and (unwrap or ast.unparse(n) != "np.load(path, allow_pickle=False)")
         ):
             visitor.hit(n, "D2", "no alternate archive source")

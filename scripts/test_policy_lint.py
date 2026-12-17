@@ -111,6 +111,8 @@ class PixelIsolation(unittest.TestCase):
             "import csv",
             "np.load(path, allow_pickle=False)",
             "instances.read_packet(other)",
+            "from numpy import load as fetch",
+            "load(private, allow_pickle=False)",
             "if index == 13: special()",
             "def infer(top, top_depth, side, side_depth, index): pass",
             "decoder.decode(strip, expected, None)",
