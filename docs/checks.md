@@ -13,7 +13,7 @@ scripts/check.sh py policy       # 只跑指定分区
 | 分区 | 内容 |
 |---|---|
 | `py` | Ruff 0.17.7 lint 和格式；覆盖校验：每个第一方 `.py` 都必须真的被 Ruff 检查，只排除 `research/clones` 和 `research/work` |
-| `web` | Biome 2.6.11 对 JS/CSS/HTML（含内联脚本和样式）的格式与 lint；html-validate 11.29.0 校验 HTML；出现没有门禁的语言即失败 |
+| `web` | Biome 2.6.11 对 JS/CSS/HTML（含内联脚本和样式）的格式与 lint，html-validate 11.29.0 校验 HTML。文件按 git 模式列出，所以 `cockpit/` 等任意深度的新网页都在内，只有 `results/` 例外。出现没有门禁的语言（TS、Vue、Svelte、Sass、Less 等）即失败 |
 | `sh` | ShellCheck 0.12.0 和 shfmt 3.15（两格缩进） |
 | `policy` | `scripts/policy_lint.py`，见下文；先跑它的反例单测 |
 | `html` | `results/` 下历史证据按 `scripts/evidence.sha256` 校验，不得覆盖；`results/index.html` 的完整性和它与 `results/metrics.json` 的一致性 |
@@ -22,7 +22,7 @@ scripts/check.sh py policy       # 只跑指定分区
 | `commits` | commitlint（Conventional Commits），默认从 MVP 末端 `55b6d55` 之后开始 |
 | `negatives` | 每个外部工具都必须拒绝一个已知坏样本 |
 
-`scripts/check_html.py` 只读：页面只能有一个内联脚本，不能留模板占位符，不能引用网络，每步三视图都要解析成完整 PNG（逐块 CRC 和 IEND），嵌入数据要等于给定 trace 或与归档指标一致。
+`scripts/check_html.py` 只用于旧版回放：`results/index.html`，以及 `demo.py` 和 `benchmark.replay` 的生成页。它不会套用到 `cockpit/` 等新网页上，新网页只走 `web` 分区。它只读：页面只能有一个内联脚本，不能留模板占位符，不能引用网络，每步三视图都要解析成完整 PNG（逐块 CRC 和 IEND），嵌入数据要等于给定 trace 或与归档指标一致。
 
 ## 策略检查
 
@@ -34,10 +34,17 @@ scripts/check.sh py policy       # 只跑指定分区
 | B2 | 任何模块不得写 `qpos`、`qvel`、`xfrc_applied`、`qfrc_applied`、`eq_active`、`mocap_pos`、`mocap_quat`：赋值、增量赋值、同一函数内的局部别名、`np.copyto`、`.fill()` 等原地方法、`setattr`；不得调用 `mj_setState`；代码和 MJCF 中不得出现 weld（文档字符串除外） |
 | B8 | 时钟非连续、任一事件 `paused` 不为 false 或批次标为无效时，批次目录下的 JSON 和 Markdown 不得出现节拍或吞吐字段 |
 | D1 | 第一方代码不得导入 `research` 下的模块，也不得把它放进 `sys.path` |
-| D2 | 导入不跨环境：根目录 MVP（`requirements*.txt`）、`sim/` `perception/` `telemetry/`（`sim/pyproject.toml`）、`scripts/` `research/`（只用标准库）；policy 角色只能导入 policy 角色模块和 numpy、zxingcpp、PIL |
+| D2 | 导入不跨环境，共三个环境：根目录 MVP 用 `requirements*.txt`；`sim/`、`perception/`、`telemetry/`、`cockpit/`、`evaluation/` 用 `sim/pyproject.toml`；`scripts/`、`research/` 只用标准库。policy 角色只能导入 policy 角色模块和 numpy、zxingcpp、PIL。`evaluation/` 以外的文件不得导入 `evaluation/`，评分不能回流到运行 |
 | D3 | 每个第三方导入都必须在所属环境的依赖声明里 |
 
-**角色。** 在 `scripts/policy_lint.py` 的 `ROLES` 里按路径列出。未列出的文件按最严的 policy 处理，必须先分类。子目录里的 `test_*.py` 是 audit，根目录 MVP（含其测试）是 plant。
+**角色。** 在 `scripts/policy_lint.py` 的 `ROLES` 里按路径列出。未列出的文件按最严的 policy 处理，必须先分类。
+
+- 只有 `sim/`、`telemetry/` 和工具目录 `scripts/`、`research/` 按目录授予角色。
+- 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
+- `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。
+- 根目录只有 9 个 MVP 文件是 plant，新增的根目录文件按 policy 处理。
+- 路径先规范化，所以 `sim/../cockpit/x.py`、`cockpit/sim/x.py` 这类嵌套同名或回溯路径借不到别的目录的角色。
+- 文件里自称角色的注释或变量都不生效。
 
 **豁免。** 只能写在被报告的那一行，格式为 `# policy: allow B2 init -- 原因` 或 `# policy: allow B1|B2 audit -- 原因`。
 
@@ -52,6 +59,8 @@ scripts/check.sh py policy       # 只跑指定分区
 - `getattr(d, name)` 中的名字是变量时看不到；跨函数、跨模块传递的别名看不到；`d.qpos[:] = ...` 以外经 C 扩展、`ctypes`、`mj_*` 函数（`mj_setState` 除外）写状态的路径看不到。
 - B1 只按属性名判断，不知道对象是不是 `MjData`；同名字段会误报，改名或重新分类角色。
 - 角色按路径划分。网关、技能选点等新模块出现时要把路径加进 `ROLES`，否则按 policy 处理。
+- 同一进程里的对象引用看不到。例如 `cockpit/server.py` 和 `baseline.py` 与持有 Sim 的桥接同进程，可以经 `submit.__self__.sim` 拿到 Sim。这条路要靠浏览器一侧的白名单 JSON 和 B5 非干涉测试来挡。
+- D3 只检查 Python。Node 脚本（如 `cockpit/e2e.mjs`）只过 Biome，npm 依赖的声明和安装位置不在这里检查。
 - B8 只检查 git 能看到的批次目录，以及手动传入的 `--batch` 目录。批次通常写在被忽略的 `out/` 下，正式批次要手动跑 `python3 -I scripts/policy_lint.py --batch DIR`。报告格式尚未定稿，字段名按正则匹配。B6 的时钟、步号和 `belt_travel` 一致性不在这里。
 - B3 到 B7 尚无可检查的代码或数据，未实现。
 - MVP 回归中的 `trace.json` 哈希只在 macOS arm64 上成立，其他平台的 PNG 编码可能不同。
