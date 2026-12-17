@@ -37,6 +37,7 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("evaluation/click_audit.py", 'alignment="incomplete"', 'alignment="consistent"'),
             ("cockpit/native/Offscreen.swift", "guard applied == expected", "guard true"),
             ("cockpit/nero_panel.py", "object_pairs_hook=unique_fields", "object_pairs_hook=dict"),
             ("runner/nero_interactive.py", "self._decide(obj)", "self._decide(click)"),
