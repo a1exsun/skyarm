@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN" translate="no">
+  <head>
+    <meta charset="utf-8">
+    <meta name="google" content="notranslate">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="nero-session" content="__SESSION__">
+    <title>NERO · J01 单件分拣</title>
+    <link rel="stylesheet" href="/j01.css">
+    <script type="module" src="/j01.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong>NERO / J01　单件分拣</strong><span>本机仿真 · 来源未证实</span><span id="clock">等待工位</span
+      ><button type="button" id="stop" disabled>仿真安全停</button>
+    </header>
+    <main>
+      <div class="bar">
+        <output id="phase">等待连接</output><span id="gate">停带未确认</span><output id="result">尚无落道证据</output>
+      </div>
+      <div class="views">
+        <section>
+          <h2>俯视选点 <small id="wideInfo"></small></h2>
+          <canvas id="rgb" width="1280" height="800" role="img" aria-label="广角俯视图，点击表面选点"></canvas>
+        </section>
+        <section>
+          <h2>窄场核读 <small id="narrowInfo">暂无同步观测</small></h2>
+          <canvas id="narrow" width="1280" height="800" role="img" aria-label="窄场扫码图，仅供核读"></canvas>
+        </section>
+      </div>
+      <div class="desk">
+        <section>
+          <h2>解码原文 <small>只读 · 按图中框号</small></h2>
+          <ol id="codes"></ol>
+          <h2>公开路由表</h2>
+          <pre id="rules">未发布</pre>
+        </section>
+        <section>
+          <h2>分拣请求 <small id="point">尚未选点</small></h2>
+          <div class="actions">
+            <button id="confirm" type="button" disabled>核对点位</button
+            ><button id="refresh" type="button" disabled>重新取像</button>
+          </div>
+          <fieldset class="actions">
+            <legend hidden>选择目标接收带</legend>
+            <button type="button" id="A" disabled>A</button><button type="button" id="B" disabled>B</button
+            ><button type="button" id="C" disabled>C</button><button type="button" id="D" disabled>D</button
+            ><button type="button" id="Q" disabled>Q 隔离</button>
+          </fieldset>
+          <button type="button" id="execute" disabled>请求复拍并执行</button>
+          <p id="guide">未开放操作</p>
+        </section>
+        <section>
+          <h2>工位回执 <small id="version"></small></h2>
+          <output id="reply">尚无请求</output>
+          <ol id="history"></ol>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>
