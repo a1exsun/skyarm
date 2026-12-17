@@ -80,6 +80,8 @@ def build(scene, mounts=MOUNTS):
         pos, yaw = mounts[side]
         frame = spec.worldbody.add_frame(pos=pos, quat=[math.cos(yaw / 2), 0, 0, math.sin(yaw / 2)])
         spec.attach(arm, prefix=side + "_", frame=frame)
+    buffer = spec.visual.global_  # offscreen buffer only, cameras may ask for up to this size
+    buffer.offwidth, buffer.offheight = max(1280, buffer.offwidth), max(800, buffer.offheight)
     return spec
 
 
@@ -142,7 +144,7 @@ class Station:
         self.model.geom_surfacevel[self.model.geom("feed_belt").id, 0] = speed
 
     def trigger(self, camera, width, height):
-        """One offscreen exposure of a named scene camera: 8-bit gray and metric depth, no segmentation."""
+        """One offscreen exposure of a named scene camera: native RGB, 8-bit gray and axial depth in metres."""
         with m.Renderer(self.model, height, width) as view:
             view.update_scene(self.data, camera=camera)
             rgb = view.render()
@@ -152,7 +154,8 @@ class Station:
         gray = np.rint(rgb @ [0.299, 0.587, 0.114]).astype(np.uint8)
         fovy = float(self.model.camera(camera).fovy[0])
         focal = height / 2 / math.tan(math.radians(fovy) / 2)
-        return {"shot": self.shots, "t": self.data.time, "camera": camera, "gray": gray, "depth": depth, "focal": focal}
+        frame = {"rgb": rgb, "gray": gray, "depth": depth, "focal": focal}
+        return {"shot": self.shots, "t": self.data.time, "camera": camera, **frame}
 
     def step(self):
         m.mj_step(self.model, self.data)

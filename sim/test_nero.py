@@ -65,6 +65,7 @@ class Nero(unittest.TestCase):
 
     def test_arm_fields_match_stock(self):
         one, two = self.one, self.station.model
+        self.assertEqual((two.vis.global_.offwidth, two.vis.global_.offheight), (1280, 800))
         for name in (
             "timestep",
             "integrator",
