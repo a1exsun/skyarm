@@ -4,6 +4,7 @@ import numpy as np
 
 from validation.pick import (
     bits,
+    blocked_fixed,
     contact_breaks,
     delivered,
     inactive,
@@ -16,11 +17,29 @@ from validation.pick import (
     section,
     sole_lane,
     surface,
+    touches,
     trigger,
 )
 
 
 class Pick(unittest.TestCase):
+    def test_touch_extension(self):
+        pos = np.zeros((1, 3))
+        axis = np.array([[0, 0, 1]])
+        center = np.array([[[0, 0, -0.38], [0, 0, 0], [0, 0, 0.38], [0.1, 0, 0.76]]])
+        hit = touches(pos, axis, center, np.full_like(center, 0.02))
+        self.assertEqual(hit.tolist(), [[[False, True, True, False]]])
+
+    def test_reserved_outlet(self):
+        force = np.zeros((5, 5))
+        hits = np.zeros((5, 444, 2), bool)
+        force[2:, 4] = 1
+        self.assertEqual(blocked_fixed(force, hits, "C", ()), ["D", "Q"])
+        force[3:] = 0
+        self.assertEqual(blocked_fixed(force, hits, "B", ("C",)), [])
+        hits[1, 273] = True
+        self.assertEqual(blocked_fixed(force, hits, None, ("C",)), ["B"])
+
     def test_return_gaps(self):
         belt = np.array([2.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 2.0])
         push = np.zeros((8, 2))

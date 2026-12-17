@@ -1984,5 +1984,188 @@ def printed_cases():
     return out
 
 
+def blocked_fixed(force, hits, active, stock):
+    require(active not in stock)
+    return [
+        lane
+        for i, lane in enumerate("ABCDQ")
+        if lane != active and lane not in stock and (force[i, 4] > 0.01 or hits[i, 273:].any())
+    ]
+
+
+def touches(pos, axis, center, half):
+    offset = pos[:, None, None, :] - center
+    v = axis[:, None, None, :]
+    scale = np.where(v == 0, 1, v)
+    a = (-half - offset) / scale
+    b = (half - offset) / scale
+    enter = np.where(v == 0, -np.inf, np.minimum(a, b)).max(-1)
+    leave = np.where(v == 0, np.inf, np.maximum(a, b)).min(-1)
+    return ((v != 0) | (abs(offset) <= half)).all(-1) & (leave >= np.maximum(0, enter))
+
+
+def paired_outlet():
+    root = OUT / "feed_pair/k02"
+    sha = "9057dd5e3806162f873742efc53422fc6b9edd497a5504e626d8f1e8baffd2db"
+    require(digest(root / "report.json") == sha)
+    report = json.loads((root / "report.json").read_text())
+    n = 36881
+    require(report["steps"] == n and report["error"] == [n, "ValueError", "blocked outlet"])
+
+    def packet(name):
+        path = root / name
+        require(not path.is_symlink() and digest(path) == report["sha256"][name])
+        with np.load(path, allow_pickle=False) as z:
+            return dict(z)
+
+    m = packet("model.npz")
+    names = m["name_geom"]
+    require(
+        names[[0, 7, 18, 96, 170, 219]].tolist()
+        == ["feed_belt", "fixed_C", "receive_C", "grade_C_0", "feed_000", "feed_001"]
+    )
+    site = m["sensor_objid"][-25:].reshape(5, 5)[:, 2:]
+    require(not m["site_bodyid"][site].any() and not m["geom_bodyid"][[3, 5, 7, 9, 11]].any())
+    center = m["site_pos"][site]
+    half = m["site_size"][site]
+    sensors = np.zeros((n, 5, 5))
+    forces = np.zeros((n, 5))
+    hits = np.zeros(((n + 9) // 10, 5, 444, 2), bool)
+    near = np.full((n, 2), np.inf)
+    previous = None
+    velocity = np.zeros((n + 1, 2))
+    pads = np.zeros((n, 2))
+    normals = np.zeros((n, 2))
+    predicted = np.zeros((n, 5, 3))
+    wrist = []
+    depth = 0
+    start = 0
+    peak = 0
+    groups = []
+    for end in [*range(1000, n, 1000), n]:
+        d = packet(f"steps_{end:06d}.npz")
+        k = np.arange(start, end)
+        require(abs(d["t"] - k * DT).max() < 1e-8)
+        same(d["sample_step"], k[::10], "scan clock")
+        raw = d["ranges"]
+        require(raw.shape == (len(k[::10]), 5, 444, 2) and ((0 <= raw) & (raw <= 0.556)).all())
+        hits[k[::10] // 10] = raw < 0.554
+        enc = d["sensordata"]
+        sensors[k] = enc[:, 30:].reshape(-1, 5, 5)
+        require(not d["warnings"].any() and d["niter"].max() < m["iterations"])
+        require(not d["ctrl"][:, -1].any() and (abs(enc[:, :2]) <= [0.001, 0.002]).all())
+        require(not d["speed"][:, m["channels"] != "C"].any())
+        speed = d["speed"][:, m["channels"] == "C"]
+        same(speed, np.repeat(speed[:, :1], speed.shape[1], axis=1), "belt")
+        u = np.clip((k - 14450) / 250, 0, 1)
+        same(speed[:, 0], 0.15 * u**3 * (10 - 15 * u + 6 * u**2), "C profile")
+        idle = enc[k >= 14450]
+        require((abs(idle[:, 2:30:2]) < 0.015).all() and (abs(idle[:, 3:30:2]) < 0.025).all())
+        require(not speed[k < 14450].any() and not d["feed"][k >= 1890].any())
+        q = d["qpos"]
+        velocity[k] = d["qvel"][:, [3, 27]]
+        same(np.diff(q[:, np.r_[1:4, 26:29]], axis=0), DT * d["qvel"][1:, np.r_[1:4, 25:28]], "free bodies")
+        same(q[:, 1:4], d["xpos"][:, 2], "first")
+        same(q[:, 26:29], d["xpos"][:, 23], "second")
+        if start:
+            same(q[0, 1:4] - previous[:3], DT * d["qvel"][0, 1:4], "boundary")
+            same(q[0, 26:29] - previous[3:], DT * d["qvel"][0, 25:28], "boundary")
+        previous = q[-1, np.r_[1:4, 26:29]]
+        delta = q[:, 1:4] - d["xpos"][:, 20]
+        wrist.append(np.einsum("tji,tj->ti", rotations(d["xquat"][:, 20]), delta))
+        g = d["contact_geom"]
+        t = d["contact_step"]
+        require(((start <= t) & (t < end)).all() and (np.isin(g, [170, 219]).sum(1) == 1).all())
+        box = np.isin(g[:, 1], [170, 219])
+        other = np.where(box, g[:, 0], g[:, 1])
+        second = (g == 219).any(1)
+        require(not other[second].any())
+        pad = np.isin(names[other], ["right_gripper_link1", "right_gripper_link2"])
+        deck = np.isin(other, [18, 96])
+        fixed = other == 7
+        require(((other == 0) | deck | fixed | pad).all())
+        frame = d["contact_frame"].reshape(-1, 3, 3)
+        f = d["contact_force"]
+        z = np.einsum("ij,ij->i", frame[:, :, 2], f[:, :3]) * np.where(box, 1, -1)
+        for j, mask in enumerate(((other == 0) & ~second, deck, fixed, pad, second)):
+            np.add.at(forces[:, j], t[mask], z[mask])
+        for j in range(2):
+            idx = names[other] == f"right_gripper_link{j + 1}"
+            np.add.at(pads[:, j], t[idx], f[idx, 0])
+        for j, mask in enumerate((deck, fixed)):
+            np.add.at(normals[:, j], t[mask], f[mask, 0])
+            u = mask & (z > 0)
+            np.minimum.at(near[:, j], t[u], abs(d["contact_pos"][u, 0] - [6.91, 6.916][j]))
+        if fixed.any():
+            # Intersect the forward normal ray into the parcel with each fixed touch volume.
+            pos = d["contact_pos"][fixed]
+            axis = frame[fixed, 0] * np.where(box[fixed, None], 1, -1)
+            ray = touches(pos, axis, center, half)
+            np.add.at(predicted, t[fixed], ray * f[fixed, 0, None, None])
+        depth = max(depth, -d["contact_dist"].min())
+        peak = max(peak, int(d["niter"].max()))
+        groups.append([start, end])
+        start = end
+    final = packet("final.npz")
+    require(abs(final["t"] - n * DT) < 1e-8)
+    same(final["qpos"][1:4] - previous[:3], DT * final["qvel"][1:4], "end")
+    same(final["qpos"][26:29] - previous[3:], DT * final["qvel"][25:28], "end")
+    velocity[-1] = final["qvel"][[3, 27]]
+    residual = 0.18 * (np.diff(velocity, axis=0) + DT * 9.81) - DT * np.column_stack(
+        (forces[:, :4].sum(1), forces[:, 4])
+    )
+    same(predicted, sensors[:, :, 2:], "touch projection")
+    same(normals[:, 0], sensors[:, 2, 0], "moving")
+    same(normals[:, 1], sensors[:, 2, 4], "fixed")
+    active = np.flatnonzero((forces[:, 1] > 0) & (forces[:, 2] > 0))
+    blocked = {
+        str(10 * i): lanes
+        for i in range(1445, len(hits))
+        if (lanes := blocked_fixed(sensors[10 * i], hits[i], "C", ()))
+    }
+    travel = np.concatenate(wrist)[8141:10441]
+    air = slice(int(np.flatnonzero(forces[:, 0] > 0)[-1] + 1), int(np.flatnonzero(forces[:, 1] > 0)[0]))
+    require(not hits[:, :, 273:].any())
+    require(not hits[:, [0, 1, 3, 4], :273].any())
+    require(not (sensors[:, [0, 1, 3, 4], :2] > 0.01).any())
+    require(not (pads[11191:] > 0).any())
+
+    return dict(
+        report=sha,
+        blocks=len(groups),
+        air=[air.start, air.stop],
+        pad_min_N=pads[air].min(0).tolist(),
+        min_up_N=forces[air, 3].min(),
+        dp_z_Ns=abs(residual).max(0).tolist(),
+        moving_light_steps=np.minimum(n, 10 * runs(hits[:, 2, :273].any((1, 2)))).tolist(),
+        final_velocity=final["qvel"][1:4].tolist(),
+        final_state_mm=(1000 * final["qpos"][np.r_[1:4, 26:29]]).tolist(),
+        end=n,
+        blocked=blocked,
+        first_fixed=int(active[0]),
+        overlap_steps=len(active),
+        span_mm=6 + 1000 * near[active].sum(1).max(),
+        drift_mm=1000 * np.linalg.norm(travel - travel[0], axis=1).max(),
+        final_mm=(1000 * previous).tolist(),
+        speed_m_s=float(speed[-1, 0]),
+        depth_mm=1000 * depth,
+        iterations=peak,
+        touch_error_N=abs(predicted - sensors[:, :, 2:]).max(),
+        fixed_light=[runs(hits[:, i, 273:].any((1, 2))).tolist() for i in range(5)],
+        fixed_load=[runs(sensors[:, i, 4] > 0.01).tolist() for i in range(5)],
+        deck_gaps=int(((forces[11191:, 1] + forces[11191:, 2]) <= 0).sum()),
+        follower_min_N=forces[1890:, 4].min(),
+        last=[
+            dict(
+                step=i,
+                physical_N=forces[i].tolist(),
+                full_N=sensors[i, :, 4].tolist(),
+                nose_N=sensors[i, 2, 1:3].tolist(),
+            )
+            for i in range(n - 11, n)
+        ],
+    )
+
+
 if __name__ == "__main__":
     print(json.dumps(dict(p01=pick(), live02=live()), indent=2, allow_nan=False))
