@@ -58,7 +58,7 @@ class PreviewTest(unittest.TestCase):
             side_effect=[
                 b'{"missing":[],"sha256":{"result.json":"x"}}',
                 b'{"evidence":{"preregistration.json":"x","native.json":"x"}}',
-                b'{"layout":"compact","inputs":"other"}',
+                b'{"layout":"compact","inputs":"other","fixture":0,"prior_reads":[]}',
                 b"{}",
             ],
         ):
@@ -85,3 +85,38 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual(preview.timeline([], 0), [])
         with self.assertRaises(ValueError):
             preview.audit_rows(dict(native, edges=edges[::-1]))
+
+    def test_handoff_is_not_compact(self):
+        old = "j02-compact-interact-" + "1" * 32
+        new = "j02-handoff-interact-" + "2" * 32
+        data = dict(
+            layout="compact",
+            fixture=0,
+            prior_reads=[],
+            compact_parent=preview.VERSION,
+            inputs=preview.HANDOFF_VERSION,
+            focus_policy="official-launcher-once-before-input-v1",
+        )
+        self.assertEqual(preview.version_for(new, data, preview.HANDOFF_PLAN), 60)
+        for name, pre, pin in (
+            (old, data, preview.HANDOFF_PLAN),
+            (new, dict(data, inputs=preview.VERSION), preview.HANDOFF_PLAN),
+            (new, dict(data, fixture=False), preview.HANDOFF_PLAN),
+            (new, data, "0" * 64),
+            (new, dict(data, focus_policy="other"), preview.HANDOFF_PLAN),
+        ):
+            with self.assertRaises(ValueError):
+                preview.version_for(name, pre, pin)
+
+    def test_partial_is_not_zero_or_success(self):
+        bg = dict(host_activation_down=1, host_activation_up=1, host_first_failure=dict(code="private", ns=1))
+        public = preview.diagnostics(bg)
+        self.assertEqual(public, dict(activation=[1, 1], failure="其他异常"))
+        result = dict(complete=False, status="window_closed")
+        summary = preview.incomplete(result, public)
+        self.assertIsNone(summary["clicks"])
+        self.assertNotIn("commands", summary)
+        self.assertFalse(summary["shots"])
+        for forbidden in (dict(result, complete=True), dict(result, status="completed")):
+            with self.assertRaises(ValueError):
+                preview.incomplete(forbidden, public)

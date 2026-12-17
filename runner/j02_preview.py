@@ -16,6 +16,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 BASE = "j02-compact-observe-4f1009fbe3d1c89e46a9ec70759971d1"
 VERSION = "a37100f8a27810085d171b04cda454ce06fc5af8262cdbc95fd496ba8abfa51d"
+HANDOFF_VERSION = "e10228a3d5a9ea1687c157e13631a845bdd4d74a381de90d7893dccbc894f3fb"
+HANDOFF_PLAN = "a6d747190ff03a28bc644132237fa485bc48ed36b461c4f9fe25a098e0c9cc0f"
+INTERACTION = r"j02-(compact|handoff)-interact-[0-9a-f]{32}"
 HOST = "127.0.0.1:18762"
 ORIGIN = "http://" + HOST
 ACTIONS = dict(select="点选", confirm="确认", route="选道", execute="执行", refresh="刷新", estop="急停")
@@ -74,11 +77,7 @@ def digest(data):
 
 def read(parts, pin=None, *, modified=False):
     listing = parts == ("out",) or (len(parts) == 6 and parts[2:] == ("snapshot", "sim", "out", "nero_operator"))
-    controller = (
-        len(parts) == 3
-        and parts[2] == "controller.json"
-        and re.fullmatch("j02-compact-interact-[0-9a-f]{32}", parts[1])
-    )
+    controller = len(parts) == 3 and parts[2] == "controller.json" and re.fullmatch(INTERACTION, parts[1])
     if not (listing or controller):
         require(isinstance(pin, str) and re.fullmatch("[0-9a-f]{64}", pin))
     fd = os.open(ROOT, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -197,9 +196,78 @@ def outcome(result, terminal, mode):
     return REASONS.get(reason, STATUSES[status])
 
 
+def version_for(name, pre, pin):
+    require(
+        pre["layout"] == "compact" and type(pre["fixture"]) is int and pre["fixture"] == 0 and pre["prior_reads"] == []
+    )
+    if name.startswith("j02-handoff-"):
+        require(
+            pin == HANDOFF_PLAN
+            and pre["inputs"] == HANDOFF_VERSION
+            and pre["compact_parent"] == VERSION
+            and pre["focus_policy"] == "official-launcher-once-before-input-v1"
+        )
+        return 60
+    require(pre["inputs"] == VERSION and "focus_policy" not in pre and "compact_parent" not in pre)
+    if name != BASE:
+        require(pin == "3260bc31a4e88e0f8356faa2ced6cfe9e8c5875444b1897dd41240220e595027")
+    return 59
+
+
+FAULTS = dict(
+    fail_focus="焦点丢失",
+    fail_occluded="窗口遮挡",
+    fail_closed="窗口关闭",
+    fail_terminated="窗口进程结束",
+    fail_unverified="交接未核验",
+    fail_transition_timeout="切换超时",
+    fail_launcher_timeout="启动器超时",
+    fail_repeat_loss="再次失去焦点",
+    fail_edge="输入边沿异常",
+    fail_input="输入异常",
+    fail_output="输出异常",
+    fail_navigation="导航失败",
+    fail_expired="已过期",
+    fail_ready_timeout="就绪超时",
+    fail_startup="启动失败",
+    fail_pipe="管道异常",
+    fail_registration="注册失败",
+    fail_control="控制通道异常",
+)
+
+
+def diagnostics(background):
+    counts = [background.get("host_activation_down"), background.get("host_activation_up")]
+    first = background.get("host_first_failure")
+    return dict(
+        activation=counts if all(type(n) is int and 0 <= n <= 8192 for n in counts) else None,
+        failure=FAULTS.get(first.get("code"), "其他异常") if first else None,
+    )
+
+
+def incomplete(result, extra, native=None):
+    require(result["complete"] is False and result["status"] != "completed")
+    return dict(
+        version=60,
+        partial=True,
+        observe=False,
+        status="缺失",
+        monitor=MONITOR.get(result["status"], "未完成"),
+        nativeRows=audit_rows(native) if native else [],
+        clicks=len(native["clicks"]) if native else None,
+        edges=len(native["edges"]) if native else None,
+        rows=[],
+        shots=[],
+        selected="—",
+        actual="—",
+        verified=False,
+        **extra,
+    )
+
+
 def project(name):
     mode = "observe" if name == BASE else "interact"
-    require(name == BASE or re.fullmatch("j02-compact-interact-[0-9a-f]{32}", name))
+    require(name == BASE or re.fullmatch(INTERACTION, name))
     root = ("out", name)
     pin = FIXED.get(name)
     control = json.loads(read((*root, "controller.json"), pin))
@@ -207,12 +275,22 @@ def project(name):
     result = json.loads(read((*root, "result.json"), control["sha256"]["result.json"]))
     pins = result["evidence"]
     pre = json.loads(read((*root, "preregistration.json"), pins["preregistration.json"]))
+    version = version_for(name, pre, pins["preregistration.json"])
+    require(pre["source"] == result["operator"] == "unverified")
+    require(all(d["mode"] == mode and d["score"] is False for d in (result, pre)))
+    background = json.loads(read((*root, "background.json"), control["sha256"]["background.json"]))
+    extra = diagnostics(background) if version == 60 else {}
+    if version == 60 and ("native.json" not in pins or pins["native.json"] == digest(b"")):
+        return incomplete(result, extra)
     native = json.loads(read((*root, "native.json"), pins["native.json"]))
-    require(pre["layout"] == "compact" and pre["inputs"] == VERSION and pre["fixture"] == 0 and not pre["prior_reads"])
-    require(pre["source"] == native["operator"] == result["operator"] == "unverified")
+    require(native["operator"] == "unverified")
+    if version == 60 and "binding.json" not in pins:
+        return incomplete(result, extra)
     binding = json.loads(read((*root, "binding.json"), pins["binding.json"]))
     reg = native["registration"]
     path = ("snapshot", "sim", "out", "nero_operator")
+    if version == 60 and not any(key.startswith("snapshot/") for key in pins):
+        return incomplete(result, extra)
     (session,) = read(root + path)
     require(re.fullmatch("[0-9a-f]{32}", session))
     bound = dict(registration_sha256=canonical_hash(reg), page_session_sha256=digest(session.encode()))
@@ -223,8 +301,12 @@ def project(name):
     def record(key):
         return json.loads(read(root + trial + (key,), pins["/".join((*trial, key))]))
 
-    timing, report, events = map(record, ("runner.json", "report.json", "events.json"))
-    require(all(d["mode"] == mode and d["score"] is False for d in (result, pre, timing)))
+    required = ("runner.json", "report.json", "events.json")
+    require(all(key.startswith("/".join(trial) + "/") for key in pins if key.startswith("snapshot/")))
+    if version == 60 and any("/".join((*trial, key)) not in pins for key in required):
+        return incomplete(result, extra, native)
+    timing, report, events = map(record, required)
+    require(timing["mode"] == mode and timing["score"] is False)
     require(
         all(d["session"] == session and d["source"] == "unverified" and d["fixture"] == 0 for d in (report, timing))
     )
@@ -233,6 +315,8 @@ def project(name):
     require(timing["report_sha256"] == pins["/".join((*trial, "report.json"))])
     require(report["sha256"]["events.json"] == pins["/".join((*trial, "events.json"))])
     terminal = report["terminal"]
+    # These builds do not independently verify a landing.
+    require(terminal["actual_lane"] is None and terminal["verified"] is False)
     (end,) = [e for e in events if e["kind"] == "terminal"]
     require(all(end[k] == v for k, v in terminal.items()))
     status = outcome(result, terminal, mode)
@@ -247,7 +331,6 @@ def project(name):
             and not native["edges"]
         )
     if mode == "observe":
-        background = json.loads(read((*root, "background.json"), control["sha256"]["background.json"]))
         require(
             background["no_input_observed"] is True
             and result["complete"] is True
@@ -292,7 +375,8 @@ def project(name):
         nativeRows=audit_rows(native),
         epoch=bool(timing.get("epoch_ns")),
         duration=round((timing["end_ns"] - origin) / 1e9, 3),
-        version=59,
+        version=version,
+        **extra,
         rows=timeline(events, origin),
         steps=int(report["steps"]),
     )
@@ -300,19 +384,18 @@ def project(name):
 
 def payload():
     runs = [project(BASE)]
-    if INTERRUPTED in read(("out",)):
-        try:
-            runs.append(project(INTERRUPTED))
-        except Exception:
-            pass
-    names = [n for n in read(("out",)) if n != INTERRUPTED and re.fullmatch("j02-compact-interact-[0-9a-f]{32}", n)]
+    names = [n for n in read(("out",)) if re.fullmatch(INTERACTION, n)]
     sealed = []
     for name in names:
         try:
             sealed.append((read(("out", name, "controller.json"), modified=True), name))
         except (OSError, ValueError):
             continue
-    for _, name in sorted(sealed)[-4:]:
+    # Keep the fixed interrupted archive even after newer trials rotate.
+    candidates = sorted(entry for entry in sealed if entry[1] != INTERRUPTED)[-4:]
+    if INTERRUPTED in names:
+        candidates.insert(0, (0, INTERRUPTED))
+    for _, name in candidates:
         try:
             runs.append(project(name))
         except Exception:
