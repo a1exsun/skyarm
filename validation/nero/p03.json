@@ -1,0 +1,465 @@
+{
+  "cube": {
+    "sampled": [
+      {
+        "step": 5635,
+        "mismatch": 0,
+        "arm_first": 188
+      },
+      {
+        "step": 5640,
+        "mismatch": 0,
+        "arm_first": 187
+      },
+      {
+        "step": 5645,
+        "mismatch": 0,
+        "arm_first": 188
+      },
+      {
+        "step": 6410,
+        "mismatch": 0,
+        "arm_first": 18
+      },
+      {
+        "step": 11405,
+        "mismatch": 0,
+        "arm_first": 18
+      },
+      {
+        "step": 12285,
+        "mismatch": 0,
+        "arm_first": 187
+      }
+    ],
+    "rays": 1345834,
+    "hidden": 14538,
+    "extras": 127810,
+    "nearest_box": 507140,
+    "receipt": "review",
+    "shots": [
+      {
+        "step": 1405,
+        "status": "stopped",
+        "reasons": [],
+        "confirmed": true,
+        "click_height_mm": 59.99543666839591,
+        "edge_mm": 313.5147246589453,
+        "sha": "7f713a8c2aa51fe870822176132919172e675316ea63031cfdfc782b0f5db98e"
+      },
+      {
+        "step": 16905,
+        "status": "lost",
+        "reasons": [
+          "arrival_unconfirmed"
+        ],
+        "confirmed": false,
+        "click_height_mm": 59.99543666839591,
+        "edge_mm": 317.6775851372487,
+        "sha": "6109ddc0e34bf259d357dd051281a4a5ad2abcd440d8c095d98408e205b1bc74"
+      }
+    ],
+    "trace": "f2c7685967f3c27db7b9fcef2ad07e3f28c0092318fc362bcb4f234a17d8fefd",
+    "layer_error_mm": 6.100849307841095,
+    "latch_step": 5640,
+    "empty": 5640,
+    "back": 12285,
+    "high_mm": 77.0,
+    "rest": 50,
+    "lift": {
+      "failures": [],
+      "min_clearance_mm": 72.20636977964027,
+      "slip_mm": 0.8324673375979271,
+      "slip_peak_frame": 11405,
+      "return_mm": 5.183566161897316,
+      "depth_mm": 0.12487379585548379,
+      "vertical_N": [
+        0.8960081377454873,
+        0.8697916854606357
+      ],
+      "inward_N": [
+        5.003563715509928,
+        4.996436271087907
+      ],
+      "inward_difference_N": 0.007127805301593071,
+      "weight_error": 1.1742643568624089e-07,
+      "speed_mm_s": 0.08209678825864725,
+      "accel_m_s2": 1.2156798383001694e-06,
+      "hold_steps": 5000,
+      "z_face_error_um": 0.00025604920239908426,
+      "compensated_error_rad": 0.2539421140163861,
+      "initial_support_N": 1.7657999999999996,
+      "terminal_support_N": 1.7658000000000003,
+      "weakest_N": 10.0,
+      "width_error_mm": 1.4251536796255904,
+      "last_touch": 12992,
+      "release_mm": -0.004795890622352056,
+      "dp_Ns": 7.03646374655869e-18,
+      "dh_Nms": 3.455396134199498e-19,
+      "terminal_speed_mm_s": 6.156729900210112e-08,
+      "peak_torque_Nm": [
+        0.29644212963538713,
+        11.20222204019953,
+        0.33768918955357763,
+        4.525114610363744,
+        0.4942634301898652,
+        0.47863703446115125,
+        0.8035751047554882
+      ],
+      "first_blank": 5640
+    }
+  },
+  "offset": {
+    "sampled": [
+      {
+        "step": 5510,
+        "mismatch": 0,
+        "arm_first": 207
+      },
+      {
+        "step": 5515,
+        "mismatch": 0,
+        "arm_first": 207
+      },
+      {
+        "step": 5520,
+        "mismatch": 0,
+        "arm_first": 209
+      },
+      {
+        "step": 6320,
+        "mismatch": 0,
+        "arm_first": 46
+      },
+      {
+        "step": 11315,
+        "mismatch": 0,
+        "arm_first": 46
+      },
+      {
+        "step": 12260,
+        "mismatch": 0,
+        "arm_first": 209
+      }
+    ],
+    "rays": 1345834,
+    "hidden": 41365,
+    "extras": 144482,
+    "nearest_box": 481097,
+    "receipt": "review",
+    "shots": [
+      {
+        "step": 1315,
+        "status": "stopped",
+        "reasons": [],
+        "confirmed": true,
+        "click_height_mm": 59.99543666839591,
+        "edge_mm": 113.69742170038182,
+        "sha": "0746ce62b11685e13b0d897ed080257556b199f1f564ff7cb8d76214f90dd65e"
+      },
+      {
+        "step": 16815,
+        "status": "unstable",
+        "reasons": [
+          "arrival_unconfirmed"
+        ],
+        "confirmed": false,
+        "click_height_mm": 59.99543666839591,
+        "edge_mm": 108.14694106264398,
+        "sha": "dd5e6d8f78687134fc244492b190a16c04b44bba02884f6eb8d06ac50f843485"
+      }
+    ],
+    "trace": "3fcdafc6325b163ce16edd2c5c5d22cdf629c8b636b2f15ef730fa7216d752ac",
+    "layer_error_mm": 5.573824530907466,
+    "latch_step": 5515,
+    "empty": 5520,
+    "back": 12260,
+    "high_mm": 82.0,
+    "rest": 50,
+    "lift": {
+      "failures": [],
+      "min_clearance_mm": 76.85008198979807,
+      "slip_mm": 0.8283254762867754,
+      "slip_peak_frame": 11315,
+      "return_mm": 6.450318720699887,
+      "depth_mm": 0.09016882208471601,
+      "vertical_N": [
+        0.8851942428179603,
+        0.8806056284485931
+      ],
+      "inward_N": [
+        5.00207830112811,
+        4.9979216825109285
+      ],
+      "inward_difference_N": 0.00415712964723447,
+      "weight_error": 8.711846466447071e-08,
+      "speed_mm_s": 0.08177351558529757,
+      "accel_m_s2": 9.368445888102588e-07,
+      "hold_steps": 5000,
+      "z_face_error_um": 0.0002560492267011695,
+      "compensated_error_rad": 0.2539429562608758,
+      "initial_support_N": 1.7658000000000005,
+      "terminal_support_N": 1.7658000000000003,
+      "weakest_N": 10.0,
+      "width_error_mm": 1.4588555102917482,
+      "last_touch": 12909,
+      "release_mm": -0.004959053560397997,
+      "dp_Ns": 6.3258806847638e-18,
+      "dh_Nms": 2.9428026246587744e-19,
+      "terminal_speed_mm_s": 6.171444278526996e-08,
+      "peak_torque_Nm": [
+        0.4670654216747092,
+        8.151895728677701,
+        0.8296747569495899,
+        4.525107406754152,
+        0.5647156161920144,
+        0.5507127486144601,
+        0.8035748807007117
+      ],
+      "first_blank": 5520
+    }
+  },
+  "edge": {
+    "sampled": [],
+    "rays": 434,
+    "hidden": 0,
+    "extras": 0,
+    "nearest_box": 28,
+    "receipt": "rejected",
+    "shots": [
+      {
+        "step": 1445,
+        "status": "stopped",
+        "reasons": [
+          "thin",
+          "near_edge",
+          "grip_size"
+        ],
+        "confirmed": true,
+        "click_height_mm": 11.995339393615634,
+        "edge_mm": 12.885798132386586,
+        "sha": "b61624f2c927e8dab669426f1fbd88f82a830f64868ec8c077f8181d701816bc"
+      }
+    ],
+    "trace": "614192c75738fa834d5d069c716a67c09f1d15bea344bab549181417bcdd5a6d"
+  },
+  "fresh": {
+    "sampled": [
+      {
+        "step": 5760,
+        "mismatch": 0,
+        "arm_first": 225
+      },
+      {
+        "step": 5765,
+        "mismatch": 0,
+        "arm_first": 224
+      },
+      {
+        "step": 5770,
+        "mismatch": 0,
+        "arm_first": 221
+      },
+      {
+        "step": 6570,
+        "mismatch": 0,
+        "arm_first": 49
+      },
+      {
+        "step": 11565,
+        "mismatch": 0,
+        "arm_first": 49
+      },
+      {
+        "step": 12495,
+        "mismatch": 0,
+        "arm_first": 216
+      }
+    ],
+    "rays": 1345834,
+    "hidden": 35175,
+    "extras": 157710,
+    "nearest_box": 497895,
+    "receipt": "review",
+    "shots": [
+      {
+        "step": 1565,
+        "status": "stopped",
+        "reasons": [],
+        "confirmed": true,
+        "click_height_mm": 59.99543666839591,
+        "edge_mm": 141.4498248890712,
+        "sha": "7496e97edcb67320595b66ac3140ad13a42b819be4281667fbb94cc3b5ddc596"
+      },
+      {
+        "step": 17065,
+        "status": "jump",
+        "reasons": [
+          "arrival_unconfirmed"
+        ],
+        "confirmed": false,
+        "click_height_mm": 59.99543666839591,
+        "edge_mm": 133.12410393246438,
+        "sha": "efe13546f7a1fc390a9b0ad3a62a55f00793d56a9cfd286bfac55a4f3381fcab"
+      }
+    ],
+    "trace": "aa643d9d561cd6463201827e865e9b9049dda3d3794323eaedb9e11e6a9d6cdf",
+    "layer_error_mm": 5.792449729805152,
+    "latch_step": 5765,
+    "empty": 5770,
+    "back": 12495,
+    "high_mm": 77.0,
+    "rest": 50,
+    "lift": {
+      "failures": [],
+      "min_clearance_mm": 76.36736803858676,
+      "slip_mm": 0.823996104749112,
+      "slip_peak_frame": 11565,
+      "return_mm": 7.59512272357499,
+      "depth_mm": 0.13478012167001419,
+      "vertical_N": [
+        0.8945646064342222,
+        0.8712352474948294
+      ],
+      "inward_N": [
+        5.003569866617654,
+        4.996430118804002
+      ],
+      "inward_difference_N": 0.007140779372297956,
+      "weight_error": 9.752423235642738e-08,
+      "speed_mm_s": 0.08126580219621674,
+      "accel_m_s2": 1.027059878203746e-06,
+      "hold_steps": 5000,
+      "z_face_error_um": 0.00025604921749311315,
+      "compensated_error_rad": 0.25394297250480957,
+      "initial_support_N": 1.7657999999999996,
+      "terminal_support_N": 1.7658,
+      "weakest_N": 10.0,
+      "width_error_mm": 1.4381272271345378,
+      "last_touch": 13160,
+      "release_mm": -0.005017224834785727,
+      "dp_Ns": 6.6924788757385114e-18,
+      "dh_Nms": 1.614347914610879e-19,
+      "terminal_speed_mm_s": 6.160442649549267e-08,
+      "peak_torque_Nm": [
+        0.2645910540637244,
+        8.242286840156126,
+        0.4714328998793197,
+        4.52510809393565,
+        0.6137667045450543,
+        0.5175347559949071,
+        0.8035748698369574
+      ],
+      "first_blank": 5770
+    }
+  },
+  "pair": {
+    "sampled": [],
+    "rays": 434,
+    "hidden": 0,
+    "extras": 0,
+    "nearest_box": 28,
+    "receipt": "rejected",
+    "shots": [
+      {
+        "step": 1635,
+        "status": "stopped",
+        "reasons": [
+          "non_unique"
+        ],
+        "sha": "8adb9912db0245c39ea607fee2e2221d62634833fb1cfbd3406d7237cf35219a"
+      }
+    ],
+    "trace": "07f361b5c1349070eb843de5339ab1584f470d7feedf1dabc5803762064bae4b"
+  },
+  "withdraw": {
+    "sampled": [
+      {
+        "step": 5635,
+        "mismatch": 0,
+        "arm_first": 188
+      },
+      {
+        "step": 5640,
+        "mismatch": 0,
+        "arm_first": 187
+      },
+      {
+        "step": 5645,
+        "mismatch": 0,
+        "arm_first": 188
+      },
+      {
+        "step": 6410,
+        "mismatch": 0,
+        "arm_first": 18
+      },
+      {
+        "step": 11405,
+        "mismatch": 0,
+        "arm_first": 18
+      },
+      {
+        "step": 11430,
+        "mismatch": 0,
+        "arm_first": 0
+      },
+      {
+        "step": 11465,
+        "mismatch": 0,
+        "arm_first": 0
+      },
+      {
+        "step": 11470,
+        "mismatch": 0,
+        "arm_first": 0
+      }
+    ],
+    "rays": 890134,
+    "hidden": 11551,
+    "extras": 66374,
+    "nearest_box": 333115,
+    "receipt": "stopped",
+    "shots": [
+      {
+        "step": 1405,
+        "status": "stopped",
+        "reasons": [],
+        "confirmed": true,
+        "click_height_mm": 59.99543666839591,
+        "edge_mm": 313.5147246589453,
+        "sha": "7f713a8c2aa51fe870822176132919172e675316ea63031cfdfc782b0f5db98e"
+      }
+    ],
+    "trace": "8eb09ae061d0fa632f26ed1de7e4c43689328b91fc362846f127af872dbdffb3",
+    "layer_error_mm": 5.152111901711873,
+    "latch_step": 5640,
+    "empty": 5640,
+    "back": 11465,
+    "high_mm": 77.0,
+    "withdraw": {
+      "free_start": 11412,
+      "gravity_error": 1.5987211554602254e-14,
+      "injection": 11406,
+      "signal": 11406,
+      "peak_drive_N": 7.105427357601002e-15,
+      "first_normal_N": [
+        0.0,
+        0.6074691673895694
+      ],
+      "first_vertical_N": 0.313024636415649,
+      "last_positive": 11411,
+      "first_zero": 11408,
+      "first_15mm": 11434,
+      "belt": 11467,
+      "after_contact_steps": 189,
+      "center_drop_mm": 72.39834384276983,
+      "end_drop_mm": 72.92731676133579,
+      "baseline_drop_mm": 0.040986506140650025,
+      "end_speed_mm_s": 6.081819079617764e-10,
+      "penetration_mm": 1.6663985838428763
+    },
+    "drop": 11430,
+    "drop_actual_mm": 11.123553666545687
+  }
+}
