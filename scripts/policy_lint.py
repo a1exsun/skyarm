@@ -194,6 +194,9 @@ BLIND = "evaluation/nero_blind.py"
 BLIND_TEST = "evaluation/test_nero_blind.py"
 THREE = "evaluation/nero_three.py"
 THREE_TEST = "evaluation/test_nero_three.py"
+ISOLATED_RUN = "sim/feed_isolated_trial.py"
+ISOLATED_SCORE = "sim/feed_isolated_score.py"
+ISOLATED_CASE = "sim/test_feed_isolated.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -395,6 +398,9 @@ ROLES = [
     (BLIND_TEST, "audit"),
     (THREE, "audit"),
     (THREE_TEST, "audit"),
+    (ISOLATED_RUN, "plant"),
+    (ISOLATED_SCORE, "audit"),
+    (ISOLATED_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -585,6 +591,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    ISOLATED_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     WAIT_MORE: {"json", "time", "pathlib", "numpy", "sim"},
     STRIP_RUN: {"json", "io", "pathlib", "hashlib", "numpy", "mujoco", "sim"},
     STRIP_BUILD: {"numpy", "mujoco", "sim"},
@@ -652,6 +659,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    ISOLATED_CASE: {"unittest", "pathlib"},
+    ISOLATED_SCORE: {"numpy", "json", "hashlib", "pathlib"},
     THREE_TEST: {"json", "sys", "unittest", "pathlib", "nero_blind", "nero_three"},
     THREE: {"json", "re", "nero_blind", "evaluation"},
     BLIND_TEST: {"json", "sys", "unittest", "pathlib", "nero_blind"},
@@ -826,6 +835,9 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    ISOLATED_CASE: set(),
+    ISOLATED_SCORE: set(),
+    ISOLATED_RUN: {PAIR_POLICY, DOCK_RUN, DOCK, TAIL, ARRIVAL, INLET_RUN, INLET, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
     THREE_TEST: {BLIND, THREE},
     THREE: {BLIND},
     BLIND_TEST: {BLIND},
@@ -2491,7 +2503,7 @@ def arm_checks(v, tree):
                         "model.geom_surfacevel[receivers, 0] = speeds",
                     }:
                         v.hit(op, "B4", "operator controls only in advance")
-        if v.path == PAIR_RUN:
+        if v.path in {PAIR_RUN, ISOLATED_RUN}:
             for op in ast.walk(fn):
                 if fn.name == "sample" and isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(op, "B1", "no truth in extended ranges")
@@ -2936,6 +2948,7 @@ def check_source(path, src):
             H_ANALYSIS_TEST,
             DOCK_SCORE,
             PAIR_SCORE,
+            ISOLATED_SCORE,
             STRIP_SCORE,
         }:
             for item in ast.walk(tree):
