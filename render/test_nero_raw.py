@@ -32,6 +32,18 @@ class TestNeroRaw(unittest.TestCase):
         np.testing.assert_equal(nr.raster(pts - 9, [[0, 1, 2]], 5), np.full((5, 5), -np.inf))
 
     def test_contact_detail(self):
+        for case, (_, shot, first, stable, last, _) in nr.J02_EDIT.items():
+            rows = list(nr.j02_samples(case))
+            actual = [k for k, name, _, _ in rows if name != "optical"]
+            self.assertTrue(np.all(np.diff(actual) > 0))
+            self.assertEqual((actual[0], actual[-1]), (0, shot + 13550))
+            self.assertEqual(sum(row[3] for row in rows), 275)
+            for step in (first, stable):
+                i = actual.index(step)
+                self.assertEqual(actual[i - 8 : i + 16], list(range(step - 8, step + 16)))
+            self.assertIn("合力向下", nr.j02_state(first + 2, [0, -1, 0.5], case))
+            self.assertNotIn("向下", nr.j02_state(first + 2, [0, -1, 1.2], case))
+            self.assertIn("独立", nr.j02_state(last + 1, [1, 0, 0], case))
         steps = nr.h_steps()
         self.assertEqual(len(steps), 216)
         self.assertTrue(np.all(np.diff(steps) > 0))

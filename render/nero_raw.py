@@ -346,6 +346,8 @@ def printed(case):
                 "contact_step",
                 "contact_geom",
                 "contact_pos",
+                "contact_frame",
+                "contact_force",
             )
         }
     clock(z["t"], z["final_t"], report["steps"])
@@ -378,9 +380,9 @@ def film_steps():
     return (np.arange(CUTS[-1]) * 250 + 1) // 3
 
 
-def vertical(z, others):
+def vertical(z, others, parcel=4):
     a, b = z["contact_geom"].T
-    sign = ((b == 4) & np.isin(a, others)).astype(int) - ((a == 4) & np.isin(b, others)).astype(int)
+    sign = ((b == parcel) & np.isin(a, others)).astype(int) - ((a == parcel) & np.isin(b, others)).astype(int)
     basis = z["contact_frame"].reshape(-1, 3, 3)
     fz = np.sum(basis[:, :, 2] * z["contact_force"][:, :3], axis=1) * sign
     return np.bincount(z["contact_step"], weights=fz, minlength=len(z["t"]))
@@ -704,10 +706,162 @@ def h_timeline(data):
     return dict(source=report["report"], fps=24, rate="variable", frames=frames)
 
 
+# The two fixtures are independent. Each optical card is one still with a duration,
+# never a synthesized sequence of physics samples.
+J02_EDIT = {
+    "single": ("B", 2050, 10273, 10937, 10946, 410),
+    "conflict": ("Q", 1890, 10113, 10777, 10786, 405),
+}
+Q_DYE = (0.25, 0.091, 0.072)
+
+
+def j02_samples(case):
+    _, shot, first, stable, _, _ = J02_EDIT[case]
+    cuts = (
+        (0, 24, "inlet"),
+        (shot, 24, "rack"),
+        (shot + 3000, 20, "approach"),
+        (shot + 5500, 24, "lift"),
+        (shot + 7000, 24, "carry"),
+        (first - 8, 24, "touch"),
+        (first + 16, 16, "release"),
+        (stable - 8, 24, "receive"),
+        (stable + 16, 12, "settle"),
+        (shot + 9551, 20, "retreat"),
+        (shot + 12051, 20, "outlet"),
+        (shot + 13301, 6, "stop"),
+        (shot + 13550, 1, "end"),
+    )
+    for (a, count, shot_name), (b, _, _) in zip(cuts, cuts[1:], strict=False):
+        if shot_name == "rack":
+            yield a, "optical", 0, 36
+        for j in range(count):
+            yield a + (j * (b - a) + count // 2) // count, shot_name, (b - a) * 0.048 / count, 1
+    yield cuts[-1][0], "stop", 0, 1
+
+
+def j02_view(name, box):
+    if name == "optical":
+        return None
+    if name in ("rack", "approach", "retreat"):
+        return ((0.4, -0.30, 0.32), (1, -0.18, 1.25), 5.7)
+    if name == "inlet":
+        return (box, (0.45, -1, 0.85), 0.68)
+    if name in ("outlet", "stop"):
+        return ((0.35, 0, 0.06), (0.32, -1, 0.84), 0.92)
+    if name in ("lift", "carry"):
+        return (box, (1, 0.30, 0.55), 0.46)
+    return ((0.20, 0, 0.042), (1, 0.30, 0.36), 0.43)
+
+
+def j02_state(k, forces, case):
+    _, _, first, stable, last, _ = J02_EDIT[case]
+    belt, one, two = forces
+    if k < first:
+        return "尚未落带"
+    if k == first:
+        return "首次承重"
+    if k < stable:
+        if belt > 0:
+            return "间歇承重"
+        return "无带撑 · 两指合力向下" if one + two < 0 else "无带撑"
+    if k <= last:
+        return "持续承重 · 尚在撤指"
+    return "接收带独立承重"
+
+
+def j02_edit(case):
+    lane, shot, first, stable, last, gaps = J02_EDIT[case]
+    _, _, m, _, _, log, z, _ = next(printed(case))
+    n = len(z["t"])
+    folder = ROOT / "sim/out/nero_printed/j02" / case / "trial"
+    exposure = []
+    for j in range(1, 5):
+        name = f"frame{j}.npz"
+        k = shot + (3000 if j > 2 else 0)
+        with np.load(io.BytesIO(read(folder / name, log["hashes"][name])), allow_pickle=False) as a:
+            check(a["t"] == z["t"][k + 1] and a["shot"] == j and a["rgb"].shape == (800, 1280, 3), "optical clock")
+            exposure.append(dict(file=name, step=k, t=float(a["t"]), camera=str(a["camera"])))
+
+    finger = 61 if case == "single" else 62
+    ids = (log["boxes"].index("receive_" + lane), finger, finger + 2)
+    forces = np.column_stack([vertical(z, [g], 14) for g in ids])
+    belt = forces[:, 0]
+    check(
+        n == shot + 13551 and np.flatnonzero(belt > 0)[0] == first and np.flatnonzero(belt <= 0)[-1] + 1 == stable,
+        "support boundary",
+    )
+    check(np.count_nonzero(belt[first:] <= 0) == gaps, "gap count")
+    down = np.flatnonzero((np.arange(n) >= first) & (belt <= 0) & (forces[:, 1:].sum(axis=1) < 0))
+    check(down.tolist() == [first + 2] and forces[first + 2, 1] < 0 < forces[first + 2, 2], "finger signs")
+    a, b = z["contact_geom"].T
+    touching = ((a == 14) & np.isin(b, ids[1:])) | ((b == 14) & np.isin(a, ids[1:]))
+    check(z["contact_step"][touching].max() == last, "last finger")
+    frames = []
+    tick = 0
+    for k, name, speed, count in j02_samples(case):
+        center = z["xpos"][k, 2].tolist()
+        rack = z["xpos"][k, 1, 1]
+        view = j02_view(name, center)
+        marks = {}
+        bounds = None
+        if view:
+            target, basis = sensor(view)
+            pixels = (box_vertices(m["geom_size"][14]) @ rot(z["xquat"][k, 2]).T + center - target) @ basis + [800, 450]
+            check(margins(pixels).min() > 30, "parcel crop")
+            bounds = [pixels.min(0).tolist(), pixels.max(0).tolist()]
+            if name in ("rack", "approach", "retreat"):
+                for g, letter in zip(range(4, 14, 2), "ABCDQ", strict=True):
+                    xy = (m["geom_pos"][g] + [0.66, rack, 0.02] - target) @ basis + [800, 450]
+                    check(np.all(xy > [32, 32]) and np.all(xy < [1568, 868]), "lane mark")
+                    marks[letter] = xy.tolist()
+        state = j02_state(k, forces[k], case)
+        frames.append(
+            dict(
+                tick=tick,
+                count=count,
+                step=k,
+                t=float(z["t"][k]),
+                speed=speed,
+                shot=name,
+                view=view,
+                bounds=bounds,
+                lanes=marks,
+                forces=forces[k].tolist(),
+                state=state,
+                command=lane if k > shot else None,
+                exposure_t=float(z["t"][k + 1]) if name == "optical" else None,
+            )
+        )
+        tick += count
+    return dict(
+        case=case,
+        exposure=exposure,
+        report=log["report"],
+        hashes=log["hashes"],
+        ticks=tick,
+        frames=frames,
+        contact_start=first - 8,
+        contact_columns=["belt_z", "finger1_z", "finger2_z"],
+        contact_N=forces[first - 8 : last + 2].tolist(),
+    )
+
+
+def j02_plan():
+    segments = [j02_edit(case) for case in J02_EDIT]
+    tick = 0
+    for segment in segments:
+        segment["start_tick"] = tick
+        tick += segment["ticks"]
+    return dict(fps=24, ticks=tick, segments=segments)
+
+
 if __name__ == "__main__":
     import sys
 
-    if sys.argv[1:] == ["hfilm"]:
+    if sys.argv[1:] == ["j02_plan"]:
+        print(json.dumps(j02_plan(), allow_nan=False, ensure_ascii=False, indent=1))
+    elif sys.argv[1:] == ["hfilm"]:
         print(json.dumps(h_timeline(load_run(handover=True)), allow_nan=False, indent=1))
     elif sys.argv[1:] == ["occlusion"]:
         print(json.dumps(comparison(), allow_nan=False, indent=1))
