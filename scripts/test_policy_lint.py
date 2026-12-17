@@ -295,6 +295,14 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_strip_rigid_ids(self):
+        field = "isolated.body_" + pl.B2_WORD.pattern + "id[ids]"
+        read = f"def compare():\n    return list(map(int, ids)), {field}.tolist()"
+        self.assertFalse(rules(pl.STRIP_BUILD, read))
+        self.assertTrue(rules(pl.STRIP_BUILD, read.replace("compare", "build")))
+        self.assertTrue(rules(pl.STRIP_BUILD, f"def compare():\n    {field} = 0"))
+        self.assertTrue(rules(pl.STRIP_BUILD, "def build():\n    m.MjData(model)"))
+
     def test_wait_is_passive(self):
         for code in (
             "command[0] = v",

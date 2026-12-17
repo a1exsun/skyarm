@@ -178,6 +178,9 @@ H05_CASE = "sim/test_nero_handover_h05.py"
 WAIT_RUN = "sim/nero_wait.py"
 WAIT_CASE = "sim/test_nero_wait.py"
 H05_RUN = "sim/nero_handover_h05_trial.py"
+STRIP = "sim/feed_strip.py"
+STRIP_TEST = "sim/test_feed_strip.py"
+STRIP_BUILD = "sim/feed_strip_trial.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -363,6 +366,9 @@ ROLES = [
     (WAIT_RUN, "plant"),
     (WAIT_CASE, "audit"),
     (H05_RUN, "plant"),
+    (STRIP, "policy"),
+    (STRIP_TEST, "audit"),
+    (STRIP_BUILD, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -553,6 +559,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    STRIP_BUILD: {"numpy", "mujoco", "sim"},
     H05_RUN: {"numpy", "mujoco", "json", "io", "hashlib", "pathlib", "sim"},
     WAIT_RUN: {"json", "time", "pathlib", "numpy", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
@@ -617,6 +624,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    STRIP_TEST: {"numpy", "unittest", "sim"},
+    STRIP: {"numpy"},
     WAIT_CASE: {"numpy", "unittest", "sim"},
     H05_CASE: {"unittest", "numpy", "sim"},
     H05: {"numpy", "sim"},
@@ -778,6 +787,9 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    STRIP_BUILD: {DOCK, DOCK_RUN, TAIL, RACK, STRIP},
+    STRIP_TEST: {STRIP},
+    STRIP: set(),
     H05_RUN: {ARM, TRIAL, H05},
     WAIT_CASE: {WAIT_RUN},
     WAIT_RUN: {OPERATOR, PRINT_RUN, PRINT_PLAN, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER, ARRIVAL, INLET, INLET_RUN},
@@ -1082,6 +1094,18 @@ def _write_base(node, aliases):
 class Visitor(ast.NodeVisitor):
     def __init__(self, path, tree):
         self.path, self.role, self.hits, self.funcs, self.docs = path, role(path), [], [], _docstrings(tree)
+        self.rigid_ids = {
+            id(attr)
+            for fn in tree.body
+            if path == STRIP_BUILD and isinstance(fn, ast.FunctionDef) and fn.name == "compare"
+            for stmt in fn.body
+            if isinstance(stmt, ast.Return)
+            and ast.unparse(stmt) == f"return (list(map(int, ids)), isolated.body_{B2_WORD.pattern}id[ids].tolist())"
+            for attr in ast.walk(stmt)
+            if isinstance(attr, ast.Attribute)
+            and isinstance(attr.ctx, ast.Load)
+            and attr.attr == f"body_{B2_WORD.pattern}id"
+        }
         self.aliases = [{}]
         self.env, self.deps = env_of(path)
         self.dir = Path(path).parent
@@ -1418,7 +1442,7 @@ class Visitor(ast.NodeVisitor):
             self.hit(node, "B1", f"touches plant handle .{node.attr}")
         if node.attr.endswith("EQ_CONNECT"):
             self.hit(node, "B2", f"connect equality ({node.attr})")
-        if B2_WORD.search(node.attr):
+        if B2_WORD.search(node.attr) and id(node) not in self.rigid_ids:
             self.hit(node, "B2", f"{B2_WORD.pattern} ({node.attr})")
         self.generic_visit(node)
 
@@ -2476,6 +2500,14 @@ def arm_checks(v, tree):
                         ("build", "model.flg_surfacevel = 1"),
                     }:
                         v.hit(op, "B4", "paired transport only accepts the reviewed belt and rack controls")
+        if v.path == STRIP_BUILD:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Attribute) and (
+                    op.attr
+                    in {"MjData", "step", "command", "ctrl", "trigger", "geom_surfacevel", "run", "Cell", "Renderer"}
+                    or op.attr.startswith("mj_")
+                ):
+                    v.hit(op, "B2", "touch zone comparison is compilation only")
         if v.path == STATIC_QUERY:
             for item in ast.walk(fn):
                 if (
@@ -3084,6 +3116,8 @@ def check_source(path, src):
                 DOCK,
                 DOCK_TEST,
                 PAIR_POLICY,
+                STRIP,
+                STRIP_TEST,
                 H05,
                 H05_CASE,
                 PAIR_CASE,
