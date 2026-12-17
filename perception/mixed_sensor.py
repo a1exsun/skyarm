@@ -117,7 +117,10 @@ def intersection(matrix, rays, uv):
 
 
 class Sensor:
-    def __init__(self, textures):
+    def __init__(self, textures, dual=False):
+        self.dual = dual
+        self.tag = 0
+        self.entities = np.zeros((N, N), np.uint8)
         self.textures = textures
         self.projected = dict.fromkeys(CODES, 0)
         self.gray = np.full((N, N), 60, np.uint8)
@@ -139,6 +142,7 @@ class Sensor:
 
     def paint(self, region, z, uv, name):
         mask = z < self.depth[region]
+        self.entities[region][mask] = self.tag
         self.depth[region][mask] = z[mask]
         self.gray[region][mask] = 145
         self.owner[region][mask] = 0
@@ -174,13 +178,14 @@ class Sensor:
             return
         if kind != "box":
             raise ValueError(kind)
-        if name in ("belt", "floor", "screen"):
+        if name in ("belt", "floor", "screen") and np.array_equal(rot, np.eye(3)):
             # The optical axis crosses the top rectangle. All visible points lie on that plane.
             depth = CAM[2] - centre[2] - size[2]
             t = ((np.arange(N) + 0.5) / N - 0.5) * depth
             xx = np.abs(CAM[0] + t - centre[0]) <= size[0]
             yy = np.abs(CAM[1] - t - centre[1]) <= size[1]
             mask = yy[:, None] & xx[None, :] & (depth < self.depth)
+            self.entities[mask] = self.tag
             self.depth[mask] = depth
             self.owner[mask] = 0
             self.gray[mask] = 145
@@ -196,7 +201,16 @@ class Sensor:
                 world = centre + local @ rot
                 printed = name in ("box", "letter") and axis == 2 and sign == 1
                 for tri in ([0, 1, 2], [0, 2, 3]):
-                    self.triangle(world[tri], local[tri, :2] if printed else None, name if printed else None)
+                    if self.dual and printed and name == "box":
+                        # Split the material domain at x=0. Two disjoint 70 mm prints on one solid.
+                        for direction, code in ((-1, "box"), (1, "letter")):
+                            patch = local[tri].copy()
+                            patch[:, 0] = direction * np.maximum(direction * patch[:, 0], 0)
+                            self.triangle(centre + patch @ rot, patch[:, :2] - [direction * 0.044, 0], code)
+                    elif self.dual and name == "letter":
+                        self.triangle(world[tri])
+                    else:
+                        self.triangle(world[tri], local[tri, :2] if printed else None, name if printed else None)
 
 
 def capture(xml, faces, data, step, textures, control):
@@ -270,5 +284,68 @@ def run(key):
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
 
 
+DUAL = HERE / "out/dual"
+TAGS = ("world", "box", "bag", "drum", "letter", "upright", "large", "cargo")
+
+
+def observation(xml, faces, data, step, textures, dual, side):
+    sensor = Sensor(textures, dual)
+    s, c = np.sin(np.radians(42)), np.cos(np.radians(42))
+    basis = np.array([[1, 0, 0], [0, s, -c], [0, c, s]]) if side else np.eye(3)
+    eye = np.array([-0.50, -0.95, 0.90]) if side else CAM
+    world = xml.find("worldbody")
+    for i, body in enumerate([world, *world.findall("body")]):
+        if not body.findall("geom"):
+            continue
+        sensor.tag = TAGS.index(body.get("name", "world"))
+        rot = rotation(data["xquat"][step, i])
+        for geom in body.findall("geom"):
+            size = np.fromstring(geom.get("size"), sep=" ")
+            pos = np.fromstring(geom.get("pos", "0 0 0"), sep=" ")
+            centre = data["xpos"][step, i] + pos @ rot
+            sensor.solid(
+                (centre - eye) @ basis + CAM if side else centre, rot @ basis, geom.get("type"), size, geom.get("name")
+            )
+    sensor.tag = TAGS.index("bag")
+    nodes = data["nodes"][step]
+    if side:
+        nodes = (nodes - eye) @ basis + CAM
+    for tri in faces:
+        printed = np.all(GRID[tri, 2] == 2)
+        sensor.triangle(nodes[tri], UV[tri] if printed else None, "bag" if printed else None)
+    depth = np.rint(np.where(np.isfinite(sensor.depth), sensor.depth, 0) * 1000).astype(np.uint16)
+    return sensor.gray, depth, sensor.entities[::4, ::4].copy()
+
+
+def dual_capture(key):
+    if key not in ("cells_47", "cells_101"):
+        raise ValueError(key)
+    xml, faces, data, frames = load_record(key)
+    out = DUAL / "input"
+    private = DUAL / "audit"
+    for folder in (out, private):
+        if folder.resolve() != folder:
+            raise ValueError("linked output")
+        folder.mkdir(parents=True, exist_ok=True)
+    textures = {}
+    for i, (name, text) in enumerate(CODES.items()):
+        with Image.open(labels.make_label(private / f"{key}_{i}.png", text)) as image:
+            textures[name] = np.asarray(image.convert("L"))
+    first = 0 if key == "cells_47" else 14
+    for j, step in enumerate([*frames, frames[8 if first == 0 else 2]]):
+        path = out / f"{first + j:02d}.npz"
+        if path.exists():
+            raise FileExistsError(path)
+        top, top_depth, entities = observation(xml, faces, data, step, textures, j == 13, False)
+        side, side_depth, _ = observation(xml, faces, data, step, textures, j == 13, True)
+        np.save(private / f"{first + j:02d}.npy", entities, allow_pickle=False)
+        with path.open("xb") as stream:
+            np.savez_compressed(stream, top=top, top_depth=top_depth, side=side, side_depth=side_depth)
+        print(first + j, step, flush=True)
+
+
 if __name__ == "__main__":
-    run(sys.argv[1])
+    if sys.argv[1] == "dual":
+        dual_capture(sys.argv[2])
+    else:
+        run(sys.argv[1])
