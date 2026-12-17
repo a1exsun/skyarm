@@ -61,6 +61,7 @@ ROLES = [
     ("perception/station_check.py", "audit"),  # grader: expected px and tilt from the station model
     ("perception/test_perception.py", "audit"),
     ("cockpit/station.py", "plant"),  # read: the one cockpit module that constructs and steps the Sim
+    ("runner/test_batch.py", "audit"),  # schedule, private fault fixtures and gateway handoff checks
     ("runner/batch.py", "audit"),  # private registration, hashes and serial child processes
     ("runner/segment.py", "plant"),  # private station and fault injection, no operator
     ("evaluation/prepare.py", "audit"),  # private references, registration and per-segment fault inputs
