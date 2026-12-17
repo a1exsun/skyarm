@@ -191,8 +191,15 @@ def transfer_checks(report, xml, m, z):
     )
 
 
-def load_run(transfer=False):
+H03 = ROOT / "sim/out/nero_handover/h03"
+H03_PIN = "c5567b4ad683273972002f264a18bfa1e116d359de93c2acfd5d3a1cd08ee283"
+
+
+def load_run(transfer=False, *, handover=False):
+    check(not (transfer and handover), "one recording")
     folder, pin = (TRANSFER_RUN, TRANSFER_PIN) if transfer else (RUN, PIN)
+    if handover:
+        folder, pin = H03, H03_PIN
     report = json.loads(read(folder / "report.json", pin))
     pins = report["sha256"]
     scene_xml = ET.fromstring(read(folder / "scene.xml", pins["scene.xml"]))
@@ -204,7 +211,7 @@ def load_run(transfer=False):
             for k in (
                 "qpos",
                 "t",
-                "speed" if transfer else "belt",
+                *(() if handover else ("speed" if transfer else "belt",)),
                 "xpos",
                 "xquat",
                 "final_qpos",
@@ -216,7 +223,16 @@ def load_run(transfer=False):
                 "contact_force",
             )
         }
-    if transfer:
+    if handover:
+        clock(z["t"], z["final_t"], 16000)
+        boxes = fixture(scene_xml, m)
+        check(
+            report["name"] == "h03" and report["geoms"][:5] == boxes and report["phases"]["flip"] == [10500, 13000],
+            "H03",
+        )
+        check(np.allclose(m["geom_size"][4], [0.03, 0.05, 0.04]) and not m["geom_surfacevel"].any(), "bench")
+        extra = dict(boxes=boxes, phases=report["phases"], parcel=report["parcel"])
+    elif transfer:
         extra = transfer_checks(report, scene_xml, m, z)
     else:
         extra = {}
@@ -236,7 +252,9 @@ def load_run(transfer=False):
             np.allclose(p[:3, 3], pos) and np.allclose(p[:3, :3], rot([np.cos(yaw / 2), 0, 0, np.sin(yaw / 2)])),
             "mount",
         )
-    manifest = read(ROOT / "research/nero.sha256", pins["nero.sha256"] if transfer else report["stock_manifest_sha256"])
+    manifest = read(
+        ROOT / "research/nero.sha256", pins["nero.sha256"] if transfer or handover else report["stock_manifest_sha256"]
+    )
     assets = {name: read(STOCK / name, pin) for pin, name in (line.split() for line in manifest.decode().splitlines())}
     xml = ET.fromstring(assets["nero_arm.xml"])
     visuals = xml.findall(".//worldbody//geom[@group='1']")
@@ -309,10 +327,130 @@ def timeline(z, log):
     )
 
 
+# Orthographic sensors, 1600 x 900. Optical axis points from eye toward target.
+H03_WIDE = ((0, 0, 0.48), (1, -0.48, 0.44), 3.18)
+H03_DETAIL = ((0, 0, 0.267), (0.69, -1, 0.31), 0.57)
+H03_LAND = ((0, 0, 0.084), (0.69, -1, 0.31), 0.52)
+H03_KEYS = (0, 3974, 4625, 5999, 7022, 7983, 8500, 8930, 8931, 10499, 11500, 12263, 12999, 14090, 14091, 14931, 15999)
+# First two entries reproduce the archived t01 shots. Second pair is the corrected framing.
+OLD_WIDE = {0: ((-0.34, 0, 0.42), (0.39, -1, 0.62), 2.75, 2.48), 6: ((0.10, 0, 0.32), (0.32, -1, 0.87), 1.88, 1.95)}
+NEW_WIDE = {0: ((-0.46, 0, 0.49), (0.29, -1, 0.28), 3.18, 2.94), 6: ((-0.46, 0, 0.49), (0.29, -1, 0.28), 2.94, 3.18)}
+
+
+def sensor(view):
+    target, eye, width = view
+    right = np.cross([0, 0, 1], eye)
+    up = np.cross(eye, right)
+    check(width > 0 and np.linalg.norm(right) > 0, "camera")
+    basis = np.array([right, -up], float).T
+    basis *= 1600 / width / np.linalg.norm(basis, axis=0)
+    return np.array(target), basis
+
+
+def margins(points):
+    return np.stack(
+        [points[..., 0].min(-1), 1600 - points[..., 0].max(-1), points[..., 1].min(-1), 900 - points[..., 1].max(-1)],
+        axis=-1,
+    )
+
+
+def box_vertices(half):
+    return np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]) * half
+
+
+def envelope(data, view):
+    poses, _, m, meshes, visuals, _ = data
+    target, basis = sensor(view)
+    result = np.full((len(poses), 4), np.inf)
+    for g, key in {4: None, **visuals}.items():
+        if key is None:
+            corners = box_vertices(m["geom_size"][4])
+        else:
+            vertices = meshes[key][0]
+            lo, hi = vertices.min(0), vertices.max(0)
+            corners = box_vertices((hi - lo) / 2) + (lo + hi) / 2
+        pose = poses[:, m["geom_bodyid"][g]]
+        pixels = corners @ (pose[:, :3, :3] @ basis) + ((pose[:, :3, 3] - target) @ basis)[:, None, :] + [800, 450]
+        result = np.minimum(result, margins(pixels))
+    return result
+
+
+def orientation(pose, view):
+    target, basis = sensor(view)
+    center = pose[:3, 3]
+    normal = -pose[:3, 2]
+    # Starts and tips are projected world points, not marks on the box.
+    axis = np.array([0.0, -1.0, 0.0])
+
+    def pixel(p):
+        return ((p - target) @ basis + [800, 450]).tolist()
+
+    return dict(
+        bottom_world=normal.tolist(),
+        up_error_deg=float(np.degrees(np.arccos(np.clip(normal[2], -1, 1)))),
+        axis_world=axis.tolist(),
+        axis_px=[pixel(center - 0.075 * axis), pixel(center + 0.075 * axis)],
+        bottom_px=[pixel(center + 0.04 * normal), pixel(center + 0.08 * normal)],
+    )
+
+
+def handover_plan():
+    data = load_run(handover=True)
+    poses, z, m, _, _, report = data
+    wide = envelope(data, H03_WIDE)
+    check(wide.min() > 90, "overview safe area")
+    check(np.allclose(poses[0, 1, :3, 2], [0, 0, 1]), "initial bottom")
+    report["overview_min_px"] = wide.min(0).tolist()
+    report["views"] = dict(wide=H03_WIDE, detail=H03_DETAIL, land=H03_LAND)
+    report["keys"] = []
+    for i in H03_KEYS:
+        view = "wide" if i in (0, 15999) else "land" if i < 5000 or i >= 14090 else "detail"
+        row = orientation(poses[i, 1], report["views"][view])
+        target, basis = sensor(report["views"][view])
+        corners = box_vertices(m["geom_size"][4]) @ poses[i, 1, :3, :3].T + poses[i, 1, :3, 3]
+        row["corners_px"] = ((corners - target) @ basis + [800, 450]).tolist()
+        check(margins(np.array(row["corners_px"] + row["axis_px"] + row["bottom_px"])).min() > 60, "detail crop")
+        row.update(step=i, t=float(z["t"][i]), view=view, wide_px=wide[i].tolist())
+        report["keys"].append(row)
+    return report
+
+
+def transfer_projection():
+    poses, _, m, meshes, visuals, report = load_run(True)
+    rows = []
+    for cut in OLD_WIDE:
+        for j in range(CUTS[cut], CUTS[cut + 1]):
+            step = int(film_steps()[j])
+            u = (j - CUTS[cut]) / (CUTS[cut + 1] - CUTS[cut] - 1)
+            row = dict(frame=j, step=step)
+            for name, views in (("original", OLD_WIDE), ("corrected", NEW_WIDE)):
+                target, eye, a, b = views[cut]
+                center, basis = sensor((target, eye, a + (b - a) * u * u * (3 - 2 * u)))
+                bounds = {}
+                for g, key in {4: None, **visuals}.items():
+                    v = meshes[key][0] if key else box_vertices(m["geom_size"][4])
+                    pose = poses[step, m["geom_bodyid"][g]]
+                    pixels = v @ (pose[:3, :3] @ basis) + (pose[:3, 3] - center) @ basis + [800, 450]
+                    bounds[g] = margins(pixels)
+                g = min(bounds, key=lambda k: bounds[k].min())
+                row[name] = dict(
+                    min_px=np.min(list(bounds.values()), axis=0).tolist(),
+                    limiting=str(m["name_body"][m["geom_bodyid"][g]]),
+                    geom=int(g),
+                )
+            check(min(row["corrected"]["min_px"]) > 90, "corrected crop")
+            rows.append(row)
+    return dict(source=report["report"], frames=rows)
+
+
 if __name__ == "__main__":
     import sys
 
-    if sys.argv[1:] == ["film"]:
+    if sys.argv[1:] == ["h03"]:
+        print(json.dumps(handover_plan(), allow_nan=False, indent=1))
+    elif sys.argv[1:] == ["projection"]:
+        print(json.dumps(transfer_projection(), allow_nan=False, indent=1))
+    elif sys.argv[1:] == ["film"]:
         _, record, _, _, _, report = load_run(True)
         print(json.dumps(timeline(record, report), allow_nan=False, indent=1))
     else:

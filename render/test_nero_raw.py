@@ -10,6 +10,20 @@ import nero_raw as nr  # noqa: E402
 
 
 class TestNeroRaw(unittest.TestCase):
+    def test_projection(self):
+        view = ((0, 0, 0), (0, -1, 0), 1.6)
+        pose = np.eye(4)
+        row = nr.orientation(pose, view)
+        np.testing.assert_allclose(row["bottom_px"], [[800, 490], [800, 530]])
+        self.assertEqual(row["up_error_deg"], 180)
+        pose[:3, :3] = nr.rot([0, 0, -1, 0])
+        self.assertEqual(nr.orientation(pose, view)["up_error_deg"], 0)
+        pose[:3, :3] = nr.rot([2**-0.5, 0, -(2**-0.5), 0])
+        np.testing.assert_allclose(nr.orientation(pose, view)["bottom_world"], [1, 0, 0], atol=1e-12)
+        np.testing.assert_equal(nr.margins(np.array([[24, -27], [1100, 500]])), [24, 500, -27, 400])
+        with self.assertRaisesRegex(ValueError, "camera"):
+            nr.sensor(((0, 0, 0), (0, 0, 1), 1))
+
     def test_clock(self):
         t = np.arange(12750) * 0.002
         nr.clock(t, 25.5)
