@@ -91,9 +91,23 @@ class FeedControls(unittest.TestCase):
 
         source = (checks.ROOT / policy.FEED).read_text()
         names = [fn.name for fn in ast.parse(source).body if isinstance(fn, ast.FunctionDef)]
+        limits = [
+            ast.unparse(stmt)
+            for stmt in ast.parse(source).body
+            if isinstance(stmt, ast.Assign) and ast.unparse(stmt.targets[0]) == "SOLVER_LIMITS"
+        ]
+        self.assertEqual(
+            limits,
+            [
+                "SOLVER_LIMITS = dict(depth_mm=1.0, arrival_s=0.005, bend_mm=0.1, "
+                "node_mm=2.0, peak_fraction=0.1, momentum_ns=0.01)"
+            ],
+        )
         for name in policy.ENGINE:
             self.assertEqual(names.count(name), 1, name)
         for old, new in [
+            ('failures.append("baseline_drift")', "pass"),
+            ('("t", "speed", "stroke")', '("t", "speed")'),
             ('option.set("solver", "CG")', 'option.set("solver", "PGS")'),
             ('timing["convergence"].append(island_stats(d))', "d.qvel[:] = 0"),
         ]:

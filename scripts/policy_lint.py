@@ -958,6 +958,12 @@ def sensor_checks(visitor, tree):
 
 # Reviewed diagnostic boundaries, independent of edits to reports and unrelated feed cases.
 ENGINE = {
+    "solver_matrix": "e55d24fe93e5de78fe8468504ac502353875b5a51b849ef033ffae911400024e",
+    "solver_run": "05c7da4a3c2137addc9512e5db4aa144721e6f83fe257941e4f777ea69ffa09a",
+    "reduce_witness": "181193ca03c952079ba5a1b9fabffb02e6ec24146ed3cafba8800c4404ca8662",
+    "packet_metrics": "fd2f5df5e2ea5a8121b3261e0f85d3bfa8361b76e97b79c41e2c154c7bb542c0",
+    "benchmark": "e054e152b087e73d04993522058584b8ecaeb7fb5ca6d7bba6489e8cf5ad6d48",
+    "start": "f7f6ecfddb0b3990d689d689db00eed3ec52316cca03edcbb2947c844eb5d707",
     "solver_xml": "fdfc6a3e63322642899800cd4eae94efe488a9dc83a1bbe520fd97a83bddc1e6",
     "island_stats": "41a13b7b234911d3cfd4d31497597d8aa5ad5b5a08679c515c40c3f018bd5ae1",
     "tight_pb": "adae4793a12fe922d7ff3f760d1ff02ec5edf342eb45b90c3916fcdd4a350e57",
