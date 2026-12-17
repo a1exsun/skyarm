@@ -162,7 +162,7 @@
       </div>
       <small>紧凑版　·　公开样件　·　仅本机只读</small>
     </header>
-    <p>仿真归档，操作者身份未验证，不评分。仅显示已封存记录，页面无法向工位发送输入。</p>
+    <p>仿真归档，来源与操作者身份未验证，不评分。仅显示已归档记录，页面无法向工位发送输入。</p>
     <button type="button" id="switch">切换到旧开发档 · 二维抓放</button>
     <section id="old" hidden>
       <h2>旧 J02 开发档 · 抓放侧视示意</h2>
@@ -594,16 +594,26 @@
       parent.append(el);
       return el;
     }
+    function logRows(rows) {
+      const list = add(main, "ol");
+      for (const [t, msg] of rows) {
+        const item = add(list, "li");
+        add(item, "time", `${t.toFixed(3)} s`);
+        add(item, "span", msg);
+      }
+    }
     function show() {
       main.replaceChildren();
       const r = runs[select.selectedIndex];
       if (!r) return;
+      add(main, "h2", `${r.version} 项 · ${r.version === 60 ? "启动交接版" : "紧凑版"}　/　监控 · ${r.monitor}`);
+      if (r.partial) add(main, "strong", "归档不完整 · 工位记录缺失，无法核实图像、时间、指令或落道。");
       const stats = add(main, "dl");
       for (const [title, value] of [
-        ["原生输入", `${r.clicks} 次点击 · ${r.edges} 条边沿`],
+        ["原生输入", r.clicks === null ? "无记录" : `${r.clicks} 次点击 · ${r.edges} 条边沿`],
         ["执行指令选道", r.selected],
         ["实际落道", r.actual === "—" ? "无记录" : r.actual],
-        ["终态", r.status],
+        ["工位终态", r.status],
       ]) {
         const box = add(stats, "div");
         add(box, "dt", title);
@@ -618,6 +628,24 @@
             ? "归档标记已核验，未独立复验"
             : "落道未验证 · 回执仅表示指令状态",
       );
+      if (r.version === 60) {
+        add(
+          main,
+          "p",
+          r.activation
+            ? `仅激活事件 · 按下 ${r.activation[0]} 次，松开 ${r.activation[1]} 次。原生点击与工位请求单独计数。`
+            : "激活事件计数缺失。",
+        );
+        if (r.failure) add(main, "p", `原生首个故障 · ${r.failure}`);
+      }
+      if (!r.partial) {
+        add(
+          main,
+          "p",
+          `第 ${r.steps} 步结束 · ${r.duration.toFixed(3)} 秒 · ${r.clicks === 0 ? "无原生点击。" : ""}${r.commands === 0 ? "未记录工位指令，无指令回执。" : `工位指令 ${r.commands} 条。`}`,
+        );
+      }
+      if (!r.shots.length) add(main, "p", "无可核验的双镜头原图。");
       for (const shot of r.shots) {
         const section = add(main, "section");
         add(section, "h2", `${shot.stage}　/　步 ${shot.step}`);
@@ -635,15 +663,21 @@
           img.onclick = () => figure.classList.toggle("large");
         });
       }
-      add(main, "small", "点击查看原尺寸 · 1280 × 800　/　读码不代表已选道");
-      add(main, "h2", `输入与回执　/　共 ${r.steps} 步`);
-      const list = add(main, "ol");
-      for (const [t, msg] of r.rows) {
-        const item = add(list, "li");
-        add(item, "time", `${t.toFixed(3)} s`);
-        add(item, "span", msg);
+      if (r.shots.length) add(main, "small", "点击查看原尺寸 · 1280 × 800　/　读码不代表已选道");
+      if (r.rows.length) {
+        add(main, "h2", "工位事件与指令回执");
+        logRows(r.rows);
+        add(
+          main,
+          "p",
+          r.epoch ? "时间相对工位计时起点。原图请求不能证明已观看。" : "时间相对工位等待起点，未进入运行计时。",
+        );
       }
-      add(main, "p", `时间相对工位计时起点。${r.observe ? "本场无指令回执。" : "选道尝试与执行指令分开记录。"}`);
+      if (r.nativeRows.length) {
+        add(main, "h2", "原生输入顺序");
+        logRows(r.nativeRows);
+        add(main, "p", "相对原生注册时间，独立于工位时钟。仅工位请求和回执用于判断操作意向。");
+      }
     }
     select.onchange = show;
     async function update() {
@@ -652,17 +686,16 @@
         const next = await response.json();
         if (!next.length) throw Error();
         if (JSON.stringify(next) !== JSON.stringify(runs)) {
-          const index = select.selectedIndex;
           runs = next;
           select.replaceChildren();
           runs.forEach((r, i) => {
-            add(select, "option", r.observe ? "无输入观察" : `交互档案 ${i}`);
+            add(select, "option", r.observe ? "59 项 · 无输入观察" : `${r.version} 项 · 交互 ${i} · ${r.monitor}`);
           });
-          select.selectedIndex = index >= 0 && index < runs.length ? index : runs.length - 1;
+          select.selectedIndex = runs.length - 1;
           show();
         }
         sync.textContent =
-          (runs.length === 1 ? "暂未收录同版交互" : `同版交互 ${runs.length - 1} 场`) +
+          `59 项 ${runs.filter((r) => r.version === 59).length} 场 · 60 项 ${runs.filter((r) => r.version === 60).length} 场` +
           "　·　自动检查 " +
           new Date().toLocaleTimeString("zh-CN");
       } catch {
