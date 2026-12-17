@@ -309,7 +309,7 @@ class Throughput(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         d = Path(tmp.name)
         (d / "manifest.json").write_text(
-            json.dumps(manifest if manifest is not None else {"clock": clock}), encoding="utf-8"
+            json.dumps(manifest if manifest is not None else {"clock": clock, "dt": 0.002}), encoding="utf-8"
         )
         if rows is None:
             rows = [
@@ -332,6 +332,16 @@ class Throughput(unittest.TestCase):
         self.assertEqual(pl.batch_errors(self.batch(files={"report.json": report})), [])
         self.assertEqual(pl.batch_errors(self.batch(paused=True, files={"report.json": {"throughput": None}})), [])
 
+    def test_formal_rate_even_without_throughput(self):
+        self.bad(self.batch(manifest={"clock": "continuous"}))
+        # Internally consistent 250 Hz events must not qualify as a formal batch.
+        rows = [
+            {"seq": i, "step": 250 * i, "t_sim": i, "t_wall_ns": i * 10**9, "clock": "continuous", "paused": False}
+            for i in range(3)
+        ]
+        self.bad(self.batch(manifest={"clock": "continuous", "dt": 0.004}, rows=rows))
+        self.bad(self.batch(rows=rows))
+
     def test_paused_or_lagging_batch_reports_no_throughput_under_any_name(self):
         self.bad(self.batch(paused=True, files={"report.json": {"summary": {"throughput": 1.2}}}))
         self.bad(self.batch(clock="paused", files={"report.json": {"节拍": 3}}))
@@ -339,7 +349,7 @@ class Throughput(unittest.TestCase):
             with self.subTest(key):
                 self.bad(self.batch(paused=True, files={"report.json": {key: 9}}))
         self.bad(self.batch(paused=True, files={"report.html": "<p>节拍 400 件/小时</p>"}))
-        self.bad(self.batch(paused=True, manifest={"clock": "continuous", "throughput": 100}))
+        self.bad(self.batch(paused=True, manifest={"clock": "continuous", "dt": 0.002, "throughput": 100}))
         self.bad(self.batch(wall_gap=100.0, files={"report.json": {"throughput": 100}}))  # flags say not paused
 
     def test_unverifiable_batches_are_rejected(self):

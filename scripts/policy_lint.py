@@ -24,6 +24,7 @@ Usage: python3 -I scripts/policy_lint.py FILE...      static rules on .py and MJ
 import ast
 import io
 import json
+import math
 import posixpath
 import re
 import sys
@@ -432,16 +433,21 @@ def batch_errors(batch, reports=()):
         reasons.append(f"manifest clock {manifest.get('clock')!r}")
     if manifest.get("valid") is False:
         reasons.append("batch marked invalid")
-    dt = manifest.get("dt", 0.002)
+    dt = manifest.get("dt")
+    if dt != 0.002:
+        return [f"B8 {batch}: formal batches require dt=0.002 (500 Hz), found {dt!r}"]
+    for e in events:
+        try:
+            if not math.isclose(e["t_sim"], e["step"] * dt, rel_tol=0, abs_tol=1e-9):
+                return [f"B8 {batch}: event seq {e.get('seq')} t_sim != step * dt"]
+        except (KeyError, TypeError, OverflowError):
+            return [f"B8 {batch}: invalid step or t_sim"]
     prev = None
     for e in events:
         if e.get("paused") is not False or e.get("clock") != manifest.get("clock"):
             reasons.append(f"event seq {e.get('seq')} paused={e.get('paused')!r} clock={e.get('clock')!r}")
             break
         try:
-            if abs(e["t_sim"] - e["step"] * dt) > 1e-9:
-                reasons.append(f"event seq {e['seq']} t_sim != step * dt")
-                break
             if prev and (e["t_wall_ns"] - prev["t_wall_ns"]) / 1e9 - (e["t_sim"] - prev["t_sim"]) > LAG_S:
                 reasons.append(f"event seq {e['seq']}: wall clock ran {LAG_S}+ s ahead with paused=false")
                 break
