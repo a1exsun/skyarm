@@ -38,6 +38,9 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("runner/nero_foreground.py", "allow_enable and not self.enabled", "True"),
+            ("runner/nero_foreground.py", "stopped {self.release_token}", "stopped {self.enable_token}"),
+            ("runner/nero_foreground.py", "and record == expected", "and True"),
             ("cockpit/native/Backdrop.swift", "window.isKeyWindow", "true"),
             ("cockpit/native/Backdrop.swift", "announced, !failed, !confirmed", "announced"),
             ("cockpit/native/Backdrop.swift", "info.st_mode & S_IFMT == S_IFIFO", "true"),

@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "runner/test_nero_foreground.py": "25b24875dec87efc9749ea0a7524d2c574e49998c1d26f15360a3c22d64bcc39",
+    "runner/nero_foreground.py": "932512df43ffe94353bee7efaf40f020cc74b8612bf48012d574ae4a7fdb6e2f",
     "cockpit/native/Backdrop.swift": "52e1554e7b091de1c0472c991b0e1bf80fe2fa3a1a1b87c6321018d256e562b4",
     "validation/test_soft.py": "0bf2f3220a5b2dae0f50a8a6855efae5492d52b09bddb17be2b795ce470c0a38",
     "validation/soft.py": "c756fe540f1f639f23fc4c3e42af7cae252c52feda17797e8714ac6b6caef8bf",

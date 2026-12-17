@@ -68,6 +68,8 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+FOREGROUND_TEST = "runner/test_nero_foreground.py"
+FOREGROUND = "runner/nero_foreground.py"
 SOFT_AUDIT_TEST = "validation/test_soft.py"
 SOFT_AUDIT = "validation/soft.py"
 HANDOVER_VERIFY_TEST = "telemetry/test_handover_replay.py"
@@ -202,6 +204,8 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (FOREGROUND_TEST, "audit"),
+    (FOREGROUND, "audit"),
     (SOFT_AUDIT_TEST, "audit"),
     (SOFT_AUDIT, "audit"),
     (HANDOVER_VERIFY_TEST, "audit"),
@@ -500,6 +504,20 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    FOREGROUND_TEST: {"runner", "unittest"},
+    FOREGROUND: {
+        "runner",
+        "argparse",
+        "ast",
+        "json",
+        "os",
+        "pathlib",
+        "secrets",
+        "signal",
+        "stat",
+        "subprocess",
+        "sys",
+    },
     SOFT_AUDIT_TEST: {"unittest", "numpy", "validation"},
     SOFT_AUDIT: {"hashlib", "json", "pathlib", "numpy", "validation", "xml"},
     HANDOVER_VERIFY_TEST: {"unittest", "numpy", "handover_replay"},
@@ -613,6 +631,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    FOREGROUND_TEST: {FOREGROUND, SUPERVISOR_TEST},
+    FOREGROUND: {SUPERVISOR},
     SOFT_AUDIT_TEST: {SOFT_AUDIT},
     SOFT_AUDIT: {ENCLOSURE, NERO_AUDIT},
     HANDOVER_VERIFY_TEST: {HANDOVER_VERIFY},
@@ -2244,6 +2264,22 @@ def check_source(path, src):
                     v.hit(node, "B1", "no station handles in the pick planner")
                 if isinstance(node, ast.Constant) and node.value in {"name", "seed", "kind", "layout", "case", "mass"}:
                     v.hit(node, "B1", "no private case information in pick decisions")
+        if path == FOREGROUND:
+            calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and _attr(n.func) == "Popen"]
+            starts = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == "start_background"]
+            expected = (
+                "subprocess.Popen([str(binary)], cwd=self.snapshot, env=self.env, stdin=subprocess.PIPE, "
+                "stdout=subprocess.PIPE, stderr=err, start_new_session=True)"
+            )
+            if (
+                len(starts) != 1
+                or len(calls) != 1
+                or calls[0] not in ast.walk(starts[0])
+                or ast.unparse(calls[0]) != expected
+                or [ast.unparse(stmt) for stmt in starts[0].body[:2]]
+                != ["binary = self.snapshot / BACKDROP", "base.read(binary, BACKDROP_SHA)"]
+            ):
+                v.hit(ast.Pass(lineno=1), "D2", "launch only the pinned standalone background without arguments")
         if path == SUPERVISOR:
             allowed = [
                 "[str(PYTHON), '-B', '-s', '-m', 'runner.nero_session']",
@@ -2272,6 +2308,22 @@ def check_source(path, src):
                 v.hit(n, "B1", "offline cell modules cannot access runtime handles")
             if not isinstance(n, ast.Call):
                 continue
+            if path in {INTERACTIVE, SESSION, SUPERVISOR, FOREGROUND, CLICK}:
+                for kw in n.keywords:
+                    if kw.arg in {"source", "operator", "identity"} and ast.unparse(kw.value) != "'unverified'":
+                        v.hit(kw, "B1", "diagnostic provenance must remain unverified")
+                    if kw.arg in {"score", "certified"} and ast.unparse(kw.value) != "False":
+                        v.hit(kw, "B1", "diagnostic sessions cannot score or certify")
+            if (
+                path in {SUPERVISOR, FOREGROUND, SESSION}
+                and isinstance(n.func, ast.Attribute)
+                and (
+                    n.func.attr
+                    in {"system", "popen", "execv", "execve", "execl", "spawnv", "posix_spawn", "posix_spawnp"}
+                    or (ast.unparse(n.func.value) == "subprocess" and n.func.attr != "Popen")
+                )
+            ):
+                v.hit(n, "D2", "no alternate launch channels")
             name = n.func.id if isinstance(n.func, ast.Name) else _attr(n.func)
             if name in {"exec", "eval", "__import__", "import_module", "ctypeslib"}:
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")

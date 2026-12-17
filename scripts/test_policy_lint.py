@@ -283,6 +283,25 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_fixed_background(self):
+        code = (Path(__file__).resolve().parents[1] / pl.FOREGROUND).read_text()
+        self.assertFalse(rules(pl.FOREGROUND, code))
+        for old, new in (
+            ("[str(binary)]", "[str(binary), arg]"),
+            ("base.read(binary, BACKDROP_SHA)", "pass"),
+            ("start_new_session=True", "shell=True"),
+        ):
+            with self.subTest(change=old):
+                self.assertIn(old, code)
+                self.assertTrue(rules(pl.FOREGROUND, code.replace(old, new, 1)))
+
+    def test_no_foreground_identity_upgrade(self):
+        for file in (pl.INTERACTIVE, pl.SESSION, pl.SUPERVISOR, pl.FOREGROUND, pl.CLICK):
+            for value in ("source='native'", "operator='verified'", "score=True", "certified=True"):
+                self.assertTrue(any(rule == "B1" for rule, _ in rules(file, f"dict({value})")), (file, value))
+        self.assertTrue(rules(pl.FOREGROUND_TEST, "from runner import nero_client"))
+        self.assertTrue(rules(pl.FOREGROUND, "os.system(command)"))
+
     def test_supervised_children(self):
         self.assertTrue(rules(pl.SESSION, "from runner import nero_client"))
         self.assertTrue(rules(pl.SUPERVISOR, "subprocess.Popen(other)"))
