@@ -118,7 +118,8 @@ def intersection(matrix, rays, uv):
 
 
 class Sensor:
-    def __init__(self, textures, dual=False):
+    def __init__(self, textures, dual=False, texel=None):
+        self.texel = texel
         self.dual = dual
         self.tag = 0
         self.entities = np.zeros((N, N), np.uint8)
@@ -155,6 +156,8 @@ class Sensor:
             x, y = ((uv[ink] * [1, -1] / SIDE + 0.5) * len(paper)).astype(int).T
             self.gray[region][ink] = paper[y, x]
             self.owner[region][ink] = list(CODES).index(name) + 1
+            if self.texel is not None:
+                self.texel[region][ink] = y * len(paper) + x
 
     def triangle(self, world, uv=None, name=None):
         patch = self.patch(world)
@@ -289,8 +292,9 @@ DUAL = HERE / "out/dual"
 TAGS = ("world", "box", "bag", "drum", "letter", "upright", "large", "cargo")
 
 
-def observation(xml, faces, data, step, textures, dual, side):
-    sensor = Sensor(textures, dual)
+def observation(xml, faces, data, step, textures, dual, side, *, audit=None):
+    texel = np.zeros((N, N), np.int32) if audit is not None else None
+    sensor = Sensor(textures, dual, texel)
     s, c = np.sin(np.radians(42)), np.cos(np.radians(42))
     basis = np.array([[1, 0, 0], [0, s, -c], [0, c, s]]) if side else np.eye(3)
     eye = np.array([-0.50, -0.95, 0.90]) if side else CAM
@@ -315,6 +319,8 @@ def observation(xml, faces, data, step, textures, dual, side):
         printed = np.all(GRID[tri, 2] == 2)
         sensor.triangle(nodes[tri], UV[tri] if printed else None, "bag" if printed else None)
     depth = np.rint(np.where(np.isfinite(sensor.depth), sensor.depth, 0) * 1000).astype(np.uint16)
+    if audit is not None:
+        audit.update(entity=sensor.entities, paper=sensor.owner, texel=texel, distance=sensor.depth)
     return sensor.gray, depth, sensor.entities[::4, ::4].copy()
 
 
