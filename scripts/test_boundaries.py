@@ -15,21 +15,25 @@ class CellSources(unittest.TestCase):
         import policy_lint as policy
 
         # Read the source declaration as data. Do not import the station or open a port.
-        tree = ast.parse((checks.ROOT / policy.STATION).read_text())
-        (manifest,) = [
-            n.value for n in tree.body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == "SOURCES"
-        ]
-        groups = ast.literal_eval(manifest.generators[0].iter.func.value)
-        archive = [f"{folder}/{name}" for folder, names in groups.items() for name in names.split()]
-        required = {"cockpit/nero.html", "cockpit/nero.css", "cockpit/nero.js"}
-        pending = [policy.STATION, policy.CLIENT]
-        while pending:
-            name = pending.pop()
-            if name not in required:
-                required.add(name)
-                pending.extend(policy.OFFLINE_IMPORTS.get(name, ()))
-        self.assertCountEqual(archive, required)
-        self.assertFalse(required - checks.EXPERIMENTS.keys())
+        for entry, variable, roots in (
+            (policy.STATION, "SOURCES", (policy.STATION, policy.CLIENT)),
+            (policy.INTERACTIVE, "FILES", (policy.INTERACTIVE,)),
+        ):
+            tree = ast.parse((checks.ROOT / entry).read_text())
+            (manifest,) = [
+                n.value for n in tree.body if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == variable
+            ]
+            groups = ast.literal_eval(manifest.generators[0].iter.func.value)
+            archive = [f"{folder}/{name}" for folder, names in groups.items() for name in names.split()]
+            required = {"cockpit/nero.html", "cockpit/nero.css", "cockpit/nero.js"}
+            pending = list(roots)
+            while pending:
+                name = pending.pop()
+                if name not in required:
+                    required.add(name)
+                    pending.extend(policy.OFFLINE_IMPORTS.get(name, ()))
+            self.assertCountEqual(archive, required)
+            self.assertFalse(required - checks.EXPERIMENTS.keys())
 
     def test_only_reviewed_sources(self):
         cases = [
@@ -51,6 +55,10 @@ class CellSources(unittest.TestCase):
             ("runner/nero_station.py", "queue.Queue(maxsize=1)", "queue.Queue()"),
             ("runner/nero_station.py", "not self.panel.allowed(key)", "False"),
             ("runner/nero_station.py", 'source="script"', 'source="human"'),
+            ("runner/nero_interactive.py", "self.box.stop.set()", "pass"),
+            ("runner/nero_interactive.py", 'source="unverified"', 'source="human"'),
+            ("runner/nero_interactive.py", "and page.root:", "and False:"),
+            ("cockpit/nero.js", "if (terminal || o.waiting) return false", "if (false) return false"),
             ("runner/nero_client.py", "127.0.0.1", "example.org"),
             ("sim/nero.py", "nero_arm.xml", "nero.xml"),
             ("sim/nero.py", 'prefix=side + "_"', 'prefix=""'),

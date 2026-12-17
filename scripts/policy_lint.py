@@ -68,6 +68,11 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+HANDOVER_RUN_TEST = "sim/test_nero_handover_trial.py"
+HANDOVER_RUN = "sim/nero_handover_trial.py"
+SOFT_TEST = "sim/test_nero_soft_grip.py"
+SOFT = "sim/nero_soft_grip.py"
+INTERACTIVE_TEST = "runner/test_nero_interactive.py"
 INTERACTIVE = "runner/nero_interactive.py"
 REALTIME_TEST = "telemetry/test_realtime_replay.py"
 REALTIME = "telemetry/realtime_replay.py"
@@ -174,6 +179,11 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (HANDOVER_RUN_TEST, "plant"),
+    (HANDOVER_RUN, "plant"),
+    (SOFT_TEST, "plant"),
+    (SOFT, "plant"),
+    (INTERACTIVE_TEST, "audit"),
     (INTERACTIVE, "plant"),
     (REALTIME_TEST, "audit"),
     (REALTIME, "audit"),
@@ -395,6 +405,8 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    HANDOVER_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
+    SOFT: {"numpy", "xml", "sim"},
     REALTIME: {"hashlib", "io", "json", "numpy", "PIL", "mujoco", "nero_replay", "pick_replay"},
     TRANSFER: {"hashlib", "io", "json", "pathlib", "sys", "numpy", "mujoco", "sim"},
     P03: {"io", "json", "pathlib", "numpy", "mujoco", "sim"},
@@ -435,6 +447,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    HANDOVER_RUN_TEST: {"unittest", "numpy", "sim"},
+    SOFT_TEST: {"numpy", "unittest", "sim"},
+    INTERACTIVE_TEST: {"runner", "unittest", "threading", "json", "http", "re"},
     INTERACTIVE: {
         "runner",
         "cockpit",
@@ -517,6 +532,11 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    HANDOVER_RUN_TEST: {HANDOVER_RUN},
+    HANDOVER_RUN: {ARM, PRESS, OUTFEED, TRIAL, HANDOVER},
+    SOFT_TEST: {SOFT},
+    SOFT: {ARM, PRESS, OUTFEED, CELL_FEED},
+    INTERACTIVE_TEST: {INTERACTIVE, STATION_TEST},
     INTERACTIVE: {PANEL, STATION},
     REALTIME_TEST: {REALTIME},
     REALTIME: {REINTEGRATE, PICK_VERIFY},
@@ -1806,7 +1826,7 @@ def arm_checks(v, tree):
             and not any(isinstance(op, ast.Call) and ast.unparse(op.func) == "m.MjData" for op in ast.walk(fn))
         ):
             v.hit(fn, "B2", "static poses must allocate private data in this function")
-        if v.path == TRANSFER:
+        if v.path in {TRANSFER, HANDOVER_RUN}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
                     for target in op.targets:
@@ -1814,6 +1834,8 @@ def arm_checks(v, tree):
                             isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"}
                             for a in ast.walk(target)
                         ):
+                            if v.path == HANDOVER_RUN and ast.unparse(op) != "data.ctrl[:] = command":
+                                v.hit(op, "B4", "handover uses native controls only")
                             if fn.name != "run" or ast.unparse(op) not in {
                                 "data.ctrl[:] = command",
                                 "model.flg_surfacevel = 1",
@@ -1937,7 +1959,15 @@ def arm_checks(v, tree):
                     v.hit(n, "B2", "static camera fixtures cannot drive the plant")
                 if v.path == ARRIVAL and fn.name == "sample" and n.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(n, "B1", "range samples may not read ground truth")
-                if v.path in {ARM_TEST, PRESS_TEST, HANDOVER, HANDOVER_TEST, OUTFEED, OUTFEED_TEST} and n.attr in {
+                if v.path in {
+                    ARM_TEST,
+                    PRESS_TEST,
+                    HANDOVER,
+                    HANDOVER_TEST,
+                    OUTFEED,
+                    OUTFEED_TEST,
+                    SOFT,
+                } and n.attr in {
                     "step",
                     "mj_step",
                     "trigger",

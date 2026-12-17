@@ -222,6 +222,12 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(path, code), (path, code))
         self.assertTrue(rules(pl.STATION, "from validation import pick"))
 
+    def test_isolated_interactive_and_static_paths(self):
+        self.assertTrue(rules(pl.INTERACTIVE, "from runner import nero_client"))
+        self.assertTrue(rules(pl.INTERACTIVE_TEST, "from sim import nero"))
+        self.assertTrue(rules(pl.SOFT, "def path():\n    m.mj_step(model, data)"))
+        self.assertTrue(rules(pl.HANDOVER_RUN, "def run():\n    model.flg_surfacevel = 1"))
+
     def test_receiver_drive(self):
         for code in ("data.ctrl[:] = data.xpos", "model.geom_surfacevel[item, 0] = speed", "model.flg_surfacevel = 0"):
             self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + code))
