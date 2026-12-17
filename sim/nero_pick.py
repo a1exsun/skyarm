@@ -114,3 +114,86 @@ def commands(park, stroke):
             loaded = phase in ("raise", "hold", "lower") or (phase == "close" and i == steps)
             yield phase, q, opening + u * (end - opening), loaded
         opening = end
+
+
+def _solve(arm, q, tip, turn):
+    """Newton iteration on an empty arm. Reject out-of-range roots instead of clipping the iteration."""
+    for _ in range(40):
+        at, now, jac, _ = arm.pose(q)
+        error = np.append(tip - at, 0.5 * np.cross(now.T, turn.T).sum(axis=0))
+        if np.max(abs(error)) < 1e-7:
+            if np.max(abs(now - turn)) > 1e-6 or np.minimum(q - arm.low, arm.high - q).min() < 0.005:
+                raise ValueError("joint limit or orientation")
+            return q
+        step = np.linalg.pinv(jac, rcond=1e-5) @ error
+        q = q + step / max(1, np.max(abs(step)) / 0.3)
+    raise ValueError("iteration limit")
+
+
+def _branch(arm, side, p, angle, tilt, swivel):
+    base = np.array(MOUNTS[side][0])
+    park = reach(side, (0, base[1] / 3, 0.25))
+    yaw = math.radians(angle)
+    slide = local(side, (-math.sin(yaw), math.cos(yaw), 0))
+    down = np.array([0.0, 0.0, -1.0])
+    tangent = np.cross(slide, down)
+    if tangent[0] < 0:
+        tangent = -tangent
+    a = math.radians(tilt)
+    tool = down * math.cos(a) + tangent * math.sin(a)
+    turn = np.column_stack((tool, np.cross(slide, tool), slide))
+    q = reach(side, (p["x"], p["y"], 0.11))
+    q[2], q[4] = swivel, -swivel
+    stroke = []
+    for z in np.linspace(0.11, 0.012, 50):
+        tip = local(side, np.array([p["x"], p["y"], z]) - base)
+        q = _solve(arm, q, tip, turn)
+        stroke.append(q)
+    if np.max(abs(np.diff(stroke, axis=0))) > 0.05:
+        raise ValueError("branch jump")
+    points = np.vstack([park, stroke])
+    return float(np.minimum(points - arm.low, arm.high - points).min()), park, np.array(stroke)
+
+
+def plan_extended(result):
+    """Preserve feasible p01 strokes. Compare both sides at each tilt before moving to a larger angle."""
+    checks, solution = plan(result)
+    if solution is not None or not checks:
+        return checks, solution
+    arm = Arm()
+    p = result["pose"]
+    for side in SIDES:
+        checks[side]["search"] = []
+    for tilt in (0, 6, 12, 16, 18):
+        options = []
+        for side in SIDES:
+            for offset in range(0, 360, p["period"]):
+                angle = p["yaw"] + offset
+                for swivel in (0.0, -0.6, 0.6):
+                    row = dict(tilt=tilt, yaw=angle, swivel=swivel)
+                    checks[side]["search"].append(row)
+                    try:
+                        margin, park, stroke = _branch(arm, side, p, angle, tilt, swivel)
+                    except ValueError as exc:
+                        row["reject"] = str(exc)
+                        continue
+                    row["margin"] = margin
+                    options.append((float(abs(stroke[0] - park).max()), -margin, side, park, stroke, row))
+        if options:
+            _, _, side, park, stroke, row = min(options, key=lambda o: o[:2])
+            checks[side]["selected"] = row
+            checks[side]["vertical_reject"] = checks[side].pop("reject")
+            return checks, (side, park, stroke)
+    return checks, None
+
+
+def return_centers(first, final):
+    """Only a fresh unique surface with compatible dimensions, independent of the latched arrival decision."""
+    if final["reasons"] != ["arrival_unconfirmed"] or not final["pose"]:
+        return []
+    a, b = first["pose"], final["pose"]
+    if math.hypot(a["x"] - b["x"], a["y"] - b["y"]) > 0.010:
+        return []
+    if any(abs(a[key] - b[key]) > 0.003 for key in ("width", "height", "length")):
+        return []
+    return [(b["x"], b["y"])]
