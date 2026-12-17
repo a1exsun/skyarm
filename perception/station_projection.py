@@ -27,7 +27,7 @@ def rotation(errors, yaw):
     ).transpose(2, 0, 1)
 
 
-def project(camera, fovy, yaw, *, axis=400, errors=ERRORS):
+def project(camera, fovy, yaw, *, axis=400, errors=ERRORS, resolution=RES):
     """Check a whole face and its 0.6 mm raised print plane, including every legal label offset."""
     rot = rotation(errors, yaw)
     centre = errors[:, :3] + [0, 0, 500]
@@ -54,32 +54,45 @@ def project(camera, fovy, yaw, *, axis=400, errors=ERRORS):
     if np.any(depth <= 0):
         raise ValueError("face behind camera")
     slopes = xyz[:, :, :2] / depth[:, :, None]
-    focal = RES[1] / (2 * np.tan(np.radians(fovy / 2)))
-    margins = (RES / 2 - np.abs(slopes) * focal).min(axis=(1, 2))
-    # Projected segment = f / Z_end * (delta_xy - slope_start * delta_z).
-    # Bound both terms over the entire convex face, for any in-plane bar direction.
-    cosine = -((rot @ normal) @ view[2])
-    sine = np.sqrt(np.maximum(0, 1 - cosine**2))
-    radius = np.linalg.norm(slopes, axis=2).max(axis=1)
-    widths = MODULE * focal * (cosine - radius * sine) / depth.max(axis=1)
-    return margins, widths
+    resolution = np.asarray(resolution)
+    focal = resolution[1] / (2 * np.tan(np.radians(fovy / 2)))
+    margins = (resolution / 2 - np.abs(slopes) * focal).min(axis=(1, 2))
+    # J = focal * M / Z², M = Z A - xy bᵀ for tangent axes (A; bᵀ) in camera coordinates.
+    # The spectral norm of affine M is convex, hence bounded by its maximum at a vertex.
+    # |det M| = Z * plane_distance. Bound the smaller singular value via det / norm.
+    # Only the outer four vertices carry ink. Keep both planes for the framing test.
+    xyz, depth = xyz[:, 4:], depth[:, 4:]
+    tangent = view @ rot @ axes.T
+    matrix = depth[..., None, None] * tangent[:, None, :2] - xyz[..., :2, None] * tangent[:, None, 2:3]
+    norm = np.linalg.norm(matrix, ord=2, axis=(-2, -1)).max(axis=1)
+    plane_distance = np.sum((eye - centre) * (rot @ normal), axis=1) - distance - 0.6
+    if np.any(plane_distance <= 0):
+        raise ValueError("back-facing print")
+    return margins, MODULE * focal * plane_distance / (depth.max(axis=1) * norm)
 
 
 def report():
     rows = []
-    for camera, fovy, axis in [
-        ("bottom", 60, 400),
-        ("bottom", 49, 400),
-        ("bottom", 50, 400),
-        ("side", 55, 400),
-        ("side", 43, 500),
-        ("side", 42, 500),
+    for camera, fovy, axis, percent in [
+        ("bottom", 60, 400, 100),
+        ("bottom", 60, 400, 120),
+        ("bottom", 60, 400, 125),
+        ("bottom", 49, 400, 100),
+        ("bottom", 50, 400, 100),
+        ("side", 55, 400, 100),
+        ("side", 55, 400, 120),
+        ("side", 55, 400, 125),
+        ("side", 43, 500, 100),
+        ("side", 42, 500, 100),
     ]:
         for yaw in ANGLES:
-            m, w = project(camera, fovy, yaw, axis=axis)
+            resolution = RES * percent // 100
+            m, w = project(camera, fovy, yaw, axis=axis, resolution=resolution)
             rows.append(
                 dict(
                     camera=camera,
+                    resolution=resolution.tolist(),
+                    rgb_bytes=int(resolution.prod() * 3),
                     fovy=fovy,
                     axis_mm=axis if camera == "side" else 1,
                     yaw=yaw,
