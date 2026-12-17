@@ -120,8 +120,10 @@ def layout(seed, kinds, *, belt_z=0.0, staged=False):
     return speed, rows
 
 
-def build(seed=0, kinds=("probe",), *, belt_z=0.0, staged=False):
+def build(seed=0, kinds=("probe",), *, belt_z=0.0, staged=False, material="legacy"):
     """Return a stand-alone plant fragment. No robot defaults, fixtures, policies or callbacks."""
+    if material not in ("legacy", "parcel_v2"):
+        raise ValueError("unregistered material")
     speed, rows = layout(seed, kinds, belt_z=belt_z, staged=staged)
     root = ET.Element("mujoco", model="feed_cell")
     ET.SubElement(root, "option", timestep=".0005" if "pb" in kinds else ".002")
@@ -160,4 +162,10 @@ def build(seed=0, kinds=("probe",), *, belt_z=0.0, staged=False):
             friction="1 .005 .0001" if kind in ("probe", "cylinder") else ".52 .003 .0001",
             solref=".004 1",
         )
+    if material == "parcel_v2":
+        for g in world.findall("body/geom"):
+            g.set("priority", "1")
+            g.set("friction", ".52 .003 .0001")
+        for contact in root.findall("deformable/flex/contact"):
+            contact.set("priority", "1")
     return ET.tostring(root, encoding="unicode")

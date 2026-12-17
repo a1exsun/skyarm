@@ -104,3 +104,18 @@ class FeedCell(unittest.TestCase):
             self.assertIn(a, sites)
             self.assertIn(b, sites)
             self.assertEqual(a.rsplit("_", 1)[0], b.rsplit("_", 1)[0])
+
+    def test_material(self):
+        for kind in cell.CATALOG:
+            old = cell.build(2, (kind,))
+            self.assertEqual(old, cell.build(2, (kind,), material="legacy"))
+            root = ET.fromstring(cell.build(2, (kind,), material="parcel_v2"))
+            baseline = ET.fromstring(old)
+            for path in ("worldbody/body/geom", "deformable/flex/contact"):
+                for a, b in zip(root.findall(path), baseline.findall(path), strict=True):
+                    self.assertEqual(a.attrib.pop("priority"), "1")
+                    self.assertEqual(float(a.get("friction").split()[0]), 0.38 if kind == "pb" else 0.52)
+                    a.set("friction", b.get("friction"))
+            self.assertEqual(ET.tostring(root), ET.tostring(baseline))
+        with self.assertRaises(ValueError):
+            cell.build(material="unknown")
