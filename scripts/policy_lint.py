@@ -177,6 +177,7 @@ H05 = "sim/nero_handover_h05.py"
 H05_CASE = "sim/test_nero_handover_h05.py"
 WAIT_RUN = "sim/nero_wait.py"
 WAIT_CASE = "sim/test_nero_wait.py"
+H05_RUN = "sim/nero_handover_h05_trial.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -361,6 +362,7 @@ ROLES = [
     (H05_CASE, "audit"),
     (WAIT_RUN, "plant"),
     (WAIT_CASE, "audit"),
+    (H05_RUN, "plant"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -551,6 +553,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    H05_RUN: {"numpy", "mujoco", "json", "io", "hashlib", "pathlib", "sim"},
     WAIT_RUN: {"json", "time", "pathlib", "numpy", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
@@ -775,6 +778,7 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H05_RUN: {ARM, TRIAL, H05},
     WAIT_CASE: {WAIT_RUN},
     WAIT_RUN: {OPERATOR, PRINT_RUN, PRINT_PLAN, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER, ARRIVAL, INLET, INLET_RUN},
     H05_CASE: {H05},
@@ -2306,14 +2310,14 @@ def arm_checks(v, tree):
                     v.hit(op, "B1", "dock distances must include all geometry")
                 if fn.name == "sample" and isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(op, "B1", "dock observer only receives distances")
-        if v.path in {H04, H04_CASE}:
+        if v.path in {H04, H04_CASE, H05_RUN}:
             for op in ast.walk(fn):
                 if (
                     isinstance(op, ast.Attribute)
                     and op.attr in {"run", "mj_step", "mj_step1", "mj_step2", "step", "trigger", "command", "belt"}
-                    and not (v.path == H04 and fn.name == "run" and ast.unparse(op) == "station.step")
+                    and not (v.path in {H04, H05_RUN} and fn.name == "run" and ast.unparse(op) == "station.step")
                 ):
-                    v.hit(op, "B2", "only H04 station.step in run")
+                    v.hit(op, "B2", "only handover station.step in run")
                 if isinstance(op, (ast.AugAssign, ast.AnnAssign)) and any(
                     isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"}
                     for a in ast.walk(op.target)
@@ -2554,7 +2558,7 @@ def arm_checks(v, tree):
                         "model.geom_surfacevel[receivers, 0] = speeds",
                     }:
                         v.hit(op, "B4", "unreviewed rack drive")
-        if v.path in {TRANSFER, HANDOVER_RUN, H04}:
+        if v.path in {TRANSFER, HANDOVER_RUN, H04, H05_RUN}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
                     for target in op.targets:
@@ -2562,7 +2566,7 @@ def arm_checks(v, tree):
                             isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"}
                             for a in ast.walk(target)
                         ):
-                            if v.path in {HANDOVER_RUN, H04} and ast.unparse(op) != "data.ctrl[:] = command":
+                            if v.path in {HANDOVER_RUN, H04, H05_RUN} and ast.unparse(op) != "data.ctrl[:] = command":
                                 v.hit(op, "B4", "handover uses native controls only")
                             if fn.name != "run" or ast.unparse(op) not in {
                                 "data.ctrl[:] = command",
