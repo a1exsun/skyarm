@@ -308,14 +308,83 @@ def run(folder, seed, rigid):
     return stem, result
 
 
+def audit(folder):
+    """Read saved poses without re-running the solver."""
+    results = json.loads((folder / "report.json").read_text())
+    for stem, case in results.items():
+        if not isinstance(case, dict):
+            continue
+        with np.load(folder / f"{stem}.npz", allow_pickle=False) as z:
+            contacts = z["contacts"]
+            worst = contacts[contacts[:, 5].argmin()]
+            stats = {"worst": worst.tolist()}
+            if stem.startswith("press"):
+                nodes = z["nodes"]
+                x, y, h = nodes[0].T
+                middle = (abs(x) < 0.075) & (abs(y) < 0.05) & (h > 0.06)
+                roof = nodes[:, middle, 2].mean(axis=1) * 1000
+                stats["roof_mm"] = [roof[i : i + 100].mean() for i in (300, 1000, 1800)]
+            else:
+                # Follow each loaded contact material point to the next pose.
+                names = list(z["geom_names"])
+                pair = sorted([names.index("letter"), names.index("belt")])
+                used = contacts[
+                    (np.sort(contacts[:, 1:3], axis=1) == pair).all(axis=1)
+                    & (contacts[:, 6] > 0)
+                    & (contacts[:, 0] < len(z["t"]) - 1)
+                ]
+                index = used[:, 0].astype(int)
+                body = list(z["body_names"]).index("letter")
+                xyz = z["xpos"][:, body]
+                matrices = np.empty((len(xyz), 9))
+                for q, mat in zip(z["xquat"][:, body], matrices, strict=True):
+                    mj.mju_quat2Mat(mat, q)
+                rot = matrices.reshape(-1, 3, 3)
+                local = np.einsum("ni,nij->nj", used[:, 7:] - xyz[index], rot[index])
+                after = xyz[index + 1, 0] + (rot[index + 1, 0] * local).sum(axis=1)
+                slip = np.abs(after - used[:, 7] - case["speed"] * DT)
+                weight = np.bincount(index, weights=used[:, 6])
+                stats["slip_mm"] = 1000 * np.sum(slip * used[:, 6] / weight[index])
+                trials = [y for row in case["rows"] for y in row["trials"]]
+                stats["proposed_y"] = trials
+                stats["read_yaw"] = {}
+                bodies = list(z["body_names"])
+                quats = z["xquat"]
+                for row in case["rows"]:
+                    name = row["name"]
+                    if name not in case["arrivals"]:
+                        continue
+                    frame = case["arrivals"][name][0]
+                    if name == "bag":
+                        nodes = z["nodes"]
+                        reference = skin()[0]
+                        u, _, vt = np.linalg.svd(reference.T @ (nodes[frame] - nodes[frame].mean(0)))
+                        axis = (u @ vt)[0]
+                    else:
+                        matrix = np.empty(9)
+                        mj.mju_quat2Mat(matrix, quats[frame, bodies.index(name)])
+                        axis = matrix.reshape(3, 3)[:, 0]
+                        if name == "drum":
+                            # Axial heading is independent of spin about the cylinder.
+                            axis = -matrix[5], matrix[2]
+                    stats["read_yaw"][name] = math.atan2(axis[1], axis[0])
+                stats["initial_y"] = [r["pos"][1] for r in case["rows"]]
+                stats["read_y"] = [hit[2] for hit in case["arrivals"].values()]
+            print(stem, json.dumps(stats, allow_nan=False))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("tag")
     parser.add_argument("seeds", type=int, nargs="*", default=[42, 47])
+    parser.add_argument("--audit", action="store_true")
     args = parser.parse_args()
     if not args.tag.isidentifier() or len(set(args.seeds)) != len(args.seeds):
         parser.error("use a new identifier and distinct seeds")
     folder = ROOT / args.tag
+    if args.audit:
+        audit(folder)
+        return
     folder.mkdir(parents=True, exist_ok=False)
     results = {"mujoco": mj.__version__, "numpy": np.__version__}
     for seed, rigid in product([None, *args.seeds], (False, True)):
