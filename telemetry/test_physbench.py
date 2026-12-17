@@ -3,7 +3,6 @@
 Usage (repo root):
   sim/.venv/bin/python -m unittest discover -s telemetry -t telemetry -p test_physbench.py -v       # no simulation
   SKYARM_SIM_TESTS=1 sim/.venv/bin/python -m unittest discover -s telemetry -t telemetry -p test_physbench.py -v
-On Windows: set SKYARM_SIM_TESTS=1 and use sim\\.venv\\Scripts\\python.exe.
 """
 
 import hashlib
@@ -206,7 +205,7 @@ def gravity_off_at(step):
     return f
 
 
-@unittest.skipUnless(SIM, "steps MuJoCo: set SKYARM_SIM_TESTS=1 on the simulation machine")
+@unittest.skipUnless(SIM, "steps MuJoCo: set SKYARM_SIM_TESTS=1 on this Mac")
 class Strict(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

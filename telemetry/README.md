@@ -97,6 +97,8 @@ sim.add_event_sink(rec.sink)  # fn(step, t_sim, kind, fields)
 rec.close()  # 写最终检查点、state.npz 和完整 manifest
 ```
 
+只有物理线程可以写入运行中的 `d.ctrl` 和 `m.geom_surfacevel`。技能线程应提交待执行目标，由物理线程在步开始时应用。记录器在步后读取这两个数组。若其他线程在求解期间或回调前改写它们，`ctrl_pre` 或 `surfacevel_pre` 就可能提前一拍，导致严格回放失败。
+
 与物理开发约定的回调次序：控制器和 PLC 写 `ctrl` 与 `geom_surfacevel`，然后 `mj_step`，然后按注册顺序调用回调，回调返回后才进入下一步的控制器写入。记录器只读 `d`，位姿在私有 `MjData` 上由 `qpos` 和 mocap 重算，所以不会改变控制器读到的 `d.xpos`。目标目录非空时拒绝写入。写盘线程出错后，下一次 `on_step` 抛异常，批次不会在没有记录的情况下继续跑。
 
 ### 离线读取
