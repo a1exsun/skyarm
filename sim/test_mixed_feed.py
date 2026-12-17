@@ -123,3 +123,16 @@ class MixedFeed(unittest.TestCase):
             for flex, count in zip(root.findall("deformable/flex"), (70, 35), strict=True):
                 self.assertEqual(len(flex.get("vertex").split()), 3 * count)
                 self.assertTrue(all(b.startswith(flex.get("name")) for b in flex.get("body").split()))
+
+    def test_level_xml(self):
+        from xml.etree import ElementTree as tree
+
+        for kind, rigid in (("PB", False), ("PB", True), ("KP", True)):
+            xml = feed.layer_xml(kind, rigid)
+            level = feed.level_xml(xml)
+            root = tree.fromstring(xml)
+            world = root.find("worldbody")
+            world.remove(world.find("geom[@name='ridge']"))
+            self.assertEqual(tree.tostring(root, encoding="unicode"), level)
+            with self.assertRaises(ValueError):
+                feed.level_xml(level)

@@ -1011,5 +1011,82 @@ def micro_review(folder):
             print(stem, json.dumps(dict(stats, failures=failures), allow_nan=False))
 
 
+def level_xml(xml):
+    root = ET.fromstring(xml)
+    world = root.find("worldbody")
+    ridge = world.find("geom[@name='ridge']")
+    if ridge is None:
+        raise ValueError("missing ridge")
+    world.remove(ridge)
+    return ET.tostring(root, encoding="unicode")
+
+
+def face_bound(outer, inner, reported):
+    # A separating projection bounds the minimum distance, without assuming closest features.
+    normal = np.cross(outer[1] - outer[0], outer[2] - outer[0])
+    normal /= np.linalg.norm(normal)
+    gap = max(0.0, (outer @ normal).min() - (inner @ normal).max(), (inner @ normal).min() - (outer @ normal).max())
+    outside = np.maximum(0.0, np.maximum(reported - inner.max(0), inner.min(0) - reported))
+    return dict(
+        projected_gap_mm=1000 * gap,
+        max_overlap_mm=max(0.0, 9 - 1000 * gap),
+        reported_to_inner_aabb_mm=1000 * np.linalg.norm(outside),
+    )
+
+
+def transport(z, kind):
+    """Offline only. These fixtures have 70 outer nodes, then 35 equal inner masses or a free inner shell."""
+    t = z["t"]
+    dt = t[1]
+    q = z["qvel"]
+    outer = q[:, :210].reshape(len(t), 70, 3).mean(1)
+    inner = q[:, 210:213] if q.shape[1] == 216 else q[:, 210:].reshape(len(t), 35, 3).mean(1)
+    mi = 0.15 if kind == "PB" else 0.11
+    momentum = 0.03 * outer + mi * inner
+    contact = z["contacts"]
+    end = round(0.1 / dt)
+    result = layer_stats(z)
+    result["end_velocity"] = (momentum[-end:].mean(0) / (mi + 0.03)).tolist()
+    result["failures"] = []
+    if result["arrival_s"] is None:
+        result["failures"].append("missed_plane")
+    if contact[:, 5].min() < -0.001:
+        result["failures"].append("depth_over_1mm")
+    for k, key in enumerate(["flex_pair", *z["geom_names"]], -1):
+        rows = contact[contact[:, 1] == k]
+        if not len(rows):
+            continue
+        f = np.bincount(rows[:, 0].astype(int), weights=rows[:, 6], minlength=len(t))
+        active = np.flatnonzero(f > 0)
+        worst = rows[rows[:, 5].argmin()]
+        result[key] = dict(
+            peak_n=f.max(),
+            peak_s=t[f.argmax()],
+            tail_mean_n=f[-end:].mean(),
+            worst=worst.tolist(),
+            over_mm_steps=len(np.unique(rows[rows[:, 5] < -0.001, 0])),
+        )
+        if key == "flex_pair":
+            # Even if the pair is misidentified, record both the reported and independently bounded depth.
+            frame = int(worst[0])
+            a, b = map(int, worst[3:5])
+            outer_faces = layer_mesh(kind, True)[1]
+            inner_faces = layer_mesh(kind, False)[1]
+            if 0 <= a < len(outer_faces) and 0 <= b < len(inner_faces):
+                result["pair_check"] = face_bound(
+                    z["nodes"][frame, outer_faces[a]], z["nodes"][frame, np.array(inner_faces[b]) + 70], worst[7:]
+                )
+        if len(active):
+            result[key].update(start_s=t[active[0]], last_s=t[active[-1]])
+            if key == "ridge":
+                a = active[0]
+                result.update(
+                    first_momentum=momentum[a].tolist(),
+                    end_momentum=momentum[-1].tolist(),
+                    delta_px=momentum[-1, 0] - momentum[a, 0],
+                )
+    return result
+
+
 if __name__ == "__main__":
     main()
