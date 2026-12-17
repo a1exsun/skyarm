@@ -10,8 +10,10 @@
 | `reader.py` | 离线读包、插值取样、一致性验证，命令行入口 | 只要 numpy |
 | `replay.py` | 只用包内文件重载模型，从检查点逐位重放 | MuJoCo、numpy |
 | `minisim.py` | 简化但真实的 MuJoCo 动态场景，接口与 `sim/runtime.py` 相同 | MuJoCo |
+| `physbench.py` | 严格物理基准核验：以包外的干净重建或预登记模型为准，见下文 | MuJoCo、numpy |
 | `bench.py` | 样例包、开销与磁盘基准、整机联调与沙箱独立重放 | MuJoCo、Pillow |
-| `test_telemetry.py` | 29 个测试 | MuJoCo、Pillow |
+| `test_telemetry.py` | 29 个测试，全部要步进仿真 | MuJoCo、Pillow |
+| `test_physbench.py` | 7 个纯逻辑测试随时可跑；13 个仿真反例只在 `SKYARM_SIM_TESTS=1` 时运行 | MuJoCo |
 | `sample/` | 样例包：3.2 s、1 s 一段、含贴图面单 | — |
 
 ## 用法
@@ -29,6 +31,47 @@ sim/.venv/bin/python telemetry/bench.py cell --seconds 60                # 接 s
 ```
 
 `reader.py` 和 `replay.py` 发现问题时退出码为 1，并在 JSON 的 `problems` 里逐条列出。
+
+Windows x64 上把 `sim/.venv/bin/python` 换成 `sim\.venv\Scripts\python.exe`，环境变量用 `set SKYARM_SIM_TESTS=1`（cmd）或 `$env:SKYARM_SIM_TESTS=1`（PowerShell）。macOS 的 `sandbox-exec` 在 Windows 上没有，`bench.py cell` 的独立重放会标为未沙箱化（`sandbox_denied_reads` 为空，`sandbox_blocks_sim_assets` 为 false），不能当作"未读原缓存"的证据。Windows 没有负载均值，manifest 里记为 null。
+
+## 严格物理基准核验（physbench）
+
+**一般验证不等于物理基准合格。** `reader.verify` 加 `replay.replay` 只证明"轨迹由包里的 model.mjb 算出"。审计（out/audit-g1/probe_cheat.py）实测：开局前把摩擦改成 5 倍、给箱子加重力补偿，记录器照常录下改过的模型，一般重放全部通过。只有 `physbench.strict_verify` 给出 `"physics_benchmark": "pass"` 时，才能说物理基准合格。
+
+可信基准不从包里取，有两个来源：
+
+- **干净重建**：评分进程用冻结源码另建 `Sim(parcels)`，在第一步之前、在任何故障钩子之前，调用 `Reference.from_live(sim.model, sim.data, sim.spec.to_xml(), sim.meta()["belts"])`。
+- **预登记目录**：`ref.save(DIR)` 写出 model.mjb、state0.npy、model.xml、belts.json，并返回摘要。摘要要登记在包外（台账或评分配置）。核验时用 `Reference.load(DIR, 登记的摘要)`，目录被改过就报错。
+
+```sh
+sim/.venv/bin/python telemetry/physbench.py PKG --reference REFDIR --reference-digest SHA [--allow allow.json]
+sim/.venv/bin/python telemetry/physbench.py digest REFDIR
+```
+
+逐项检查，任何一项不过即为 fail：
+
+| 类别 | 检查 |
+|---|---|
+| `package`、`timing` | 一般验证通过、包已关闭、从第 0 步且 t=0 开始 |
+| `platform` | 录制时的 MuJoCo 版本、操作系统、CPU 与核验机相同（manifest 的 `platform`；旧包由 `machine.platform` 字串推出） |
+| `gravity`、`mass_inertia`、`friction`、`gravcomp`、`collision_constraint_switches`、`solver_options`、`other` | 包内 model.mjb 的每个数组、尺寸和选项都与基准相同。只有随机化清单上的元素可以不同，且须在界内 |
+| `mjb_vs_xml` | 包内 model.xml 与基准 XML 用同一份包内资产编译，结果相同 |
+| `initial_state` | 第 0 步检查点的完整积分状态（qpos、qvel、ctrl、外力、eq_active、mocap）等于基准初态 |
+| `belts` | 皮带 geom 与基准相同，`surfacevel_pre` 只有沿带分量 |
+| `replay` | 用基准模型（清单上的值从包里拷入）从第 0 步连续重放，不在中途从包内检查点重置，每行 body 位姿和每个检查点逐位一致 |
+
+随机化清单是 JSON 列表，由评分方给出，不由记录方给出：
+
+```json
+[{"field": "geom_friction", "name": "p00_abc123", "col": 0, "min": 0.25, "max": 0.6},
+ {"field": "init.qpos", "joint": "p00_abc123", "col": 0, "min": -1.95, "max": -1.85}]
+```
+
+`field` 可以是模型数组（行用 `name` 或 `index` 定位，列用 `col`），也可以是 `init.qpos` 或 `init.qvel`（用 `joint` 名或 `index` 定位）。界含端点。
+
+**平台边界。** MuJoCo 的结果只在同一版本、同一操作系统和同一 CPU 架构上逐位可复现。Apple Silicon 上的旧记录只能用于离线校准，不得在 Windows x64 上要求逐位一致，也不得用作冻结验收。冻结验收须在目标机上原生录制，并用同一版本做严格核验。
+
+**仍然拦不住的。** ctrl 和皮带速度是输入。核验只证明"在基准物理下，这组输入产生了这条轨迹"，不判断输入本身是否合规。评分进程与记录在同一用户下运行，干净重建所用的源码和预登记摘要，其可信度取决于冻结流程。
 
 ### 接入仿真
 
