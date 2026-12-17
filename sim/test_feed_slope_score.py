@@ -1,6 +1,7 @@
 """Synthetic projections and reversed contact order. No archives required."""
 
 import unittest
+
 import numpy as np
 
 from sim import feed_slope_score as score
