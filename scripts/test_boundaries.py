@@ -38,6 +38,11 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("cockpit/j02.js", "shown.intent_open === true", "true"),
+            ("cockpit/j02.js", "t.actual_lane !== requestedLane", "false"),
+            ("cockpit/j02.js", "s.renew_frame === s.intent_frame + 2", "true"),
+            ("sim/feed_pair.py", "if moving and not ready", "if False"),
+            ("sim/nero_handover_h04.py", "data.ctrl[:] = command", "data.ctrl[:] = other"),
             ("sim/feed_dock_trial.py", '("receive_C", "grade_C_0", "fixed_C")', '("receive_A",)'),
             ("sim/nero_printed_trial.py", "actual.geom_contype[paper].any()", "False"),
             ("sim/nero_printed.py", 'narrow["t"] != wide["t"]', "False"),
