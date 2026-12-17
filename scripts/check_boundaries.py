@@ -144,6 +144,9 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_integrated.py": "f048b8189411cac4ccdfe02541fe193645696c9c8e5e0549ede50c25f2a2b19e",
+    "sim/nero_integrated_trial.py": "e49454c0135314b461fed43cffc17aeb5595b7386d563386e37bb066bc137e5d",
+    "sim/nero_integrated.py": "547241669943de2ed146244be530d2f08af62fa6365226791a2c456d66cfa4c2",
     "sim/test_nero_soft_grip_probe.py": "690762dae01a59c16ac7ec049456b2824987474d6307ee7e3faa4fa176ae86ad",
     "sim/nero_soft_grip_probe.py": "7163a080a940312d426ab70945ac1e0ef2c41b923b82816ac204cbb809ae6891",
     "perception/f01_score.py": "d266b7d0df4768e187d697acacd29dacc4313ae36459c21024ed57a3dd943d4d",
@@ -287,6 +290,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_INTEGRATED.md": (2686, "65ee68a084d2bc44a71ea6533858c546822d429ad385830da10991f212ab56ae"),
     "perception/F01_READ.md": (2584, "9292c4e5b0514791f08277b92996eeecd0254a19b5dd7b8b6a0da4ad2c9e2f1e"),
     "cockpit/native/SCHEDULING.md": (2295, "1236903b031573ea8cb889694bea46e30964fd5b99759feec11234cc6ebc12b8"),
     "validation/nero/S01.md": (1906, "e4675dca3bf8c18790148b2e249be499507815b4873b45bcea285226a73af2a4"),

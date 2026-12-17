@@ -38,6 +38,10 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("sim/nero_integrated_trial.py", "idx.validate(reference)", "pass"),
+            ("sim/nero_integrated_trial.py", "idx.permit(lane, enc, ranges, True, True)", "True"),
+            ("sim/nero_integrated_trial.py", "model.geom_surfacevel[receivers, 0]", "model.geom_surfacevel[:, 0]"),
+            ("sim/nero_integrated.py", "not np.isfinite(pose).all()", "False"),
             ("evaluation/click_audit.py", 'bound < number(native["edges"][0]["ns"])', "0 < bound"),
             ("evaluation/click_audit.py", 'release["release"] == "confirmed"', "True"),
             ("evaluation/click_audit.py", 'result["evidence"] == evidence', "True"),
