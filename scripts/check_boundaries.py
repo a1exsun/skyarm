@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_soft_grip_beads.py": "2e408ce581fafd369103fcdc5e9322349c84d40db9606eb4ea6b8fbc3d128b14",
+    "sim/nero_soft_grip_beads.py": "0c8e15ac443c761dd9471d44fc55a04edac7ec99000f7add4b50c65d2c3fc4dd",
     "sim/feed_brake_score.py": "627237b7f988556ffe645b676937be19163db72f86c9599a7a114c8bb4b653f6",
     "sim/feed_brake_trial.py": "cbbafe0cb7c65f3e95da867ed44f5de689e4772c1efbacbfcab7e91512c62dc6",
     "sim/test_feed_brake.py": "095eeae3abd766dd201cf8eb972fd6ae963d785756cba80f3cdedde42f8a4f20",
@@ -310,8 +312,8 @@ EXPERIMENTS = {
     "runner/test_nero_station.py": "7b12ac845deb883bc36b42e313bfab613eea004790e39919e287c5dc3d0bc88f",
     "runner/nero_client.py": "9d69eeec2d3f2166f4cfb5545a71d35fe1421fc3a6da87d6d72a6408d2c7bc38",
     "runner/nero_station.py": "63b5d447c214a1832cbae73b46fdb237000dfebb0fb928172757795fc7a5a601",
-    "validation/test_pick.py": "43b886eef6b83d253de439bd347f5ece009a30ca18123ac0432c3e6be8d72a29",
-    "validation/pick.py": "48c214c2159647e11e35382c0003bba43ad2dd912f7935ff79fa1322092f43bb",
+    "validation/test_pick.py": "938a79ff75e8602383e52d7a4e494d7ad5948c12173a7697814ae5093c6ec51b",
+    "validation/pick.py": "8d826da0d6cb14e9aa83baff22413a6da81b8867b501c92e8dc13b7471bd2876",
     "cockpit/native/Host.swift": "dab49719474e56f4e63a6a96710111066c16adacc9a21f99b0b126bbd13c3248",
     "cockpit/native/Checks.swift": "958bf8f95e80f04b26609f6e3e69a97bdfe92fdd3263b5435374d67072a7b10a",
     "cockpit/native/Audit.swift": "c183be3c11ea62338a06726b3aea25dbbd1ec83146876a0a03049ab48b43e306",
@@ -383,6 +385,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_SOFT_GRIP_BEADS.md": (1833, "11a7e0d57b322e7cb68ba67324263f34acc318f2e785f8d5ce8ca6667a91ed05"),
     "perception/PAPER_PAIR.md": (2512, "44aac2087dadb185c87c624bcd9363b1504bcb1ae13d0be350389ecc2d2137f4"),
     "perception/PRIVATE_FIXTURE.md": (4882, "61feb5bdb5acb9df30eed00f432cb78f7b682033976fe1b244aa8e870b18860a"),
     "sim/NERO_HANDOVER_H06.md": (3822, "2bc4a26b89ffb9729653cabaafec497b0cbb889d719f3fcdc2c3df20cd406bfd"),

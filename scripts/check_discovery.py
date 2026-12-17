@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 # Required modules, classes and critical methods. A green sibling cannot replace a removed stream case.
 REQUIRED = {
     "sim": (
+        "test_nero_soft_grip_beads.BeadTest.test_modes",
+        "test_nero_soft_grip_beads.BeadTest.test_overlap",
+        "test_nero_soft_grip_beads.BeadTest.test_hole",
+        "test_nero_soft_grip_beads.BeadTest.test_envelope",
         "test_feed_brake.BrakeTest.test_slope",
         "test_feed_brake.BrakeTest.test_single_step",
         "test_feed_brake.BrakeTest.test_wrong_context",
@@ -235,6 +239,8 @@ REQUIRED = {
         "test_projection",
     ),
     "validation": (
+        "test_pick.Pick.test_isolated_stands",
+        "test_pick.Pick.test_half_column",
         "test_pick.Pick.test_reserved_outlet",
         "test_pick.Pick.test_touch_extension",
         "test_pick.Pick.test_return_gaps",

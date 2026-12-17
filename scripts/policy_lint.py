@@ -217,6 +217,8 @@ BRAKE = "sim/feed_brake.py"
 BRAKE_TEST = "sim/test_feed_brake.py"
 BRAKE_RUN = "sim/feed_brake_trial.py"
 BRAKE_SCORE = "sim/feed_brake_score.py"
+BEADS = "sim/nero_soft_grip_beads.py"
+BEAD_TEST = "sim/test_nero_soft_grip_beads.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -442,6 +444,8 @@ ROLES = [
     (BRAKE_TEST, "audit"),
     (BRAKE_RUN, "plant"),
     (BRAKE_SCORE, "audit"),
+    (BEADS, "policy"),
+    (BEAD_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -707,6 +711,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    BEAD_TEST: {"numpy", "unittest", "sim"},
+    BEADS: {"numpy"},
     BRAKE_SCORE: {"numpy", "json", "hashlib", "pathlib", "sim"},
     BRAKE_TEST: {"numpy", "unittest", "sim"},
     BRAKE: {"math"},
@@ -898,6 +904,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    BEAD_TEST: {BEADS},
+    BEADS: set(),
     BRAKE_SCORE: {BRAKE, ISOLATED_SCORE},
     BRAKE_RUN: {BRAKE, ISOLATED_RUN},
     BRAKE_TEST: {BRAKE},
@@ -3582,6 +3590,7 @@ def check_source(path, src):
                 STRIP,
                 STRIP_TEST,
                 BRAKE,
+                BEADS,
                 HINGE,
                 HINGE_TEST,
                 H05,
