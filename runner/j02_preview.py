@@ -109,19 +109,31 @@ def timeline(events, epoch):
     return rows
 
 
+def canonical_hash(data):
+    return digest(json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode())
+
+
 def project(name):
     mode = "observe" if name == BASE else "interact"
     require(name == BASE or re.fullmatch("j02-compact-interact-[0-9a-f]{32}", name))
     root = ("out", name)
-    control = json.loads(read((*root, "controller.json")))
+    pin = "db1b6f7eecd4770219b3b30741838739396c671bf7e754e797d0c052d8e47a20" if name == BASE else None
+    control = json.loads(read((*root, "controller.json"), pin))
+    require(control["missing"] == [])
     result = json.loads(read((*root, "result.json"), control["sha256"]["result.json"]))
     pins = result["evidence"]
     pre = json.loads(read((*root, "preregistration.json"), pins["preregistration.json"]))
     native = json.loads(read((*root, "native.json"), pins["native.json"]))
     require(pre["layout"] == "compact" and pre["inputs"] == VERSION and pre["fixture"] == 0 and not pre["prior_reads"])
+    require(pre["source"] == native["operator"] == result["operator"] == "unverified")
+    binding = json.loads(read((*root, "binding.json"), pins["binding.json"]))
+    reg = native["registration"]
     path = ("snapshot", "sim", "out", "nero_operator")
     (session,) = read(root + path)
     require(re.fullmatch("[0-9a-f]{32}", session))
+    bound = dict(registration_sha256=canonical_hash(reg), page_session_sha256=digest(session.encode()))
+    require(binding == dict(bound, binding_sha256=canonical_hash(bound), bound_ns=binding["bound_ns"]))
+    require(reg["registered_ns"] < binding["bound_ns"] < reg["expires_ns"])
     trial = (*path, session, "trial")
 
     def record(key):
@@ -133,7 +145,25 @@ def project(name):
         all(d["session"] == session and d["source"] == "unverified" and d["fixture"] == 0 for d in (report, timing))
     )
     require(events[0]["session"] == session and report["steps"] == timing["steps"])
+    require(all(type(d["fixture"]) is int and d["fixture"] == 0 for d in (pre, timing, report)))
+    require(timing["report_sha256"] == pins["/".join((*trial, "report.json"))])
+    require(report["sha256"]["events.json"] == pins["/".join((*trial, "events.json"))])
     terminal = report["terminal"]
+    (end,) = [e for e in events if e["kind"] == "terminal"]
+    require(all(end[k] == v for k, v in terminal.items()))
+    if terminal["reason"] == "completed" or terminal["status"] == "done":
+        require(
+            mode == "interact"
+            and result["complete"] is True
+            and terminal["status"] == "done"
+            and terminal["reason"] == "completed"
+            and result["station_exit"] == 0
+            and report["command"]
+            and terminal["id"] == report["command"]["id"]
+            and len(report["exposures"]) == 3
+        )
+    else:
+        require(terminal["status"] == "failed")
     require(result["status"] == terminal["reason"])
     if mode == "observe":
         background = json.loads(read((*root, "background.json"), control["sha256"]["background.json"]))
@@ -182,7 +212,8 @@ def project(name):
 
 def payload():
     runs = [project(BASE)]
-    for name in read(("out",)):
+    names = [n for n in read(("out",)) if re.fullmatch("j02-compact-interact-[0-9a-f]{32}", n)]
+    for name in sorted(names)[:4]:
         if re.fullmatch("j02-compact-interact-[0-9a-f]{32}", name):
             try:
                 runs.append(project(name))
@@ -241,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    page = read(("j02_preview.html",))
+    page = read(("j02_preview.html",), "f5f82a2e49083a204542d684c5aa897ed9a6c5fd06bf7079a0dec8877b5932ed")
     data = payload()
     with HTTPServer(("127.0.0.1", 18762), Handler) as server:
         server.page, server.data = page, data
