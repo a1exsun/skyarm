@@ -85,6 +85,28 @@ The focused UI element is 0 system dialog Skydive Launcher."""
 
         return c.collect(self.args, self.fetch, lambda: self.tick, wait)
 
+    def test_heading_gauge_and_results(self):
+        rows = [
+            "HTML content " + c.TITLE,
+            "heading 挑战码 " + "a" * 32,
+            "heading 扫码位（底扫读底面，侧扫读朝向它的侧面）",
+            "pop up button 视角, Value: 工位近景",
+            "radio button (settable) 左臂, Value: 1",
+            "axlistmarker, Value: •",
+            "column header 单号",
+            "button 量规纠偏吸取",
+            "text 忙 · 排队 0 pick_aligned · 执行中",
+            "heading #11 2211abcd pick_aligned done",
+            "text 完成 held offset_x=42 mm",
+            "text #12 scan_bottom ok：SA12345678",
+            "heading 本件已结束 · 只读 · 来源 skydive",
+            'text #10 2211abcd pick_aligned {"cam":"top","u":0.5,"v":0.6}',
+        ]
+        self.assertEqual(c.station_state(rows), ("a" * 32, [(11, "2211abcd", "pick_aligned", "done")]))
+        for extra in ("container Translate this page?", "text 私人内容", "button Close"):
+            with self.assertRaises(ValueError):
+                c.station_state([*rows, extra])
+
     def test_two_windows(self):
         self.collect()
         raw = self.out.read_text()

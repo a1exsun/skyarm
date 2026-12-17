@@ -18,7 +18,8 @@ ORCA = "/Applications/Orca.app/Contents/Resources/bin/orca"
 TITLE = "SkyArm 合成分拣台"
 BUNDLE = "com.openai.sky.dive"
 RECEIPT = re.compile(
-    r"#(\d+) ([a-f0-9]{8}) (start|pick|scan|rotate|home|release|handover|flip|jog|grip|place|reset|estop|item_done) "
+    r"#(\d+) ([a-f0-9]{8}) (start|pick_aligned|pick|scan|rotate|home|release|handover|flip|jog|grip|place|reset|"
+    r"estop|item_done) "
     r"(done|failed|dropped|rejected)\b"
 )
 MAX_BYTES = 1024 * 1024
@@ -130,14 +131,16 @@ def launcher_state(rows, digest):
 
 # Fail closed on unexpected AX vocabulary. No raw tree, routing table or instruction text is persisted.
 VOCAB = re.compile(
-    r"infeed_started|held offset_x=|triggered|placed|closed|operator|start|pick|scan_bottom|scan_side|scan|place"
+    r"axlistmarker, Value: •|column header|settable|Value:|量规纠偏吸取|请先在顶视画面上选点|，|"
+    r"infeed_started|held offset_x=|triggered|placed|closed|operator|start|"
+    r"pick_aligned|pick|scan_bottom|scan_side|scan|place"
     r"|item_done|handover|flip|home|reset|release|jog|rotate|grip|estop|cam|top|yaw_deg|arm|outlet|left|right|u\b|v\b"
     r"|本件已结束|只读|已发指令|终态回执|扫码原文与结束记录|本件结束|已选点|执行中|作废|失败|完成|拒收"
     r"|code|list item|pop up|check box|generic|navigation|banner|main|region|figure|definition|term|toolbar"
     r"|SkyArm|HTML|Text|content|container|standard|window|scroll|area|Secondary|Actions|up|down|text|static|group"
     r"|heading|level|button|disabled|enabled|radio|selected|checked|image|popup|menu|table|row|column|cell|list"
     r"|item|label|value|description|link|control|unverified|skydive|script|human|ms|mm|kPa|N|s\b|SA\d+|LEGACY-\d+"
-    r"|scan_bottom|scan_side|ok|none|multiple|ambiguous|[A-DQXYZ]"
+    r"|scan_bottom|scan_side|ok|none|unknown|conflict|damaged|multiple|ambiguous|[A-DQXYZ]"
     r"|合成分拣台|仿真时钟|当前件|等待来件|待命|本件用时|皮带|滞后峰值|来源|第|件|连接中|已连接|运行|减速|停止|无报警"
     r"|急停中|掉件|真空不足|顶视主相机|点击画面选取吸取点|未选点|换抓请选中心下方约|像素|偏航|顶视相机画面|视角"
     r"|工位近景|全景|左腕|右腕|所选视角画面|传感器|接近|真空|夹爪开口|夹力|两臂|一段|二段|止挡|有件|空闲|空|左臂|右臂"
@@ -258,6 +261,8 @@ def collect(a, fetch=read, clock=time.monotonic, wait=time.sleep):
                 require(history.setdefault(receipt[0], receipt) == receipt, "conflicting receipts")
             require(len({x[1] for x in history.values()}) == len(history), "receipt ID suffix collision")
             events.append(event)
+            if has_input and not typed:
+                print("Matched Instructions saved.", flush=True)
             typed |= has_input
             prior = state, has_input, receipts
             if sum(x[2:] == ("item_done", "done") for x in history.values()) >= a.items:
