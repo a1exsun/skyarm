@@ -42,3 +42,22 @@ class MixedFeed(unittest.TestCase):
         rows[1]["pos"] = rows[0]["pos"]
         with self.assertRaisesRegex(ValueError, "initial overlap"):
             feed.start(feed.build(True, rows))
+
+    def test_v2_development(self):
+        for seed in (42, 47, 101, 102):
+            xml, rows, speed = feed.trial(seed, False, 1)
+            self.assertEqual((xml, rows, speed), feed.trial(seed, False, 1))
+            self.assertIn('solref=".002 1"', xml)
+            if seed in (42, 47):
+                self.assertEqual((rows, speed), feed.arrivals(seed))
+            if seed in (101, 102):
+                box = next(r for r in rows if r["name"] == "box")
+                letter = next(r for r in rows if r["name"] == "letter")
+                self.assertEqual(abs(box["pos"][0] - letter["pos"][0]) < 0.01, seed == 101)
+                self.assertNotEqual(rows[0]["name"], "box")
+                bag = next(r for r in rows if r["name"] == "bag")
+                self.assertLess(abs(bag["bias"]) + bag["cargo_half"][0], 0.135)
+        for n in (1, 2, 4):
+            xml, _, _ = feed.trial(None, True, n)
+            self.assertIn(f'timestep="{0.001 / n}"', xml)
+            self.assertIn('forcerange="-6 6"', xml)

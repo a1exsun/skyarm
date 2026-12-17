@@ -1,6 +1,7 @@
 """Isolated instrumented conveyor. SI units. No station, robot, or policy imports."""
 
 import argparse
+import hashlib
 import json
 import math
 import random
@@ -135,18 +136,24 @@ def drive(model, data, speed, load):
         data.ctrl[0] = load
 
 
-def arrivals(seed):
+def catalog(seed):
     rng = random.Random(seed)
-    rows = []
     x = rng.uniform(-2.55, -2.28)
-    for name, shape, size, mass, side in (
+    specs = (
         ("box", "box", (0.115, 0.085, 0.035), 0.55, False),
         ("letter", "box", (0.115, 0.0775, 0.006), 0.09, False),
         ("upright", "box", (0.125, 0.100, 0.060), 0.38, True),
         ("large", "box", (0.2, 0.145, 0.07), 1.1, False),
         ("drum", "cylinder", (0.03, 0.21), 0.3, True),
         ("bag", "flex", (0.138, 0.072, 0.039), 0.48, False),
-    ):
+    )
+    return specs, rng, x
+
+
+def arrivals(seed):
+    specs, rng, x = catalog(seed)
+    rows = []
+    for name, shape, size, mass, side in specs:
         yaw = rng.uniform(-math.pi, math.pi)
         a, b, h = (*size, 0.03) if shape == "cylinder" else size
         if shape == "box" and side:
@@ -199,43 +206,48 @@ def start(xml):
 
 def record(m, d, steps, speed):
     # mj_step leaves positions, contacts and solved forces at the pre-integration configuration.
+    dt = m.opt.timestep
+    substeps = round(DT / dt)
     trace = {k: np.empty((steps, *getattr(d, k).shape)) for k in ("qpos", "qvel", "xpos", "xquat")}
     trace["nodes"] = np.empty((steps, m.nflexvert, 3))
-    trace["t"] = np.arange(steps) * DT
+    trace["t"] = np.arange(steps) * dt
     trace["speed"] = np.full(steps, speed)
     for k in ("stroke", "force", "spin"):
         trace[k] = np.zeros(steps)
     trace["body_names"] = np.array([m.body(i).name for i in range(m.nbody)])
     trace["geom_names"] = np.array([m.geom(i).name for i in range(m.ngeom)])
     blocks = []
-    for i in range(steps):
+    for frame in range(steps):
+        i = frame // substeps
         stroke = 0.0 if speed else min(0.07, max(0, min(i - 400, 1400 - i) * 0.00024))
         drive(m, d, speed, stroke)
-        trace["stroke"][i] = stroke
-        trace["qpos"][i] = d.qpos
-        trace["qvel"][i] = d.qvel
+        trace["stroke"][frame] = stroke
+        trace["qpos"][frame] = d.qpos
+        trace["qvel"][frame] = d.qvel
         mj.mj_step(m, d)
-        if abs(d.time - (i + 1) * DT) > 1e-8 or d.warning.number.any():
+        if abs(d.time - (frame + 1) * dt) > 1e-8 or d.warning.number.any():
             raise RuntimeError(f"solver warning or time discontinuity at {i}")
-        trace["nodes"][i] = d.flexvert_xpos
-        trace["xpos"][i] = d.xpos
-        trace["xquat"][i] = d.xquat
+        trace["nodes"][frame] = d.flexvert_xpos
+        trace["xpos"][frame] = d.xpos
+        trace["xquat"][frame] = d.xquat
         if speed:
             drum = d.body("drum")
-            trace["spin"][i] = drum.cvel[:3] @ drum.xmat.reshape(3, 3)[:, 2]
+            trace["spin"][frame] = drum.cvel[:3] @ drum.xmat.reshape(3, 3)[:, 2]
         else:
-            trace["force"][i] = d.actuator_force[0]
+            trace["force"][frame] = d.actuator_force[0]
         if d.ncon:
             c = d.contact
             # Elliptic cone: the first constraint row is the normal component.
             addr = c.efc_address
             fn = np.where(addr >= 0, d.efc_force[np.maximum(addr, 0)], 0.0)
-            blocks.append(np.column_stack((np.full(d.ncon, i), c.geom, c.elem, c.dist, fn, c.pos)))
+            blocks.append(np.column_stack((np.full(d.ncon, frame), c.geom, c.elem, c.dist, fn, c.pos)))
     trace["contacts"] = np.concatenate(blocks)
     return trace
 
 
 def analyze(z, rows):
+    dt = z["t"][1]
+    scale = round(DT / dt)
     nodes = z["nodes"]
     center = nodes.mean(axis=1)
     p = nodes - center[:, None]
@@ -260,13 +272,13 @@ def analyze(z, rows):
         on_plate = contact[(contact[:, 1:3] == plate).any(axis=1)]
         normal = np.bincount(on_plate[:, 0].astype(int), weights=on_plate[:, 6], minlength=len(height))
         result.update(
-            height_mm=[height[a : a + 100].mean() for a in (300, 1000, 1800)],
-            hold_n=normal[1000:1100].mean(),
+            height_mm=[height[a * scale : (a + 100) * scale].mean() for a in (300, 1000, 1800)],
+            hold_n=normal[1000 * scale : 1100 * scale].mean(),
             peak_n=normal.max(),
         )
         return result
     pos["bag"] = center
-    result["roll_rad"] = np.abs(z["spin"]).sum() * DT
+    result["roll_rad"] = np.abs(z["spin"]).sum() * dt
     result["arrivals"] = {}
     for row in rows:
         name = row["name"]
@@ -308,13 +320,16 @@ def run(folder, seed, rigid):
     return stem, result
 
 
-def audit(folder):
+def audit(folder, save=False):
+    metrics = {}
     """Read saved poses without re-running the solver."""
     results = json.loads((folder / "report.json").read_text())
     for stem, case in results.items():
         if not isinstance(case, dict):
             continue
         with np.load(folder / f"{stem}.npz", allow_pickle=False) as z:
+            dt = z["t"][1]
+            scale = round(DT / dt)
             contacts = z["contacts"]
             worst = contacts[contacts[:, 5].argmin()]
             stats = {"worst": worst.tolist()}
@@ -323,7 +338,7 @@ def audit(folder):
                 x, y, h = nodes[0].T
                 middle = (abs(x) < 0.075) & (abs(y) < 0.05) & (h > 0.06)
                 roof = nodes[:, middle, 2].mean(axis=1) * 1000
-                stats["roof_mm"] = [roof[i : i + 100].mean() for i in (300, 1000, 1800)]
+                stats["roof_mm"] = [roof[i * scale : (i + 100) * scale].mean() for i in (300, 1000, 1800)]
             else:
                 # Follow each loaded contact material point to the next pose.
                 names = list(z["geom_names"])
@@ -342,7 +357,7 @@ def audit(folder):
                 rot = matrices.reshape(-1, 3, 3)
                 local = np.einsum("ni,nij->nj", used[:, 7:] - xyz[index], rot[index])
                 after = xyz[index + 1, 0] + (rot[index + 1, 0] * local).sum(axis=1)
-                slip = np.abs(after - used[:, 7] - case["speed"] * DT)
+                slip = np.abs(after - used[:, 7] - case["speed"] * dt)
                 weight = np.bincount(index, weights=used[:, 6])
                 stats["slip_mm"] = 1000 * np.sum(slip * used[:, 6] / weight[index])
                 trials = [y for row in case["rows"] for y in row["trials"]]
@@ -377,7 +392,10 @@ def audit(folder):
                     stats["read_yaw"][name] = math.atan2(axis[1], axis[0])
                 stats["initial_y"] = [r["pos"][1] for r in case["rows"]]
                 stats["read_y"] = [hit[2] for hit in case["arrivals"].values()]
-            print(stem, json.dumps(stats, allow_nan=False))
+            metrics[stem] = stats
+            if not save:
+                print(stem, json.dumps(stats, allow_nan=False))
+    return metrics
 
 
 def main():
@@ -385,10 +403,16 @@ def main():
     parser.add_argument("tag")
     parser.add_argument("seeds", type=int, nargs="*", default=[42, 47])
     parser.add_argument("--audit", action="store_true")
+    parser.add_argument("--v2", action="store_true")
     args = parser.parse_args()
     if not args.tag.isidentifier() or len(set(args.seeds)) != len(args.seeds):
         parser.error("use a new identifier and distinct seeds")
     folder = ROOT / args.tag
+    if args.v2:
+        folder = ROOT / "v2" / args.tag
+        if not args.audit:
+            development(folder)
+            return
     if args.audit:
         audit(folder)
         return
@@ -398,6 +422,166 @@ def main():
         stem, result = run(folder, seed, rigid)
         results[stem] = result
         (folder / "report.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n")
+
+
+def varied(seed, occluded):
+    specs, rng, x = catalog(seed)
+    order = list(specs)
+    random.Random(f"order-{seed}").shuffle(order)
+    if occluded:
+        order.remove(specs[1])
+        order.insert(order.index(specs[0]) + 1, specs[1])
+    rows = []
+    for name, shape, size, mass, side in order:
+        if shape == "box":
+            side = name != "letter" and random.Random(f"face-{seed}-{name}").choice((True, False))
+            size = tuple(v * rng.uniform(0.9, 1.1) for v in size)
+        yaw = rng.uniform(-math.pi, math.pi)
+        c, s = abs(math.cos(yaw)), abs(math.sin(yaw))
+        a, b, h = (*size, size[0]) if shape == "cylinder" else size
+        if side and shape == "box":
+            b, h = h, b
+        margin = R if shape == "flex" else 0
+        dx, dy = a * c + b * s + margin, b * c + a * s + margin
+        trials = []
+        if occluded and name == "letter":
+            front = rows[-1]
+            x = front["pos"][0] + rng.uniform(-0.01, 0.01)
+            y = front["pos"][1] + front["half"][1] + dy + rng.uniform(0.0005, 0.002)
+        else:
+            if rows:
+                x = max(r["pos"][0] + r["half"][0] for r in rows) + dx + rng.uniform(0.001, 0.13)
+            if occluded and name == "box":
+                y = -0.35 + dy + rng.uniform(0.0002, 0.002)
+            else:
+                for _ in range(100):
+                    y = rng.uniform(-0.35, 0.35)
+                    trials.append(y)
+                    if abs(y) + dy <= 0.35:
+                        break
+                else:
+                    raise ValueError(f"outside belt {trials}")
+        rows.append(
+            dict(
+                name=name,
+                shape=shape,
+                size=size,
+                mass=mass,
+                roll=math.pi / 2 if side else 0,
+                yaw=yaw,
+                pos=(x, y, h + 0.002),
+                half=(dx, dy),
+                trials=trials,
+            )
+        )
+    return rows, rng.uniform(0.32, 0.85)
+
+
+def trial(seed, rigid, substeps):
+    rows, speed = [], 0.0
+    if seed in (42, 47):
+        rows, speed = arrivals(seed)
+    elif seed:
+        rows, speed = varied(seed, seed == 101)
+    root = ET.fromstring(build(rigid, rows))
+    root.find("option").set("timestep", str(DT / substeps))
+    for item in root.iter():
+        if "solref" in item.attrib:
+            item.set("solref", ".002 1")
+    if not rows:
+        root.find("actuator/position").set("forcerange", "-6 6")
+    if seed in (101, 102):
+        row = next(r for r in rows if r["name"] == "bag")
+        size, bias = ((0.041, 0.029, 0.016), -0.028) if seed == 101 else ((0.066, 0.045, 0.023), 0.033)
+        row.update(cargo_half=size, bias=bias)
+        core = root.find(".//body[@name='cargo']")
+        angle = row["yaw"]
+        core.set("pos", vec(np.array(row["pos"]) + [bias * math.cos(angle), bias * math.sin(angle), -0.030 + size[2]]))
+        core.find("geom").set("size", vec(size))
+    return ET.tostring(root, encoding="unicode"), rows, speed
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def ledger(folder, stem, status, **fields):
+    with (folder / "ledger.jsonl").open("a") as out:
+        print(json.dumps(dict(stem=stem, status=status, **fields), allow_nan=False), file=out)
+
+
+def sample(folder, stem, xml, rows, speed, substeps, occluded):
+    if any(
+        abs(r["pos"][1]) + r["half"][1] > 0.35 or r["pos"][0] >= 0.2 or abs(r["pos"][0]) + r["half"][0] > 3
+        for r in rows
+    ):
+        raise ValueError("outside belt or past read plane")
+    m, d = start(xml)
+    if rows:
+        target = np.array(next(r["pos"] for r in rows if r["name"] == "letter"))
+        target[1] = -1
+        gid = np.array([-1], dtype=np.int32)
+        mj.mj_ray(m, d, target, np.array([0.0, 1.0, 0.0]), None, 1, -1, gid)
+        if gid[0] != m.geom("box" if occluded else "letter").id:
+            raise ValueError("unexpected occlusion")
+    steps = (math.ceil(3.05 / (speed * DT)) if rows else 1900) * substeps
+    now = time.perf_counter()
+    z = record(m, d, steps, speed)
+    seconds = time.perf_counter() - now
+    used = sum(p.stat().st_size for p in ROOT.rglob("*") if p.is_file())
+    if used + 1.02 * sum(a.nbytes for a in z.values()) + 2**22 > 2**31:
+        raise ValueError("storage budget")
+    path = folder / f"{stem}.npz"
+    np.savez_compressed(path, **z)
+    result = analyze(z, rows)
+    result.update(
+        rows=rows, speed=speed, seconds=seconds, rtf=steps * m.opt.timestep / seconds, bytes=path.stat().st_size
+    )
+    ledger(folder, stem, "done", npz_sha256=digest(path), failures=result["failures"])
+    return result
+
+
+def development(folder):
+    folder.mkdir(parents=True, exist_ok=False)
+    cases = [(None, rigid, n) for n in (1, 2, 4) for rigid in (False, True)]
+    cases.extend((42, False, n) for n in (1, 2, 4))
+    cases.extend((seed, False, 1) for seed in (47, 101, 102))
+    plan = {}
+    results = {"mujoco": mj.__version__, "numpy": np.__version__}
+    ledger(
+        folder,
+        "development",
+        "rules",
+        source=digest(Path(__file__)),
+        cases=cases,
+        depth_mm=1,
+        overhang_mm=0,
+        hold_n=6,
+        tolerance_n=0.1,
+        depth_delta_mm=0.2,
+        roof_delta_mm=1,
+    )
+    for seed, rigid, n in cases:
+        stem = f"{seed or 'press'}_{'rigid' if rigid else 'soft'}_{1000 // n}us"
+        xml, rows, speed = trial(seed, rigid, n)
+        path = folder / f"{stem}.xml"
+        path.write_text(xml)
+        ledger(
+            folder, stem, "planned", xml_sha256=digest(path), rows=rows, speed=speed, substeps=n, occluded=seed != 102
+        )
+        plan[stem] = (xml, rows, speed, n, seed != 102)
+    for stem, params in plan.items():
+        ledger(folder, stem, "started")
+        try:
+            results[stem] = sample(folder, stem, *params)
+        except (ValueError, RuntimeError) as error:
+            ledger(folder, stem, "failed", error=str(error))
+        (folder / "report.json").write_text(json.dumps(results, indent=2, allow_nan=False))
+        print(stem, results.get(stem, {}).get("depth_mm"), flush=True)
+    metrics = audit(folder, save=True)
+    for stem, stats in metrics.items():
+        ledger(folder, stem, "audit", **stats)
 
 
 if __name__ == "__main__":
