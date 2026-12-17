@@ -65,6 +65,35 @@ class Replay(unittest.TestCase):
                 self.assertTrue(checks.replay_errors(src.replace(old, new)))
 
 
+class FeedControls(unittest.TestCase):
+    def test_single_step_path(self):
+        tree = ast.parse((checks.ROOT / "sim/mixed_feed.py").read_text())
+        record = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "record")
+        loops = [n for n in record.body if isinstance(n, ast.For) and ast.unparse(n.iter) == "range(steps)"]
+        self.assertEqual(len(loops), 1)
+        drive = "drive(m, d, speed, stroke)"
+        step = "mj.mj_step(m, d)"
+        direct = [ast.unparse(n) for n in loops[0].body if isinstance(n, ast.Expr)]
+        self.assertEqual([x for x in direct if x in {drive, step}], [drive, step])
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
+        self.assertEqual([ast.unparse(n) for n in calls if ast.unparse(n.func) == "mj.mj_step"], [step])
+        self.assertEqual([ast.unparse(n) for n in calls if ast.unparse(n.func) == "drive"], [drive])
+
+    def test_level_changes_only_ridge(self):
+        tree = ast.parse((checks.ROOT / "sim/mixed_feed.py").read_text())
+        fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "level_xml")
+        expected = """def level_xml(xml):
+    root = ET.fromstring(xml)
+    world = root.find("worldbody")
+    ridge = world.find("geom[@name='ridge']")
+    if ridge is None:
+        raise ValueError("missing ridge")
+    world.remove(ridge)
+    return ET.tostring(root, encoding="unicode")
+"""
+        self.assertEqual(checks.structure(fn), checks.structure(ast.parse(expected).body[0]))
+
+
 class PublicPacket(unittest.TestCase):
     def test_input_before_assignment(self):
         tree = ast.parse((checks.ROOT / "perception/instances.py").read_text())
