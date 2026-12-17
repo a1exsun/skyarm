@@ -143,6 +143,12 @@ CLIENT = "runner/nero_client.py"
 STATION = "runner/nero_station.py"
 PICK_AUDIT_TEST = "validation/test_pick.py"
 PICK_AUDIT = "validation/pick.py"
+J_GATE = "cockpit/j01_gateway.py"
+J_GATE_TEST = "cockpit/test_j01_gateway.py"
+PRINT_PLAN = "sim/nero_printed.py"
+PRINT_RUN = "sim/nero_printed_trial.py"
+PRINT_CASE = "sim/test_nero_printed.py"
+PRINT_SCORE = "sim/nero_printed_score.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -293,6 +299,12 @@ ROLES = [
     (STATION, "plant"),
     (PICK_AUDIT_TEST, "audit"),
     (PICK_AUDIT, "audit"),
+    (J_GATE, "policy"),
+    (J_GATE_TEST, "policy"),
+    (PRINT_PLAN, "policy"),
+    (PRINT_RUN, "plant"),
+    (PRINT_CASE, "audit"),
+    (PRINT_SCORE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -483,6 +495,8 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    PRINT_CASE: {"unittest", "numpy", "sim"},
+    PRINT_RUN: {"json", "pathlib", "time", "xml", "mujoco", "numpy", "sim", "perception"},
     HANDOVER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay", "transfer_replay"},
     JOIN_RUN: {"json", "pathlib", "time", "xml", "mujoco", "numpy", "sim"},
     JOIN_TEST: {"unittest", "numpy", "sim"},
@@ -537,6 +551,10 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    PRINT_SCORE: {"json", "pathlib", "numpy", "sim"},
+    PRINT_PLAN: {"hashlib", "time", "perception", "sim"},
+    J_GATE_TEST: {"json", "unittest", "cockpit"},
+    J_GATE: {"hashlib", "json", "math", "re", "secrets", "threading", "time", "http", "cockpit"},
     FOREGROUND_TEST: {"runner", "unittest"},
     FOREGROUND: {
         "runner",
@@ -673,6 +691,12 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    PRINT_SCORE: {TRANSFER},
+    PRINT_CASE: {PRINT_PLAN, PRINT_RUN},
+    PRINT_RUN: {INLET, INLET_RUN, ARRIVAL, ARM, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER, PAPER, FEED_READ, PRINT_PLAN},
+    PRINT_PLAN: {JOIN_PLAN, FEED_READ, TOP_READ},
+    J_GATE_TEST: {J_GATE},
+    J_GATE: {PANEL},
     FOREGROUND_TEST: {FOREGROUND, SUPERVISOR_TEST},
     FOREGROUND: {SUPERVISOR},
     SOFT_AUDIT_TEST: {SOFT_AUDIT},
@@ -2150,7 +2174,7 @@ def arm_checks(v, tree):
             for call in ast.walk(fn):
                 if isinstance(call, ast.Call) and ast.unparse(call.func) in {"analyze", "measure", "np.load"}:
                     v.hit(call, "B1", "transfer commands cannot consume offline measurements")
-        if v.path in {JOIN_RUN, JOIN_TEST}:
+        if v.path in {JOIN_RUN, JOIN_TEST, PRINT_RUN, PRINT_CASE}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
                     targets = op.targets
@@ -2161,11 +2185,27 @@ def arm_checks(v, tree):
                 if any(
                     isinstance(a, ast.Attribute)
                     and a.attr
-                    in {"ctrl", "geom_surfacevel", "flg_surfacevel", "pos", "quat", "qpos0", "actuator_trnid"}
+                    in {
+                        "ctrl",
+                        "geom_surfacevel",
+                        "flg_surfacevel",
+                        "pos",
+                        "quat",
+                        "qpos0",
+                        "actuator_trnid",
+                        "uservert",
+                        "dof_length",
+                    }
                     for target in targets
                     for a in ast.walk(target)
                 ):
-                    if v.path != JOIN_RUN or (fn.name, ast.unparse(op)) not in {
+                    if (
+                        v.path == PRINT_RUN
+                        and fn.name == "build"
+                        and ast.unparse(op) == "mesh.uservert = vertices.ravel()"
+                    ):
+                        continue
+                    if v.path not in {JOIN_RUN, PRINT_RUN} or (fn.name, ast.unparse(op)) not in {
                         ("run", "data.ctrl[:] = command"),
                         ("run", "model.geom_surfacevel[receivers, 0] = speeds"),
                         ("build", "parcel.pos = np.fromstring(source.get('pos'), sep=' ')"),
@@ -2374,6 +2414,7 @@ def arm_checks(v, tree):
                     SOFT,
                     RACK_TEST,
                     JOIN_TEST,
+                    PRINT_CASE,
                 } and n.attr in {
                     "step",
                     "mj_step",
@@ -2416,7 +2457,7 @@ def check_source(path, src):
     v = Visitor(path, tree)
     v.visit(tree)
     if path in CELL_LIBS:
-        if path == JOIN_SCORE:
+        if path in {JOIN_SCORE, PRINT_SCORE}:
             helpers = {"tr.digest", "tr.nero_trial", "tr.nero_trial.rotations", "tr.back", "tr.pad"}
             for node in ast.walk(tree):
                 if (
@@ -2444,6 +2485,41 @@ def check_source(path, src):
                         "trigger",
                     }:
                         v.hit(node, "D2", "transfer diagnostics may only read the sealed trial")
+        if path in {J_GATE, J_GATE_TEST, PRINT_PLAN}:
+            for item in ast.walk(tree):
+                if isinstance(item, ast.Attribute):
+                    if (
+                        (ast.unparse(item.value) == "nero_panel" and item.attr not in {"poll_sample", "valid_click"})
+                        or (ast.unparse(item.value) == "planner" and item.attr != "plan")
+                        or item.attr
+                        in {
+                            "serve_forever",
+                            "handle_request",
+                            "bind",
+                            "listen",
+                            "mj_step",
+                            "qpos",
+                            "qvel",
+                            "ctrl",
+                            "model",
+                            "data",
+                        }
+                    ):
+                        v.hit(item, "D2", "only public image helpers and in-memory transport")
+                if (
+                    isinstance(item, ast.ImportFrom)
+                    and item.module
+                    and item.module.split(".")[0] in {"sim", "cockpit", "perception", "http"}
+                    and ast.unparse(item)
+                    not in {
+                        "from cockpit import nero_panel",
+                        "from cockpit import j01_gateway",
+                        "from sim import nero_integrated as planner",
+                        "from perception import feed_read, top_read",
+                        "from http.server import BaseHTTPRequestHandler, HTTPServer",
+                    }
+                ):
+                    v.hit(item, "D2", "fixed public helper imports only")
         if path == JOIN_PLAN:
             limits = {
                 a.value
@@ -2555,7 +2631,7 @@ def check_source(path, src):
                 v.hit(n, "B1", "offline cell modules cannot access runtime handles")
             if not isinstance(n, ast.Call):
                 continue
-            if path in {INTERACTIVE, SESSION, SUPERVISOR, FOREGROUND, CLICK}:
+            if path in {INTERACTIVE, SESSION, SUPERVISOR, FOREGROUND, CLICK, J_GATE, J_GATE_TEST}:
                 for kw in n.keywords:
                     if kw.arg in {"source", "operator", "identity"} and ast.unparse(kw.value) != "'unverified'":
                         v.hit(kw, "B1", "diagnostic provenance must remain unverified")
@@ -2574,7 +2650,11 @@ def check_source(path, src):
             name = n.func.id if isinstance(n.func, ast.Name) else _attr(n.func)
             if name in {"exec", "eval", "__import__", "import_module", "ctypeslib"}:
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")
-            if path == PANEL and name == "HTTPServer" and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)":
+            if (
+                path in {PANEL, J_GATE}
+                and name == "HTTPServer"
+                and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)"
+            ):
                 v.hit(n, "D2", "review panel is loopback only")
             if path in {
                 SELECT,
@@ -2586,6 +2666,9 @@ def check_source(path, src):
                 TOP_READ,
                 FEED_READ,
                 JOIN_PLAN,
+                PRINT_PLAN,
+                J_GATE,
+                J_GATE_TEST,
                 TAIL,
                 TAIL_TEST,
             } and name in {

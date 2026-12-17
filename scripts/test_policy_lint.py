@@ -295,6 +295,23 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_paired_read_isolation(self):
+        self.assertFalse(rules(pl.PRINT_RUN, "def build():\n    mesh.uservert = vertices.ravel()"))
+        for path, code in (
+            (pl.PRINT_PLAN, "from sim import nero_printed_score"),
+            (pl.PRINT_PLAN, "planner.run()"),
+            (pl.PRINT_RUN, "def run():\n    mesh.uservert = vertices.ravel()"),
+            (pl.PRINT_RUN, "def build():\n    model.dof_length[4:7] = radius"),
+            (pl.PRINT_CASE, "def test_run():\n    station.step()"),
+            (pl.PRINT_SCORE, "tr.run()"),
+            (pl.J_GATE, "HTTPServer(('0.0.0.0', 0), Handler)"),
+            (pl.J_GATE, "dict(source='trusted')"),
+            (pl.J_GATE, "nero_panel.gateway()"),
+            (pl.J_GATE_TEST, "server.serve_forever()"),
+        ):
+            with self.subTest(path=path, code=code):
+                self.assertTrue(rules(path, code))
+
     def test_integrated_audit(self):
         for code in (
             "from sim import nero_integrated_trial",
