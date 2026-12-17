@@ -15,22 +15,32 @@
       ><output id="link">等待观测</output>
       <button type="button" id="stop" hidden disabled>仿真安全停</button>
     </header>
+    <div id="station" hidden>
+      <span id="clock"></span>
+      <output id="outcome"></output>
+    </div>
     <main>
       <section>
         <h1>俯视定位 <small id="frame"></small></h1>
         <div id="views">
+          <p id="blank">等待双图</p>
           <canvas role="img" id="rgb" width="1280" height="800" aria-label="顶视彩色图，点击可见物件表面选点"></canvas>
-          <canvas role="img" id="depth" width="1280" height="800" aria-label="顶视深度图，点击选点"></canvas>
         </div>
-        <p>点击彩色图或轴深图选点。深度图越亮越高，黑至白对应带上 0 至 500 mm。</p>
-        <p id="cal"></p>
-        <details>
-          <summary>公开帧摘要与会话</summary>
-          <code id="digest"></code>
-        </details>
+        <div id="readout">
+          <canvas role="img" id="depth" width="1280" height="800" aria-label="顶视深度图，点击选点"></canvas>
+          <div>
+            <p id="hint">轴深图越亮越高，黑至白对应带上 0 至 500 mm。</p>
+            <p id="cal"></p>
+            <details>
+              <summary>公开帧摘要与会话</summary>
+              <code id="digest"></code>
+            </details>
+          </div>
+        </div>
       </section>
       <aside>
         <h2>停带复看</h2>
+        <p id="next">等待首帧，暂不可选点</p>
         <p id="gate"></p>
         <div id="points"></div>
         <p id="pose"></p>

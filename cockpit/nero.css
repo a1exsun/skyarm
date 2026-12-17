@@ -9,35 +9,37 @@ body {
 header,
 main {
   display: flex;
-  gap: 24px;
-  padding: 16px 2vw;
+  gap: 16px;
+  padding: 8px 2vw;
 }
 header {
+  align-items: center;
   background: #1a2c38;
   justify-content: space-between;
 }
 section {
   flex: 1;
   min-width: 0;
-  max-width: 104vh;
+  max-width: calc(136vh - 315px);
 }
 aside {
-  width: 380px;
+  width: clamp(380px, 32vw, 470px);
+  overflow-wrap: anywhere;
   background: #182733;
-  padding: 0 20px 12px;
+  padding: 0 16px 10px;
   border-radius: 10px;
 }
 h1,
 h2 {
   font-size: 19px;
-  margin: 16px 0 10px;
+  margin: 9px 0 5px;
 }
 small,
 p,
 code {
   color: #bacbd3;
   font-size: 14px;
-  margin: 8px 0;
+  margin: 4px 0;
 }
 code {
   overflow-wrap: anywhere;
@@ -51,8 +53,7 @@ canvas {
   cursor: crosshair;
 }
 #depth {
-  width: 26%;
-  margin-top: 6px;
+  width: 100%;
   outline: 2px solid #a2beca;
 }
 #reason,
@@ -76,6 +77,7 @@ button {
   border: 0;
   border-radius: 5px;
   padding: 8px 16px;
+  min-height: 42px;
   font: inherit;
 }
 button:disabled {
@@ -83,7 +85,10 @@ button:disabled {
   color: #b2bdc2;
 }
 ol {
-  font: 13px / 1.65 monospace;
+  max-height: 12vh;
+  overflow: auto;
+  margin: 5px 0 0;
+  font: 13px / 1.55 monospace;
   list-style: none;
   padding: 0;
 }
@@ -106,4 +111,80 @@ ol {
 }
 #phase {
   color: #ffcd80;
+}
+
+#station:not([hidden]) {
+  display: flex;
+  padding: 6px 2vw;
+  justify-content: space-between;
+  gap: 16px;
+  background: #233b49;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+#next {
+  color: #89e5cf;
+  font-weight: 600;
+}
+#views {
+  background: #0b1219;
+}
+#blank:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  pointer-events: none;
+}
+#readout {
+  display: grid;
+  grid-template-columns: 17% 1fr;
+  align-items: start;
+  gap: 14px;
+  margin-top: 12px;
+}
+#readout p {
+  margin-top: 0;
+}
+#clock {
+  flex-shrink: 0;
+}
+button:enabled,
+summary {
+  cursor: pointer;
+}
+button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+#live button {
+  margin-top: 4px;
+}
+#log li:first-child {
+  color: #89e5cf;
+}
+@media (min-width: 1001px) and (max-height: 800px) {
+  aside {
+    line-height: 1.28;
+  }
+  #log {
+    max-height: 7vh;
+  }
+  h1,
+  h2 {
+    font-size: 17px;
+  }
+  #readout {
+    font-size: 14px;
+  }
+}
+@media (max-width: 1000px) {
+  section {
+    max-width: none;
+  }
+  header,
+  #station {
+    flex-wrap: wrap;
+  }
 }

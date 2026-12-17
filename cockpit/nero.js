@@ -9,15 +9,110 @@ let stopping = false;
 let lastLive;
 let revision = 0;
 let latestFrame = 0;
+let lastStep = -1;
+let heartbeat = 0;
+let receivedAt = 0;
+let terminal = null;
+const endings = new Map(
+  Object.entries({
+    reviewed: "放回后仅可复看",
+    signal_lost: "心跳失联",
+    interrupted: "安全停或执行中断",
+    timeout: "操作超时",
+    ready_timeout: "等待连接超时",
+    no_selection: "未选点，等待超时",
+    takeover: "会话被接管",
+    eof: "控制通道关闭",
+    clock_lag: "仿真时钟滞后",
+    review_rejected: "复核拒绝，需人工核对",
+    unreachable: "路径不可达",
+    interlock: "联锁拒绝",
+    empty_or_lost: "未夹持或失持",
+    tracking: "跟踪异常",
+    stale: "请求已过期",
+    execution: "执行异常",
+    undelivered: "回执未送达",
+    source_changed: "工位版本已变化",
+    event_limit: "会话事件已达上限",
+  }),
+);
+
+function station(o) {
+  if (
+    o.source !== "unverified" ||
+    !Array.isArray(o.live?.enabled) ||
+    !Number.isSafeInteger(o.step) ||
+    o.step < 0 ||
+    o.step < lastStep ||
+    o.waiting !== (o.frame === 0) ||
+    (o.terminal !== null && (typeof o.terminal !== "string" || !o.terminal)) ||
+    (terminal && o.terminal !== terminal)
+  )
+    throw new Error("invalid station");
+  const unchanged = lastStep === o.step;
+  lastStep = o.step;
+  terminal = o.terminal;
+  el("station").hidden = false;
+  el("clock").textContent = `心跳 #${++heartbeat} · 积分 ${lastStep} 步 · ${(lastStep * 0.002).toFixed(3)} s`;
+  if (unchanged && !terminal) el("clock").textContent += " · 步数未变";
+  el("source").textContent = "交互仿真 · 实操来源未证实";
+  el("outcome").textContent = terminal
+    ? `已终止 · ${endings.get(terminal) ?? "请核对工位记录"} (${terminal})`
+    : o.live.stopped
+      ? "已锁停"
+      : o.waiting
+        ? "进料 · 等待首帧"
+        : "本次会话";
+  if (terminal || o.waiting) {
+    lastLive = null;
+    el("stop").disabled = true;
+  }
+  if (o.waiting) {
+    disableSelection();
+    el("unused").hidden = true;
+    el("frame").textContent = "尚无触发图";
+    el("link").textContent = terminal ? "会话已结束" : o.live.stopped ? "已锁停" : "已收到工位心跳";
+    el("blank").textContent = terminal || o.live.stopped ? "未取得首帧" : "正在进料，等待停带与双图";
+    el("next").textContent = "无有效画面，禁止操作";
+    el("status").textContent = terminal ? "仅供核对终态" : "尚无操作回执";
+  }
+}
+
+function enabled(o, key) {
+  if (terminal || o.waiting) return false;
+  if (!o.live) return o.fresh && ["select", "confirm", "clear"].includes(key);
+  return o.live.enabled.includes(key) && (key === "estop" || (!o.live.stopped && !o.live.motion && !o.live.pending));
+}
+
+function guidance(o) {
+  if (terminal) return "会话已结束，仅供核对";
+  if (!o.live) return o.fresh ? "点击彩色图或轴深图选点" : "帧已过期，禁止确认";
+  if (o.live.stopped) return "工位已锁停，禁止继续";
+  if (o.live.motion) return "本次动作已锁定，不可再次抓取";
+  if (o.live.pending) return "等待工位回执，禁止重复提交";
+  if (enabled(o, "pick_place")) return "可请求抓放，执行前将原点复拍核验";
+  if (enabled(o, "confirm")) return "核对选点后确认复看";
+  if (enabled(o, "select")) return o.selection ? "此点未获抓放授权，请重新选点" : "点击彩色图或轴深图选点";
+  return "等待工位开放选点";
+}
 const mm = (x) => (1000 * x).toFixed(3);
 
 async function request(path, options = {}) {
-  const r = await fetch(path, { headers, signal: AbortSignal.timeout(1600), ...options });
+  const r = await fetch(path, {
+    cache: "no-store",
+    mode: "same-origin",
+    redirect: "error",
+    headers,
+    signal: AbortSignal.timeout(1600),
+    ...options,
+  });
   if (!r.ok) throw new Error("unavailable");
   return r;
 }
 
 function draw(o) {
+  el("blank").hidden = true;
+  el("next").textContent = guidance(o);
   const p = o.selection?.pose ?? o.pose ?? { reasons: [] };
   const marked = o.selection?.point;
   for (const name of ["rgb", "depth"]) {
@@ -81,6 +176,11 @@ function draw(o) {
     el("reason").textContent += review.matched
       ? " · 单爪视觉复核一致，未授权夹取"
       : ` · 单爪拒绝 ${review.reasons.join(" / ")}`;
+  drawControls(o);
+}
+
+function drawControls(o) {
+  const marked = o.selection?.point;
   el("status").textContent = o.confirmed ? "已确认复看 · 未发机械指令" : `复看版本 ${o.ack}`;
   el("log").replaceChildren(
     ...o.recent.map((r) => {
@@ -92,18 +192,19 @@ function draw(o) {
   el("confirm").disabled = !o.fresh || !o.selection?.reviewable || o.confirmed;
   el("clear").disabled = !o.fresh || !marked;
   if (o.live) {
-    lastLive = o;
+    lastLive = terminal ? null : o;
     el("live").hidden = false;
     el("unused").hidden = true;
-    el("source").textContent = o.source === "script" ? "脚本请求 · 实操来源未证实" : "仿真 · 实操来源未证实";
+    if (o.waiting === undefined)
+      el("source").textContent = o.source === "script" ? "脚本请求 · 实操来源未证实" : "仿真 · 实操来源未证实";
     el("stop").hidden = false;
-    const enabled = (key) => o.live.enabled.includes(key);
-    el("stop").disabled = !enabled("estop");
-    el("refresh").disabled = !enabled("refresh");
-    el("pick").disabled = !enabled("pick_place");
-    el("confirm").disabled = !enabled("confirm");
-    el("clear").disabled = !enabled("clear") || !marked;
-    el("link").textContent = o.fresh ? "已连接" : "历史画面 · 执行前须复拍";
+    const can = (key) => enabled(o, key);
+    el("stop").disabled = !can("estop");
+    el("refresh").disabled = !can("refresh");
+    el("pick").disabled = !can("pick_place");
+    el("confirm").disabled = !can("confirm");
+    el("clear").disabled = !can("clear") || !marked;
+    el("link").textContent = o.live.stopped ? "已锁停" : o.fresh ? "已连接" : "历史画面 · 执行前须复拍";
     const m = o.live.motion;
     el("trajectory").textContent = m ? (m.ended ? "动作已结束" : "动作结束未确认") : "尚未执行";
     el("physical").textContent = "抓取物理结果未独立判定";
@@ -117,7 +218,7 @@ function draw(o) {
     el("review").textContent =
       `原回执 ${o.live.arrival ?? "未知"}${m ? ` · ${reviewState[m.review] ?? "未确认"}` : ""}`;
     const phase = {
-      idle: "等待选点",
+      idle: o.confirmed ? "复看已确认" : marked ? "已收到选点" : can("select") ? "等待选点" : "等待操作权限",
       queued: "已排队",
       checking: "正在核对新帧和光幕",
       ready: "正在检查路径",
@@ -125,13 +226,13 @@ function draw(o) {
       verified: "等待工位回执",
       reselect: "复核未通过，请重新选点",
     };
-    const terminal = o.recent.find(
+    const receipt = o.recent.find(
       (r) => ["done", "failed", "dropped"].includes(r.result) && ["pick_place", "refresh", "estop"].includes(r.action),
     );
     el("phase").textContent = o.live.stopped
       ? "停止已锁定 · 请核对回执"
-      : !o.live.pending && terminal?.result === "failed"
-        ? "操作失败，请重新取像并选点"
+      : !o.live.pending && receipt?.result === "failed"
+        ? `请求失败 · ${receipt.reason}`
         : phase[o.live.phase];
     const check = o.live.check;
     if (check && !check.passed) {
@@ -145,7 +246,25 @@ function draw(o) {
       if (check && !check.passed) el("reason").textContent = "复核未通过 · 禁止再次动作";
       el("status").textContent = `动作 #${m.id.slice(-8)} · 请核对回执`;
     }
+    if (o.live.pending && !o.live.stopped) {
+      el("phase").textContent =
+        m?.review === "sampling"
+          ? "放回后采样复看"
+          : o.live.phase === "checking"
+            ? m
+              ? "放回复拍核验中"
+              : "执行前复拍核验中"
+            : (phase[o.live.phase] ?? "等待工位回执");
+    }
     if (o.live.pending) el("status").textContent = `#${o.live.pending.slice(-8)} · 等待实际回执`;
+    if (terminal) {
+      el("link").textContent = "会话已结束";
+      el("phase").textContent = "已终止 · 禁止继续操作";
+      el("status").textContent = receipt
+        ? `${receipt.action} · ${receipt.result} · ${receipt.reason}`
+        : "无机械终态回执";
+      if (check && !check.passed) el("reason").textContent = "复核未通过，需人工核对";
+    }
   }
 }
 
@@ -168,10 +287,20 @@ async function refresh() {
   let stage = "state";
   try {
     const o = await (await request("/state")).json();
-    if (o.session !== session || !Number.isSafeInteger(o.frame) || o.frame < 1 || o.frame < latestFrame)
-      throw new Error("session");
+    if (o.session !== session || !Number.isSafeInteger(o.frame) || o.frame < latestFrame) throw new Error("session");
+    if (o.waiting !== undefined || o.terminal !== undefined || lastStep >= 0) station(o);
+    else if (o.frame < 1) throw new Error("missing frame");
+    receivedAt = performance.now();
+    if (o.waiting) return;
+    // Terminal evidence must survive a failed or interrupted last image transfer.
+    if (terminal && current?.frame !== o.frame) drawControls(o);
     if (current?.frame !== o.frame) {
       latestFrame = o.frame;
+      if (o.live && !terminal) {
+        lastLive = o;
+        el("stop").hidden = false;
+        el("stop").disabled = !enabled(o, "estop");
+      }
       disableSelection();
       el("link").textContent = "正在核对双图";
       const frame = {};
@@ -182,9 +311,6 @@ async function refresh() {
         const size = 1280 * 800 * channels;
         const response = await request(`/${o.frame}/${name}`, {
           headers: { ...headers, Accept: mime },
-          cache: "no-store",
-          mode: "same-origin",
-          redirect: "error",
         });
         stage = `${name}-headers`;
         if (
@@ -201,16 +327,18 @@ async function refresh() {
         stage = `${name}-pixels`;
         frame[name] = preview(bytes, channels);
       }
-      if (pending || version !== revision) return;
+      if (!terminal && (pending || version !== revision)) return;
+      if (o.live && !terminal && performance.now() - receivedAt >= 2000) throw new Error("stale");
       images = frame;
     }
     stage = "draw";
-    if (!pending && version === revision) {
+    if (terminal || (!pending && version === revision)) {
       if (
         current?.frame !== o.frame ||
         current?.ack !== o.ack ||
         current?.fresh !== o.fresh ||
-        current?.live?.phase !== o.live?.phase ||
+        current?.terminal !== o.terminal ||
+        JSON.stringify(current?.live) !== JSON.stringify(o.live) ||
         current?.recent[0]?.seq !== o.recent[0]?.seq
       )
         draw(o);
@@ -225,6 +353,10 @@ async function refresh() {
 }
 function disableSelection() {
   current = null;
+  el("blank").hidden = false;
+  el("blank").textContent = "画面不可用";
+  for (const id of ["point", "pose", "gate", "reason", "cal", "digest", "frame"]) el(id).textContent = "";
+  el("points").replaceChildren();
   el("confirm").disabled = el("clear").disabled = true;
   for (const name of ["rgb", "depth"]) el(name).getContext("2d").clearRect(0, 0, 1280, 800);
   el("pick").disabled = el("refresh").disabled = true;
@@ -232,13 +364,20 @@ function disableSelection() {
 function offline() {
   disableSelection();
   el("link").textContent = "失联 · 禁止确认";
-  el("status").textContent = "回执未知，等待复核";
+  el("next").textContent = terminal ? "终态已保留，画面不可用" : "失联，禁止确认或抓放";
+  if (!terminal) {
+    el("outcome").textContent = "工位状态未知";
+    el("phase").textContent = "等待重新核对";
+    el("status").textContent = "回执未知，等待复核";
+    el("trajectory").textContent = "当前动作状态未知";
+  }
 }
 async function send(action, point = null) {
   const emergency = action === "estop";
   const shown = emergency ? lastLive : current;
   if (!shown || stopping || (!emergency && pending)) return;
-  if (shown.live ? !shown.live.enabled.includes(action) : !shown.fresh) return;
+  if (!enabled(shown, action)) return;
+  if (!emergency && shown.live && performance.now() - receivedAt >= 2000) return offline();
   if (emergency) stopping = true;
   else pending = true;
   revision++;
@@ -276,4 +415,7 @@ el("pick").onclick = () => send("pick_place", current?.selection?.point);
 el("confirm").onclick = () => send("confirm");
 el("clear").onclick = () => send("clear");
 refresh();
-setInterval(refresh, 500);
+setInterval(() => {
+  if ((current?.live || lastStep >= 0) && !terminal && performance.now() - receivedAt >= 2000) offline();
+  return refresh();
+}, 500);

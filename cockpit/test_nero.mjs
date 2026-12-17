@@ -216,3 +216,124 @@ for (const [stage, overrides, offset] of [
 o.frame--;
 await poll();
 assert.equal(get("link").textContent, "失联 · 禁止确认 · state");
+
+// A new root has no observation or control permissions until the paired previews arrive.
+function waitingState() {
+  return {
+    session,
+    source: "unverified",
+    step: 0,
+    frame: 0,
+    waiting: true,
+    terminal: null,
+    live: { enabled: [], stopped: false },
+  };
+}
+let page = waitingState();
+const requests = [];
+let disconnected = false;
+globalThis.fetch = async (path, options) => {
+  requests.push(path);
+  if (disconnected) throw new Error("offline");
+  assert.equal(options.headers["X-Nero-Session"], session);
+  if (path === "/state") return { ok: true, json: () => structuredClone(page) };
+  return response(path);
+};
+await import("./nero.js?interactive");
+await tick();
+assert.deepEqual(requests, ["/state"]);
+assert.match(get("outcome").textContent, /进料/);
+assert.equal(get("blank").hidden, false);
+page.step = 250;
+await poll();
+assert.match(get("clock").textContent, /心跳 #2 · 积分 250 步 · 0.500 s/);
+assert.match(get("source").textContent, /实操来源未证实/);
+get("rgb").onclick({ currentTarget: get("rgb"), clientX: 330, clientY: 220 });
+await get("stop").onclick();
+assert.deepEqual(requests, ["/state", "/state"]);
+page = {
+  ...o,
+  ...page,
+  waiting: false,
+  step: 501,
+  frame: 1,
+  selection: null,
+  confirmed: false,
+  recent: [],
+  fresh: true,
+  live: { enabled: ["estop"], stopped: false, phase: "idle" },
+};
+await poll();
+assert.deepEqual(requests.slice(-2), ["/1/rgb", "/1/depth"]);
+assert.match(get("next").textContent, /等待工位/);
+assert.equal(get("stop").disabled, false);
+page.live.enabled.push("select");
+await poll();
+assert.match(get("next").textContent, /点击/);
+assert.equal(get("refresh").disabled, true);
+assert.equal(get("pick").disabled, true);
+assert.equal(get("point").textContent, "未选点");
+assert.match(get("clock").textContent, /步数未变/);
+const clock = globalThis.performance;
+globalThis.performance = { now: () => clock.now() + 2100 };
+get("rgb").onclick({ currentTarget: get("rgb"), clientX: 330, clientY: 220 });
+assert.match(get("link").textContent, /失联/);
+assert.equal(requests.includes("/review"), false);
+globalThis.performance = clock;
+page.live.pending = sent[0].id;
+page.live.enabled = ["estop"];
+page.live.phase = "checking";
+await poll();
+assert.match(get("phase").textContent, /执行前复拍/);
+page.live.phase = "moving";
+page.live.motion = { id: sent[0].id, ended: false, review: "not_requested" };
+await poll();
+assert.match(get("phase").textContent, /执行中/);
+page.live.motion.review = "sampling";
+await poll();
+assert.match(get("phase").textContent, /放回后采样/);
+page.live.motion = { ...page.live.motion, ended: true, review: "review_only" };
+page.live.arrival = "lost";
+page.live.pending = null;
+page.live.stopped = true;
+page.live.enabled = ["select", "pick_place", "estop"];
+page.recent = [{ id: sent[0].id, seq: 12, action: "pick_place", result: "done", reason: "reviewed" }];
+page.terminal = "reviewed";
+page.frame++;
+// A final frame can be unavailable even when its receipt was delivered.
+const liveFetch = globalThis.fetch;
+globalThis.fetch = async (path, opts) => {
+  if (path !== "/state") throw new Error("missing image");
+  return liveFetch(path, opts);
+};
+await poll();
+assert.match(get("link").textContent, /失联/);
+assert.match(get("status").textContent, /done · reviewed/);
+assert.match(get("review").textContent, /lost · 仅可复看/);
+globalThis.fetch = liveFetch;
+await poll();
+assert.match(get("review").textContent, /lost · 仅可复看/);
+assert.match(get("outcome").textContent, /已终止.*仅可复看/);
+for (const key of ["stop", "confirm", "refresh", "pick", "clear"]) assert.equal(get(key).disabled, true);
+await get("stop").onclick();
+await get("pick").onclick();
+assert.equal(requests.includes("/review"), false);
+disconnected = true;
+await poll();
+assert.match(get("link").textContent, /失联/);
+assert.match(get("outcome").textContent, /reviewed/);
+assert.match(get("status").textContent, /done · reviewed/);
+disconnected = false;
+page.terminal = null;
+await poll();
+assert.match(get("outcome").textContent, /reviewed/);
+assert.equal(get("pick").disabled, true);
+for (const reason of ["signal_lost", "timeout", "no_selection", "interrupted", "clock_lag", "review_rejected"]) {
+  page = { ...waitingState(), terminal: reason };
+  requests.length = 0;
+  await import(`./nero.js?${reason}`);
+  await tick();
+  assert.deepEqual(requests, ["/state"]);
+  assert.ok(get("outcome").textContent.includes(reason));
+  assert.equal(get("stop").disabled, true);
+}
