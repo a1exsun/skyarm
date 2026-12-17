@@ -12,6 +12,7 @@ from runtime import P_SUPPLY, Sim
 from sweep import Sweep, tilt_ok
 
 H_CENTRE = np.array([0.30, 0.08, 1.12])  # handover parcel centre
+HUB = {"left": (-0.30, 0.15), "right": (0.55, -0.40)}  # xy of a transit hub near each base
 PARK_RIGHT = [0.55, -0.55, 1.15]  # right TCP park beside its base, clear of outlet Q and the left arm
 V_JOINT = 1.2  # rad/s peak joint speed for free moves
 V_LIN = 0.20  # m/s for Cartesian approach / retreat
@@ -85,13 +86,23 @@ class Cell:
         top = [pos[0], pos[1], z_transit]
         if not self.move_l(side, [p0[0], p0[1], max(z_transit, p0[2])], R0):
             return False
-        if not (self.move_j(side, top, R) or self.move_l(side, top, R)):
+        if not (self.move_j(side, top, R) or self._via_hub(side, top, R, R0, z_transit) or self.move_l(side, top, R)):
             return False
         return self.move_l(side, pos, R)
 
-    def plan_j(self, side: str, pos, R, q_from=None) -> tuple[np.ndarray, float] | None:
+    def _via_hub(self, side: str, top, R, R0, z_transit: float) -> bool:
+        """Two shorter joint moves through the arm's hub above its own work area, keeping the current tool
+        orientation to the hub; short moves keep the tool axis near the slerp (no wrist flip)."""
+        hub = [*HUB[side], z_transit]
+        if self.move_j(side, hub, R0) and self.move_j(side, top, R):
+            return True
+        # keep the current IK branch: straight lines to the hub, then to the target (rotating on the second leg)
+        return self.move_l(side, hub, R0) and self.move_l(side, top, R)
+
+    def plan_j(self, side: str, pos, R, q_from=None, seed=None) -> tuple[np.ndarray, float] | None:
         q0 = self.sim.data.ctrl[self.sim.arm_act[side]].copy() if q_from is None else q_from
-        for seed in (ik.seed_for(self.ik[side], pos, q0), q0):  # canonical elbow-up/wrist-down branch first
+        seeds = (ik.seed_for(self.ik[side], pos, q0), q0) if seed is None else (seed,)
+        for seed in seeds:  # canonical elbow-up/wrist-down branch first
             q, ok, ep, er = self.ik[side].solve(pos, R, seed)
             if ok:
                 break
@@ -100,8 +111,8 @@ class Cell:
         T = max(0.4, 1.875 * np.max(np.abs(q - q0)) / V_JOINT)
         return q, T
 
-    def move_j(self, side: str, pos, R, wait: bool = True) -> bool:
-        plan = self.plan_j(side, pos, R)
+    def move_j(self, side: str, pos, R, wait: bool = True, seed=None) -> bool:
+        plan = self.plan_j(side, pos, R, seed=seed)
         if plan is None:
             self.sim.event("command", arm=side, data={"move_j": "ik_fail", "pos": list(map(float, pos))})
             return False
@@ -186,7 +197,10 @@ class Cell:
             return False, f"no_seal kPa={np.round(sim.p, 1).tolist()}"
         size = est.size if est.size[0] > 0 else np.array([0.12, 0.10, est.size[2]])  # selected-point picks
         self.hold("left", size, [-offset_x, 0.0, est.size[2] / 2])
-        if not self.move_l("left", [*xy, top + 0.15], R, speed=0.15):
+        self.allow = [("phantom_left", "belt_"), ("phantom_left", "end_stop"), ("phantom_left", "guide_")]
+        lifted = self.move_l("left", [*xy, top + 0.15], R, speed=0.15)  # leaves its own support: allowed contact
+        self.allow = []
+        if not lifted:
             return False, "lift_failed"
         sim.wait(0.2)
         if min(sim.p) < 0.6 * P_SUPPLY:
@@ -417,10 +431,19 @@ def side_regrasp_flip(sim: Sim, cell: Cell, est: Estimate, off: np.ndarray, fram
     lip = np.array([face_x + 0.002, centre[1], centre[2]])  # face centre: fingers cover only the top 55 mm
     sim.valve[:] = False
     phase(sim, "regrasp", CUPS, *GRIP)
-    ok = cell.move_j("left", lip - [0.08, 0, 0], Rh)
+    # pick the side-grasp IK branch that, after the later -90 deg pitch, lands on the canonical tool-down branch;
+    # otherwise the left ends up in the other wrist branch and cannot reach the outlets without a wrist flip
+    end = lip + [-0.05, 0, 0]
+    a = cell.ik["left"]
+    q_end, ok_end, *_ = a.solve(end, ik.down(0), ik.seed_for(a, end))
+    seed = None
+    if ok_end:  # tilt the tool from down to +x with wrist 1 only, which keeps the wrist-2 branch
+        cands = [q_end + np.r_[0, 0, 0, s * np.pi / 2, 0, 0] for s in (1, -1)]
+        seed = max(cands, key=lambda q: a.fk(q)[1][:, 2] @ [1.0, 0, 0])
+    ok = cell.move_j("left", lip - [0.08, 0, 0], Rh, seed=seed)
     sim.wait(0.2)
     empty = sim.tool_load("left")
-    cell.allow = [("left_", "phantom_right"), ("left_", "right_")]
+    cell.allow = [("left_", "phantom_right"), ("left_", "right_"), ("phantom_left", "right_")]  # both hold it
     ok = ok and cell.move_l("left", lip, Rh, speed=0.1)
     sim.valve[:] = True
     ok = ok and sim.run_until(lambda: min(sim.p) > 0.8 * scene.VACUUM_KPA, 0.8)
