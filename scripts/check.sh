@@ -6,7 +6,7 @@
 # Usage: scripts/check.sh [--rev REV] [static | full | SECTION...]
 #   static (default) py web sh text policy html research commits negatives. Linters and pure unit tests only: never
 #                    starts a simulation, replay, Blender, demo.py or a server. This is the entry for the Mac.
-#   full             static, then mvp (demo.py regression) and tests (every module's own suite, with physics and
+#   full             static, then mvp (demo.py regression) and tests + render (every module's own suite, with physics and
 #                    rendering). The entry for a later full re-verification; run it alone, at low priority.
 #                    A suite whose runtime is missing is reported UNTESTED and the gate ends "incomplete", exit 3.
 #   --rev REV        check the committed snapshot REV, exported to .cache/snapshot/<sha>, not the working tree,
@@ -160,12 +160,22 @@ tests() {
       if grep -q 'skipped=' "$TMPDIR/tests.$$"; then untested "$d: $(grep -o 'skipped=[0-9]*' "$TMPDIR/tests.$$")"; fi
     done
   fi
-  if [ -z "$(files 'render/test*.py')" ]; then
-    untested "render: no test*.py"
+  return "$fail"
+}
+
+render() {
+  local fail=0
+  if [ ! -f render/test_render.py ]; then
+    untested "render: no test_render.py"
   elif [ -z "${BLENDER:-}" ]; then
     untested "render: set BLENDER to the Blender 5.3 executable"
   else
-    "$BLENDER" --background --factory-startup --python-exit-code 1 --python render/test_render.py || fail=1
+    "$BLENDER" --background --factory-startup --python-exit-code 1 --python render/test_render.py 2>&1 |
+      tee "$TMPDIR/render.$$" || fail=1
+    if ! grep -Eq '^Ran [1-9][0-9]* tests? in ' "$TMPDIR/render.$$" || grep -q 'skipped=' "$TMPDIR/render.$$"; then
+      untested "render: missing or incomplete unittest run"
+    fi
+    rm -f "$TMPDIR/render.$$"
   fi
   return "$fail"
 }
@@ -229,7 +239,7 @@ negatives() {
 }
 
 static=(py web sh text policy html research commits negatives)
-all=("${static[@]}" mvp tests)
+all=("${static[@]}" mvp tests render)
 case "${1:-static}" in
   static) set -- "${static[@]}" ;;
   full) set -- "${all[@]}" ;;

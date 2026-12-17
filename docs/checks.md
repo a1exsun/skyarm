@@ -5,7 +5,7 @@
 两个入口分开：
 
 - **`static`（默认）**：`py web sh text policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
-- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）和 `tests`。`tests` 含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation 各自的测试，设 `SKYARM_RUN_SIM=1`，所以需要仿真的测试也会真跑。另外用 `BLENDER` 跑 `render/test_render.py`。
+- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。`tests` 含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation 各自的测试，设 `SKYARM_RUN_SIM=1`，所以需要仿真的测试也会真跑。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
 - **缺运行环境不能算过**：没有 `sim/.venv`、没有 `BLENDER`、仍有 skipped 的测试，或本平台没有 `trace.json` 基线，都列为 `UNTESTED`，门禁以“incomplete”结束，退出码 3。
 
 ```sh
@@ -29,6 +29,7 @@ nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
 | `research` | 克隆清单检查器的单测；克隆存在时只用 git 读取元数据 |
 | `commits` | commitlint（Conventional Commits），默认从 MVP 末端 `55b6d55` 之后开始 |
 | `negatives` | 每个外部工具都必须拒绝一个已知坏样本，CRLF 检查也一样 |
+| `render` | Blender 后台运行合成包验包、篡改反例、插值与投影测试，不渲染画面。测试未运行或跳过时记 UNTESTED |
 | `tests`（仅 full） | 各模块自己的单测，见上 |
 
 `scripts/check_html.py` 只用于旧版回放：`results/index.html`，以及 `demo.py` 和 `benchmark.replay` 的生成页。它不会套用到 `cockpit/` 等新网页上，新网页只走 `web` 分区。它只读：页面只能有一个内联脚本，不能留模板占位符，不能引用网络，每步三视图都要解析成完整 PNG（逐块 CRC 和 IEND），嵌入数据要等于给定 trace 或与归档指标一致。
@@ -65,7 +66,7 @@ nice -n 19 scripts/check.sh full   # 全量复验，含物理和渲染测试
 - 其他文件必须读过代码后按确切路径列入，`test_*.py` 也一样。
 - `cockpit/protocol.py`、`server.py`、`baseline.py` 固定为 policy。`cockpit/station.py` 是唯一持有 Sim 的桥接，为 plant；`cockpit/test_station.py` 为 audit。
 - `evaluation/dataset.py`、`grade.py`、`trial.py`、`test_evaluation.py`、`test_integration.py` 为 audit。`evaluation/faults.py` 是进程内故障钩子，为 plant。
-- `render/bundle.py`、`scene.py`、`calib.py`、`mjref.py` 只读录制好的包，为 audit。`render/test_render.py` 尚未写，先按 policy 处理。
+- `render/bundle.py`、`scene.py`、`calib.py`、`mjref.py` 只读录制好的包，为 audit。`render/test_render.py` 只构造、篡改和核验合成包，为 audit。
 - `sim/skills.py` 是 skill 角色：可以导入仿真模块、驱动执行器，但和 policy 一样不得读真值。
 - 根目录只有 9 个 MVP 文件是 plant，新增的根目录文件按 policy 处理。
 - 路径先规范化，所以 `sim/../cockpit/x.py`、`cockpit/sim/x.py` 这类嵌套同名或回溯路径借不到别的目录的角色。

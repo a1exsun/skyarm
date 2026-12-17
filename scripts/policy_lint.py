@@ -68,6 +68,7 @@ ROLES = [
     ("evaluation/test_evaluation.py", "audit"),  # read: grading rules on fixtures, no simulation
     ("evaluation/test_integration.py", "audit"),  # read: runs cockpit run_batch, then grades it against truth
     ("cockpit/test_station.py", "audit"),  # read: runs the real bridge and checks it against truth
+    ("render/test_render.py", "audit"),  # synthetic bundle tampering and interpolation tests
     ("render/bundle.py", "audit"),  # read: verifies a recorded package into a bundle; no MuJoCo, no sim/
     ("render/scene.py", "audit"),  # read: offline Blender re-render from the bundle only
     ("render/calib.py", "audit"),  # read: checks Blender against the bundle and MuJoCo reference frames
