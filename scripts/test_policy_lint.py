@@ -178,7 +178,8 @@ class RenderEnvironments(unittest.TestCase):
 
 class RenderRoles(unittest.TestCase):
     def test_render_roles_are_not_granted_by_directory(self):
-        self.assertEqual(pl.role("render/bundle.py"), "policy")  # until its code is read and listed
+        self.assertEqual(pl.role("render/bundle.py"), "audit")  # listed by exact path after reading
+        self.assertEqual(pl.role("render/test_render.py"), "policy")  # not written yet: fails closed
         self.assertEqual(pl.role("render/extra.py"), "policy")
         self.assertEqual(pl.role("render/sub/bundle.py"), "policy")
         self.assertEqual(pl.env_of("render/sub/bundle.py")[0], "unknown:render")
