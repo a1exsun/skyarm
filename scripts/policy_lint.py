@@ -2324,6 +2324,28 @@ def arm_checks(v, tree):
                         v.hit(op, "B4", "operator controls only in advance")
         if v.path == PAIR_RUN:
             for op in ast.walk(fn):
+                if fn.name == "sample" and isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
+                    v.hit(op, "B1", "no truth in extended ranges")
+                if (
+                    isinstance(op, ast.Call)
+                    and _attr(op.func) == "mj_ray"
+                    and (
+                        fn.name != "sample"
+                        or ast.unparse(op)
+                        != "m.mj_ray(model, data, np.array([x, sign * inlet.Y, z]), ray, None, True, -1, None)"
+                    )
+                ):
+                    v.hit(op, "B1", "unfiltered range observation only")
+                if (
+                    isinstance(op, ast.Call)
+                    and _attr(op.func) == "add_sensor"
+                    and ast.unparse(op)
+                    != (
+                        "spec.add_sensor(name=key, type=m.mjtSensor.mjSENS_TOUCH, "
+                        "objtype=m.mjtObj.mjOBJ_SITE, objname=key)"
+                    )
+                ):
+                    v.hit(op, "B1", "only native site touch strips")
                 if isinstance(op, ast.Call) and _attr(op.func) in {
                     "belt",
                     "step",
@@ -2364,7 +2386,7 @@ def arm_checks(v, tree):
                         fn.name == "build"
                         and isinstance(op, ast.Assign)
                         and len(targets) == 1
-                        and ast.unparse(targets[0]) in {"parcel.pos", "parcel.quat"}
+                        and ast.unparse(op) in {"parcel.pos = pos", "parcel.quat = quat"}
                     ):
                         continue
                     if (fn.name, ast.unparse(op)) not in {

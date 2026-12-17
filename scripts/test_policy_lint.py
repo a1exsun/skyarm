@@ -330,6 +330,8 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.RAW, code))
 
     def test_pair_transport(self):
+        self.assertTrue(rules(pl.PAIR_RUN, "def build():\n    spec.add_sensor(type=other)"))
+        self.assertTrue(rules(pl.PAIR_RUN, "def sample():\n    m.mj_ray(model,data,p,ray,group,True,-1,ids)"))
         for code in (
             "self.cell.step()",
             "parcel.pos = new",
