@@ -397,9 +397,16 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
         pos=[0, 0, 3.0],
         dir=[0, 0, -1],
         type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL,
-        diffuse=[0.7, 0.7, 0.7],
+        diffuse=[0.45, 0.45, 0.45],
+        specular=[0.05, 0.05, 0.05],
     )
-    wb.add_light(name="fill", pos=[1.5, -1.5, 2.5], dir=[-0.5, 0.5, -1], diffuse=[0.35, 0.35, 0.35])
+    wb.add_light(name="fill", pos=[1.5, -1.5, 2.5], dir=[-0.5, 0.5, -1], diffuse=[0.25, 0.25, 0.25],
+                 specular=[0, 0, 0])  # fmt: skip
+    # Sun + fill + headlight used to sum to ~1.5 on up-facing surfaces and clipped the top view (cockpit report);
+    # the scanners now carry their own illumination. Values from perception/station_check.proposed_lighting.
+    spec.visual.headlight.diffuse = [0.15, 0.15, 0.15]
+    spec.visual.headlight.ambient = [0.15, 0.15, 0.15]
+    spec.visual.headlight.specular = [0, 0, 0]
     wb.add_geom(name="floor", type=mujoco.mjtGeom.mjGEOM_PLANE, size=[4, 4, 0.1], rgba=[0.82, 0.82, 0.8, 1])
 
     # conveyor: frame below, one geom per accumulation zone, side guides and the end stop
@@ -477,7 +484,12 @@ def build(parcels: list[Parcel], dt: float = DT) -> mujoco.MjSpec:
     _camera(wb, "top", (STOP_X - 0.2, 0.0, BELT_Z + 1.05), (0, 0, -1), (1, 0, 0), 45)
     _camera(wb, "scan_bottom", (SCAN[0], SCAN[1], BELT_Z + 0.001), (0, 0, 1), (1, 0, 0), 60)
     _box(wb, "scan_bottom_housing", (0.05, 0.05, BELT_Z / 2), (SCAN[0], SCAN[1], BELT_Z / 2), gray)
-    _camera(wb, "scan_side", (SCAN[0], SCAN[1] + 0.55, BELT_Z + 0.40), (0, -1, 0), (0, 0, 1), 60)
+    # 55 deg keeps a 70 mm Code128 at >= 2.5 px/module at the side scan depth (perception README section 6)
+    _camera(wb, "scan_side", (SCAN[0], SCAN[1] + 0.55, BELT_Z + 0.40), (0, -1, 0), (0, 0, 1), 55)
+    for name, pos, d in (("scan_bottom_light", (SCAN[0], SCAN[1], BELT_Z + 0.02), (0, 0, 1)),
+                         ("scan_side_light", (SCAN[0], SCAN[1] + 0.5, BELT_Z + 0.40), (0, -1, 0))):  # fmt: skip
+        wb.add_light(name=name, pos=list(pos), dir=list(d), diffuse=[0.6, 0.6, 0.6], specular=[0, 0, 0],
+                     cutoff=60, exponent=2, attenuation=[1, 0, 0])  # fmt: skip
     _box(wb, "scan_side_post", (0.03, 0.03, (BELT_Z + 0.40) / 2), (SCAN[0], SCAN[1] + 0.6, (BELT_Z + 0.4) / 2), gray)
     _camera(wb, "overview", (1.7, -1.7, 2.1), (-1.6, 1.9, -1.3), (0, 0, 1), 55)
     _camera(wb, "closeup", (1.25, -0.95, 1.65), (-1.0, 1.05, -0.65), (0, 0, 1), 50)
