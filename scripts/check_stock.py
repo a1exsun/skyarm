@@ -34,6 +34,7 @@ def verify(path, digest):
 
 
 def check(assets):
+    verify(ROOT / "faces173.py", "24c860a46d7b2453772f7b01d5961d50fc6a8b103c92494cd23c4f2e06a992fd")
     verify(ROOT / "bench173.py", "dd96a4b2bbbb7f7111b6d13a5b1dc87adf03910e30ee005a240d58ca3df0ec02")
     for name, (probe, manifest, directory) in STOCK.items():
         verify(ROOT / f"{name}_probe.py", probe)

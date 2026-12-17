@@ -67,7 +67,8 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 # listed by exact path only after its code was read; directory grants exist only for telemetry/ and tools.
 NERO = "research/nero_probe.py"
 BENCH = "research/bench173.py"
-STOCK = {BENCH, NERO, "research/openarm_probe.py", "research/omy_probe.py"}
+FACES = "research/faces173.py"
+STOCK = {FACES, BENCH, NERO, "research/openarm_probe.py", "research/omy_probe.py"}
 REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
@@ -777,7 +778,16 @@ def visibility_checks(visitor, tree):
         "observation",
         "rotation",
     }
+    permitted = {id(n.value) for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr in fields}
     for node in ast.walk(tree):
+        if (
+            isinstance(node, (ast.Import, ast.ImportFrom))
+            and "mixed_sensor" in ast.unparse(node)
+            and ast.unparse(node) != "from perception import mixed_sensor as m"
+        ):
+            visitor.hit(node, "D2", "use only qualified observation helpers")
+        if isinstance(node, ast.Name) and node.id == "m" and id(node) not in permitted:
+            visitor.hit(node, "D2", "audit sensor module cannot escape")
         if isinstance(node, ast.Attribute):
             if node.attr in {"decoder", "decode", "decode_pixels", "dual_capture", "infer", "assign"} or (
                 isinstance(node.value, ast.Name) and node.value.id == "m" and node.attr not in fields
@@ -1076,6 +1086,32 @@ def feed_checks(visitor, tree):
             visitor.hit(node, "B2", "object binding or actuator access outside reviewed drive")
 
 
+def face_private_lines(visitor, tree):
+    """The bilateral geometry probe can only forward a newly allocated static pose."""
+    allowed = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "fk" and not node.decorator_list:
+            if ast.unparse(node.args) == "model, q" and [ast.unparse(stmt) for stmt in node.body] == [
+                "data = m.MjData(model)",
+                "data.qpos[:] = q",
+                "m.mj_forward(model, data)",
+                "return data",
+            ]:
+                allowed.add(node.body[1].lineno)
+        if isinstance(node, ast.Attribute) and (
+            node.attr.startswith(("mj_step", "mj_reset", "mj_integrate", "set_mjcb", "mj_setState"))
+            or node.attr in {"ctrl", "mj_Euler", "mj_RungeKutta", "mj_implicit"}
+        ):
+            visitor.hit(node, "B2", "static geometry cannot actuate, integrate or reset")
+        if (
+            isinstance(node, (ast.ImportFrom, ast.Import))
+            and "mujoco" in ast.unparse(node)
+            and ast.unparse(node) != "import mujoco as m"
+        ):
+            visitor.hit(node, "D2", "use only the reviewed static MuJoCo import")
+    return allowed
+
+
 def nero_private_lines(visitor, tree):
     """Only static FK has a private pose sweep. Never let that state enter a step."""
     allowed = set()
@@ -1172,11 +1208,17 @@ def check_source(path, src):
             ):
                 v.hit(node, "B2", "unexpected mesh output path")
     fk = nero_private_lines(v, tree) if path == NERO else set()
+    if path == FACES:
+        fk = face_private_lines(v, tree)
     pragmas, used, out = _pragmas(src), set(), set()
     for line, rule, msg, func in v.hits:
         p = pragmas.get(line)
-        if path == NERO and not (
-            line in fk and func == "static_fk" and msg == "write to qpos" and p and p.group(2) == "private"
+        if path in {NERO, FACES} and not (
+            line in fk
+            and func == ("fk" if path == FACES else "static_fk")
+            and msg == "write to qpos"
+            and p
+            and p.group(2) == "private"
         ):
             p = None
         fixture = (
@@ -1186,7 +1228,7 @@ def check_source(path, src):
         )
         if (
             path not in MESH_IMPORTS
-            and (path not in SIM_LIMITS or path == NERO or fixture)
+            and (path not in SIM_LIMITS or path in {NERO, FACES} or fixture)
             and p
             and p.group(1) == rule
         ):

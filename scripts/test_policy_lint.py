@@ -91,6 +91,8 @@ class PixelIsolation(unittest.TestCase):
             "from perception import unwrap",
             "m.decoder.decode(frame, None, None)",
             "m.decode_pixels(frame)",
+            "from perception.mixed_sensor import decode_pixels",
+            "alias = m",
             "m.dual_capture(key)",
             "m.run(key)",
             "OUT = m.DUAL / 'unwrap'",
@@ -184,6 +186,24 @@ class StockProbe(unittest.TestCase):
             with self.subTest(path=path, src=src):
                 self.assertTrue(rules(path, src))
 
+    def test_static_faces(self):
+        source = """def fk(model, q):
+    data = m.MjData(model)
+    data.qpos[:] = q  # policy: allow B2 private -- isolated static FK
+    m.mj_forward(model, data)
+    return data
+"""
+        self.assertFalse(rules(pl.FACES, source))
+        for variant in (
+            source.replace("m.MjData(model)", "live"),
+            source.replace("= q  #", "= truth  #"),
+            source + "m.mj_step(model,data)",
+            source + "data.ctrl[:] = q",
+            source + "from mujoco import mj_step as step",
+        ):
+            self.assertTrue(rules(pl.FACES, variant), variant)
+        self.assertTrue(rules("sim/skills.py", "import research.faces173"))
+
     def test_fixed_table(self):
         for src in ("model.geom_pos[table] += dz", "body.mass = mass", "spec.add_equality()", "m.mj_applyFT()"):
             self.assertTrue(rules(pl.BENCH, src))
@@ -201,7 +221,7 @@ class StockProbe(unittest.TestCase):
     def test_stock_probe_isolation(self):
         for path in pl.STOCK:
             self.assertEqual(pl.role(path), "plant")
-            self.assertFalse(rules(path, "import mujoco, numpy"))
+            self.assertFalse(rules(path, "import mujoco as m\nimport numpy"))
             self.assertTrue(rules("research/other.py", f"import research.{Path(path).stem}"))
             for src in (
                 "import sim.scene",
