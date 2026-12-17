@@ -68,6 +68,9 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+SUPERVISOR_TEST = "runner/test_nero_supervisor.py"
+SESSION = "runner/nero_session.py"
+SUPERVISOR = "runner/nero_supervisor.py"
 RACK_TEST = "sim/test_nero_index.py"
 RACK = "sim/nero_index.py"
 H03_SCORE = "perception/h03_score.py"
@@ -195,6 +198,9 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (SUPERVISOR_TEST, "audit"),
+    (SESSION, "plant"),
+    (SUPERVISOR, "audit"),
     (RACK_TEST, "plant"),
     (RACK, "plant"),
     (H03_SCORE, "audit"),
@@ -485,6 +491,21 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    SUPERVISOR_TEST: {"unittest", "runner"},
+    SESSION: {"argparse", "io", "json", "os", "sys", "pathlib", "numpy", "runner"},
+    SUPERVISOR: {
+        "argparse",
+        "ast",
+        "hashlib",
+        "json",
+        "os",
+        "pathlib",
+        "secrets",
+        "signal",
+        "subprocess",
+        "sys",
+        "time",
+    },
     H03_SCORE: {"hashlib", "json", "pathlib", "numpy"},
     H03_PREDICT: {"hashlib", "json", "pathlib", "numpy", "perception"},
     TOP_TEST: {"numpy", "unittest", "perception"},
@@ -580,6 +601,9 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    SUPERVISOR_TEST: {SUPERVISOR},
+    SESSION: {INTERACTIVE},
+    SUPERVISOR: set(),
     RACK_TEST: {RACK},
     RACK: {ARM, TRANSFER},
     H03_SCORE: set(),
@@ -2193,6 +2217,24 @@ def check_source(path, src):
                     v.hit(node, "B1", "no station handles in the pick planner")
                 if isinstance(node, ast.Constant) and node.value in {"name", "seed", "kind", "layout", "case", "mass"}:
                     v.hit(node, "B1", "no private case information in pick decisions")
+        if path == SUPERVISOR:
+            allowed = [
+                "[str(PYTHON), '-B', '-s', '-m', 'runner.nero_session']",
+                "[str(binary), str(port), '--audit', '--supervised']",
+            ]
+            calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and _attr(n.func) == "Popen"]
+            if len(calls) != 2 or sorted(ast.unparse(c.args[0]) for c in calls if c.args) != sorted(allowed):
+                v.hit(ast.Pass(lineno=1), "D2", "only the reviewed cube worker and supervised host may launch")
+            for call in calls:
+                if (
+                    ast.unparse(call.func) != "subprocess.Popen"
+                    or len(call.args) != 1
+                    or any(
+                        k.arg not in {"cwd", "env", "stdin", "stdout", "stderr", "start_new_session"}
+                        for k in call.keywords
+                    )
+                ):
+                    v.hit(call, "D2", "no shell or alternate executable")
         if path == PANEL:
             for node in tree.body:
                 if isinstance(node, ast.Assign) and any(ast.unparse(t) == "ACTIONS" for t in node.targets):

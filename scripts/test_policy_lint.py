@@ -283,6 +283,11 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_supervised_children(self):
+        self.assertTrue(rules(pl.SESSION, "from runner import nero_client"))
+        self.assertTrue(rules(pl.SUPERVISOR, "subprocess.Popen(other)"))
+        self.assertTrue(rules(pl.SUPERVISOR_TEST, "from runner import nero_session"))
+
     def test_receiver_drive(self):
         for call in ("measure(name)", "analyze(batch, name)", "np.load(trace)"):
             self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + call))
