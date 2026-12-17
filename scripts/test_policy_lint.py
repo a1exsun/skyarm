@@ -305,6 +305,17 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.H04, "def run():\n    " + code))
         self.assertTrue(rules(pl.H04_CASE, "def test_static():\n    h04.run()"))
 
+    def test_pair_transport(self):
+        for code in (
+            "self.cell.step()",
+            "parcel.pos = new",
+            "data.ctrl[:] = other",
+            "model.geom_surfacevel[ids, 0] = speeds",
+        ):
+            self.assertTrue(rules(pl.PAIR_RUN, "def build_other():\n    " + code))
+        self.assertTrue(rules(pl.PAIR_POLICY, "from sim import feed_pair_score"))
+        self.assertFalse(rules(pl.PAIR_RUN, "def tick():\n    self.cell.belt(feed)"))
+
     def test_seam_isolation(self):
         for code in (
             "data.ctrl[:] = other",

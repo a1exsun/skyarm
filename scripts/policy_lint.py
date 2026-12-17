@@ -161,6 +161,10 @@ H_ANALYSIS = "sim/nero_handover_analysis.py"
 H_ANALYSIS_TEST = "sim/test_nero_handover_analysis.py"
 H04 = "sim/nero_handover_h04.py"
 H04_CASE = "sim/test_nero_handover_h04.py"
+PAIR_POLICY = "sim/feed_pair.py"
+PAIR_RUN = "sim/feed_pair_trial.py"
+PAIR_SCORE = "sim/feed_pair_score.py"
+PAIR_CASE = "sim/test_feed_pair.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -329,6 +333,10 @@ ROLES = [
     (H_ANALYSIS_TEST, "audit"),
     (H04, "plant"),
     (H04_CASE, "audit"),
+    (PAIR_POLICY, "policy"),
+    (PAIR_RUN, "plant"),
+    (PAIR_SCORE, "audit"),
+    (PAIR_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -519,6 +527,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     H04_CASE: {"unittest", "numpy", "sim"},
     H04: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
     STATIC_QUERY: {"numpy", "mujoco", "sim"},
@@ -579,6 +588,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    PAIR_CASE: {"numpy", "unittest", "sim"},
+    PAIR_SCORE: {"numpy", "json", "hashlib", "pathlib"},
+    PAIR_POLICY: {"numpy", "sim"},
     H_ANALYSIS_TEST: {"numpy", "unittest", "sim"},
     H_ANALYSIS: {"numpy", "json", "pathlib", "sim"},
     STATIC_CASE: {"numpy", "unittest", "sim"},
@@ -727,6 +739,10 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    PAIR_CASE: {PAIR_POLICY},
+    PAIR_SCORE: set(),
+    PAIR_RUN: {PAIR_POLICY, DOCK_RUN, DOCK, TAIL, ARRIVAL, INLET_RUN, INLET, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
+    PAIR_POLICY: {TAIL, DOCK, INLET},
     H04_CASE: {H04},
     H04: {ARM, TRIAL, PRESS, OUTFEED, HANDOVER, HANDOVER_RUN},
     H_ANALYSIS_TEST: {H_ANALYSIS},
@@ -2248,6 +2264,57 @@ def arm_checks(v, tree):
                     for a in ast.walk(op.target)
                 ):
                     v.hit(op, "B4", "no indirect handover control")
+        if v.path == PAIR_RUN:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Call) and _attr(op.func) in {
+                    "belt",
+                    "step",
+                    "mj_step",
+                    "mj_step1",
+                    "mj_step2",
+                    "command",
+                    "trigger",
+                    "add_sensor",
+                    "add_site",
+                    "add_geom",
+                    "add_body",
+                    "add_freejoint",
+                }:
+                    if _attr(op.func).startswith("add_"):
+                        if fn.name != "build":
+                            v.hit(op, "B2", "assemble paired equipment before compilation")
+                    elif (fn.name, ast.unparse(op)) not in {
+                        ("tick", "self.cell.belt(feed)"),
+                        ("tick", "self.cell.step()"),
+                        ("photo", "self.cell.trigger('feed_top', 1280, 800)"),
+                    }:
+                        v.hit(op, "B2", "only the paired transport tick and top exposure")
+                if isinstance(op, ast.Assign):
+                    targets = op.targets
+                elif isinstance(op, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
+                    targets = [op.target]
+                else:
+                    continue
+                if any(
+                    isinstance(a, ast.Attribute)
+                    and a.attr
+                    in {"ctrl", "geom_surfacevel", "flg_surfacevel", "pos", "quat", "qpos0", "actuator_trnid"}
+                    for t in targets
+                    for a in ast.walk(t)
+                ):
+                    if (
+                        fn.name == "build"
+                        and isinstance(op, ast.Assign)
+                        and len(targets) == 1
+                        and ast.unparse(targets[0]) in {"parcel.pos", "parcel.quat"}
+                    ):
+                        continue
+                    if (fn.name, ast.unparse(op)) not in {
+                        ("tick", "data.ctrl[:] = np.r_[arm, position]"),
+                        ("tick", "model.geom_surfacevel[self.ids, 0] = speeds"),
+                        ("build", "model.flg_surfacevel = 1"),
+                    }:
+                        v.hit(op, "B4", "paired transport only accepts the reviewed belt and rack controls")
         if v.path == STATIC_QUERY:
             for item in ast.walk(fn):
                 if (
@@ -2547,7 +2614,7 @@ def check_source(path, src):
     v = Visitor(path, tree)
     v.visit(tree)
     if path in CELL_LIBS:
-        if path in {FACE_AUDIT, FACE_CASE, STATIC_CASE, H_ANALYSIS, H_ANALYSIS_TEST, DOCK_SCORE}:
+        if path in {FACE_AUDIT, FACE_CASE, STATIC_CASE, H_ANALYSIS, H_ANALYSIS_TEST, DOCK_SCORE, PAIR_SCORE}:
             for item in ast.walk(tree):
                 if isinstance(item, ast.Attribute) and item.attr in {
                     "save",
@@ -2780,6 +2847,8 @@ def check_source(path, src):
                 TAIL_TEST,
                 DOCK,
                 DOCK_TEST,
+                PAIR_POLICY,
+                PAIR_CASE,
             } and name in {
                 "load",
                 "save",
