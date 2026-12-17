@@ -66,6 +66,26 @@ class Replay(unittest.TestCase):
 
 
 class FeedControls(unittest.TestCase):
+    def test_same_frozen_inputs_and_bare_mode(self):
+        plant = ast.parse((checks.ROOT / "sim/mixed_feed.py").read_text())
+        verifier = ast.parse((checks.ROOT / "telemetry/mixed_replay.py").read_text())
+        functions = {fn.name: fn for fn in plant.body if isinstance(fn, ast.FunctionDef)}
+        expected = {
+            "cells": "c9d63d2e653d932dfad0f48f5fc5b81a7ceaaf1803684b1d027a4e8ec85d8036",
+            "layers_exact": "c2103b16dd707aef7ec5a90e0748c88e563a3b6b4799546571a9e6b59e7f6ff8",
+        }
+        for scope, name in ((functions["frozen_input"], "sealed"), (verifier, "PINS")):
+            pins = [
+                ast.literal_eval(n.value)
+                for n in scope.body
+                if isinstance(n, ast.Assign) and ast.unparse(n.targets[0]) == name
+            ]
+            self.assertEqual(pins, [expected])
+        self.assertIn("if bare:\n    return None", [ast.unparse(n) for n in functions["record"].body])
+        profile = {ast.unparse(n) for n in ast.walk(functions["profile"]) if isinstance(n, ast.Call)}
+        self.assertIn("folder.mkdir(parents=True, exist_ok=False)", profile)
+        self.assertIn("np.savez_compressed(archive, **z)", profile)
+
     def test_single_step_path(self):
         tree = ast.parse((checks.ROOT / "sim/mixed_feed.py").read_text())
         record = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "record")
