@@ -269,6 +269,16 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.P04_SCORE, "from perception import flag_capture"))
         self.assertTrue(rules(pl.P03_CAPTURE, "def run(): command = d.geom_xpos"))
 
+    def test_axial_gate(self):
+        for src in (
+            "original.run()",
+            "parallel.plan(pose)",
+            "parallel.checked(data.qpos)",
+            "def run(): receiver = model.geom('receive_B').id",
+        ):
+            self.assertTrue(rules(pl.AXIAL_RUN, src), src)
+        self.assertTrue(rules(pl.AXIAL, "from sim import nero_round_parallel_audit"))
+
     def test_h08_normal_only(self):
         for line in (
             "program = prior.Delivery('late', phases, profile.plan(rows))",

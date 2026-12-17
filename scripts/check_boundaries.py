@@ -144,6 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/nero_round_parallel_audit.py": "0796d67aa501c4f7b10b88d6d3804884643932ec57d7db4a3c6f52d55e5bbba3",
+    "sim/nero_round_parallel_trial.py": "56b5f07861590b5116180d08e1867339484de31296a9b319be041e0629baef2c",
+    "sim/test_nero_round_parallel.py": "89363f82047be52239d3d80474b04d925dceb6ba35668560a9451dfd15903255",
+    "sim/nero_round_parallel.py": "0b2028163861efb71a5a1eebb3bb4cd89302ce38fe8df08a55e245b83edc07af",
     "perception/test_flag_trial.py": "45680e80e2a419d9cb47a55cc8034f93e6e819f2a940be4198f0602b11fe8258",
     "perception/flag_score.py": "e0f6061b95d9d2f58ec4bbb5abf7e8ec308f512bfaa228cbe5e1962dc7513660",
     "perception/flag_capture.py": "bb1359e7a913e75ac143fff1e0aa314630431a535d7c47f18a94de62d6996f2c",
@@ -447,6 +451,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_ROUND_R02.md": (1478, "3758e34a65e16bfa4db026c5261dc49bf40681d3c0a6bc95f0c43afec015fa68"),
     "perception/PAPER_FLAG.md": (2978, "cf692b497d88966b3bd8c9dfd60bbc70ef5d78702efedd724b66a7cd098651b1"),
     "sim/NERO_SOFT_GRIP_BRANCH.md": (1125, "5e0df5cfae2cdc4052b57c6ef03832e2b7822cdc0053432ae24130f70d63786f"),
     "sim/NERO_ROUND_YAW.md": (979, "5243c81d92f41bbb2812bb3988b240018105d442bfd8f9aff8aba1c983ce371b"),

@@ -277,6 +277,15 @@ BOUND_CASE = "runner/test_j02_bound.py"
 P04_CAPTURE = "perception/flag_capture.py"
 P04_SCORE = "perception/flag_score.py"
 P04_TEST = "perception/test_flag_trial.py"
+AXIAL = "sim/nero_round_parallel.py"
+AXIAL_CASE = "sim/test_nero_round_parallel.py"
+AXIAL_RUN = "sim/nero_round_parallel_trial.py"
+AXIAL_AUDIT = "sim/nero_round_parallel_audit.py"
+MJB_READ = "runner/j02_receive.py"
+MJB_CASE = "runner/test_j02_receive.py"
+MJB_PIPE = "telemetry/three_pipe.py"
+MJB_CHILD = "telemetry/three_child.py"
+MJB_PIPE_CASE = "telemetry/test_three_pipe.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -562,6 +571,15 @@ ROLES = [
     (P04_CAPTURE, "plant"),
     (P04_SCORE, "audit"),
     (P04_TEST, "audit"),
+    (AXIAL, "policy"),
+    (AXIAL_CASE, "audit"),
+    (AXIAL_RUN, "plant"),
+    (AXIAL_AUDIT, "audit"),
+    (MJB_READ, "plant"),
+    (MJB_CASE, "audit"),
+    (MJB_PIPE, "audit"),
+    (MJB_CHILD, "audit"),
+    (MJB_PIPE_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -754,6 +772,20 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    MJB_PIPE: {
+        "hashlib",
+        "os",
+        "subprocess",
+        "sys",
+        "pathlib",
+        "numpy",
+        "mujoco",
+        "three_binding",
+        "perception",
+        "sim",
+    },
+    MJB_READ: {"hashlib", "mujoco"},
+    AXIAL_RUN: {"json", "pathlib", "numpy", "perception", "sim"},
     P04_CAPTURE: {"hashlib", "json", "time", "pathlib", "mujoco", "numpy", "perception", "sim"},
     ROLL_BRANCH: {"xml", "mujoco", "numpy", "sim"},
     FAN_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
@@ -841,6 +873,12 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    MJB_PIPE_CASE: {"unittest", "three_pipe"},
+    MJB_CHILD: {"hashlib", "os", "sys", "pathlib", "runner"},
+    MJB_CASE: {"hashlib", "io", "unittest", "runner"},
+    AXIAL_AUDIT: {"hashlib", "json", "pathlib", "numpy"},
+    AXIAL_CASE: {"unittest", "numpy", "sim"},
+    AXIAL: {"numpy", "sim"},
     P04_TEST: {"unittest", "numpy", "perception"},
     P04_SCORE: {"hashlib", "json", "pathlib", "numpy", "perception"},
     BOUND_CASE: {"unittest", "numpy", "runner"},
@@ -1078,6 +1116,15 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    MJB_PIPE_CASE: {MJB_PIPE},
+    MJB_CHILD: {BOUND_STATION, MJB_READ},
+    MJB_PIPE: {BINDING, PAPER, PRESS, PRINT_RUN},
+    MJB_CASE: {MJB_READ},
+    MJB_READ: set(),
+    AXIAL_AUDIT: set(),
+    AXIAL_RUN: {CELL_FEED, SENSE, ARRIVAL, ARM, ROUND_MOTION, AXIAL, ROUND_RUN, TRANSFER, "perception/decoder.py"},
+    AXIAL_CASE: {AXIAL},
+    AXIAL: {ROUND_MOTION, YAW_PLAN},
     P04_TEST: {P04_CAPTURE, P04_SCORE},
     P04_SCORE: {P01_SCORE, P03_SCORE},
     P04_CAPTURE: {
@@ -3270,7 +3317,7 @@ def arm_checks(v, tree):
                         for stmt in ast.walk(fn)
                     ):
                         v.hit(op, "B4", "only the registered narrow-camera near plane")
-        if v.path == ROUND_RUN:
+        if v.path in {ROUND_RUN, AXIAL_RUN}:
             allowed = set()
             for op in ast.walk(fn):
                 if (
@@ -3780,6 +3827,15 @@ def check_source(path, src):
         for op in ast.walk(tree):
             if isinstance(op, ast.Attribute) and op not in allowed and op.attr in {"project", "integrate"}:
                 v.hit(op, "D2", "only the sealed batch completion may request projection")
+    if path == AXIAL_RUN:
+        permitted = {"original.build()", "motion.observe(frame, k, receipt, distances[-26:])", "parallel.checked(pose)"}
+        for op in ast.walk(tree):
+            if (
+                isinstance(op, ast.Call)
+                and _attr(op.func) in {"build", "observe", "checked", "plan", "run"}
+                and ast.unparse(op) not in permitted
+            ):
+                v.hit(op, "B1", "only the original fixture and public checked plan")
     if path == YAW_PLAN:
         for item in ast.walk(tree):
             if (
@@ -3945,6 +4001,7 @@ def check_source(path, src):
             SLOPE_SCORE,
             BRAKE_SCORE,
             YAW_DRIFT,
+            AXIAL_AUDIT,
             P01_SCORE,
             P03_SCORE,
             P04_SCORE,
@@ -4343,6 +4400,8 @@ def check_source(path, src):
                 P04_TEST,
                 YAW_PLAN,
                 YAW_CASE,
+                AXIAL,
+                AXIAL_CASE,
                 COVERAGE,
                 JOIN_PLAN,
                 PRINT_PLAN,
