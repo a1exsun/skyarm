@@ -58,6 +58,18 @@ class TestNeroRaw(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "parcel offset"):
             nr.blockage(data, 0, (1, 0, 0), 32, parcel=0)
 
+    def test_review_geometry(self):
+        self.assertEqual(set(nr.REVIEW_NOTES), set(nr.REVIEW_STEPS))
+        points = np.array([[0, 0, 0], [0.03, 0, 0.21], [0, 0, -0.22], [0.03, 0.03, 0]])
+        np.testing.assert_allclose(
+            nr.parcel_depth(points, 5, [0.03, 0.21, 0]), [0.03, 0, -0.01, 0.03 - 0.03 * np.sqrt(2)]
+        )
+        np.testing.assert_allclose(nr.parcel_depth(points, 6, [0.03, 0.03, 0.03]), [0.03, -0.18, -0.19, 0])
+        with self.assertRaisesRegex(ValueError, "parcel shape"):
+            nr.parcel_depth(points, 7, [0, 0, 0])
+        with self.assertRaises(KeyError):
+            nr.review_batch("late")
+
     def test_review(self):
         a = ([0, 0, 0], (1, 0, 0), 1.6)
         b = ([0.2, 0, 0], (0, 1, 0), 0.8)

@@ -1033,6 +1033,8 @@ def static_run(case):
                 "contact_frame",
             )
         }
+        if drum:
+            z.update(feed=trace["feed"], speed=trace["speed"])
     clock(z["t"], z["final_t"], report["steps"])
     names = list(m["name_body"])
     free = names.index("feed_000")
@@ -1046,7 +1048,7 @@ def static_run(case):
     ids = [names.index(name) for name in report.get("bodies", names)]
     delta = max(abs(poses[:, :, :3, 3][:, ids] - z["xpos"]).max(), abs(poses[:, ids, :3, :3] - rot(z["xquat"])).max())
     check(delta < 1e-9, "pose binding")
-    return poses, z, m, meshes, visuals, dict(fk_error=float(delta), mesh_error=float(error))
+    return poses, z, m, meshes, visuals, dict(fk_error=float(delta), mesh_error=float(error), boxes=report["geoms"][:5])
 
 
 def follow_view(pose, kind, size, eye):
@@ -1123,6 +1125,12 @@ REVIEW_STEPS = {
     "trial": (13060, 14309, 14310),
     "normal": (7800, 8151, 16863),
 }
+REVIEW_NOTES = {
+    "single": "J02 单纸 · 开发指定 B · 滑轨下界失败",
+    "conflict": "J02 双码 · 开发指定 Q · 滑轨下界失败，带撑有中断",
+    "trial": "r01 裸筒 · 滑移超限，间歇再触，末态仍滚动",
+    "normal": "H07 标称 · 滑移超限，锁停未松指，未独立放件",
+}
 LOW_EYE = (1, 0.30, 0.55)
 HIGH_EYE = (1, -0.25, 2)
 
@@ -1158,7 +1166,7 @@ def audit_view(data, g, k, view, previous):
     )
 
 
-def review_index(case):
+def review_source(case):
     picks = REVIEW_STEPS[case]
     if case in J02_EDIT:
         edit = j02_edit(case)
@@ -1175,10 +1183,19 @@ def review_index(case):
         poses, z, m = data[:3]
         g = 4
         frames = [dict(step=k, shot=case) for k in picks]
+    return data, frames, g
+
+
+def review_index(case, *, selected=False):
+    data, frames, g = review_source(case)
+    poses, z, m = data[:3]
+    picks = REVIEW_STEPS[case]
     old = new = None
     rows = []
     for row in frames:
         k = row["step"]
+        if selected and (k not in picks or row["shot"] == "optical"):
+            continue
         if row["shot"] == "optical":
             rows.append(dict(step=k, tick=row["tick"], hold=row["count"], exposure_t=row["exposure_t"]))
             old = new = None
@@ -1205,7 +1222,62 @@ def review_index(case):
         rows.append(record)
         old, new = prior, view
     check(tuple(x["step"] for x in rows if x.get("pick")) == picks, "sample binding")
-    return dict(case=case, report=J02[case][0] if g == 14 else STATIC_RUNS[case], rows=rows)
+    result = dict(case=case, report=J02[case][0] if g == 14 else STATIC_RUNS[case], rows=rows)
+    return (result, data) if selected else result
+
+
+def parcel_depth(points, kind, size):
+    """Signed inside distance for visual vertices in the recorded local parcel frame."""
+    if kind == 5:
+        return np.minimum(size[0] - np.linalg.norm(points[:, :2], axis=1), size[1] - abs(points[:, 2]))
+    check(kind == 6, "parcel shape")
+    return np.min(size - np.abs(points), axis=1)
+
+
+def review_batch(case):
+    result, data = review_index(case, selected=True)
+    poses, z, m, meshes, visuals, log = data
+    boxes = log["boxes"]
+    g = len(boxes) - 1
+    check(boxes[g] == "feed_000", "parcel name")
+    if case in J02_EDIT:
+        lanes = [0, 4, 6, 8, 10, 12]
+        check([boxes[j] for j in lanes] == ["feed_belt", *["receive_" + letter for letter in "ABCDQ"]], "lanes")
+        speeds = np.column_stack([z["feed"], z["speed"]])
+    elif case == "trial":
+        lanes = [0, 1]
+        check(boxes[:2] == ["feed_belt", "receive_C"], "drum lanes")
+        speeds = np.column_stack([z["feed"], z["speed"]])
+    else:
+        lanes = [0, 3]
+        check(boxes[0] == "receive_C" and boxes[3] == "deck", "fixed deck")
+        speeds = np.zeros((len(z["t"]), 2))
+    check(speeds.shape == (len(z["t"]), len(lanes)) and np.isfinite(speeds).all(), "surface clock")
+    travel = np.cumsum(speeds * 0.002, axis=0) - speeds * 0.002
+    for row in result["rows"]:
+        k = row["step"]
+        pose = poses[k]
+        parcel = pose[m["geom_bodyid"][g]]
+        row["travel"] = dict(zip(lanes, travel[k].tolist(), strict=True))
+        row["owners"] = {gid: str(m["name_body"][m["geom_bodyid"][int(gid)]]) for gid in row["vertical_N"]}
+        fingers = {}
+        for gid, key in visuals.items():
+            body = m["geom_bodyid"][gid]
+            name = str(m["name_body"][body])
+            if "gripper_link" not in name:
+                continue
+            part = pose[body]
+            points = meshes[key][0] @ part[:3, :3].T + part[:3, 3]
+            local = (points - parcel[:3, 3]) @ parcel[:3, :3]
+            fingers[name] = float(parcel_depth(local, m["geom_type"][g], m["geom_size"][g]).max())
+        check(set(fingers) == {side + "_gripper_link" + i for side in ("left", "right") for i in "12"}, "finger owners")
+        row["max_inside_m"] = fingers
+        for mode in row["stills"]:
+            info = row[mode]
+            check(info["margin_px"] >= 64 and info["short_px"] >= 180 and info["fixture"] < 0.01, "view bounds")
+            check(mode == "original" or info["hidden"] <= 0.25, "unexpected occlusion")
+            check(abs(row["t"] - 0.002 * k) < 1e-9, "still time")
+    return result, data
 
 
 if __name__ == "__main__":

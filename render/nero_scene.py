@@ -50,7 +50,11 @@ def build(scene, m, meshes, visuals, boxes, travel, tape=True, muted_q=False):
     for g, key in {**dict(enumerate(boxes)), **visuals}.items():
         if key not in cache:
             if g not in visuals:
-                v, f = sc.box(*m["geom_size"][g])
+                drum = key == "feed_000" and m["geom_type"][g] == 5
+                if drum:
+                    v, f = sc.outward(*nr.silhouette(5, m["geom_size"][g]))
+                else:
+                    v, f = sc.box(*m["geom_size"][g])
                 v = v @ nr.rot(m["geom_quat"][g]).T + m["geom_pos"][g]
                 if isinstance(travel, dict) and g in travel:
                     mat = conveyor(key, travel[g], muted_q)
@@ -62,6 +66,8 @@ def build(scene, m, meshes, visuals, boxes, travel, tape=True, muted_q=False):
                     mat = conveyor(key, travel if key == "receive_C" else 0)
                 elif key.startswith("post"):
                     mat = sc.mat_paint(key, (0.15, 0.19, 0.235), 0.34, metal=0.65, coat=0.14)
+                elif drum:
+                    mat = sc.mat_paint(key, (0.31, 0.17, 0.07), 0.82, metal=0)
                 elif key == "feed_000":
                     mat = sc.mat_cardboard(key, tape=tape)
                 else:
@@ -394,7 +400,81 @@ def printed_batch(batch, out):
     return log
 
 
+def still_review(case, out):
+    log, data = nr.review_batch(case)
+    poses, _, m, meshes, visuals, source = data
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    sc.setup_render(scene, "full", "CYCLES", "METAL", 10, 2, 0)
+    settings = scene.render
+    settings.resolution_x, settings.resolution_y, settings.resolution_percentage = 1600, 900, 100
+    image = settings.image_settings
+    image.file_format, image.color_mode, image.color_depth = "PNG", "RGB", "8"
+    boxes = source["boxes"]
+    parts = build(scene, m, meshes, visuals, boxes, log["rows"][0]["travel"], tape=False, muted_q=True)
+    if case in nr.J02_EDIT:
+        printed_paper(scene, case, m, parts)
+    studio(scene, "overview", (0, 0, 0))
+    log.update(
+        boxes=boxes,
+        images=[],
+        color=[scene.view_settings.view_transform, scene.view_settings.look],
+        restriction=nr.REVIEW_NOTES[case],
+        q_dye=nr.Q_DYE if case in nr.J02_EDIT else None,
+    )
+    used = 0
+    for row in log["rows"]:
+        k = row["step"]
+        for g, distance in row["travel"].items():
+            mat = scene.objects[boxes[g]].data.materials[0]
+            mat.node_tree.nodes[mat["travel"]].inputs[1].default_value = (-distance, 0, 0)
+        for mode in row["stills"]:
+            view = row[mode]["view"]
+            camera = set_view(scene, view)
+            error = place(parts, poses[k])
+            matrix = np.array(scene.camera.matrix_world)
+            target, basis = nr.sensor(view)
+            nr.check(
+                np.max(abs(matrix[:3, :2] * [1, -1] * 1600 / scene.camera.data.ortho_scale - basis)) < 0.01,
+                "camera axes",
+            )
+            nr.check(np.linalg.norm((matrix[:3, 3] - target) @ basis) < 0.01, "optical centre")
+            stem = f"{case}_{k:05d}_{mode}"
+            path = out / (stem + ".png")
+            nr.check(not path.exists() and not path.is_symlink(), "still exists")
+            scene.render.filepath = str(path)
+            bpy.ops.render.render(write_still=True)
+            raw = path.read_bytes()
+            used += len(raw)
+            nr.check(used <= (len(log["images"]) + 1) * 5 * 1024**2, "review budget")
+            nr.check(
+                raw[:8] == bytes.fromhex("89504e470d0a1a0a") and raw[16:26] == bytes.fromhex("00000640000003840802"),
+                "RGB frame",
+            )
+            log["images"].append(
+                dict(
+                    file=path.name,
+                    step=k,
+                    t=row["t"],
+                    mode=mode,
+                    camera=camera,
+                    world_error_m=error,
+                    sha256=hashlib.sha256(raw).hexdigest(),
+                    size=len(raw),
+                )
+            )
+    return log
+
+
 def main(tag, shots):
+    if len(shots) == 2 and shots[0] == "review":
+        case = shots[1]
+        nr.check(case in nr.REVIEW_STEPS and tag == "review_" + case, "review batch")
+        out = feed.output(tag)
+        log = still_review(case, out)
+        with (out / "index.json").open("x", encoding="utf-8") as f:
+            json.dump(log, f, allow_nan=False, ensure_ascii=False)
+        return
     if len(shots) == 3 and shots[0] == "j02_batch":
         batch, attempt = map(int, shots[1:])
         nr.check(tag == nr.j02_tag(batch, attempt), "batch output")
