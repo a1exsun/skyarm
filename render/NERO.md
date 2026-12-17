@@ -34,5 +34,17 @@
 ```sh
 nice -n 18 sim/.venv/bin/python -IB render/nero_raw.py
 nice -n 18 sim/.venv/bin/python -IB -m unittest discover -s render -t render -p test_nero_raw.py
-skyarm_blender render/nero_scene.py -- nero_parcel wide lift tips
+skyarm_blender render/nero_scene.py -- nero_parcel_v2 wide lift tips
 ```
+
+## 静帧复核
+
+[双臂全景](out/nero_parcel_v2/wide.jpg) · [低角度离带](out/nero_parcel_v2/lift.jpg) ·
+[指尖](out/nero_parcel_v2/tips.jpg) · [索引](out/nero_parcel_v2/index.json)
+
+原厂 link2 和 link4 分别有 13、512 个重复三角形（按无序顶点编号计）。
+首次试跑时通用网格清理改变了面数，自检中断。改为直接导入并逐项核对面顶点顺序。
+三图全部世界顶点最大分量误差 0.110 µm 以内。Blender 5.3.1、Metal、24 采样，
+1920×1080、两线程串行约 12 s，原画、标注及索引合计约 6.2 MiB。
+两座下方无支架，视觉上悬空。低角度可见带面阴影，两指与方件相对位姿来自实录。
+静态图不能量出全程滑移，画内滑移提示依据工位记录。

@@ -38,7 +38,15 @@ def build(scene, m, meshes, visuals):
                     "gripper_gray": (0.12, 0.13, 0.15),
                 }[color]
                 mat = sc.mat_paint(key, rgb, 0.31, metal=0.42, coat=0.19)
-            mesh = sc.new_mesh(key, v, f, smooth=g >= 2)
+            # Stock links 2 and 4 contain coincident triangles. Keep their original indices.
+            mesh = bpy.data.meshes.new(key)
+            mesh.from_pydata(v.tolist(), [], np.asarray(f).tolist())
+            if g >= 2:
+                mesh.shade_smooth()
+                mesh.set_sharp_from_angle(angle=0.610865)
+            loops = np.empty(len(mesh.loops), np.int32)
+            mesh.loops.foreach_get("vertex_index", loops)
+            nr.check(np.array_equal(loops, np.asarray(f).ravel()), "face order")
             nr.check(len(mesh.vertices) == len(v) and len(mesh.polygons) == len(f), "mesh changed")
             mesh.materials.append(mat)
             cache[key] = mesh, v
