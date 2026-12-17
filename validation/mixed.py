@@ -645,7 +645,7 @@ def audit_folder(root, mode):
         schedule.update(f"{seed}_soft_1000us" for seed in (47, 101, 102))
         if mode in ("balance", "flat"):
             schedule = {s for s in schedule if s.startswith("press")}
-        if mode in ("floor", "rails", "rails_inside", "overlap"):
+        if mode in ("floor", "rails", "rails_inside", "overlap", "cells"):
             schedule = {"47_soft_1000us", "101_soft_1000us"}
         retries = [e for e in events if e["status"] == "audit_retry" and e["stem"] == mode]
         plans, terminal = attempts(e for e in events if e not in retries)
@@ -668,7 +668,7 @@ def audit_folder(root, mode):
         run = runs[stem] = inspect_run(root / f"{stem}.npz")
         if not pilot:
             plan = plans[stem]
-            if any(r["half_width_mm"] != (360 if mode == "overlap" else 350) for r in run.get("items", [])):
+            if any(r["half_width_mm"] != (360 if mode in ("overlap", "cells") else 350) for r in run.get("items", [])):
                 raise ValueError("unexpected belt width")
             if (
                 run["soft"] != ("_soft_" in stem)
@@ -695,7 +695,7 @@ def main():
     parser.add_argument("root", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument(
-        "--audit", choices=["pilot", "formal", "balance", "flat", "floor", "rails", "rails_inside", "overlap"]
+        "--audit", choices=["pilot", "formal", "balance", "flat", "floor", "rails", "rails_inside", "overlap", "cells"]
     )
     args = parser.parse_args()
     if not args.audit:
