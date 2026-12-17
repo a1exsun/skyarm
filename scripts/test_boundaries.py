@@ -10,6 +10,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_boundaries as checks  # noqa: E402
 
 
+class CellSources(unittest.TestCase):
+    def test_only_reviewed_sources(self):
+        cases = [
+            ("sim/nero.py", "nero_arm.xml", "nero.xml"),
+            ("sim/nero.py", 'prefix=side + "_"', 'prefix=""'),
+            ("sim/nero.py", "arm.option", "spec.option"),
+            ("sim/nero.py", "self.gravity(q)", "self.data.xpos[0]"),
+            ("sim/nero_trial.py", "station.command(side, q, opening)", "station.command(side, data.xpos, opening)"),
+            ("evaluation/click_audit.py", '"unverified"', '"verified"'),
+            ("telemetry/nero_replay.py", 'd.ctrl[:] = z["ctrl"][k]', 'd.qpos[:] = z["qpos"][k]'),
+            ("perception/belt_predict.py", "estimate(*read_packet(path))", "estimate(index)"),
+            ("render/nero_raw.py", "report.json", "scores.json"),
+        ]
+        for path, old, new in cases:
+            with self.subTest(path=path, old=old):
+                original = (checks.ROOT / path).read_bytes()
+                self.assertTrue(checks.reviewed(path, original))
+                self.assertFalse(checks.reviewed(path, original.replace(old.encode(), new.encode(), 1)))
+
+
 class StockAssets(unittest.TestCase):
     def test_exact_xml_references(self):
         import hashlib

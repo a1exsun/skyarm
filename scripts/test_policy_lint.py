@@ -216,6 +216,15 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_press_private_copy(self):
+        for code in ("data.ctrl[:] = data.xpos", "data.qpos[0] = 5", "data.xfrc_applied[:] = force"):
+            self.assertTrue(rules(pl.PRESS, "def run():\n    " + code))
+        self.assertTrue(rules(pl.PRESS, "def plan(name):\n    return data.xpos"))
+        self.assertTrue(rules(pl.PRESS_TEST, "def test():\n    station.step()"))
+        self.assertTrue(rules(pl.PANEL, "HTTPServer(('0.0.0.0', 5000), Handler)"))
+        self.assertTrue(rules(pl.SELECT, "np.load(source,allow_pickle=False)"))
+        self.assertTrue(rules(pl.ARRIVAL, "def run():\n    station.belt(gate.speed)"))
+
     def test_nero_verifier(self):
         for code in ("d.ctrl[:] = z['goal'][k]", "d.qpos[:] = z['qpos'][k]", "mj.mj_resetData(m,d)"):
             self.assertTrue(rules(pl.REINTEGRATE, "def integrate():\n    " + code))

@@ -68,6 +68,11 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+SELECT = "perception/belt_select.py"
+SELECT_TEST = "perception/test_belt_select.py"
+PANEL = "cockpit/nero_panel.py"
+PRESS = "sim/nero_press.py"
+PRESS_TEST = "sim/test_nero_press.py"
 RAW = "render/nero_raw.py"
 NERO_SCENE = "render/nero_scene.py"
 RAW_TEST = "render/test_nero_raw.py"
@@ -117,6 +122,11 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (SELECT, "policy"),
+    (SELECT_TEST, "policy"),
+    (PANEL, "policy"),
+    (PRESS, "plant"),
+    (PRESS_TEST, "plant"),
     (NERO_SCENE, "audit"),
     (RAW, "audit"),
     (RAW_TEST, "audit"),
@@ -281,6 +291,8 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    PRESS: {"hashlib", "json", "math", "sys", "pathlib", "mujoco", "numpy", "sim"},
+    PRESS_TEST: {"mujoco", "numpy", "unittest", "sim"},
     REINTEGRATE: {"argparse", "hashlib", "math", "json", "pathlib", "numpy", "mujoco"},
     CAMERA: {"copy", "hashlib", "math", "xml", "json", "pathlib", "numpy", "mujoco", "sim"},
     ARRIVAL: {"hashlib", "io", "json", "sys", "pathlib", "numpy", "mujoco", "sim"},
@@ -289,6 +301,22 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    SELECT: {"numpy", "perception"},
+    SELECT_TEST: {"unittest", "numpy", "perception"},
+    PANEL: {
+        "argparse",
+        "hashlib",
+        "io",
+        "json",
+        "math",
+        "secrets",
+        "threading",
+        "time",
+        "http",
+        "pathlib",
+        "numpy",
+        "PIL",
+    },
     REINTEGRATE_TEST: {"hashlib", "json", "unittest", "numpy", "nero_replay"},
     POSE: {"math", "numpy"},
     POSE_TEST: {"math", "unittest", "numpy", "perception"},
@@ -304,6 +332,11 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    SELECT: {POSE},
+    SELECT_TEST: {SELECT, POSE},
+    PANEL: set(),
+    PRESS: {ARM, TRIAL},
+    PRESS_TEST: {ARM, PRESS},
     REINTEGRATE: set(),
     REINTEGRATE_TEST: {REINTEGRATE},
     CAMERA: {ARM, CELL_FEED},
@@ -350,6 +383,7 @@ SIM_LIMITS = {
     CELL_FEED: set(),
     CELL_FEED_TEST: set(),
     PAIR: {"numpy", "PIL"},
+    PANEL: {"numpy", "PIL"},
     DRUM: {"numpy", "PIL"},
     VIS: {"numpy", "PIL"},
     SENSOR: {"numpy", "PIL"},
@@ -1501,6 +1535,12 @@ def arm_checks(v, tree):
     """Only the gravity scratch model and fresh FK tests have a private joint state."""
     private = {
         (ARM, "gravity"): {"self.scratch.qpos[:7] = q"},
+        (PRESS, "pose"): {"self.data.qpos[:] = [*q, OPEN, -OPEN]"},
+        (PRESS_TEST, "test_only_fingertips_meet_the_box"): {
+            "data.qpos[slots] = arms",
+            "data.qpos[fingers] = (0.05, -0.05, 0.05, -0.05)",
+            "data.qpos[start + 2] = height",
+        },
         (ARM_TEST, "test_reach_round_trip"): {"data.qpos[self.station.joints[side]] = q"},
         (ARM_TEST, "test_planned_paths_are_clear"): {
             "data.qpos[s.joints[side]] = q",
@@ -1512,6 +1552,20 @@ def arm_checks(v, tree):
         if not isinstance(fn, ast.FunctionDef):
             continue
         writes = private.get((v.path, fn.name), set())
+        if v.path == PRESS:
+            for op in ast.walk(fn):
+                if isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
+                    if fn.name not in {"run", "pose"}:
+                        v.hit(op, "B1", "press plan cannot see the live trial")
+                if isinstance(op, ast.Assign) and any(ast.unparse(t).startswith("data.ctrl") for t in op.targets):
+                    if fn.name != "run" or ast.unparse(op) != "data.ctrl[:] = command":
+                        v.hit(op, "B2", "press accepts only precomputed commands")
+                if (
+                    isinstance(op, ast.For)
+                    and ast.unparse(op.target) == "(step, command)"
+                    and (ast.unparse(op.iter) != "enumerate(planned['ctrl'])")
+                ):
+                    v.hit(op, "B1", "press must use the fixed plan")
         if v.path == REINTEGRATE:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign) and any("ctrl" in ast.unparse(t) for t in op.targets):
@@ -1544,6 +1598,7 @@ def arm_checks(v, tree):
                 v.path == ARRIVAL
                 and _attr(node.func) in {"command", "update", "belt"}
                 and ast.unparse(node) not in {"gate.update(distances)", "station.belt(0.0)"}
+                and not (fn.name == "advance" and ast.unparse(node) == "station.belt(gate.speed)")
             ):
                 v.hit(node, "B1", "arrival can only stop the belt from range observations")
             if (
@@ -1565,7 +1620,7 @@ def arm_checks(v, tree):
                     v.hit(n, "B2", "static camera fixtures cannot drive the plant")
                 if v.path == ARRIVAL and fn.name == "sample" and n.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(n, "B1", "range samples may not read ground truth")
-                if v.path == ARM_TEST and n.attr in {"step", "mj_step", "trigger", "Renderer"}:
+                if v.path in {ARM_TEST, PRESS_TEST} and n.attr in {"step", "mj_step", "trigger", "Renderer"}:
                     v.hit(n, "B2", "assembly tests must not run physics or rendering")
                 if n.attr in TRUTH | PRIVATE_FIELDS and (
                     v.path == ARM and fn.name not in {"gravity", "encoders"} or v.path == TRIAL and fn.name != "run"
@@ -1598,6 +1653,18 @@ def check_source(path, src):
             name = n.func.id if isinstance(n.func, ast.Name) else _attr(n.func)
             if name in {"exec", "eval", "__import__", "import_module", "ctypeslib"}:
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")
+            if path == PANEL and name == "HTTPServer" and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)":
+                v.hit(n, "D2", "review panel is loopback only")
+            if path in {SELECT, POSE, SENSE} and name in {
+                "load",
+                "save",
+                "savez",
+                "open",
+                "read_text",
+                "read_bytes",
+                "fromfile",
+            }:
+                v.hit(n, "D2", "sensor algorithms take in-memory public inputs only")
             if path in {CLICK, CLICK_TEST} and name in {
                 "open",
                 "read_text",

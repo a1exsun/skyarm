@@ -144,7 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
-    "render/nero_scene.py": "19f086d37a4409715ceb5a43fef543ee02b4daad07f6f7ba863d23f62cf66bf5",
+    "validation/test_nero.py": "82eff8085a515a1c9aa9d8357c289e3f7aa86578112678cb18fe9f7390340284",
+    "validation/nero.py": "7398e6f2de7c2610684478ec3bde028519c24e76ea98bb37be3353017c1b2cdf",
+    "sim/test_nero_press.py": "b7354455036f0d79d6dac527a99302b046ef32247a0489681cc3f26b3d84a1ce",
+    "render/nero_scene.py": "23efc0e9c212f0f56502553ae5526414c422313829e4b9876f9679ba301e327d",
     "render/test_nero_raw.py": "b255767c12d94dd86ad1e74359595f871359684988e9f04a767628724ada1e6e",
     "render/nero_raw.py": "e4f96a7ef1f211e7bd873f243e5b22602433085442aeab1733d4a2710e63f10e",
     "perception/belt_predict.py": "ddd085a7d96e3b96acd87dfb58f3df02e5bfc0aeaa3281312edc0d62fd454ecc",
@@ -156,11 +159,11 @@ EXPERIMENTS = {
     "telemetry/nero_replay.py": "99b6399e7b1976125204b28d638fc4e105ac6caa5932f1a360ded5bbe0861452",
     "evaluation/test_click_audit.py": "4993cb6f8a4577e95eec447ebd2b5f77ffc01619d535fc0b78d3ec8314e4eb37",
     "evaluation/click_audit.py": "54d830f7aef876edcfd950834e0232024887770d8552341771e601f82bc9ec25",
-    "sim/feed_trial.py": "62107f42a1646e17202afd9ad9a33e124db1fcc386692eb05259fa228f6ff620",
+    "sim/feed_trial.py": "7dca82764a22d6841a0fd8216605841f0c13eba94114228c37179c0279e6452c",
     "sim/test_feed_cell.py": "3ba7bc2ca221c96f13e9b28c2bcfc2122f9b1f3e2be926e14f1c67fcc96175a0",
-    "sim/test_feed_sense.py": "ffd3c6e28b75b41c34464f957bfb5edebe1866c303f82f6aabafe743652e9580",
+    "sim/test_feed_sense.py": "c3bc6ea8d095b08a5ff5540438ee64d9e6e0fc056cf787f3b58b535b1e1b8186",
     "sim/feed_cell.py": "79c97207b49f72dc8fcd37ef497ea673f24482d6f756218ec8c4dda9b61d33e5",
-    "sim/feed_sense.py": "19f413a297327f864503d3bb50e0f5e029578d47a76148ea512ca5f8e4049750",
+    "sim/feed_sense.py": "3a13ac8165813338d05494809361f3244d2d9cc9946b814e682d62432eb19938",
     "sim/test_nero.py": "2936d361d8b08123ab974ed87d9df4267c0ecf61fc002eb979b78ff434dacfb7",
     "sim/nero_trial.py": "f2d0cc21318232703ed428f9492c085ea718ec2b9b79d2857c2831ad44ed3dc9",
     "sim/nero.py": "2f63579376bbdfed167f1c91177fa1bad1f5e75f2dd3f825368f28c87304a1b9",
@@ -178,6 +181,8 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/NERO_PRESS.md": (7345, "56ec1f0a81cd227af0934f442e58ac1c9c2a017950181a573a3a3bee8b346a32"),
+    "sim/FEED_CELL.md": (12942, "45e94c1fdab7b4ba86b8f3fa5f491465d6f89aa4f679500161b1417975e7c3d7"),
     "render/NERO.md": (1264, "70153f91422beb15509e64c571b58c333d93ffc8db70bb20877130bf693700f8"),
     "perception/BELT_POSE.md": (2551, "fdea1616749661638743ef82dc558463ba692243e8ac1faf931b1f6fff8b6213"),
     "validation/nero/PRESS.md": (2556, "6b6bfa321374215c2cb5ee4a1a762e53c9eacfc95ce866f5ee0e976e0a68d6b2"),
@@ -187,6 +192,10 @@ PROTOCOLS = {
     "validation/enclosure/LOAD.md": (1426, "ec77caca9b37a3d7158c5a14922c07a0e85f0dc15f98f172a89246fed4a9f0e3"),
     "perception/DRUM_UNWRAP.md": (1855, "5ae46997fc6437155a3c4cb13a82a37e4848077f79633eb9de6a8280b572c35f"),
 }
+
+
+def reviewed(name, data):
+    return hashlib.sha256(data).hexdigest() == EXPERIMENTS[name]
 
 
 def main():
@@ -205,9 +214,9 @@ def main():
             or hashlib.sha256(path.read_bytes()[:size]).hexdigest() != digest
         ):
             errors.append(f"changed preregistration: {name}")
-    for name, expected in EXPERIMENTS.items():
+    for name in EXPERIMENTS:
         path = ROOT / name
-        if not path.is_file() or path.resolve() != path or hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        if not path.is_file() or path.resolve() != path or not reviewed(name, path.read_bytes()):
             errors.append(f"review independent experiment boundaries: {name}")
     for name in WITNESS:
         path = ROOT / "evaluation" / name
