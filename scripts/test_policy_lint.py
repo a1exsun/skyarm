@@ -216,6 +216,19 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_custody_callbacks(self):
+        for src in (
+            "from perception import private_fixture",
+            "from sim import nero_press",
+            "import evaluation.nero_three",
+            "replay.project(folder)",
+            "replay.integrate(model)",
+            "np.load(path)",
+        ):
+            self.assertTrue(rules(pl.BINDING, src), src)
+        self.assertTrue(rules(pl.BINDING_TEST, "audit.replay.project(folder)"))
+        self.assertTrue(rules(pl.THREE_VERIFY, "import three_binding"))
+
     def test_garment_position_only(self):
         for expr in ("m.mj_step(model, data)", "station.step()", "data.ctrl[:] = speed"):
             self.assertTrue(rules(pl.ROLL_QUERY, "def position(model):\n    " + expr))

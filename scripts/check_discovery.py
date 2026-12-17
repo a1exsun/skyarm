@@ -381,6 +381,12 @@ REQUIRED = {
         "test_feed.TestFeed.test_ray",
     ),
     "telemetry": (
+        "test_three_binding.Binding.test_callback_and_source",
+        "test_three_binding.Binding.test_no_ack_no_retry",
+        "test_three_binding.Binding.test_no_retroactive_archive",
+        "test_three_binding.Binding.test_late_or_foreign_release",
+        "test_three_binding.Binding.test_same_code_distinct_entities",
+        "test_three_binding.Binding.test_swap_assembly",
         "test_three_replay.Audit.test_supervised",
         "test_three_replay.Audit.test_terminal_rail",
         "test_three_replay.Audit.test_stop",

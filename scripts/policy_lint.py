@@ -248,6 +248,8 @@ OFFSET_MOUNT = "perception/paper_offset.py"
 OUTLINE_TEST = "perception/test_paper_outline.py"
 ROLL_QUERY = "sim/nero_soft_grip_roll.py"
 ROLL_TEST = "sim/test_nero_soft_grip_roll.py"
+BINDING = "telemetry/three_binding.py"
+BINDING_TEST = "telemetry/test_three_binding.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -504,6 +506,8 @@ ROLES = [
     (OUTLINE_TEST, "audit"),
     (ROLL_QUERY, "audit"),
     (ROLL_TEST, "audit"),
+    (BINDING, "audit"),
+    (BINDING_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -777,6 +781,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    BINDING_TEST: {"unittest", "numpy", "three_binding"},
+    BINDING: {"hashlib", "json", "pathlib", "numpy", "three_replay"},
     ROLL_TEST: {"numpy", "unittest", "sim"},
     OUTLINE_TEST: {"unittest", "numpy", "perception"},
     OUTLINE: {"math", "numpy", "perception"},
@@ -991,6 +997,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    BINDING_TEST: {BINDING},
+    BINDING: {THREE_VERIFY},
     ROLL_TEST: {ROLL_QUERY},
     ROLL_QUERY: {ARM},
     OUTLINE_TEST: {OUTLINE, OFFSET_MOUNT},
@@ -1534,6 +1542,12 @@ class Visitor(ast.NodeVisitor):
                 self.path == THREE_VERIFY
                 and self.funcs == ["project", "read"]
                 and ast.unparse(node) == "load(folder, pins, name)"
+            ):
+                return self.generic_visit(node)
+            if (
+                self.path == BINDING
+                and self.funcs == ["complete"]
+                and ast.unparse(node) == "replay.load(folder, pins, name)"
             ):
                 return self.generic_visit(node)
             if self.path == CUSTODY and (tuple(self.funcs), ast.unparse(node)) in {
@@ -3548,6 +3562,8 @@ def check_source(path, src):
         H07,
         H07_CASE,
         THREE_VERIFY_TEST,
+        BINDING,
+        BINDING_TEST,
         ROUND_PLAN_TEST,
         OUTLINE,
         OUTLINE_TEST,
@@ -3564,6 +3580,20 @@ def check_source(path, src):
         for item in ast.walk(tree):
             if isinstance(item, ast.Attribute) and (item.attr in forbidden or item.attr.startswith("mj_")):
                 v.hit(item, "B1", "static assembly and synthetic sensor packets only")
+    if path in {BINDING, BINDING_TEST}:
+        allowed = set()
+        if path == BINDING:
+            for fn in ast.walk(tree):
+                if isinstance(fn, ast.FunctionDef) and fn.name == "complete":
+                    for op in fn.body:
+                        if isinstance(op, ast.Assign) and ast.unparse(op) == (
+                            "raw, physical = replay.project(folder, pins, model, home, 0, "
+                            "self.key, self.manifest, self.originals)"
+                        ):
+                            allowed.update(ast.walk(op))
+        for op in ast.walk(tree):
+            if isinstance(op, ast.Attribute) and op not in allowed and op.attr in {"project", "integrate"}:
+                v.hit(op, "D2", "only the sealed batch completion may request projection")
     if path == ROUND_MOTION:
         for op in ast.walk(tree):
             if (
