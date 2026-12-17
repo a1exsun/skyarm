@@ -216,6 +216,11 @@ def record(m, d, steps, speed):
         trace[k] = np.zeros(steps)
     trace["body_names"] = np.array([m.body(i).name for i in range(m.nbody)])
     trace["geom_names"] = np.array([m.geom(i).name for i in range(m.ngeom)])
+    if m.nu:
+        plate = m.geom("plate").id
+        trace["ram_acc"] = np.zeros(steps)
+        for key in ("plate_n", "plate_t"):
+            trace[key] = np.zeros((steps, 3))
     blocks = []
     for frame in range(steps):
         i = frame // substeps
@@ -235,6 +240,14 @@ def record(m, d, steps, speed):
             trace["spin"][frame] = drum.cvel[:3] @ drum.xmat.reshape(3, 3)[:, 2]
         else:
             trace["force"][frame] = d.actuator_force[0]
+            trace["ram_acc"][frame] = d.qacc[0]
+            for j in np.flatnonzero((d.contact.geom == plate).any(axis=1)):
+                c = d.contact[j]
+                load = np.zeros(6)
+                mj.mj_contactForce(m, d, j, load)
+                basis = c.frame.reshape(3, 3) * (1 if c.geom[1] == plate else -1)
+                trace["plate_n"][frame] += load[0] * basis[0]
+                trace["plate_t"][frame] += load[1:3] @ basis[1:]
         if d.ncon:
             c = d.contact
             # Elliptic cone: the first constraint row is the normal component.
@@ -404,6 +417,7 @@ def main():
     parser.add_argument("seeds", type=int, nargs="*", default=[42, 47])
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--v2", action="store_true")
+    parser.add_argument("--press", choices=("flat", "balance"))
     args = parser.parse_args()
     if not args.tag.isidentifier() or len(set(args.seeds)) != len(args.seeds):
         parser.error("use a new identifier and distinct seeds")
@@ -411,7 +425,7 @@ def main():
     if args.v2:
         folder = ROOT / "v2" / args.tag
         if not args.audit:
-            development(folder)
+            development(folder, args.press)
             return
     if args.audit:
         audit(folder)
@@ -542,11 +556,12 @@ def sample(folder, stem, xml, rows, speed, substeps, occluded):
     return result
 
 
-def development(folder):
+def development(folder, press=None):
     folder.mkdir(parents=True, exist_ok=False)
     cases = [(None, rigid, n) for n in (1, 2, 4) for rigid in (False, True)]
-    cases.extend((42, False, n) for n in (1, 2, 4))
-    cases.extend((seed, False, 1) for seed in (47, 101, 102))
+    if not press:
+        cases.extend((42, False, n) for n in (1, 2, 4))
+        cases.extend((seed, False, 1) for seed in (47, 101, 102))
     plan = {}
     results = {"mujoco": mj.__version__, "numpy": np.__version__}
     ledger(
@@ -565,6 +580,12 @@ def development(folder):
     for seed, rigid, n in cases:
         stem = f"{seed or 'press'}_{'rigid' if rigid else 'soft'}_{1000 // n}us"
         xml, rows, speed = trial(seed, rigid, n)
+        if press == "flat":
+            root = ET.fromstring(xml)
+            root.find(".//body[@name='ram']").set("pos", "0 0 .09")
+            root.find(".//joint[@name='stroke']").set("damping", "70")
+            root.find(".//geom[@name='plate']").set("size", ".16 .095 .005")
+            xml = ET.tostring(root, encoding="unicode")
         path = folder / f"{stem}.xml"
         path.write_text(xml)
         ledger(
