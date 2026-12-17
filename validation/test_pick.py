@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from validation.pick import bits, public, section, trigger
+from validation.pick import bits, layer_points, public, section, surface, trigger
 
 
 class Pick(unittest.TestCase):
@@ -47,3 +47,19 @@ class Pick(unittest.TestCase):
         second = section([0.05, 0.1, 0.1], np.eye(3))
         np.testing.assert_array_equal(first, second)
         self.assertTrue((first == -1).all())
+
+    def test_nearest(self):
+        tri = np.array([[-0.02, 0, 0.01], [0.02, 0, 0.01], [0, 0, 0.05]])
+        mesh = np.stack([tri + [0, 0.1, 0], tri - [0, 0.2, 0]])
+        np.testing.assert_allclose(surface(mesh)[:, 4, 3], [0.159, 0.259])
+        np.testing.assert_equal(surface(mesh), surface(mesh[::-1]))
+
+    def test_disjoint(self):
+        a = np.full((1, 2, 31, 7), -1.0)
+        a[:, :, 1, :3] = 0.33
+        np.testing.assert_allclose(layer_points(a, 0), [[-0.016, 0, 0.007]])
+        a[:, :, 1, 4:] = 0.33
+        with self.assertRaises(ValueError):
+            layer_points(a, 0)
+        with self.assertRaises(ValueError):
+            layer_points(a, 0.1)

@@ -5,7 +5,19 @@ from pathlib import Path
 
 import numpy as np
 
-from validation.nero import DT, MANIFEST, assess, compiled, contacts, digest, rotations, same, stock, world_wrench
+from validation.nero import (
+    DT,
+    MANIFEST,
+    ORIGINAL,
+    assess,
+    compiled,
+    contacts,
+    digest,
+    rotations,
+    same,
+    stock,
+    world_wrench,
+)
 
 OUT = Path("sim/out")
 PICK = OUT / "nero_pick/p01"
@@ -72,6 +84,9 @@ def lift(d, r):
     n = len(d["t"])
     phases = "ready hover reach close raise hold lower release retreat park home rest".split()
     expected = np.repeat(phases, [1500, 1000, 750, 750, 1000, 5000, 1000, 750, 750, 1000, 1500, 250])
+    extra = 250 if "ranges" in d else 0
+    if extra:
+        expected = np.concatenate((expected[:10000], np.full(extra, "observe"), expected[10000:]))
     side = r["side"]
     right = ("left", "right").index(side)
     body = 10 * right
@@ -121,7 +136,7 @@ def lift(d, r):
     result = assess(
         5000, bottom[cut:], pos[cut:], relative[cut:], velocity[cut:n, :3], **{k: v[cut:] for k, v in a.items()}
     )
-    loaded = slice(cut + 3999, stop + 1000)
+    loaded = slice(cut + 3999, stop + 1000 + extra)
     q = np.vstack((d["qpos"], d["final_qpos"]))
     ctrl = d["ctrl"][:, arm]
     predicted = (ctrl - q[:-1, 7 + 9 * right : 15 + 9 * right]) * [80, 80, 80, 40, 40, 40, 40, 1000] - velocity[
@@ -557,6 +572,317 @@ def second():
             )
         result[root] = group
     return result
+
+
+P03 = OUT / "nero_pick/p03"
+P03_PINS = {
+    "cube/report.json": "bebe751c11bcbf623c604417780c5a834603aeeadd69f57d4a457761a9ba55e2",
+    "cube/shot1.json": "6853fcd7ad80698c6264c9c8dd1fc3efdf314f944d2dcdcc0673664772a15bcf",
+    "cube/shot2.json": "7c71c11199a95bd30cefca1f89cc7fb2d7a6585608e103da1be7ef7ac71c3634",
+    "edge/report.json": "8e8f5945ae2c46360eb94dddf8f2b2d9b87d45d4475d33cc17a83dc7b66b4934",
+    "edge/shot1.json": "fd889bc97d99575d72a57542ab9cb24607e6992f3addae0ad01fc49fbca59137",
+    "fresh/report.json": "1d3e1b6131dba9523fff1f14ace1ad1184d9f8b70d029a6862321caeb9abe96f",
+    "fresh/shot1.json": "b8e14df45fae33331584cdc8c3cc6fc51a8e8e03ccbeb020d7d8e7feb84dd80e",
+    "fresh/shot2.json": "cbae4dcaf60944f6dd8d2f9c8713913b25b1f1606d3b87150788cb27a64d02e8",
+    "offset/report.json": "0f2b0997bc2fc760fa0efb10fc6b8968acc0cdf898853bd112b5f34f83e199f5",
+    "offset/shot1.json": "ee1462859a1165bf7175b6b8014ccbb6f6fcfa3855c0337b776a8a865ac1c198",
+    "offset/shot2.json": "0949dfc0ad789351e4665c72a1dabd75cd4b25c945aa18a05b1366d7646de933",
+    "pair/report.json": "72b3e8c70956a4a5ef3a048aeba38e918dc523b2feafa28a4b93a82e2ac3c7e2",
+    "pair/shot1.json": "4ef2d258061a4a8d70297992acabc65f153005afea38f17f22217e4f180b928f",
+    "plan.json": "d59bdbc540a8a15fdb4215769c033f7601091a72bc9afdce888c9a07854aacd6",
+    "withdraw/report.json": "cbd096d7ca50efae2e89a91c841137738afa8898c67b0889f6102f01adf7b184",
+    "withdraw/shot1.json": "6853fcd7ad80698c6264c9c8dd1fc3efdf314f944d2dcdcc0673664772a15bcf",
+}
+
+X = np.arange(-3, 4) * 0.008
+Z = np.r_[np.arange(2, 150, 5), 150] * 0.001
+
+
+def box_rays(pos, rot, half):
+    """Distance to each side of a box along the 217 y-directed lines."""
+    origin = np.zeros((31, 7, 3))
+    origin[:, :, 0] = X
+    origin[:, :, 2] = Z[:, None]
+    local = np.einsum("nhwi,nij->nhwj", origin - pos[:, None, None], rot)
+    axis = rot[:, None, None, 1, :]
+    parallel = abs(axis) < 1e-12
+    slope = np.where(parallel, 1.0, axis)
+    a = (-half - local) / slope
+    b = (half - local) / slope
+    lo = np.where(parallel, -np.inf, np.minimum(a, b)).max(-1)
+    hi = np.where(parallel, np.inf, np.maximum(a, b)).min(-1)
+    valid = (lo <= hi) & ~(parallel & (abs(local) > half)).any(-1)
+    return np.where(valid[:, None], np.stack((0.359 + lo, 0.359 - hi), axis=1), np.inf)
+
+
+def layer_points(ranges, y):
+    require(np.isfinite(ranges).all() and ((ranges == -1) | ((ranges >= 0) & (ranges <= 0.718))).all())
+    span = 0.718 - ranges.sum(axis=1)
+    mid = (ranges[:, 0] - ranges[:, 1]) / 2
+    good = (ranges >= 0).all(1) & (span >= 0.025) & (span <= 0.105) & (abs(mid - y) <= 0.020)
+    triplet = good[:, :, :-2] & good[:, :, 1:-1] & good[:, :, 2:]
+    points = []
+    for k, mask in enumerate(triplet):
+        row, col = np.nonzero(mask)
+        if not len(row):
+            raise ValueError("no visible layer")
+        j = col[row == row[0]] + 1
+        require((np.diff(j) == 1).all())
+        points.append((X[j].mean(), np.median(mid[k, row[0], j]), Z[row[0]]))
+    return np.array(points)
+
+
+def surface(vertices):
+    """Project triangle interiors onto the ray grid and take each directional minimum."""
+    low, high = vertices.min(1), vertices.max(1)
+    x0, x1 = np.searchsorted(X, low[:, 0]), np.searchsorted(X, high[:, 0], side="right")
+    z0, z1 = np.searchsorted(Z, low[:, 2]), np.searchsorted(Z, high[:, 2], side="right")
+    count = (x1 - x0) * (z1 - z0)
+    ids = np.repeat(np.arange(len(count)), count)
+    k = np.arange(len(ids)) - np.repeat(count.cumsum() - count, count)
+    col = x0[ids] + k % (x1 - x0)[ids]
+    row = z0[ids] + k // (x1 - x0)[ids]
+    a, b, c = vertices[ids].transpose(1, 0, 2)
+    b, c = b - a, c - a
+    den = b[:, 0] * c[:, 2] - b[:, 2] * c[:, 0]
+    dx, dz = X[col] - a[:, 0], Z[row] - a[:, 2]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        u = (dx * c[:, 2] - dz * c[:, 0]) / den
+        v = (dz * b[:, 0] - dx * b[:, 2]) / den
+    good = (u >= 0) & (v >= 0) & (u + v <= 1)
+    y = a[good, 1] + u[good] * b[good, 1] + v[good] * c[good, 1]
+    result = np.full((2, len(Z), len(X)), np.inf)
+    for side, sign in enumerate((1, -1)):
+        dist = 0.359 + sign * y
+        np.minimum.at(result[side], (row[good], col[good]), np.where((dist >= 0) & (dist <= 0.718), dist, np.inf))
+    return result
+
+
+def hand_samples(d, right, expected, measured, indices):
+    meshes = []
+    for i, name in enumerate(("gripper_base", "gripper_flange", "gripper_link1", "gripper_link2")):
+        data = np.fromfile(ORIGINAL / "assets" / (name + ".stl"), offset=84, dtype="(12,)f4,u2")
+        tri = data["f0"][:, 3:].astype(float).reshape(-1, 3, 3)
+        if i < 2:
+            q = np.array([0.499998, -0.5, 0.500002, -0.5])
+            tri = tri @ rotations(q[None] / np.linalg.norm(q))[0].T + (
+                [0.0375, -2.02026e-8, -0.0235] if not i else [0.032, 0, -0.0235]
+            )
+        meshes.append((9 + right * 10 + max(i - 1, 0), tri))
+    checks = []
+    for i in indices:
+        t = int(d["layer_step"][i])
+        near = expected[i].copy()
+        for body, tri in meshes:
+            turn = rotations(d["xquat"][t, body][None])[0]
+            v = tri @ turn.T + d["xpos"][t, body]
+            if v[:, :, 2].min() <= 0.15:
+                near = np.minimum(near, surface(v))
+        matches = np.isclose(near, measured[i], atol=1e-6, rtol=0)
+        checks.append(dict(step=t, mismatch=int((~matches).sum()), arm_first=int((near < expected[i]).sum())))
+    return checks
+
+
+def visibility(d, half, pair):
+    steps = d["layer_step"]
+    measured = np.where(d["ranges"] == -1, np.inf, d["ranges"])
+    expected = np.full_like(measured, np.inf)
+    for j, size in enumerate([half, [0.115, 0.085, 0.035]] if pair else [half]):
+        for k in range(0, len(steps), 128):
+            s = steps[k : k + 128]
+            hit = box_rays(d["xpos"][s, j + 1], rotations(d["xquat"][s, j + 1]), np.array(size))
+            expected[k : k + 128] = np.minimum(expected[k : k + 128], hit)
+    require((measured <= expected + 1e-7).all())
+    hidden = measured + 1e-7 < expected
+    checks = []
+    if len(steps) > 1:
+        idx = int(np.flatnonzero(d["status"][steps // 5] != "stopped")[0])
+        ids = [idx - 1, idx, idx + 1, 1001, 2000]
+        if len(steps) < 3000:
+            ids.extend([2005, 2012, 2013])
+        else:
+            back = np.flatnonzero((d["distances"][steps // 5] < 0).all((1, 2)))[-1] + 1
+            ids.append(int(back))
+        checks = hand_samples(d, d["ctrl"][:, 15].any(), expected, measured, ids)
+    require(not any(c["mismatch"] for c in checks))
+    return dict(
+        sampled=checks,
+        rays=measured.size,
+        hidden=int((hidden & np.isfinite(expected)).sum()),
+        extras=int((hidden & ~np.isfinite(expected)).sum()),
+        nearest_box=int((~hidden & np.isfinite(expected)).sum()),
+    )
+
+
+def withdrawal(d, r):
+    ref = json.loads((P03 / "cube/report.json").read_text())
+    require(r["model"] == ref["model"] and r["xml"] == ref["xml"])
+    k = r["withdraw_step"]
+    n = len(d["t"])
+    require(k == r["first_control"] + 10000 and n == k + 250 and (d["phase"][k:] == "observe").all())
+    with np.load(P03 / "cube/trace.npz", allow_pickle=False) as z:
+        for key, a in d.items():
+            if key.startswith("final"):
+                continue
+            if key.startswith("contact_"):
+                require(bits(a[d["contact_step"] < k], z[key][z["contact_step"] < k]))
+            elif key == "ctrl":
+                b = z[key][:n].copy()
+                b[k:, 7] = np.clip(d["qpos"][k:, 14] + 0.01 * d["qvel"][k:, 13], 0, 0.05)
+                same(a, b, "only finger command changes")
+            elif key in ("goal", "phase", "speed", "t"):
+                require(bits(a, z[key][:n]))
+            else:
+                end = (
+                    np.searchsorted(d["layer_step"], k)
+                    if key in ("ranges", "layer_step")
+                    else np.searchsorted(d["sample_step"], k)
+                    if key in ("sample_step", "status", "distances")
+                    else k + int(key in ("qpos", "qvel", "xpos", "xquat"))
+                )
+                require(bits(a[:end], z[key][:end]))
+        baseline = z["qpos"][k : n + 1, 2]
+    step = d["contact_step"]
+    g = d["contact_geom"]
+    side = (g[:, 1] == 1).astype(int)
+    world, _ = world_wrench(d["contact_frame"].reshape(-1, 3, 3), d["contact_force"], side)
+    fingers = np.zeros((n, 2))
+    for j in range(2):
+        hit = g[:, 1] == 23 + 2 * j
+        np.add.at(fingers[:, j], step[hit], d["contact_force"][hit, 0])
+    vertical = np.bincount(step, weights=world[:, 2] * (g[:, 0] == 1), minlength=n)
+    touch = int(step[(step >= k) & (g[:, 0] == 0)].min())
+    z = np.r_[d["qpos"][:, 2], d["final_qpos"][2]]
+    fall = 1000 * (z[k] - z[k:])
+    drive = abs(d["actuator_force"][k:, 7])
+    require(drive.max() <= 1e-6)
+    loaded = fingers[k:touch].sum(1) > 0
+    free = int(k + np.flatnonzero(loaded)[-1] + 1)
+    require(not ((step >= free) & (step < touch)).any())
+    gravity = abs(np.diff(d["qvel"][free : touch + 1, 2]) / DT + 9.81).max()
+    signal = int(k + np.flatnonzero(d["actuator_force"][k:, 7] > -2)[0])
+    require(r["signal"]["step"] == signal and r["signal"]["delivery"] == signal + 1)
+    return dict(
+        free_start=free,
+        gravity_error=gravity,
+        injection=k,
+        signal=signal,
+        peak_drive_N=drive.max(),
+        first_normal_N=fingers[k].tolist(),
+        first_vertical_N=vertical[k],
+        last_positive=int(k + np.flatnonzero(loaded)[-1]),
+        first_zero=int(k + np.flatnonzero(~loaded)[0]),
+        first_15mm=int(k + np.flatnonzero(fall >= 15)[0]),
+        belt=touch,
+        after_contact_steps=n - touch,
+        center_drop_mm=fall[touch - k],
+        end_drop_mm=fall[-1],
+        baseline_drop_mm=1000 * (baseline[0] - baseline[-1]),
+        end_speed_mm_s=1000 * np.linalg.norm(d["final_qvel"][:3]),
+        penetration_mm=-1000 * d["contact_dist"][step >= k].min(),
+    )
+
+
+def third():
+    stock()
+    for file, expected in P03_PINS.items():
+        require(digest(P03 / file) == expected)
+    plan = json.loads((P03 / "plan.json").read_text())
+    same(plan["x"], X, "columns")
+    same(plan["z"], Z, "heights")
+    out = {}
+    for name in plan["trials"]:
+        path = P03 / name
+        r = json.loads((path / "report.json").read_text())
+        for key, file in (("trace", "trace.npz"), ("model", "model.npz"), ("xml", "scene.xml")):
+            require(digest(path / file) == r[key])
+        with np.load(path / "trace.npz", allow_pickle=False) as z:
+            d = dict(z)
+        cut = r["stop_sample"] + 376
+        steps = d["layer_step"]
+        same(steps, np.arange(cut - 1, r["steps"], 5), "layers")
+        same(d["t"], np.arange(r["steps"]) * DT, "time")
+        require(not d["speed"][cut - 1 :].any())
+        half = [0.115, 0.0775, 0.006] if name in ("edge", "pair") else [0.03] * 3
+        with np.load(path / "model.npz", allow_pickle=False) as z:
+            m = compiled(z, 0.09 if name in ("edge", "pair") else 0.18, half, belt_half=10.5, second=name == "pair")
+            same(
+                [z["option_" + k] for k in ("timestep", "integrator", "cone", "impratio", "noslip_iterations")],
+                [0.002, 3, 1, 10, 0],
+                "solver",
+            )
+        require(not d["warnings"].any() and d["niter"].max() < 100)
+        row = visibility(d, half, name == "pair")
+        row.update(receipt=r["status"], shots=observe(path, r, d), trace=r["trace"])
+        out[name] = row
+        if r["first_control"] is None:
+            require(not d["ctrl"].any() and len(steps) == 1)
+            continue
+        require(cut == r["first_control"])
+        right = int(r["side"] == "right")
+        arm = slice(right * 8, right * 8 + 7)
+        target = d["goal"][:, arm]
+        same(compensate(m, target[cut:], right), d["ctrl"][cut:, arm], "gravity")
+        joint = slice(7 + right * 9, 14 + right * 9)
+        post = np.vstack((d["qpos"][1:], d["final_qpos"]))
+        require(abs(target[cut:] - post[cut:, joint]).max() <= 0.35)
+        pose = r["events"][0]["selection"]["pose"]
+        gap = post[:, 14 + right * 9] - post[:, 15 + right * 9]
+        loaded = np.isin(d["phase"], ["raise", "hold", "observe", "lower"])
+        loaded[cut + 3999] = True
+        issues = np.flatnonzero(
+            loaded & ((abs(gap - pose["width"]) > 0.012) | (d["actuator_force"][:, 7 + 8 * right] > -2))
+        )
+        require((len(issues) > 0) == (name == "withdraw"))
+        if len(issues):
+            require(issues[0] == r["withdraw_step"])
+        else:
+            require((gap[d["phase"] == "release"] >= pose["width"] + 0.005).any())
+        points = layer_points(d["ranges"], pose["y"])
+        phase = d["phase"][steps]
+        loaded = np.isin(phase, ["hold", "observe"])
+        high = points[loaded, 2][0]
+        drop = steps[loaded & (high - points[:, 2] >= 0.015 - 1e-9)]
+        empty = steps[(d["distances"][steps // 5] == -1).all((1, 2))]
+        require(d["phase"][empty[0]] == "raise" and np.all(np.diff(empty) == 5))
+        base = d["qpos"][steps, 2] - 0.03 * abs(rotations(d["qpos"][steps, 3:7])[:, 2]).sum(1)
+        latch = np.flatnonzero(d["status"][steps // 5] != "stopped")[0]
+        require(d["phase"][steps[latch]] == "raise" and 0 <= empty[0] - steps[latch] <= 5)
+        require((d["status"][steps[latch:] // 5] == d["status"][steps[latch] // 5]).all())
+        row.update(
+            layer_error_mm=1000 * abs(base - points[:, 2]).max(),
+            latch_step=int(steps[latch]),
+            empty=int(empty[0]),
+            back=int(empty[-1] + 5),
+            high_mm=high * 1000,
+        )
+        require(high >= 0.022 and r["empty"] == empty[0] and r["back"] == empty[-1] + 5)
+        if name == "withdraw":
+            row.update(withdraw=withdrawal(d, r), drop=int(drop[0]))
+            require(r["events_side"]["drop"]["step"] == drop[0] and r["events_side"]["drop"]["delivery"] == drop[0] + 1)
+            require(d["phase"][row["back"]] == "observe" and r["events_side"]["early_return"]["step"] == row["back"])
+            row["drop_actual_mm"] = 1000 * (d["qpos"][r["withdraw_step"], 2] - d["qpos"][drop[0], 2])
+        else:
+            require(d["phase"][row["back"]] == "lower" and not r["events_side"])
+            rest = points[phase == "rest"]
+            final = r["events"][1]["selection"]
+            p = final["pose"]
+            require(
+                not len(drop)
+                and len(rest) >= 16
+                and rest[:, 2].max() <= 0.007
+                and np.ptp(rest, axis=0).max() <= 0.005 + 1e-9
+            )
+            require(
+                final["reasons"] == ["arrival_unconfirmed"]
+                and max(abs(p[k] - pose[k]) for k in ("length", "width", "height")) <= 0.003
+            )
+            require(
+                np.linalg.norm(rest[-1, :2] - [p["x"], p["y"]]) <= 0.01
+                and np.hypot(p["x"] - pose["x"], p["y"] - pose["y"]) <= 0.01
+            )
+            row.update(rest=len(rest), lift=lift(d, r))
+    return out
 
 
 if __name__ == "__main__":
