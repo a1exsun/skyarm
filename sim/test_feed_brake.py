@@ -26,6 +26,14 @@ class BrakeTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 brake.schedule("lost silhouette", "unload", "B", 0.0, speed)
 
+    def test_single_step(self):
+        self.assertEqual([brake.unsupported(v, 0) for v in (1.03, 0, 4.04)], [False, True, False])
+        self.assertFalse(brake.unsupported(0, 1.76))
+        self.assertFalse(brake.unsupported(0.04, 0.06))
+        with self.assertRaises(ValueError):
+            brake.unsupported(np.nan, 1)
+        self.assertEqual(brake.schedule("low deck load", "unload", "B", 0, 0.15)[-1], 0)
+
     def test_slope(self):
         for ease in (0.8, 1.2):
             for facet in (0.05, 0.1):

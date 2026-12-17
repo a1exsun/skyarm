@@ -6,9 +6,18 @@ DURATION = 250
 HOLD = 1000
 
 
+REASONS = ("lost silhouette", "low deck load")
+
+
+def unsupported(deck, slot):
+    if not all(math.isfinite(value) and value >= 0 for value in (deck, slot)):
+        raise ValueError("invalid load")
+    return deck + slot < 0.10
+
+
 def schedule(reason, phase, lane, feed, speed):
     """No reservation, restart or arm command is available here."""
-    if (reason, phase, lane, feed) != ("lost silhouette", "unload", "B", 0.0) or not 0 < speed <= 0.15:
+    if reason not in REASONS or (phase, lane, feed) != ("unload", "B", 0.0) or not 0 < speed <= 0.15:
         raise ValueError("unregistered stop")
     result = []
     for k in range(DURATION):

@@ -31,6 +31,7 @@ class World(base.World):
         self.channels = np.array([lane for lane, group in zip(base.tail.LANES, groups, strict=True) for _ in group])
         self.k = 0
         self.events = []
+        self.latched = False
         self.reset_log()
         ROOT.mkdir(parents=True)
         save(
@@ -110,14 +111,24 @@ class World(base.World):
 
     def tick(self, arm, position, lane, feed=0.0, speed=0.0):
         enc = super().tick(arm, position, lane, feed, speed)
+        self.enc = enc
         self.command = (arm.copy(), position, lane, feed, speed)
+        if lane == "B" and speed > 0 and not self.latched and brake.unsupported(enc[35], enc[38]):
+            self.events.append(dict(k=self.k - 1, alarm="low deck load"))
+            raise ValueError("low deck load")
         return enc
 
     def stop(self, reason):
+        self.latched = True
+        base.dock.parked(self.enc[:30])
+        if not base.idx.aligned("B", self.enc):
+            raise ValueError("moving lock")
         phase = next((e["phase"] for e in reversed(self.events) if "phase" in e), None)
         arm, position, lane, feed, speed = self.command
         curve = brake.schedule(reason, phase, lane, feed, speed)
         self.events.append(dict(k=self.k, phase="brake", lane=lane))
+        if (self.k - 1) % 10 == 0:
+            self.monitor()
         for j, value in enumerate(curve):
             if j == brake.DURATION:
                 self.events.append(dict(k=self.k, phase="hold", lane=lane))
@@ -126,14 +137,17 @@ class World(base.World):
             if not base.idx.aligned(lane, enc):
                 raise ValueError("moving lock")
             if (self.k - 1) % 10 == 0:
-                force, hits = base.p.readings(enc, self.ranges)
-                base.p.inventory(force, hits, ("C",), lane)
-                line = hits[1]
-                cols = np.flatnonzero(line.any(axis=1))
-                matched = bool(len(cols) and line[cols].all() and (np.diff(cols) == 1).all())
-                self.events.append(dict(k=self.k - 1, matched=matched))
-            if enc[35] < 0.10:
+                self.monitor()
+            if brake.unsupported(enc[35], enc[38]):
                 self.events.append(dict(k=self.k - 1, alarm="low deck load"))
+
+    def monitor(self):
+        force, hits = base.p.readings(self.enc, self.ranges)
+        base.p.inventory(force, hits, ("C",), "B")
+        line = hits[1]
+        cols = np.flatnonzero(line.any(axis=1))
+        matched = bool(len(cols) and line[cols].all() and (np.diff(cols) == 1).all())
+        self.events.append(dict(k=self.k - 1, matched=matched))
 
 
 def run():
@@ -146,7 +160,7 @@ def run():
         base.deliver(world, "B", base.arrive(world, rest, "B"))
     except Exception as exc:
         error = [world.k, type(exc).__name__, str(exc)]
-        if type(exc) is ValueError and str(exc) == "lost silhouette" and world.command[2] == "B":
+        if type(exc) is ValueError and str(exc) in brake.REASONS and world.command[2] == "B":
             try:
                 world.stop(str(exc))
             except Exception as secondary:
