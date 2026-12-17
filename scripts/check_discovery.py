@@ -580,6 +580,12 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_j02_panel.Panel.test_panel_evidence_is_separate_from_activation",
+        "test_j02_panel.Panel.test_no_inferred_click_or_failure",
+        "test_j02_panel.Panel.test_stop_or_focus_loss_still_needs_confirmation",
+        "test_j02_panel.Panel.test_original_host_wrong_pid_and_repeat_refused",
+        "test_j02_panel.Panel.test_separate_registration",
+        "test_j02_panel.Panel.test_no_default_or_override",
         "test_j02_preview.PreviewTest.test_partial_is_not_zero_or_success",
         "test_j02_preview.PreviewTest.test_handoff_is_not_compact",
         "test_j02_preview.PreviewTest.test_native_events_never_create_commands",

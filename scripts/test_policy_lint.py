@@ -297,20 +297,21 @@ class CellIsolation(unittest.TestCase):
             self.assertFalse(rules(path, "same = model.signature == original"))
 
     def test_launcher_handoff(self):
-        src = (pl.ROOT / pl.HANDOFF).read_text()
-        self.assertFalse(rules(pl.HANDOFF, src))
-        for old, new in (
-            ("FIXED[HOST]", "other"),
-            ("FIXED[BACKDROP]", "other"),
-            ("--supervised", "--silent"),
-            ("child is self.host", "True"),
-            ('"yield_requested_ns" not in self.diagnostics', "True"),
-            ('"host_prepared_ns" in self.diagnostics', "True"),
-        ):
-            self.assertIn(old, src)
-            self.assertTrue(rules(pl.HANDOFF, src.replace(old, new)))
-        for bad in ("from runner import j02_preview", "os.system(cmd)", "s.click()", "dict(source='human')"):
-            self.assertTrue(rules(pl.HANDOFF, src + "\n" + bad))
+        for path in (pl.HANDOFF, pl.PANEL_RUN):
+            src = (pl.ROOT / path).read_text()
+            self.assertFalse(rules(path, src))
+            for old, new in (
+                ("FIXED[HOST]", "other"),
+                ("FIXED[BACKDROP]", "other"),
+                ("--supervised", "--silent"),
+                ("child is self.host", "True"),
+                ('"yield_requested_ns" not in self.diagnostics', "True"),
+                ('"host_prepared_ns" in self.diagnostics', "True"),
+            ):
+                self.assertIn(old, src)
+                self.assertTrue(rules(path, src.replace(old, new)))
+            for bad in ("from runner import j02_preview", "os.system(cmd)", "s.click()", "dict(source='human')"):
+                self.assertTrue(rules(path, src + "\n" + bad))
 
     def test_preview_isolation(self):
         self.assertFalse(rules(pl.PREVIEW, "HTTPServer(('127.0.0.1', 18762), Handler)"))

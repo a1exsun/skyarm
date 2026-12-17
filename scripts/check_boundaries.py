@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "runner/test_j02_panel.py": "0272875ca24758d1f756156c4cebe7566a1ad5ecb058844f210f9c41c6c3d1f9",
+    "runner/j02_panel.py": "8c5dba0d34b9d5f3ca522da71026a72e53477c2f4ef2aac9cfa1661dac3359be",
     "cockpit/native/panel/Backdrop.swift": "f210466d25243840c0c1342442ab9fee3ec31196cc0f9c6cf5ddb0af3c1e9d31",
     "cockpit/native/panel/HostPanel.swift": "0a4d547f2e2c8c0783cb2258afcaaa06ab2f7a5dbf7f1851783f0541e8739f39",
     "runner/test_j02_compact.py": "a7bba7bbf49d19f128cb6043d5a0a503f4fe81ccd12e42e47e0214c9b40c3835",
