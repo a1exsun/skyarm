@@ -92,6 +92,8 @@ INLET_SCORE = "sim/feed_transfer_score.py"
 INLET_RUN = "sim/feed_transfer_trial.py"
 INLET_TEST = "sim/test_feed_transfer.py"
 INLET = "sim/feed_transfer.py"
+BAG_PROBE = "sim/nero_soft_grip_probe.py"
+BAG_PROBE_TEST = "sim/test_nero_soft_grip_probe.py"
 SOFT_RUN_TEST = "sim/test_nero_soft_grip_trial.py"
 SOFT_SCORE = "sim/nero_soft_grip_score.py"
 SOFT_RUN = "sim/nero_soft_grip_trial.py"
@@ -232,6 +234,8 @@ ROLES = [
     (INLET_RUN, "plant"),
     (INLET_TEST, "policy"),
     (INLET, "policy"),
+    (BAG_PROBE, "audit"),
+    (BAG_PROBE_TEST, "audit"),
     (SOFT_RUN_TEST, "audit"),
     (SOFT_SCORE, "audit"),
     (SOFT_RUN, "plant"),
@@ -555,6 +559,8 @@ CELL_LIBS = {
     INLET_SCORE: {"json", "pathlib", "hashlib", "numpy", "xml"},
     INLET_TEST: {"unittest", "numpy", "sim"},
     INLET: {"numpy"},
+    BAG_PROBE: {"json", "numpy", "sim"},
+    BAG_PROBE_TEST: {"unittest", "numpy", "sim"},
     SOFT_RUN_TEST: {"unittest", "numpy", "sim"},
     SOFT_SCORE: {"numpy", "json", "hashlib", "pathlib", "sim"},
     TRANSFER_VERIFY_TEST: {"unittest", "numpy", "transfer_replay"},
@@ -667,6 +673,8 @@ OFFLINE_IMPORTS = {
     INLET_RUN: {CELL_FEED, INLET, ARRIVAL, ARM, TRANSFER},
     INLET_TEST: {INLET},
     INLET: set(),
+    BAG_PROBE: {SOFT, SOFT_SCORE, PRESS, OUTFEED, PB_LIVE},
+    BAG_PROBE_TEST: {BAG_PROBE},
     SOFT_RUN_TEST: {SOFT_RUN, SOFT_SCORE},
     SOFT_SCORE: {PB_LIVE},
     SOFT_RUN: {ARM, SOFT, PRESS, TRIAL, CELL_FEED},
@@ -1266,6 +1274,21 @@ class Visitor(ast.NodeVisitor):
             return
         if self.path in CELL_LIBS and top not in CELL_LIBS[self.path]:
             self.hit(node, "D2", "unexpected isolated experiment dependency")
+            return
+        if (
+            self.path == BAG_PROBE
+            and top == "sim"
+            and not (
+                isinstance(node, ast.ImportFrom)
+                and node.module == "sim"
+                and all(
+                    a.name in {"nero_soft_grip", "nero_soft_grip_score", "nero_press", "nero_outfeed"}
+                    for a in node.names
+                )
+            )
+            and ast.unparse(node) != "from sim.pb_live import face_distance"
+        ):
+            self.hit(node, "D2", "static bag audit only shares the point to face distance helper from pb_live")
             return
         if (
             self.path == SOFT_SCORE
@@ -2345,6 +2368,28 @@ def check_source(path, src):
                     if ast.unparse(node.value) != "('select', 'confirm', 'clear')":
                         v.hit(node, "B1", "the review panel cannot issue skills")
         for n in ast.walk(tree):
+            if (
+                path in {BAG_PROBE, BAG_PROBE_TEST}
+                and isinstance(n, ast.Attribute)
+                and n.attr
+                in {
+                    "step",
+                    "trigger",
+                    "command",
+                    "belt",
+                    "Renderer",
+                    "run",
+                    "probe",
+                    "mj_step1",
+                    "mj_step2",
+                    "save",
+                    "savez",
+                    "savez_compressed",
+                    "write_bytes",
+                    "write_text",
+                }
+            ):
+                v.hit(n, "B2", "static bag diagnostics cannot drive, render or export a trial")
             if isinstance(n, ast.Attribute) and n.attr in TRUTH | {"ctrl", "mj_step", "mj_forward", "MjData"}:
                 v.hit(n, "B1", "offline cell modules cannot access runtime handles")
             if not isinstance(n, ast.Call):

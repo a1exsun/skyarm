@@ -295,6 +295,16 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.RACK, code.replace(old, new, 1)))
         self.assertTrue(rules(pl.ARM, 'def spec():\n    assembly.add_actuator(target="rack_y")'))
 
+    def test_bag_probe(self):
+        self.assertFalse(rules(pl.BAG_PROBE, "from sim.pb_live import face_distance"))
+        for code in (
+            "from sim.pb_live import probe",
+            "from sim import nero_soft_grip_trial",
+            "station.step()",
+            "np.save(path, q)",
+        ):
+            self.assertTrue(rules(pl.BAG_PROBE, code))
+
     def test_fixed_background(self):
         code = (Path(__file__).resolve().parents[1] / pl.FOREGROUND).read_text()
         self.assertFalse(rules(pl.FOREGROUND, code))
