@@ -18,6 +18,7 @@ class CellSources(unittest.TestCase):
         for entry, variable, roots in (
             (policy.STATION, "SOURCES", (policy.STATION, policy.CLIENT)),
             (policy.INTERACTIVE, "FILES", (policy.INTERACTIVE,)),
+            (policy.SUPERVISOR, "SOURCES", (policy.SESSION,)),
         ):
             tree = ast.parse((checks.ROOT / entry).read_text())
             (manifest,) = [
@@ -37,6 +38,11 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("runner/nero_supervisor.py", 'report["identity"] == "unverified"', 'True'),
+            ("runner/nero_supervisor.py", 'native["stopped"] is False', 'True'),
+            ("runner/nero_session.py", 'source="unverified"', 'source="human"'),
+            ("cockpit/native/Host.swift", "output.st_nlink == 1", "true"),
+            ("cockpit/native/Audit.swift", "current.edges.last?.down != true", "true"),
             ("evaluation/click_audit.py", 'alignment="incomplete"', 'alignment="consistent"'),
             ("cockpit/native/Offscreen.swift", "guard applied == expected", "guard true"),
             ("cockpit/nero_panel.py", "object_pairs_hook=unique_fields", "object_pairs_hook=dict"),
