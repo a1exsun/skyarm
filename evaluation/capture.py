@@ -169,7 +169,17 @@ def station_view(rows, commitment):
     for row in rows:
         heading = re.fullmatch("heading 本地答复 " + REPLY, row)
         field = re.fullmatch(r"text (?:field|entry area) \(settable\) 本地答复内容(?:, Value: " + REPLY + r")?", row)
-        if heading or field or row in ("button 确认本地答复", "text 本地答复内容"):
+        if (
+            heading
+            or field
+            or row
+            in (
+                "button 确认本地答复",
+                "text 本地答复内容",
+                "text 短码、单号、出口用单个空格分隔。仅在此窗口显示一次",
+                "text 短码、单号、出口用单个空格分隔。仅在此窗口显示一次。",
+            )
+        ):
             require(closed, "reply before closure")
             match = heading or field
             if match and match[1]:

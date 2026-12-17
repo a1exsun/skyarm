@@ -147,6 +147,7 @@ The focused UI element is 0 system dialog Skydive Launcher."""
                 r["snapshot"]["treeText"] += "\n 21 heading 本件已结束 · 只读"
                 if self.tick == 2:
                     r["snapshot"]["treeText"] += "\n 22 text field (settable) 本地答复内容\n 23 button 确认本地答复"
+                    r["snapshot"]["treeText"] += "\n 25 text 短码、单号、出口用单个空格分隔。仅在此窗口显示一次。"
                 else:
                     r["snapshot"]["treeText"] += "\n 24 heading 本地答复 ab12cd34 SA12345678 A"
             return r
