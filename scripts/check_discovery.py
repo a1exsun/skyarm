@@ -276,6 +276,11 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_nero_interactive.InteractiveTests.test_async_receipt",
+        "test_nero_interactive.InteractiveTests.test_poll_timing",
+        "test_nero_interactive.InteractiveTests.test_http_rejection",
+        "test_nero_interactive.InteractiveTests.test_invalid_mapping",
+        "test_nero_interactive.InteractiveTests.test_mapping_replay",
         "test_nero_interactive.InteractiveTests.test_estop",
         "test_nero_interactive.InteractiveTests.test_limits",
         "test_nero_interactive.InteractiveTests.test_terminal",

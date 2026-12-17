@@ -37,6 +37,11 @@ class CellSources(unittest.TestCase):
 
     def test_only_reviewed_sources(self):
         cases = [
+            ("cockpit/native/Offscreen.swift", "guard applied == expected", "guard true"),
+            ("cockpit/nero_panel.py", "object_pairs_hook=unique_fields", "object_pairs_hook=dict"),
+            ("runner/nero_interactive.py", "self._decide(obj)", "self._decide(click)"),
+            ("runner/nero_interactive.py", "len(self.transport) < 4096", "True"),
+            ("runner/nero_station.py", "certified=False", "certified=True"),
             ("cockpit/nero_live.py", 'watch["samples"] < 16', 'watch["samples"] < 1'),
             ("cockpit/nero_live.py", 'self.phase = "review_only"', 'self.phase = "ready"'),
             ("cockpit/nero_live.py", "if self.motion is not None:", "if False:"),
