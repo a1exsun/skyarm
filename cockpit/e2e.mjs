@@ -16,27 +16,32 @@ const note = (x) => {
 };
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || undefined });
-const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
 let shot = 0;
 const snap = async (tag) => {
   const f = `${out}/${String(shot++).padStart(2, "0")}_${tag}.png`;
+  const height = await page.evaluate(() => document.documentElement.scrollHeight);
+  if (height > 900) throw new Error(`page exceeds viewport: ${height}`);
   await page.screenshot({ path: f, fullPage: true });
   note({ shot: f });
 };
 
-// The newest receipt text for a skill, as shown in the 指令状态 list.
-const lastReceipt = (skill) =>
-  page.evaluate((s) => {
-    const li = [...document.querySelectorAll("#receipts li")].find((x) => x.textContent.startsWith(`${s} ·`));
-    return li ? li.textContent : "";
-  }, skill);
-
-async function waitReceipt(skill, timeout = 180000) {
+// Click a button and wait for the final receipt of exactly that click (the page records its cmd_id), so a receipt
+// left over from an earlier click or item can never be taken as the answer.
+async function press(name, timeout = 180000) {
+  const before = await page.getAttribute("#receipts", "data-last");
+  await page.getByRole("button", { name, exact: true }).click();
+  await page.waitForFunction((b) => document.getElementById("receipts").dataset.last !== b, before);
+  const id = await page.getAttribute("#receipts", "data-last");
   const t0 = Date.now();
   for (;;) {
-    const r = await lastReceipt(skill);
-    if (/完成|失败|拒收|作废/.test(r)) return r;
-    if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${skill}: ${r}`);
+    const r = await page.evaluate((x) => {
+      const li = document.querySelector(`#receipts li[data-cmd="${x}"]`);
+      return li ? li.textContent : "";
+    }, id);
+    if (/失败|拒收|作废/.test(r)) throw new Error(r);
+    if (/完成/.test(r)) return r;
+    if (Date.now() - t0 > timeout) throw new Error(`timeout waiting for ${name}: ${r}`);
     await page.waitForTimeout(200);
   }
 }
@@ -51,12 +56,14 @@ const findParcel = () =>
     const g = c.getContext("2d");
     g.drawImage(img, 0, 0);
     const { data, width, height } = g.getImageData(0, 0, c.width, c.height);
+    // belt lane between the guides, as baseline.LANE (fixed camera mounting, not truth)
+    const [x0, y0, x1] = [Math.floor(0.31 * width), Math.floor(0.25 * height), Math.floor(0.69 * width)];
     const rows = [];
-    for (let y = 0; y < height; y++) {
+    for (let y = y0; y < height; y++) {
       let n = 0;
-      for (let x = 0; x < width; x++) {
+      for (let x = x0; x < x1; x++) {
         const i = (y * width + x) * 4;
-        if (data[i] > 200 && data[i + 1] > 190 && data[i + 2] > 120 && data[i + 2] < 240) n++;
+        if (data[i] > 105 && data[i] - data[i + 1] > 18 && data[i + 1] - data[i + 2] > 20 && data[i + 2] > 45) n++;
       }
       if (n > 20) rows.push(y);
     }
@@ -67,22 +74,24 @@ const findParcel = () =>
     let sy = 0;
     let n = 0;
     for (let y = rows[0]; y <= rows[end]; y++) {
-      for (let x = 0; x < width; x++) {
+      for (let x = x0; x < x1; x++) {
         const i = (y * width + x) * 4;
-        if (data[i] > 200 && data[i + 1] > 190 && data[i + 2] > 120 && data[i + 2] < 240) {
+        if (data[i] > 105 && data[i] - data[i + 1] > 18 && data[i + 1] - data[i + 2] > 20 && data[i + 2] > 45) {
           sx += x;
           sy += y;
           n++;
         }
       }
     }
-    return n > 300 ? { u: sx / n / (width - 1), v: sy / n / (height - 1) } : null;
+    return n > 300 ? { u: sx / n / (width - 1), v: sy / n / (height - 1) + 0.031 } : null;
   });
 
 await page.goto(url);
+await page.waitForSelector("#top[data-frame]");
 await snap("loaded");
+if (await page.isVisible("#start")) note({ start: await press("启动进料") });
 for (let k = 0; k < items; k++) {
-  await page.waitForFunction(() => /第 \d+ 件/.test(document.getElementById("item").textContent), null, {
+  await page.waitForFunction((n) => document.getElementById("item").textContent === `第 ${n} 件`, k + 1, {
     timeout: 180000,
   });
   await page.waitForTimeout(500);
@@ -93,11 +102,9 @@ for (let k = 0; k < items; k++) {
   if (!p) throw new Error("no parcel in the top view");
   const box = await page.locator("#top").boundingBox();
   await page.mouse.click(box.x + p.u * box.width, box.y + p.v * box.height);
-  await page.getByRole("button", { name: "在选点吸取" }).click();
-  note({ pick: await waitReceipt("pick") });
+  note({ pick: await press("在选点吸取") });
   await snap(`item${k + 1}_picked`);
-  await page.getByRole("button", { name: "去底部扫码位" }).click();
-  note({ scan: await waitReceipt("scan") });
+  note({ scan: await press("扫码 0°") });
   await page.waitForFunction(() => document.querySelectorAll("#scans li").length >= 2 || null, null, {
     timeout: 30000,
   });
@@ -112,13 +119,10 @@ for (let k = 0; k < items; k++) {
   const outlet = code && table[code] ? table[code].replace("隔离 ", "") : "Q";
   note({ scans, code, outlet });
   await snap(`item${k + 1}_scanned`);
-  await page.getByRole("button", { name: outlet === "Q" ? "隔离 Q" : outlet, exact: true }).click();
-  note({ place: await waitReceipt("place") });
+  note({ place: await press(outlet === "Q" ? "隔离 Q" : outlet) });
   await snap(`item${k + 1}_placed`);
-  await page.getByRole("button", { name: "左臂归位" }).click();
-  note({ home: await waitReceipt("home") });
-  await page.getByRole("button", { name: "完成本件" }).click();
-  note({ done: await waitReceipt("item_done") });
+  note({ home: await press("左臂归位") });
+  note({ done: await press("完成本件") });
   await snap(`item${k + 1}_done`);
 }
 writeFileSync(`${out}/e2e_log.json`, JSON.stringify(log, null, 1));

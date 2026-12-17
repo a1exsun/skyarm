@@ -44,7 +44,7 @@ body {
 }
 .grid {
   display: grid;
-  grid-template-columns: minmax(420px, 1.6fr) minmax(260px, 0.9fr) minmax(300px, 1fr);
+  grid-template-columns: minmax(420px, 1.3fr) minmax(260px, 1fr) minmax(440px, 1.1fr);
   gap: 8px;
   padding: 8px;
 }
@@ -109,7 +109,7 @@ h2 {
 .list {
   margin: 0;
   padding-left: 18px;
-  max-height: 180px;
+  max-height: 146px;
   overflow: auto;
   font-family: ui-monospace, Menlo, monospace;
   font-size: 13px;
@@ -147,8 +147,17 @@ h2 {
 .outlets {
   grid-template-columns: repeat(5, 1fr);
 }
+.scan {
+  grid-template-columns: repeat(4, 1fr);
+}
+h3 {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
 button {
-  min-height: 44px;
+  min-height: 36px;
   padding: 6px 8px;
   font: inherit;
   font-weight: 600;
@@ -176,7 +185,7 @@ button.sent {
 .estop {
   width: 100%;
   margin-top: 8px;
-  min-height: 64px;
+  min-height: 52px;
   font-size: 22px;
   color: #fff;
   background: var(--bad);
@@ -188,4 +197,33 @@ button.sent {
 select {
   min-height: 32px;
   font: inherit;
+}
+
+.cam:last-child {
+  width: min(100%, 306px);
+  align-self: center;
+}
+.route-scroll {
+  max-height: 194px;
+  overflow: auto;
+}
+.routes th {
+  background: white;
+  position: sticky;
+  top: 0;
+}
+.finish {
+  grid-template-columns: 1fr 1fr;
+}
+#start {
+  float: right;
+  color: white;
+  background: var(--accent);
+}
+.list,
+.routes {
+  overflow-wrap: anywhere;
+}
+#challenge {
+  font-family: monospace;
 }

@@ -42,9 +42,16 @@ function render(o) {
   text($("belt"), { run: "运行", stopping: "减速", stopped: "停止" }[o.belt.state] || o.belt.state);
   text($("lag"), o.lag_ms.toFixed(0));
   text($("source"), o.source);
+  text($("challenge"), SESSION);
+  text($("queue"), `${o.busy ? "忙" : "空闲"} · 排队 ${o.queue.length}`);
+  $("start").hidden = !o.standby;
+  if (o.standby) text($("item"), "待命");
   const es = $("estop-state");
   text(es, o.estop ? "急停中" : "运行");
   es.classList.toggle("alarm", o.estop);
+  const ALARM = { drop_left: "左臂掉件", drop_right: "右臂掉件", vacuum_low: "真空不足" };
+  text($("alarms"), o.alarms.length ? o.alarms.map((a) => ALARM[a] || a).join("、") : "无报警");
+  $("alarms").classList.toggle("alarm", o.alarms.length > 0);
   const p = o.proximity;
   text(
     $("prox"),
@@ -85,6 +92,7 @@ function render(o) {
     ...o.receipts.map((r) => {
       const li = document.createElement("li");
       li.className = r.status;
+      li.dataset.cmd = r.cmd_id;
       li.textContent = `${r.skill} · ${STATUS_NAME[r.status] || r.status}${r.reason ? ` · ${r.reason}` : ""}`;
       return li;
     }),
@@ -94,8 +102,22 @@ function render(o) {
 async function poll() {
   try {
     const r = await api(`/api/state?view=${$("view").value}`);
+    if (r.status === 403 && (await r.json()).error === "bad_session") {
+      if (location.hash === "#single") {
+        document.body.textContent = "本次合成工位会话已结束";
+        return;
+      }
+      location.reload();
+      return;
+    }
     if (!r.ok) throw new Error(String(r.status));
     const o = await r.json();
+    if (o.item_seq !== state.obs?.item_seq || o.estop || !o.frame_id) {
+      state.pick = null;
+      state.frame = 0;
+      $("marker").hidden = true;
+      text($("pick-label"), "未选点");
+    }
     state.obs = o;
     state.fails = 0;
     text($("link"), "已连接");
@@ -141,6 +163,7 @@ function argsFor(btn) {
   if (s === "home") return { arm: btn.dataset.arm };
   if (s === "grip") return { opening_mm: Number(btn.dataset.opening) };
   if (s === "rotate") return { deg: Number(btn.dataset.deg) };
+  if (s === "scan") return { yaw_deg: Number(btn.dataset.yaw) };
   if (s === "jog") {
     const [dx, dy, dz] = btn.dataset.d.split(",").map(Number);
     return { arm: radio("jog-arm"), dx_mm: dx, dy_mm: dy, dz_mm: dz };
@@ -165,6 +188,7 @@ async function send(btn) {
     args,
     client_ms: Date.now(),
   };
+  $("receipts").dataset.last = cmd.cmd_id; // lets a test follow exactly this click
   btn.classList.add("sent");
   setTimeout(() => btn.classList.remove("sent"), 300);
   await api("/api/cmd", {

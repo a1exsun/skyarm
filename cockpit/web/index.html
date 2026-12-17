@@ -4,27 +4,31 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="cockpit-session" content="__SESSION__">
-    <title>SkyArm 分拣操作台</title>
+    <title>SkyArm 合成分拣台</title>
     <link rel="stylesheet" href="/app.css">
     <script src="/app.js" defer></script>
   </head>
   <body>
     <div class="overlay-gap" aria-hidden="true"></div>
     <header class="bar">
-      <strong>SkyArm 分拣操作台</strong>
+      <strong>SkyArm 合成分拣台</strong>
       <span>仿真时钟 <b id="clock">0.0</b> s</span>
       <span>当前件 <b id="item">无</b></span>
       <span>本件用时 <b id="item-t">0.0</b> s</span>
       <span>皮带 <b id="belt">-</b></span>
       <span>滞后峰值 <b id="lag">0</b> ms</span>
       <span>来源 <b id="source">-</b></span>
+      <span>挑战码 <b id="challenge">-</b></span>
       <span id="link" class="pill">连接中</span>
       <span id="estop-state" class="pill">运行</span>
+      <span id="alarms" class="pill">无报警</span>
     </header>
     <main class="grid">
       <section class="views">
         <figure class="cam">
-          <figcaption>顶视主相机：点击画面选取吸取点 <span id="pick-label">未选点</span></figcaption>
+          <figcaption>
+            顶视主相机：点击画面选取吸取点 <span id="pick-label">未选点</span> · 换抓请选中心下方约 15 像素，偏航 0°
+          </figcaption>
           <div class="pick-wrap">
             <img id="top" src="data:," alt="顶视相机画面" width="640" height="480">
             <div id="marker" class="marker" hidden></div>
@@ -67,19 +71,26 @@
         </div>
         <div class="box">
           <h2>公开路由表</h2>
-          <table class="routes">
-            <thead>
-              <tr>
-                <th>单号</th>
-                <th>出口</th>
-              </tr>
-            </thead>
-            <tbody id="routes"></tbody>
-          </table>
+          <div class="route-scroll">
+            <table class="routes">
+              <thead>
+                <tr>
+                  <th>单号</th>
+                  <th>出口</th>
+                </tr>
+              </thead>
+              <tbody id="routes"></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="box">
+          <h2>指令状态 · <span id="queue">待命</span></h2>
+          <ol id="receipts" class="list"></ol>
         </div>
       </section>
       <section class="controls">
         <div class="box">
+          <button type="button" id="start" data-skill="start" hidden>启动进料</button>
           <h2>左臂（吸盘）</h2>
           <div class="row">
             <label for="yaw">吸取偏航</label>
@@ -94,10 +105,16 @@
           <div class="btns">
             <button type="button" data-skill="pick">在选点吸取</button>
             <button type="button" data-skill="release">释放真空</button>
-            <button type="button" data-skill="scan">去底部扫码位</button>
             <button type="button" data-skill="rotate" data-deg="90">转 +90°</button>
             <button type="button" data-skill="rotate" data-deg="-90">转 -90°</button>
             <button type="button" data-skill="home" data-arm="left">左臂归位</button>
+          </div>
+          <h3>扫码位（底扫读底面，侧扫读朝向它的侧面）</h3>
+          <div class="btns scan">
+            <button type="button" data-skill="scan" data-yaw="0">扫码 0°</button>
+            <button type="button" data-skill="scan" data-yaw="90">扫码 90°</button>
+            <button type="button" data-skill="scan" data-yaw="180">扫码 180°</button>
+            <button type="button" data-skill="scan" data-yaw="-90">扫码 -90°</button>
           </div>
         </div>
         <div class="box">
@@ -106,7 +123,7 @@
             <button type="button" data-skill="handover">左右交接</button>
             <button type="button" data-skill="grip" data-opening="0">夹紧</button>
             <button type="button" data-skill="grip" data-opening="140">张开</button>
-            <button type="button" data-skill="flip">俯仰翻转</button>
+            <button type="button" data-skill="flip">翻面并交回左臂</button>
             <button type="button" data-skill="home" data-arm="right">右臂归位</button>
           </div>
         </div>
@@ -140,15 +157,11 @@
           </div>
         </div>
         <div class="box">
-          <div class="btns">
+          <div class="btns finish">
             <button type="button" data-skill="item_done" class="done">完成本件</button>
             <button type="button" data-skill="reset">复位（急停后）</button>
           </div>
           <button type="button" id="estop" data-skill="estop" class="estop">急停</button>
-        </div>
-        <div class="box">
-          <h2>指令状态</h2>
-          <ol id="receipts" class="list"></ol>
         </div>
       </section>
     </main>
