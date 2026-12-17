@@ -27,6 +27,13 @@ class PoseTest(unittest.TestCase):
             self.assertLess(abs(p["yaw"] - angle), 0.5)
             self.assertLess(math.hypot(p["x"] - 0.3, p["y"]), 0.002)
 
+    def test_square(self):
+        for angle in (13, 37, 45, 68):
+            p = estimate(RGB, plane(angle, -0.014, 0.033, 0.06, 0.06, 0.0602), FOCAL)
+            self.assertFalse(p["reasons"])
+            self.assertEqual(p["period"], 90)
+            self.assertLess(abs((p["yaw"] - angle + 45) % 90 - 45), 1)
+
     def test_ambiguous(self):
         pair = np.minimum(plane(x=-0.033, a=0.06, b=0.06, h=0.06), plane(x=0.033, a=0.06, b=0.06, h=0.06))
         self.assertTrue(estimate(RGB, pair, FOCAL)["reasons"])

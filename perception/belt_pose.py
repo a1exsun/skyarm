@@ -56,10 +56,15 @@ def estimate(rgb, depth, focal):
     top = z >= height - 0.002
     pitch = (1.4 - height) / focal
     cx, cy, a, b, yaw = _box(x[top], y[top])
-    area = (a + pitch) * (b + pitch)
-    fill = top.sum() * pitch**2 / area
     c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
     u, v = (x - cx) * c + (y - cy) * s, (y - cy) * c - (x - cx) * s
+    # Count expected pixel centres, avoiding an extra full pixel on both rotated edges.
+    r, k = rows[keep][top], cols[keep][top]
+    gx = (np.arange(k.min(), k.max() + 1) - 639.5) * pitch - cx
+    gy = (399.5 - np.arange(r.min(), r.max() + 1)[:, None]) * pitch - cy
+    inside = (abs(gx * c + gy * s) <= a / 2 + 1e-9) & (abs(gy * c - gx * s) <= b / 2 + 1e-9)
+    observed = inside[r - r.min(), k - k.min()].sum()
+    fill = observed / max(1, inside.sum())
     reasons = []
     if fill < 0.98 or np.max(abs(u)) > a / 2 + 0.004 or np.max(abs(v)) > b / 2 + 0.004:
         reasons.append("nonplanar_or_occluded")
