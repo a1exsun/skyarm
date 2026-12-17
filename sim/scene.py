@@ -73,6 +73,7 @@ GRIP_FORCE = 100.0  # N, within the 2F-140 public 10-125 N range
 # >= 2.5 px per module at 0.4 m: 3840x2880 at 60 deg in one shot).
 CAMERA_RES = {
     "top": (1920, 1440),
+    "scan_top": (3840, 2880),
     "scan_bottom": (3840, 2880),
     "scan_side": (3840, 2880),
     "left_wrist": (640, 480),
@@ -578,10 +579,12 @@ def build(parcels: list[Parcel], dt: float = DT, line=None) -> mujoco.MjSpec:
 
     # fixed cameras: top view over the pick zone, triggered bottom and side scanners
     _camera(wb, "top", (STOP_X - 0.2, 0.0, BELT_Z + 1.05), (0, 0, -1), (1, 0, 0), 45)
-    _camera(wb, "scan_bottom", (SCAN[0], SCAN[1], BELT_Z + 0.001), (0, 0, 1), (1, 0, 0), 60)
+    # Independent trigger. Keep the wide positioning camera and its calibrated axes unchanged.
+    _camera(wb, "scan_top", (STOP_X - 0.175, 0, BELT_Z + 1.05), (0, 0, -1), (0, 1, 0), 20)
+    _camera(wb, "scan_bottom", (SCAN[0], SCAN[1], BELT_Z + 0.001), (0, 0, 1), (1, 0, 0), 49)
     _box(wb, "scan_bottom_housing", (0.05, 0.05, BELT_Z / 2), (SCAN[0], SCAN[1], BELT_Z / 2), gray)
     # 55 deg keeps a 70 mm Code128 at >= 2.5 px/module at the side scan depth (perception README section 6)
-    _camera(wb, "scan_side", (SCAN[0], SCAN[1] + 0.55, BELT_Z + 0.40), (0, -1, 0), (0, 0, 1), 55)
+    _camera(wb, "scan_side", (SCAN[0], SCAN[1] + 0.55, BELT_Z + 0.50), (0, -1, 0), (0, 0, 1), 43)
     for name, pos, d in (("scan_bottom_light", (SCAN[0], SCAN[1], BELT_Z + 0.02), (0, 0, 1)),
                          ("scan_side_light", (SCAN[0], SCAN[1] + 0.5, BELT_Z + 0.40), (0, -1, 0))):  # fmt: skip
         wb.add_light(name=name, pos=list(pos), dir=list(d), diffuse=[0.6, 0.6, 0.6], specular=[0, 0, 0],

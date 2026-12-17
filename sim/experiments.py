@@ -63,7 +63,9 @@ class Scanner:
         mujoco.mj_copyData(self.d, m, self.sim.data)
         mujoco.mj_kinematics(m, self.d)
         mujoco.mj_camlight(m, self.d)
-        r = self.renderers.setdefault(tuple(size), mujoco.Renderer(m, *size))
+        if tuple(size) not in self.renderers:
+            self.renderers[tuple(size)] = mujoco.Renderer(m, *size)
+        r = self.renderers[tuple(size)]
         t0 = time.perf_counter()
         r.update_scene(self.d, cam)
         rgb = r.render()
@@ -357,7 +359,8 @@ def _start(name: str, parcels, **simkw) -> tuple[Sim, skills.Cell, Monitor, Scan
         sim.add_step_callback(rec.on_step, every=1)
         sim.add_event_sink(rec.sink)
         mon.recorder = rec
-    return sim, skills.Cell(sim), mon, Scanner(sim, out)
+    mon.scanner = Scanner(sim, out)
+    return sim, skills.Cell(sim), mon, mon.scanner
 
 
 def _finish(name, sim, mon, report, parcel, expect_outlet, t_wall) -> dict:
@@ -392,6 +395,9 @@ def _finish(name, sim, mon, report, parcel, expect_outlet, t_wall) -> dict:
         pose_source="sensor estimate (infeed gauge, stop and gap rangefinders); route from decoded label; scripted "
         "skills with known parcel classes: physical validation, not a blind test",
     )
+    for renderer in mon.scanner.renderers.values():
+        renderer.close()
+    mon.renderer.close()
     return mon.save(report)
 
 
