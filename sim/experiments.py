@@ -102,6 +102,31 @@ def label_png(text: str | None, fmt: str = "code128") -> str:
     return str(path)
 
 
+class Depth:
+    """Aggregate manifold points once per physical step. Force is per point."""
+
+    def __init__(self):
+        self.peak_mm = self.peak_n = self.over_s = self.duration_s = 0.0
+        self.last = self.last_over = -1
+
+    def observe(self, step, dt, mm, force, vz):
+        if step != self.last:
+            self.duration_s += dt
+            self.last = step
+        if mm > 1 and step != self.last_over:
+            self.over_s += dt
+            self.last_over = step
+        if mm > self.peak_mm:
+            self.peak_mm = mm
+            self.peak_t = (step - 1) * dt
+            self.vz_at_peak = vz
+            self.n_at_peak = force
+        self.peak_n = max(self.peak_n, force)
+
+    def fails(self, geom):
+        return self.peak_mm > (0 if geom.startswith("right_finger_") else 1)
+
+
 class Monitor:
     """Evaluation-only observer: every contact pair involving a robot or a parcel (time span, steps, peak normal force,
     normal impulse, phases), unexpected contacts, held-object slip and a 50 Hz replay trace.
@@ -114,6 +139,7 @@ class Monitor:
         m = sim.model
         self.parcel_bodies = {m.body(p.name).id: p.name for p in sim.parcels}
         self.robot_body = np.array([m.body(b).name.startswith(("left", "right")) for b in range(m.nbody)])
+        self.depth = {}
         self.contacts: dict[tuple[str, str], dict] = {}
         self.phase, self.allow = "start", ()
         self.place: dict | None = None  # release evidence for the last place command (truth, evaluation only)
@@ -171,6 +197,22 @@ class Monitor:
                     # the carried parcel may only meet the outlet it is placed on
                     bad = not (self.phase.startswith("place") and env.startswith("outlet_"))
             mujoco.mj_contactForce(m, d, i, self._f)
+            if p1 or p2:
+                other = n2 if p1 else n1
+                stage = self.phase
+                if other.startswith("bin_"):
+                    stage = "downstream"
+                elif self.place:
+                    stage = "released"
+                key_depth = (self.parcel_bodies[b1 if p1 else b2], other, stage)
+                stat = self.depth.setdefault(key_depth, Depth())
+                stat.observe(
+                    self.sim.step_count,
+                    m.opt.timestep,
+                    -1000 * c.dist,
+                    float(self._f[0]),
+                    float(d.cvel[b1 if p1 else b2][5]),
+                )
             key = (m.body(b1).name + ":" + n1, m.body(b2).name + ":" + n2)
             rec = self.contacts.setdefault(
                 key,
@@ -269,6 +311,9 @@ class Monitor:
         tr = {k: np.array(v) for k, v in self.trace.items()}
         np.savez_compressed(self.out / "traj.npz", **tr, dt=self.sim.model.opt.timestep)
         report["collisions"] = self.collisions
+        report["depth"] = [
+            dict(parcel=p, geom=g, stage=h, failed=v.fails(g), **vars(v)) for (p, g, h), v in self.depth.items()
+        ]
         report["contacts"] = [dict(pair=list(k), **v) for k, v in self.contacts.items()]
         report["frames"] = self.frames
         report["events"] = self.sim.events
@@ -332,6 +377,7 @@ def _finish(name, sim, mon, report, parcel, expect_outlet, t_wall) -> dict:
     report["success"] = (
         bool(report.get("ok"))
         and got == expect_outlet
+        and not any(v.fails(g) for (_, g, _), v in mon.depth.items())
         and not mon.collisions
         and not report["drops"]
         and rel.get("release_gap_m", 1.0) <= RELEASE_GAP_MAX

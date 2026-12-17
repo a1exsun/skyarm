@@ -5,6 +5,7 @@ Usage: .venv/bin/python -m unittest test_static -v
 
 import unittest
 
+import experiments
 import numpy as np
 import runtime
 import skills
@@ -12,6 +13,16 @@ import sweep
 
 
 class Static(unittest.TestCase):
+    def test_depth(self):
+        stat = experiments.Depth()
+        stat.observe(1, 0.002, 1, 5, 0)
+        self.assertFalse(stat.fails("right_pad_a"))
+        self.assertTrue(stat.fails("right_finger_a_link"))
+        for force in [2, 8]:
+            stat.observe(2, 0.002, 1.01, force, -1)
+        self.assertTrue(stat.fails("bin_A_floor"))
+        self.assertEqual((stat.peak_t, stat.over_s, stat.duration_s, stat.peak_n), (0.002, 0.002, 0.004, 8))
+
     def test_minjerk_times_monotone_and_ends_at_T(self):
         t = skills._minjerk_times(10, 2.0)
         self.assertTrue(np.all(np.diff(t) > 0))
