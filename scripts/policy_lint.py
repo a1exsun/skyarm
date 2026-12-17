@@ -64,7 +64,8 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 # First match wins. Anything unlisted is "policy", the strictest role, until it is classified here. A file is
 # listed by exact path only after its code was read; directory grants exist only for telemetry/ and tools.
 NERO = "research/nero_probe.py"
-STOCK = {NERO, "research/openarm_probe.py", "research/omy_probe.py"}
+BENCH = "research/bench173.py"
+STOCK = {BENCH, NERO, "research/openarm_probe.py", "research/omy_probe.py"}
 REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
@@ -398,6 +399,11 @@ class Visitor(ast.NodeVisitor):
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
         if self.path in (SIM_LIMITS.keys() | MESH_IMPORTS.keys()) and name == "load" and ast.unparse(f) != "json.load":
+            if self.path == MESH_SCENE and ast.unparse(node) == (
+                "bpy.data.fonts.load(str(Path(bpy.utils.system_resource('DATAFILES', path='fonts'))"
+                " / 'Noto Sans CJK Regular.woff2'))"
+            ):
+                return self.generic_visit(node)
             if not any(kw.arg == "allow_pickle" and ast.unparse(kw.value) == "False" for kw in node.keywords):
                 self.hit(node, "D2", "experiment archives must explicitly disable pickle")
         if self.path in CODEC_LIBS:
@@ -807,6 +813,13 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
+    if path == BENCH:
+        for n in ast.walk(tree):
+            if isinstance(n, (ast.Attribute, ast.Subscript)) and isinstance(n.ctx, (ast.Store, ast.Del)):
+                if ast.unparse(n) not in {"goal[axes]", "goal[grip]", "data.ctrl[:]"}:
+                    v.hit(n, "B2", "stock trials may only write control targets")
+            if isinstance(n, ast.Attribute) and n.attr in {"add_equality", "attach", "mj_applyFT", "add_joint"}:
+                v.hit(n, "B2", "fixed table and free piece only")
     if path in {FEED, FEED_TEST}:
         feed_checks(v, tree)
     if path == MESH_SCENE:

@@ -95,6 +95,20 @@ class StockProbe(unittest.TestCase):
             with self.subTest(path=path, src=src):
                 self.assertTrue(rules(path, src))
 
+    def test_fixed_table(self):
+        for src in ("model.geom_pos[table] += dz", "body.mass = mass", "spec.add_equality()", "m.mj_applyFT()"):
+            self.assertTrue(rules(pl.BENCH, src))
+        self.assertFalse(rules(pl.BENCH, "data.ctrl[:] = goal"))
+
+    def test_blender_font_is_not_an_archive(self):
+        font = (
+            "bpy.data.fonts.load(str(Path(bpy.utils.system_resource('DATAFILES', path='fonts'))"
+            " / 'Noto Sans CJK Regular.woff2'))"
+        )
+        self.assertFalse(rules(pl.MESH_SCENE, font))
+        self.assertTrue(rules(pl.MESH_SCENE, "bpy.data.fonts.load(source)"))
+        self.assertTrue(rules(pl.MESH_SCENE, "np.load(source)"))
+
     def test_stock_probe_isolation(self):
         for path in pl.STOCK:
             self.assertEqual(pl.role(path), "plant")
