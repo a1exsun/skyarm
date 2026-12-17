@@ -643,6 +643,17 @@ class Stage:
         area("fill", (2.6, -2.6, 1.7), (0.0, 0.2, 1.0), (1.6, 1.6), 110 * k, (1.0, 0.97, 0.93))
         area("scanner", (-0.3, 0.33, 0.70), (-0.3, 0.33, 1.4), (0.12, 0.12), 25 * k, (0.9, 0.95, 1.0))
 
+        self.outlet_lights = [
+            (o.data, o.data.energy, o.data.size, o.data.size_y) for o in self.scene.objects if o.type == "LIGHT"
+        ]
+
+    def light_outlet(self, active):
+        for light, energy, x, y in getattr(self, "outlet_lights", []):
+            key = light.name.startswith("key")
+            light.energy = energy * ((0.95 if key else 0.20) if active else 1)
+            scale = 0.21 if active and key else 1
+            light.size, light.size_y = x * scale, y * scale
+
     # ---- per frame -------------------------------------------------------------------------------------------------
     def pose(self, s):
         for b, e in enumerate(self.bodies):
@@ -754,6 +765,7 @@ def render_shot(args, B, stage, name, shot, frames_dir):
     if args.limit:
         times = times[: args.limit]
     aims = None if "record" in shot else target_track(B, times, shot)
+    stage.light_outlet(shot.get("outlet_light", False))
     stage.resolution(args.res)
     u = np.linspace(0, 1, len(times))
     ease = u * u * (3 - 2 * u)
@@ -856,9 +868,19 @@ def compose(B, scene, shot, log, fps, out, stills):
     for i, e in enumerate(log):
         shot = e.get("shot", shot)
         route = rb.route_caption(B.events, e["step"], single=single, item_id=None if single else parcel_name(B))
-        text(shot["caption"] + route, i + 1, 1, (0.023, 0.064), ("LEFT", "CENTER"), 22, 3, bold=True)
+        outlet = shot.get("outlet_light", False)
         text(
-            f"{B.path.name}   /   {e['t']:06.3f} s   ·   {shot['speed']:g}×",
+            shot["caption"] + route,
+            i + 1,
+            1,
+            (0.977 if outlet else 0.023, 0.064),
+            ("RIGHT" if outlet else "LEFT", "CENTER"),
+            20 if outlet else 22,
+            3,
+            bold=True,
+        )
+        text(
+            f"仿真  {e['t']:06.3f} s   ·   {shot['speed']:g}×",
             i + 1,
             1,
             (0.977, 0.936 if shot.get("top_clock") else 0.064),
