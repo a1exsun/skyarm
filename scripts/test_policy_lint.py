@@ -80,6 +80,30 @@ class StaticRules(unittest.TestCase):
         self.assertEqual([r for r, _ in rules("sim/cell.xml", mjcf)], ["B2"])
 
 
+class PixelIsolation(unittest.TestCase):
+    def test_image_only(self):
+        sample = """from perception import decoder, labels
+def decode_pixels(rgb):
+    return decoder.decode(rgb, None, None)
+for step in frames:
+    rgb, visible, projected = capture(xml, faces, data, step, paper, control)
+    read = decode_pixels(rgb)
+"""
+        self.assertFalse(rules(pl.SENSOR, sample))
+        for change in (
+            sample.replace("None, None", "CODES, None"),
+            sample.replace("pixels(rgb)", "pixels(rgb, expected)"),
+            sample.replace("read = ", "rgb = truth\n    read = "),
+            "decoder.decode(rgb, None, None)",
+            "from perception import decoder as d",
+            "from perception.decoder import decode",
+            "import sim.runtime",
+        ):
+            self.assertTrue(rules(pl.SENSOR, change), change)
+        for path in ("perception/decoder.py", "sim/skills.py"):
+            self.assertTrue(rules(path, "from perception import mixed_sensor"))
+
+
 class StockProbe(unittest.TestCase):
     def test_no_project_imports(self):
         self.assertEqual(pl.role(pl.NERO), "plant")

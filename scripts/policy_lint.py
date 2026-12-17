@@ -70,9 +70,13 @@ REPLAY = "telemetry/mixed_replay.py"
 REPLAY_TEST = "telemetry/test_mixed_replay.py"
 ENCLOSURE = "validation/enclosure.py"
 ENCLOSURE_TEST = "validation/test_enclosure.py"
+SENSOR = "perception/mixed_sensor.py"
+SENSOR_TEST = "perception/test_mixed_sensor.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (SENSOR, "audit"),
+    (SENSOR_TEST, "audit"),
     (CODEC, "audit"),
     (CODEC_TEST, "audit"),
     (ENCLOSURE, "audit"),
@@ -176,9 +180,17 @@ CODEC_LIBS = {
     CODEC: {"argparse", "hashlib", "json", "math", "resource", "tempfile", "time", "zlib", "pathlib", "numpy"},
     CODEC_TEST: {"json", "tempfile", "unittest", "pathlib", "numpy", "mixed_codec", "telemetry"},
 }
-OFFLINE_IMPORTS = {CODEC: set(), CODEC_TEST: {CODEC}, ENCLOSURE: set(), ENCLOSURE_TEST: {ENCLOSURE}}
+OFFLINE_IMPORTS = {
+    SENSOR: {"perception/decoder.py", "perception/labels.py"},
+    SENSOR_TEST: {SENSOR},
+    CODEC: set(),
+    CODEC_TEST: {CODEC},
+    ENCLOSURE: set(),
+    ENCLOSURE_TEST: {ENCLOSURE},
+}
 SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
+    SENSOR: {"numpy", "PIL"},
     **{path: {"mujoco", "numpy"} for path in STOCK},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
@@ -708,6 +720,37 @@ FEED_DRIVE = {
 FEED_PRIVATE = PRIVATE_LABELS | {"truth", "route", "routes", "faults", "destination"}
 
 
+def sensor_checks(visitor, tree):
+    """Only a detached image goes from the offline scene to the shared reader."""
+    allowed = set()
+    wrapper = ast.parse("def decode_pixels(rgb): return decoder.decode(rgb, None, None)").body[0]
+    capture = "rgb, visible, projected = capture(xml, faces, data, step, paper, control)"
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "decode_pixels":
+            if ast.dump(node) != ast.dump(wrapper):
+                visitor.hit(node, "B1", "decoder must receive only image pixels and empty metadata")
+            allowed.update(ast.walk(node))
+        if isinstance(node, ast.For):
+            for prev, stmt in zip(node.body, node.body[1:], strict=False):
+                if ast.unparse(prev) == capture and ast.unparse(stmt) == "read = decode_pixels(rgb)":
+                    allowed.update(ast.walk(stmt))
+    for node in ast.walk(tree):
+        if node in allowed:
+            continue
+        if isinstance(node, ast.ImportFrom) and "decoder" in (node.module or "").split("."):
+            visitor.hit(node, "B1", "no direct decoder function import")
+        if isinstance(node, ast.Name) and node.id in {"decoder", "decode_pixels"}:
+            visitor.hit(node, "B1", "decode only the immediately preceding capture")
+        if (
+            isinstance(node, ast.alias)
+            and "decoder" in node.name.split(".")
+            and (node.name != "decoder" or node.asname)
+        ):
+            visitor.hit(node, "B1", "use the reviewed decoder import")
+        if isinstance(node, ast.Attribute) and node.attr in {"decoder", "decode"}:
+            visitor.hit(node, "B1", "do not bypass the image-only wrapper")
+
+
 def feed_checks(visitor, tree):
     allowed = set()
     for fn in tree.body:
@@ -813,6 +856,8 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
+    if path == SENSOR:
+        sensor_checks(v, tree)
     if path == BENCH:
         for n in ast.walk(tree):
             if isinstance(n, (ast.Attribute, ast.Subscript)) and isinstance(n.ctx, (ast.Store, ast.Del)):
