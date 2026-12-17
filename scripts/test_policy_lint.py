@@ -216,6 +216,16 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_h08_normal_only(self):
+        for line in (
+            "program = prior.Delivery('late', phases, profile.plan(rows))",
+            "prior.run()",
+            "packet = data.qpos",
+            "data.ctrl[:] = packet",
+            "command = data.sensordata",
+        ):
+            self.assertTrue(rules(pl.H08_RUN, "def run():\n    " + line), line)
+
     def test_local_film_velocity_only(self):
         src = (pl.ROOT / pl.IMPULSE).read_text()
         self.assertFalse(rules(pl.IMPULSE, src))

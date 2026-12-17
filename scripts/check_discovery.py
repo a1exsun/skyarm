@@ -9,6 +9,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # Required modules, classes and critical methods. A green sibling cannot replace a removed stream case.
 REQUIRED = {
     "sim": (
+        "test_nero_handover_h08_run.Preflight.test_bad_closure",
+        "test_nero_handover_h08_run.Preflight.test_only_two_profiles",
         "test_nero_soft_grip_impulse.ImpulseTest.test_reactions",
         "test_nero_soft_grip_impulse.ImpulseTest.test_projection",
         "test_nero_soft_grip_impulse.ImpulseTest.test_unloaded_and_reverse",

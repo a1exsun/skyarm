@@ -260,6 +260,8 @@ P03_SCORE = "perception/outline_score.py"
 P03_TEST = "perception/test_outline_trial.py"
 IMPULSE = "sim/nero_soft_grip_impulse.py"
 IMPULSE_TEST = "sim/test_nero_soft_grip_impulse.py"
+H08_RUN = "sim/nero_handover_h08_run.py"
+H08_RUN_TEST = "sim/test_nero_handover_h08_run.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -528,6 +530,8 @@ ROLES = [
     (P03_TEST, "audit"),
     (IMPULSE, "plant"),
     (IMPULSE_TEST, "audit"),
+    (H08_RUN, "plant"),
+    (H08_RUN_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -720,6 +724,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    H08_RUN: {"sys", "pathlib", "json", "numpy", "mujoco", "sim"},
     IMPULSE: {"hashlib", "json", "io", "time", "pathlib", "xml", "shutil", "mujoco", "numpy", "sim"},
     P03_CAPTURE: {"hashlib", "json", "time", "pathlib", "mujoco", "numpy", "perception", "sim"},
     ROLL_QUERY: {"numpy", "mujoco", "xml", "sim"},
@@ -803,6 +808,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    H08_RUN_TEST: {"unittest", "numpy", "sim"},
     IMPULSE_TEST: {"unittest", "numpy", "sim"},
     P03_TEST: {"unittest", "numpy", "perception"},
     P03_SCORE: {"hashlib", "json", "pathlib", "numpy", "perception"},
@@ -1027,6 +1033,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H08_RUN_TEST: {H08_RUN},
+    H08_RUN: {H07_RUN, H06_STATIC, H08, TRIAL},
     IMPULSE_TEST: {IMPULSE},
     IMPULSE: {ROLL_QUERY},
     P03_TEST: {P03_READ, P03_CAPTURE, P03_SCORE},
@@ -2974,7 +2982,7 @@ def arm_checks(v, tree):
                     "write_bytes",
                 }:
                     v.hit(op, "B2", "static drum geometry only")
-        if v.path in {H06_RUN, H07_RUN}:
+        if v.path in {H06_RUN, H07_RUN, H08_RUN}:
             allowed = set()
             for op in ast.walk(fn):
                 if (
@@ -2992,7 +3000,9 @@ def arm_checks(v, tree):
                 if isinstance(op, (ast.Assign, ast.Expr)) and ast.unparse(op) in {
                     "program = plant.Commands('normal')"
                     if v.path == H06_RUN
-                    else "program = Delivery(case, *plant.plan())",
+                    else "program = Delivery(case, *plant.plan())"
+                    if v.path == H07_RUN
+                    else "program = prior.Delivery('normal', phases, profile.plan(rows))",
                     "packet = None",
                     "index, command = program.next_command(packet)",
                     "data.ctrl[:] = command",
@@ -3019,6 +3029,8 @@ def arm_checks(v, tree):
             for op in ast.walk(fn):
                 if op in allowed:
                     continue
+                if v.path == H08_RUN and isinstance(op, ast.Attribute) and op.attr in {"Delivery", "run"}:
+                    v.hit(op, "B1", "H08 is restricted to the registered normal delivery")
                 if isinstance(op, ast.Attribute) and op.attr in TRUTH | {
                     "ctrl",
                     "mj_step",
@@ -3619,6 +3631,7 @@ def check_source(path, src):
         H06_TEST,
         H06_PREFIX,
         H07_RECORD_TEST,
+        H08_RUN_TEST,
         H07,
         H07_CASE,
         PARALLAX,

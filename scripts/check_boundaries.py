@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_nero_handover_h08_run.py": "8304e431867a04e57f3a259c5e766a2532453eedc228936f9340cdb584c802a7",
+    "sim/nero_handover_h08_run.py": "03487deb39066ed76932687b40390b313fc1fa1a51d044c9ecf25e8965f315b8",
     "sim/test_nero_soft_grip_impulse.py": "4c54a4a92a83315c6309333bd854a9eab812cc98f15c025a87a34776b6c2724e",
     "sim/nero_soft_grip_impulse.py": "60ef0ae52aab3d3c984837df49a38fcc12847b1644e4b7d9e66459d6b1423bfc",
     "perception/test_outline_trial.py": "ee0389b55d6a62cbae73a0210cfbad3a55ece3430aa8adcb8a64c1bf6e211234",
