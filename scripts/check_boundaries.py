@@ -144,6 +144,8 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/test_feed_pair.py": "c525f2f04da149d14ae3ca5a9e180dcbfd80ed06298a248eb86c86cf24d41c13",
+    "sim/feed_pair.py": "5e61f89a380f40d6071d49418f205bfea91d25e428fddb5a3c731329b9cc7ce2",
     "sim/test_nero_handover_h04.py": "0f5c83c3418e9246485fe8daba5176911dc700b5ed993401dfe5925e9c87cf57",
     "sim/nero_handover_h04.py": "222ee9ef890436682d256683f1e625dcc1977ce09091346269d3101b040dae4e",
     "evaluation/nero_routes.txt": "94a48df244d9a583f89ebb591eb19089c01b0a897c902d0133b83f11d7041e41",
@@ -320,6 +322,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "sim/FEED_PAIR.md": (4263, "939ef7683cf3df236cd558d1bdc294c786d598d2ab20efedd39e18a79ccc416b"),
     "sim/NERO_HANDOVER_H04.md": (1347, "41d9f579e73e0701162899950bbe85442241f5ea9e9fea2ed67ddf9113e539b8"),
     "sim/NERO_HANDOVER_ANALYSIS.md": (502, "c2d8476b60e73c147e9cae2f2de6e764bc0b92fc43601db52b71486e9b7a4d22"),
     "sim/NERO_SOFT_GRIP_STATIC.md": (1523, "314ce8b71346fdd63255256e77f2bae6de24960f9a8e6b085438e4021da7a1f7"),
