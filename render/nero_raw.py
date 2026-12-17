@@ -322,8 +322,14 @@ def paper_vertices(case, h, center):
     return center + (0.0275 if len(ids) == 1 else 0.014) * np.array([-u + v, u + v, u - v, -u - v])
 
 
-def printed(case):
+J02_CONTACT = (10113, 10115, 10116, 10777)
+
+
+def printed(case, *, contact=False):
     pin, steps, ids, _ = J02[case]
+    if contact:
+        check(case == "conflict", "Q only")
+        steps = J02_CONTACT
     folder = ROOT / "sim/out/nero_printed/j02" / case / "trial"
     report = json.loads(read(folder / "report.json", pin))
     hashes = report["sha256"]
@@ -761,11 +767,13 @@ def j02_state(k, forces, case):
     if k < first:
         return "尚未到接收带"
     if k == first:
-        return "首次承重"
+        return "接收带首次承重"
     if k < stable:
         if belt > 0:
-            return "间歇承重"
-        return "无带撑 · 两指合力向下" if one + two < 0 else "无带撑"
+            return "再次承重 · 后续仍有断载" if k == first + 3 else "间歇承重"
+        if one < 0 < two and one + two < 0:
+            return "无带撑 · 指一向下、指二向上 · 合力向下"
+        return "无带撑 · 指合力向下" if one + two < 0 else "无带撑"
     if k <= last:
         return "持续承重 · 尚在撤指"
     return "接收带独立承重"
@@ -800,7 +808,7 @@ def j02_layout(case, frame, texts):
         (38, 22, 34, "white", f"J02   /   {label}    ·    {phase}"),
         (875, 26, 28, "muted", f"仿真 {frame['t']:.3f} s     #{k}     {rate}"),
         (1630, 26, 25, "accent", "离线开发仿真"),
-        (1630, 120, 24, "muted", "开环指定道"),
+        (1630, 120, 24, "muted", "开发命令 · 开环指定道"),
         (1630, 163, 48, "accent", ("待指定" if not command else ("Q   隔离" if lane == "Q" else "B   接收"))),
         (1630, 271, 22, "muted", "窄场读数" if k >= shot else "等待拍摄"),
         (1630, 460, 22, "muted", "对箱竖力    N   ↑ 为正"),
@@ -815,9 +823,11 @@ def j02_layout(case, frame, texts):
         lines.extend((1630, 312 + i * 37, 25, "white", text) for i, text in enumerate(texts))
         if len(texts) > 1:
             lines.append((1630, 396, 21, "warn", "双码无唯一归属"))
-    for i, (step, title) in enumerate([(first, "首次承重"), (first + 2, "无带撑 · 指合力↓"), (stable, "持续承重")]):
+    for i, (step, title) in enumerate(
+        [(first, "首次承重"), (first + 2, "无带撑 · 指合力↓"), (first + 3, "再次承重"), (stable, "持续承重")]
+    ):
         if k >= step:
-            lines.append((1630, 752 + 68 * i, 21, "accent" if k == step else "muted", f"#{step}  {title}"))
+            lines.append((1630, 745 + 58 * i, 21, "accent" if k == step else "muted", f"#{step}  {title}"))
     if name == "optical":
         lines.extend(
             [
@@ -856,6 +866,7 @@ def j02_edit(case):
     check(np.count_nonzero(belt[first:] <= 0) == gaps, "gap count")
     down = np.flatnonzero((np.arange(n) >= first) & (belt <= 0) & (forces[:, 1:].sum(axis=1) < 0))
     check(down.tolist() == [first + 2] and forces[first + 2, 1] < 0 < forces[first + 2, 2], "finger signs")
+    check(belt[first + 3] > 0 and np.any(belt[first + 4 : stable] <= 0), "temporary return")
     a, b = z["contact_geom"].T
     touching = ((a == 14) & np.isin(b, ids[1:])) | ((b == 14) & np.isin(a, ids[1:]))
     check(z["contact_step"][touching].max() == last, "last finger")
