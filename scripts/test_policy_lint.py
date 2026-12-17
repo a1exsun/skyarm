@@ -305,6 +305,17 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.H04, "def run():\n    " + code))
         self.assertTrue(rules(pl.H04_CASE, "def test_static():\n    h04.run()"))
 
+    def test_v4_manifest_only(self):
+        self.assertFalse(rules(pl.V4_TEST, "v4.main(args)"))
+        for code in (
+            "nero_foreground.main(args)",
+            "nero_supervisor.Local()",
+            "p.write_bytes(data)",
+            "import subprocess",
+        ):
+            self.assertTrue(rules(pl.V4, code))
+            self.assertTrue(rules(pl.V4_TEST, code))
+
     def test_intent_is_not_permission(self):
         for path, code in (
             (pl.J02, "HTTPServer(('0.0.0.0', 0), Handler)"),

@@ -386,6 +386,10 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_nero_v4.Assembly.test_only_check",
+        "test_nero_v4.Assembly.test_reject_mixed_inputs",
+        "test_nero_v4.Assembly.test_reject_missing_and_wrong_version",
+        "test_nero_v4.Assembly.test_keeps_shared_source_and_original",
         "test_j02_station.SingleTrial.test_exception_latches_and_retains_terminal",
         "test_j02_station.SingleTrial.test_guard_budget",
         "test_j02_station.SingleTrial.test_stale_heartbeat_never_starts",

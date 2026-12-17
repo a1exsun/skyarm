@@ -2869,6 +2869,8 @@ def check_source(path, src):
                     "send",
                     "main",
                 }:
+                    if path == V4_TEST and ast.unparse(op) == "v4.main":
+                        continue
                     v.hit(op, "D2", "V4 assembly is read-only")
         if path == FOREGROUND:
             calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and _attr(n.func) == "Popen"]
