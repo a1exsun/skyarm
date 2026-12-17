@@ -1,0 +1,494 @@
+{
+ "schema": "skyarm.clones.v1",
+ "checked": "2026-12-17",
+ "policy": "浅克隆 --depth 1 --single-branch，core.hooksPath=/dev/null，GIT_LFS_SKIP_SMUDGE=1，不递归子模块；不执行第三方代码",
+ "index": {
+  "repo": "LambdaHumanoid/Awesome-skydive-robotics",
+  "url": "https://github.com/LambdaHumanoid/Awesome-skydive-robotics",
+  "branch": "main",
+  "dir": "LambdaHumanoid__Awesome-skydive-robotics",
+  "sha": "9b1147f674a8ae228dc2213203248fa069cc55ce",
+  "license": "CC0-1.0",
+  "license_file": "LICENSE",
+  "license_sha256": "36d7b7206a68b56fc809b541e13a082255cd6f4c0075812876b99346b91ab6aa"
+ },
+ "aliases": {
+  "haochengwang23/skydivelab": "HaochengWang23/SkydivetoLab",
+  "jimmy-h16/skydive-robot-use-agent-interface": "jimmy-h16/skydive-RUA-interface"
+ },
+ "clones": [
+  {
+   "repo": "HexaFuture/SkyRUA",
+   "url": "https://github.com/HexaFuture/SkyRUA",
+   "branch": "main",
+   "dir": "HexaFuture__SkyRUA",
+   "sha": "4e645c2995daa5862994604f36272e7dbb63813b",
+   "fork": false,
+   "license": "Apache-2.0",
+   "license_file": "LICENSE",
+   "license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+   "lineage": "L01 HexaShell 系（SkyRUA 为根，派生自 HexaFuture/HexaShell）",
+   "roles": [
+    "双臂",
+    "RoboDojo",
+    "浏览器",
+    "Python 沙箱",
+    "评测回放",
+    "真机接口(只读研究)"
+   ],
+   "index_ids": [
+    "skyrua",
+    "skyrua-parallel"
+   ]
+  },
+  {
+   "repo": "cskrren/ThreadRUA",
+   "url": "https://github.com/cskrren/ThreadRUA",
+   "branch": "main",
+   "dir": "cskrren__ThreadRUA",
+   "sha": "54dceb3561d2b130097d4bee6407245c2361b726",
+   "fork": false,
+   "license": "Apache-2.0",
+   "license_file": "LICENSE",
+   "license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+   "lineage": "L01 HexaShell 系（NOTICE 声明改编自 SkyRUA@4c8f20d）",
+   "roles": [
+    "双臂并发",
+    "共享仿真时钟",
+    "间隙检查"
+   ],
+   "index_ids": [
+    "threadrua"
+   ]
+  },
+  {
+   "repo": "DAGroup-PKU/PyRUA-Lean",
+   "url": "https://github.com/DAGroup-PKU/PyRUA-Lean",
+   "branch": "Skydive",
+   "dir": "DAGroup-PKU__PyRUA-Lean",
+   "sha": "80838c818d8cadf0ca5f4cd409378ab053e77a33",
+   "fork": false,
+   "license": "Apache-2.0",
+   "license_file": "LICENSE",
+   "license_sha256": "4135cedb444c19860a53c85dc984b9c0a9644cba632c8ef44c45cbb1f88699b2",
+   "lineage": "L02 PyRUA-Lean（Skydive 分支）",
+   "roles": [
+    "Skydive WebRTC",
+    "多相机 HUD",
+    "LIBERO/RoboDojo/RoboCasa",
+    "评测协议"
+   ],
+   "index_ids": [
+    "pyrua-skydive"
+   ]
+  },
+  {
+   "repo": "by-luckk/skydive-robot-harness",
+   "url": "https://github.com/by-luckk/skydive-robot-harness",
+   "branch": "main",
+   "dir": "by-luckk__skydive-robot-harness",
+   "sha": "078a2cd803f46bbc3ee52c72218f92b513564f4e",
+   "fork": false,
+   "license": "MIT",
+   "license_file": "LICENSE",
+   "license_sha256": "e424239e40dfe15fce999dddab20f9f5efaa5e591fc116c9d68e29c9d75276ce",
+   "lineage": "L03 Robot Harness",
+   "roles": [
+    "双臂",
+    "RoboDojo",
+    "观测过滤",
+    "评分",
+    "回放",
+    "标定"
+   ],
+   "index_ids": [
+    "harness-belt-memory",
+    "harness-bowls-random",
+    "harness-charger",
+    "harness-color-memory",
+    "harness-conveyor",
+    "harness-deposit-coin",
+    "harness-desk",
+    "harness-digits",
+    "harness-digits-fixed",
+    "harness-dolls",
+    "harness-equation",
+    "harness-fasten-screws",
+    "harness-fill-egg-holder",
+    "harness-fold-clothes",
+    "harness-fold-clothes-random",
+    "harness-general-pickup",
+    "harness-hang-mugs",
+    "harness-hang-mugs-fixed",
+    "harness-insert-tubes",
+    "harness-key",
+    "harness-make-kong",
+    "harness-named-baskets",
+    "harness-pack-objects-into-box",
+    "harness-pack-random",
+    "harness-pegs",
+    "harness-pen-holder",
+    "harness-pour",
+    "harness-pour-balls-into-vase",
+    "harness-pour-liquid-into-cup",
+    "harness-pour-liquid-into-cup-random",
+    "harness-press-by-number",
+    "harness-push-t",
+    "harness-push-t-fixed",
+    "harness-put-bottles-into-dustbin",
+    "harness-sequence",
+    "harness-set-square",
+    "harness-sort-nesting-dolls-by-size-random",
+    "harness-stack-blocks",
+    "harness-stack-bowls",
+    "harness-stack-colors",
+    "harness-store-laptop-and-headphones",
+    "harness-store-laptop-and-headphones-random",
+    "harness-swap-blocks",
+    "harness-swap-t",
+    "harness-sweep-blocks",
+    "harness-sweep-blocks-random",
+    "harness-textures",
+    "harness-three-baskets",
+    "harness-tic-tac-toe",
+    "harness-toast-fixed",
+    "harness-toast-random",
+    "harness-toolbox",
+    "harness-tower",
+    "harness-xylophone",
+    "skydive-robot-harness"
+   ]
+  },
+  {
+   "repo": "Hooraydaydayup/skydive2robot",
+   "url": "https://github.com/Hooraydaydayup/skydive2robot",
+   "branch": "main",
+   "dir": "Hooraydaydayup__skydive2robot",
+   "sha": "1cf31d38a41c3aefdbe59c01a988fdbcec0d67f9",
+   "fork": false,
+   "license": "NONE",
+   "license_file": null,
+   "license_sha256": null,
+   "lineage": "L04 skydive2robot",
+   "roles": [
+    "双臂",
+    "RoboDojo",
+    "按钮协议",
+    "分区安全"
+   ],
+   "index_ids": [
+    "skydive2robot"
+   ]
+  },
+  {
+   "repo": "vegetabledogzy/robo-panda",
+   "url": "https://github.com/vegetabledogzy/robo-panda",
+   "branch": "main",
+   "dir": "vegetabledogzy__robo-panda",
+   "sha": "6952f4c2d143b322d68b7aeb85e13663f18c0066",
+   "fork": false,
+   "license": "Apache-2.0",
+   "license_file": "LICENSE",
+   "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+   "lineage": "L05 robo-panda",
+   "roles": [
+    "双臂",
+    "MuJoCo(WASM)",
+    "盲测评测",
+    "并行 agent"
+   ],
+   "index_ids": [
+    "panda-cover",
+    "panda-stack",
+    "panda-swap",
+    "panda-tubes",
+    "robo-panda"
+   ]
+  },
+  {
+   "repo": "Roboparty/skydive-RUA",
+   "url": "https://github.com/Roboparty/skydive-RUA",
+   "branch": "main",
+   "dir": "Roboparty__skydive-RUA",
+   "sha": "1c0b1e301d32d5036af4dcb36669101a2d746564",
+   "fork": false,
+   "license": "GPL-3.0",
+   "license_file": "LICENSE",
+   "license_sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+   "lineage": "L06 Roboparty RUA",
+   "roles": [
+    "异步执行",
+    "动作租约",
+    "RoboDojo",
+    "MuJoCo 示例"
+   ],
+   "index_ids": [
+    "roboparty-rua",
+    "roboparty-six-lifts"
+   ]
+  },
+  {
+   "repo": "619lyz/skydive-in-robotics",
+   "url": "https://github.com/619lyz/skydive-in-robotics",
+   "branch": "main",
+   "dir": "619lyz__skydive-in-robotics",
+   "sha": "5ec0550ab2501aa4d5fa900faa622c9620ab0cc5",
+   "fork": false,
+   "license": "MIT",
+   "license_file": "LICENSE",
+   "license_sha256": "3a44c3c935dd9a379aec9f93d7c1385b93d8d9de792719d2a2a7ed26e08f6315",
+   "lineage": "L07 skydive-in-robotics（gulucaptain/skydive-GUI 为其 fork，未计）",
+   "roles": [
+    "MuJoCo(WASM)",
+    "单臂+双臂",
+    "本机桥"
+   ],
+   "index_ids": [
+    "panda-bowl-on-plate",
+    "panda-ring-on-peg",
+    "skydive-in-robotics"
+   ]
+  },
+  {
+   "repo": "Liang-ZX/SkyDive-RUA-DexJoCo",
+   "url": "https://github.com/Liang-ZX/SkyDive-RUA-DexJoCo",
+   "branch": "main",
+   "dir": "Liang-ZX__SkyDive-RUA-DexJoCo",
+   "sha": "90fdd5dcdc00e394a3f0e95d71402a12739349ee",
+   "fork": false,
+   "license": "MIT",
+   "license_file": "LICENSE.DexJoCo",
+   "license_sha256": "939691b484c5ffb0681cbbf9bbf2184501b593af218abef5236cd7c9cc360302",
+   "lineage": "L08 SkyDive-RUA-DexJoCo（依赖 brave-eai/dexjoco）",
+   "roles": [
+    "MuJoCo",
+    "双臂灵巧手",
+    "撤销/快照"
+   ],
+   "index_ids": [
+    "dexjoco",
+    "dexjoco-tablet"
+   ]
+  },
+  {
+   "repo": "RLinf/RUABench",
+   "url": "https://github.com/RLinf/RUABench",
+   "branch": "main",
+   "dir": "RLinf__RUABench",
+   "sha": "4defb6d2d73bb902bf30eced3d0bfa5df0ecc8fc",
+   "fork": false,
+   "license": "Apache-2.0",
+   "license_file": "LICENSE",
+   "license_sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+   "lineage": "L09 RUABench",
+   "roles": [
+    "评测基准",
+    "实时 SLA",
+    "200Hz 回放校验"
+   ],
+   "index_ids": [
+    "ruabench"
+   ]
+  },
+  {
+   "repo": "OpenDCAI/Robodive",
+   "url": "https://github.com/OpenDCAI/Robodive",
+   "branch": "main",
+   "dir": "OpenDCAI__Robodive",
+   "sha": "86b6f09d9f0fffb895a50785054b2e6a49805a0c",
+   "fork": false,
+   "license": "NONE",
+   "license_file": null,
+   "license_sha256": null,
+   "lineage": "L10 Robodive",
+   "roles": [
+    "三时钟流式",
+    "零 oracle",
+    "多基准评测"
+   ],
+   "index_ids": [
+    "skydive-rua"
+   ]
+  },
+  {
+   "repo": "HaochengWang23/SkydivetoLab",
+   "url": "https://github.com/HaochengWang23/SkydivetoLab",
+   "branch": "main",
+   "dir": "HaochengWang23__SkydivetoLab",
+   "sha": "5f73ce8b3c98f3b609a7704fbcec3fc9d7fb8fce",
+   "fork": false,
+   "license": "MIT",
+   "license_file": "LICENSE",
+   "license_sha256": "5ccbc7b96e57ae68f4df021e306bb50c53a1795176cc5d49a256e226fb08acf2",
+   "lineage": "L11 SkydivetoLab（原 SkydiveLab，已改名）",
+   "roles": [
+    "MuJoCo",
+    "任务检查",
+    "证据记录"
+   ],
+   "index_ids": [
+    "skydivelab",
+    "skydivelab-beaker"
+   ]
+  },
+  {
+   "repo": "FBddcz/Embodied-RUA-Skydive",
+   "url": "https://github.com/FBddcz/Embodied-RUA-Skydive",
+   "branch": "main",
+   "dir": "FBddcz__Embodied-RUA-Skydive",
+   "sha": "ba043a36bbddef157c205bffe87d62a10837cbc6",
+   "fork": false,
+   "license": "MIT",
+   "license_file": "LICENSE",
+   "license_sha256": "fe83ceae44b4d5d99b0a71f64a36048279753989cd5c5a0db31f52f09e66f1a0",
+   "lineage": "L12 Embodied-RUA（抽取自 FBddcz/embodied-jev@a5470b7）",
+   "roles": [
+    "MuJoCo",
+    "LIBERO",
+    "DexJoCo",
+    "控制心跳"
+   ],
+   "index_ids": [
+    "embodied-rua-skydive"
+   ]
+  },
+  {
+   "repo": "RoboDojo-Benchmark/RoboDojo",
+   "url": "https://github.com/RoboDojo-Benchmark/RoboDojo",
+   "branch": "main",
+   "dir": "RoboDojo-Benchmark__RoboDojo",
+   "sha": "d419d611ff7c5541be986c43e63420fa70e792c8",
+   "fork": false,
+   "license": "MIT",
+   "license_file": "LICENSE",
+   "license_sha256": "4f2b6958d25115c1bc461044e022889852d9e3a9bb854ab581c416514b9984a0",
+   "lineage": "L13 RoboDojo（上游基准，被 L01/L02/L03/L04/L06/L10 依赖）",
+   "roles": [
+    "基准",
+    "评分",
+    "种子布局",
+    "XPolicyLab 接口"
+   ],
+   "index_ids": [
+    "robodojo"
+   ]
+  }
+ ],
+ "excluded": [
+  {
+   "repo": "Admire-ljb/AeroDive",
+   "reason": "无人机导航，非机械臂；无许可证",
+   "license": "NONE"
+  },
+  {
+   "repo": "google-deepmind/mujoco",
+   "reason": "物理引擎本体，依赖而非 Skydive 工程",
+   "license": "Apache-2.0"
+  },
+  {
+   "repo": "google-deepmind/mujoco_menagerie",
+   "reason": "模型资产库，依赖而非 Skydive 工程",
+   "license": "NOASSERTION"
+  },
+  {
+   "repo": "gulucaptain/skydive-GUI",
+   "reason": "GitHub 标记为 619lyz/skydive-in-robotics 的 fork，重复谱系不计",
+   "license": "MIT"
+  },
+  {
+   "repo": "Hu-xiao-max/robot_skydive",
+   "reason": "仅 12 个文件，钢琴演奏视频配套脚本，无许可证；不涉及取放或评测",
+   "license": "NONE"
+  },
+  {
+   "repo": "Intelligent-Interaction/RoboTenon",
+   "reason": "面向 Galbot 真机，无许可证；本轮禁止真机路径",
+   "license": "NONE"
+  },
+  {
+   "repo": "jimmy-h16/skydive-RUA-interface",
+   "reason": "通用适配器，默认模拟器自生成反馈，无许可证；无真实物理与评测",
+   "license": "NONE"
+  },
+  {
+   "repo": "jinjjm/graspdock",
+   "reason": "Unitree G1 人形抓取，无许可证",
+   "license": "NONE"
+  },
+  {
+   "repo": "linker-bot/linker-sim-mujoco",
+   "reason": "灵巧手语音控制视频的配套仿真，非 Skydive 工程主体",
+   "license": "Apache-2.0"
+  },
+  {
+   "repo": "monicaffy108-alt/skylive-so-arm101",
+   "reason": "14 个文件的单臂浏览器演示，无许可证，近空壳",
+   "license": "NONE"
+  },
+  {
+   "repo": "MuQY1818/Skydive-Robot-Use",
+   "reason": "单臂 tkinter MuJoCo，7 个代码文件；能力被 skydive-in-robotics 覆盖",
+   "license": "Apache-2.0"
+  },
+  {
+   "repo": "phy17/RoboSky",
+   "reason": "许可证 NOASSERTION，演示使用其他模型；复用风险高",
+   "license": "NOASSERTION"
+  },
+  {
+   "repo": "QiuQiuCave/Humanoid-Use-Agent",
+   "reason": "人形机器人行走+操作，非固定双臂工位",
+   "license": "Apache-2.0"
+  },
+  {
+   "repo": "RoboAgentLab/RoboAgentLab.github.io",
+   "reason": "网站仓库（博客 roboui），非独立工程，无许可证",
+   "license": "NONE"
+  },
+  {
+   "repo": "roboclockai/roboclock",
+   "reason": "实时性基准，被索引仅作视频引用；与 RUABench 重叠，列为覆盖缺口",
+   "license": "MIT"
+  },
+  {
+   "repo": "RoboProbe/RoboProbe",
+   "reason": "RoboDojo 上的探测基准，评测能力与 RoboDojo/RUABench 重叠；列为覆盖缺口",
+   "license": "Apache-2.0"
+  },
+  {
+   "repo": "ryanrahman27/taku-live",
+   "reason": "人形/单臂，非双臂工位",
+   "license": "MIT"
+  },
+  {
+   "repo": "ShengqianChen/Skydive-Humanoid",
+   "reason": "人形机器人，仅 8 个代码文件",
+   "license": "Apache-2.0"
+  },
+  {
+   "repo": "showlab/Show-Harness",
+   "reason": "通用 GUI harness（gumi），约 518 MB；MVP 已参考其受限技能思路，本轮列为覆盖缺口",
+   "license": "Apache-2.0"
+  },
+  {
+   "repo": "swirl-uk/BiGym2",
+   "reason": "人形 G1 厨房任务",
+   "license": "Apache-2.0"
+  },
+  {
+   "repo": "TianyuCodings/NanoSkydive",
+   "reason": "单臂 MuJoCo 工具，与 skydive-in-robotics/robo-panda 重叠；列为覆盖缺口",
+   "license": "MIT"
+  },
+  {
+   "repo": "tzhazuma/agentic-sim2real-repro",
+   "reason": "单份时序原型报告，无许可证",
+   "license": "NONE"
+  },
+  {
+   "repo": "Wanli-Lee/awesome-skydive",
+   "reason": "另一个索引列表，索引不计",
+   "license": "MIT"
+  }
+ ]
+}

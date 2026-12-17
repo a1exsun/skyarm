@@ -1,0 +1,203 @@
+id	kind	platform	repo	decision	reason
+aerodive	project	GitHub	admire-ljb/aerodive	excluded	无人机导航，非机械臂；无许可证
+carla-destination	video	小红书		no-repo	no GitHub repository, nothing to clone
+carla-door	video	小红书		no-repo	no GitHub repository, nothing to clone
+hua-g1	project	GitHub	qiuqiucave/humanoid-use-agent	excluded	人形机器人行走+操作，非固定双臂工位
+indoor-drone	video	Others		no-repo	no GitHub repository, nothing to clone
+lavira-tabletop	video	X		no-repo	no GitHub repository, nothing to clone
+lento-plate	video	小红书		no-repo	no GitHub repository, nothing to clone
+libero-cheese	video	小红书		no-repo	no GitHub repository, nothing to clone
+linkerbot-cube	video	小红书	linker-bot/linker-sim-mujoco	excluded	灵巧手语音控制视频的配套仿真，非 Skydive 工程主体
+lucy-arm	video	X		no-repo	no GitHub repository, nothing to clone
+mesh-basket-tilt	video	小红书		no-repo	no GitHub repository, nothing to clone
+piper-joint-web	video	小红书		no-repo	no GitHub repository, nothing to clone
+roboclock-realtime	video	X	roboclockai/roboclock	excluded	实时性基准，被索引仅作视频引用；与 RUABench 重叠，列为覆盖缺口
+roverlab-blocks	video	X		no-repo	no GitHub repository, nothing to clone
+skydivelab-beaker	video	GitHub	haochengwang23/skydivetolab	cloned	L11 SkydivetoLab（原 SkydiveLab，已改名）
+taku-live	project	GitHub	ryanrahman27/taku-live	excluded	人形/单臂，非双臂工位
+vbot-doorway	video	小红书		no-repo	no GitHub repository, nothing to clone
+yam-chess	video	X		no-repo	no GitHub repository, nothing to clone
+arm-parts-transfer	video	小红书		no-repo	no GitHub repository, nothing to clone
+arxbot-fruit	video	X		no-repo	no GitHub repository, nothing to clone
+ashwin-pickup	video	X		no-repo	no GitHub repository, nothing to clone
+azatian-browser	video	X		no-repo	no GitHub repository, nothing to clone
+beni-office	video	小红书		no-repo	no GitHub repository, nothing to clone
+bigym-g1-drawer	video	小红书		no-repo	no GitHub repository, nothing to clone
+bigym-teleop	project	GitHub	swirl-uk/bigym2	excluded	人形 G1 厨房任务
+boxbridge-controller	video	Others		no-repo	no GitHub repository, nothing to clone
+cola-bottle-grasp	video	小红书		no-repo	no GitHub repository, nothing to clone
+compiler-can	video	小红书		no-repo	no GitHub repository, nothing to clone
+cyrus-arx-gripper	video	小红书		no-repo	no GitHub repository, nothing to clone
+dexjoco-tablet	video	小红书	liang-zx/skydive-rua-dexjoco	cloned	L08 SkyDive-RUA-DexJoCo（依赖 brave-eai/dexjoco）
+dexmal-bowl	video	小红书		no-repo	no GitHub repository, nothing to clone
+dual-arm-depth	video	小红书		no-repo	no GitHub repository, nothing to clone
+dual-arm-four-cubes	video	小红书		no-repo	no GitHub repository, nothing to clone
+dual-arm-tray-switch	video	小红书		no-repo	no GitHub repository, nothing to clone
+francis-lane	video	X		no-repo	no GitHub repository, nothing to clone
+franka-grasp-stop	video	小红书		no-repo	no GitHub repository, nothing to clone
+franka-three-blocks	video	Others		no-repo	no GitHub repository, nothing to clone
+galbot-case-apple	video	小红书		no-repo	no GitHub repository, nothing to clone
+graspdock	project	GitHub	jinjjm/graspdock	excluded	Unitree G1 人形抓取，无许可证
+gripper-pose-blocks	video	小红书		no-repo	no GitHub repository, nothing to clone
+gripper-retries	video	小红书		no-repo	no GitHub repository, nothing to clone
+h2x-kitchen	video	小红书		no-repo	no GitHub repository, nothing to clone
+hardware-box-retry	video	小红书		no-repo	no GitHub repository, nothing to clone
+harness-belt-memory	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-bowls-random	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-charger	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-color-memory	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-conveyor	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-deposit-coin	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-desk	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-digits	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-digits-fixed	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-dolls	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-equation	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-fasten-screws	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-fill-egg-holder	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-fold-clothes	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-fold-clothes-random	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-general-pickup	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-hang-mugs	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-hang-mugs-fixed	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-insert-tubes	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-key	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-make-kong	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-named-baskets	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-pack-objects-into-box	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-pack-random	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-pegs	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-pen-holder	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-pour	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-pour-balls-into-vase	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-pour-liquid-into-cup	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-pour-liquid-into-cup-random	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-press-by-number	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-push-t	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-push-t-fixed	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-put-bottles-into-dustbin	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-sequence	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-set-square	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-sort-nesting-dolls-by-size-random	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-stack-blocks	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-stack-bowls	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-stack-colors	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-store-laptop-and-headphones	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-store-laptop-and-headphones-random	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-swap-blocks	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-swap-t	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-sweep-blocks	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-sweep-blocks-random	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-textures	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-three-baskets	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-tic-tac-toe	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-toast-fixed	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-toast-random	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-toolbox	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-tower	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+harness-xylophone	video	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+henry-red-cube	video	小红书		no-repo	no GitHub repository, nothing to clone
+hzjack-right-hand	video	小红书		no-repo	no GitHub repository, nothing to clone
+kuavo-tea	video	小红书		no-repo	no GitHub repository, nothing to clone
+leju-box-prompt	video	小红书		no-repo	no GitHub repository, nothing to clone
+lucas-depth-stack	video	小红书		no-repo	no GitHub repository, nothing to clone
+mesh-cup-grasp	video	小红书		no-repo	no GitHub repository, nothing to clone
+mobile-bottle-pass	video	小红书		no-repo	no GitHub repository, nothing to clone
+mobile-dual-arm	video	小红书		no-repo	no GitHub repository, nothing to clone
+momo-robodojo	video	小红书		no-repo	no GitHub repository, nothing to clone
+nanoskydive	tool	GitHub	tianyucodings/nanoskydive	excluded	单臂 MuJoCo 工具，与 skydive-in-robotics/robo-panda 重叠；列为覆盖缺口
+openarmx-stack	video	小红书		no-repo	no GitHub repository, nothing to clone
+piano-country-roads	video	X	hu-xiao-max/robot_skydive	excluded	仅 12 个文件，钢琴演奏视频配套脚本，无许可证；不涉及取放或评测
+piper-yellow-ball	video	小红书		no-repo	no GitHub repository, nothing to clone
+pyrua-pen-holder	video	小红书		no-repo	no GitHub repository, nothing to clone
+pyrua-skydive	project	GitHub	dagroup-pku/pyrua-lean	cloned	L02 PyRUA-Lean（Skydive 分支）
+relative-motion-teaching	video	小红书		no-repo	no GitHub repository, nothing to clone
+robolab-cube	video	X		no-repo	no GitHub repository, nothing to clone
+roboparty-rua	tool	GitHub	roboparty/skydive-rua	cloned	L06 Roboparty RUA
+roboparty-six-lifts	video	GitHub	roboparty/skydive-rua	cloned	L06 Roboparty RUA
+robosky	tool	GitHub	phy17/robosky	excluded	许可证 NOASSERTION，演示使用其他模型；复用风险高
+robotenon-galbot	project	GitHub	intelligent-interaction/robotenon	excluded	面向 Galbot 真机，无许可证；本轮禁止真机路径
+roboui	project	GitHub	roboagentlab/roboagentlab.github.io	excluded	网站仓库（博客 roboui），非独立工程，无许可证
+roompilot-rc	video	X		no-repo	no GitHub repository, nothing to clone
+ruabench	benchmark	GitHub	rlinf/ruabench	cloned	L09 RUABench
+ruabench-timing	video	小红书		no-repo	no GitHub repository, nothing to clone
+ruabench-timing-prototype	benchmark	GitHub	tzhazuma/agentic-sim2real-repro	excluded	单份时序原型报告，无许可证
+s0-bulb	video	小红书		no-repo	no GitHub repository, nothing to clone
+s0-table	video	Others		no-repo	no GitHub repository, nothing to clone
+shaowei-mujoco-prism	video	小红书		no-repo	no GitHub repository, nothing to clone
+skydive-agent-interface	tool	GitHub	jimmy-h16/skydive-rua-interface	excluded	通用适配器，默认模拟器自生成反馈，无许可证；无真实物理与评测
+skydive-gui	project	GitHub	gulucaptain/skydive-gui	excluded	GitHub 标记为 619lyz/skydive-in-robotics 的 fork，重复谱系不计
+skydive-humanoid	project	GitHub	shengqianchen/skydive-humanoid	excluded	人形机器人，仅 8 个代码文件
+skydive-robot-harness	project	GitHub	by-luckk/skydive-robot-harness	cloned	L03 Robot Harness
+skydivelab	project	GitHub	haochengwang23/skydivetolab	cloned	L11 SkydivetoLab（原 SkydiveLab，已改名）
+skylive-so-arm101	project	GitHub	monicaffy108-alt/skylive-so-arm101	excluded	14 个文件的单臂浏览器演示，无许可证，近空壳
+skyrua	project	GitHub	hexafuture/skyrua	cloned	L01 HexaShell 系（SkyRUA 为根，派生自 HexaFuture/HexaShell）
+skyrua-parallel	video	小红书	hexafuture/skyrua	cloned	L01 HexaShell 系（SkyRUA 为根，派生自 HexaFuture/HexaShell）
+skyrua-sweep	video	小红书		no-repo	no GitHub repository, nothing to clone
+so101-paper-transfer	video	小红书		no-repo	no GitHub repository, nothing to clone
+so101-red-cube	video	小红书		no-repo	no GitHub repository, nothing to clone
+sphinx-cups-apple	video	小红书		no-repo	no GitHub repository, nothing to clone
+superservo-bridge	video	小红书		no-repo	no GitHub repository, nothing to clone
+surgvla-needle	video	小红书		no-repo	no GitHub repository, nothing to clone
+threadrua	project	GitHub	cskrren/threadrua	cloned	L01 HexaShell 系（NOTICE 声明改编自 SkyRUA@4c8f20d）
+threadrua-digits	video	小红书		no-repo	no GitHub repository, nothing to clone
+trueman-mujoco	video	X		no-repo	no GitHub repository, nothing to clone
+unitree-g1d-arm	video	小红书		no-repo	no GitHub repository, nothing to clone
+urai-two-point	video	小红书		no-repo	no GitHub repository, nothing to clone
+voxel-sorting	video	X		no-repo	no GitHub repository, nothing to clone
+wheeled-peg	video	小红书		no-repo	no GitHub repository, nothing to clone
+wheeled-quadruped	video	X		no-repo	no GitHub repository, nothing to clone
+zhiwei-depth	video	小红书	intelligent-interaction/robotenon	excluded	面向 Galbot 真机，无许可证；本轮禁止真机路径
+awesome-skydive	guide	GitHub	wanli-lee/awesome-skydive	excluded	另一个索引列表，索引不计
+christmas-box	video	X		no-repo	no GitHub repository, nothing to clone
+dexjoco	project	GitHub	liang-zx/skydive-rua-dexjoco	cloned	L08 SkyDive-RUA-DexJoCo（依赖 brave-eai/dexjoco）
+drawer-block	video	小红书		no-repo	no GitHub repository, nothing to clone
+embodied-rua-skydive	project	GitHub	fbddcz/embodied-rua-skydive	cloned	L12 Embodied-RUA（抽取自 FBddcz/embodied-jev@a5470b7）
+fr3-docking	video	小红书		no-repo	no GitHub repository, nothing to clone
+gumi	tool	GitHub	showlab/show-harness	excluded	通用 GUI harness（gumi），约 518 MB；MVP 已参考其受限技能思路，本轮列为覆盖缺口
+jaka-bowl	video	小红书		no-repo	no GitHub repository, nothing to clone
+libero-basket	video	小红书		no-repo	no GitHub repository, nothing to clone
+libero-soup	video	小红书		no-repo	no GitHub repository, nothing to clone
+libero-web	video	小红书		no-repo	no GitHub repository, nothing to clone
+meet-skydive	guide	Others		no-repo	no GitHub repository, nothing to clone
+mujoco	tool	GitHub	google-deepmind/mujoco	excluded	物理引擎本体，依赖而非 Skydive 工程
+mujoco-menagerie	tool	GitHub	google-deepmind/mujoco_menagerie	excluded	模型资产库，依赖而非 Skydive 工程
+mujoco-tricolor	video	小红书		no-repo	no GitHub repository, nothing to clone
+nero-peg-insertion	video	小红书		no-repo	no GitHub repository, nothing to clone
+panda-blocks	prompt	GitHub	muqy1818/skydive-robot-use	excluded	单臂 tkinter MuJoCo，7 个代码文件；能力被 skydive-in-robotics 覆盖
+panda-bowl-on-plate	video	GitHub	619lyz/skydive-in-robotics	cloned	L07 skydive-in-robotics（gulucaptain/skydive-GUI 为其 fork，未计）
+panda-color	video	小红书		no-repo	no GitHub repository, nothing to clone
+panda-cover	video	GitHub	vegetabledogzy/robo-panda	cloned	L05 robo-panda
+panda-microwave	prompt	GitHub	muqy1818/skydive-robot-use	excluded	单臂 tkinter MuJoCo，7 个代码文件；能力被 skydive-in-robotics 覆盖
+panda-redirect	video	X		no-repo	no GitHub repository, nothing to clone
+panda-ring-on-peg	video	GitHub	619lyz/skydive-in-robotics	cloned	L07 skydive-in-robotics（gulucaptain/skydive-GUI 为其 fork，未计）
+panda-stack	video	GitHub	vegetabledogzy/robo-panda	cloned	L05 robo-panda
+panda-swap	video	GitHub	vegetabledogzy/robo-panda	cloned	L05 robo-panda
+panda-tubes	video	GitHub	vegetabledogzy/robo-panda	cloned	L05 robo-panda
+piper-red-block	video	小红书		no-repo	no GitHub repository, nothing to clone
+piperx-visual-cues	video	小红书		no-repo	no GitHub repository, nothing to clone
+robo-panda	project	GitHub	vegetabledogzy/robo-panda	cloned	L05 robo-panda
+robodojo	benchmark	GitHub	robodojo-benchmark/robodojo	cloned	L13 RoboDojo（上游基准，被 L01/L02/L03/L04/L06/L10 依赖）
+robodojo-bowl-panel	video	小红书		no-repo	no GitHub repository, nothing to clone
+robodojo-bowls	video	小红书		no-repo	no GitHub repository, nothing to clone
+robodojo-conveyor	video	小红书		no-repo	no GitHub repository, nothing to clone
+robodojo-memory	video	小红书		no-repo	no GitHub repository, nothing to clone
+robodojo-shirt	video	小红书		no-repo	no GitHub repository, nothing to clone
+robodojo-stack	video	小红书		no-repo	no GitHub repository, nothing to clone
+roboprobe	benchmark	GitHub	roboprobe/roboprobe	excluded	RoboDojo 上的探测基准，评测能力与 RoboDojo/RUABench 重叠；列为覆盖缺口
+robotwin-cabinet	video	小红书		no-repo	no GitHub repository, nothing to clone
+robotwin-keyboard	video	X		no-repo	no GitHub repository, nothing to clone
+runtime-trunk	video	X		no-repo	no GitHub repository, nothing to clone
+server-assembly	video	小红书		no-repo	no GitHub repository, nothing to clone
+show-harness	paper	Others	showlab/show-harness	excluded	通用 GUI harness（gumi），约 518 MB；MVP 已参考其受限技能思路，本轮列为覆盖缺口
+skydive-in-robotics	project	GitHub	619lyz/skydive-in-robotics	cloned	L07 skydive-in-robotics（gulucaptain/skydive-GUI 为其 fork，未计）
+skydive-robot-use	project	GitHub	muqy1818/skydive-robot-use	excluded	单臂 tkinter MuJoCo，7 个代码文件；能力被 skydive-in-robotics 覆盖
+skydive-rua	benchmark	GitHub	opendcai/robodive	cloned	L10 Robodive
+skydive-setup	guide	Others		no-repo	no GitHub repository, nothing to clone
+skydive2robot	project	GitHub	hooraydaydayup/skydive2robot	cloned	L04 skydive2robot
+so101-two-blocks	video	小红书		no-repo	no GitHub repository, nothing to clone
+sonny-block	video	X		no-repo	no GitHub repository, nothing to clone
+tangram-rizon	video	小红书		no-repo	no GitHub repository, nothing to clone
+unexpected-robot-policy	paper	Others		no-repo	no GitHub repository, nothing to clone
+xie-g1	video	X		no-repo	no GitHub repository, nothing to clone
+yam-two-objects	video	X		no-repo	no GitHub repository, nothing to clone
