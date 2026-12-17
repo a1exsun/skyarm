@@ -144,6 +144,11 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "perception/h03_score.py": "fe9854ee57fe85d4aae202a0fcafd30e25e0654fbfb7eafd19c7ed01a208b6c6",
+    "perception/h03_predict.py": "5f974df6cae22421ceda87353d62ae6ea7daec9fd1cfc77d26254fdf53d0e7c8",
+    "perception/h03_capture.py": "c555bd753f004e09d90ef8154988ef5a47bc20aacf4dda6a66b561a31dade252",
+    "perception/test_top_read.py": "bb16c9e17a934fa8dc768abcb22d257c4d113ad20865c602629aa493a53aad99",
+    "perception/top_read.py": "201929a3e4112490fa8b6d076b50adfe86920fbeadffdb1b0569a0f8169f36aa",
     "sim/test_feed_transfer.py": "34a20f36a83beaf636460d3d4851b4e097328a231e75820294e512e19e925199",
     "sim/feed_transfer_score.py": "f98ebb84a09e2264d15dcff5bb327d60de8ff215efc2557523f86387a5248b06",
     "sim/feed_transfer_trial.py": "628c62a93625bb97f7a05ea33bdb73ce1592b9e786d2083b9d0663eaca4db09f",
@@ -264,6 +269,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "perception/H03_READ.md": (2196, "2080507a6f02baa85959478b2bef796bda0f76d13f5baf15ddabf77187796d89"),
     "sim/FEED_TRANSFER.md": (1809, "fcacc12e25e54ab964da454fe7f1126e3e3f6b35bb1baad7c9a710e792c96f9f"),
     "sim/NERO_SOFT_GRIP_TRIAL.md": (3004, "b938bf0b206dc8e0beee2f476bef0f554bf84b838646257bd614bfd5dcc2f079"),
     "cockpit/native/OBSERVE.md": (1640, "373c07bd58e2e1f8ed20dcad021bea190a0348ab01a465c6399ea4d74e7b3781"),

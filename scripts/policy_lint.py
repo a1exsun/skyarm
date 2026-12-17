@@ -68,6 +68,11 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+H03_SCORE = "perception/h03_score.py"
+H03_PREDICT = "perception/h03_predict.py"
+H03_CAPTURE = "perception/h03_capture.py"
+TOP_TEST = "perception/test_top_read.py"
+TOP_READ = "perception/top_read.py"
 INLET_SCORE = "sim/feed_transfer_score.py"
 INLET_RUN = "sim/feed_transfer_trial.py"
 INLET_TEST = "sim/test_feed_transfer.py"
@@ -188,6 +193,11 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (H03_SCORE, "audit"),
+    (H03_PREDICT, "policy"),
+    (H03_CAPTURE, "audit"),
+    (TOP_TEST, "policy"),
+    (TOP_READ, "policy"),
     (INLET_SCORE, "audit"),
     (INLET_RUN, "plant"),
     (INLET_TEST, "policy"),
@@ -423,6 +433,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    H03_CAPTURE: {"hashlib", "json", "pathlib", "numpy", "mujoco", "sim", "perception"},
     INLET_RUN: {"json", "pathlib", "sys", "shutil", "xml", "numpy", "mujoco", "sim"},
     SOFT_RUN: {"hashlib", "json", "pathlib", "shutil", "time", "zipfile", "xml", "numpy", "mujoco", "sim"},
     TRANSFER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay"},
@@ -468,6 +479,10 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    H03_SCORE: {"hashlib", "json", "pathlib", "numpy"},
+    H03_PREDICT: {"hashlib", "json", "pathlib", "numpy", "perception"},
+    TOP_TEST: {"numpy", "unittest", "perception"},
+    TOP_READ: {"math", "numpy", "perception"},
     INLET_SCORE: {"json", "pathlib", "hashlib", "numpy", "xml"},
     INLET_TEST: {"unittest", "numpy", "sim"},
     INLET: {"numpy"},
@@ -559,6 +574,11 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H03_SCORE: set(),
+    H03_PREDICT: {TOP_READ},
+    H03_CAPTURE: {ARM, PAPER},
+    TOP_TEST: {TOP_READ},
+    TOP_READ: {POSE, "perception/decoder.py"},
     INLET_SCORE: set(),
     INLET_RUN: {CELL_FEED, INLET, ARRIVAL, ARM, TRANSFER},
     INLET_TEST: {INLET},
@@ -1963,7 +1983,7 @@ def arm_checks(v, tree):
                     and (ast.unparse(op.iter) != "enumerate(planned['ctrl'])")
                 ):
                     v.hit(op, "B1", "press must use the fixed plan")
-        if v.path in {REINTEGRATE, PRESS_VERIFY, PICK_VERIFY, TRANSFER_VERIFY, UNDER}:
+        if v.path in {REINTEGRATE, PRESS_VERIFY, PICK_VERIFY, TRANSFER_VERIFY, UNDER, H03_CAPTURE}:
             if v.path == TRANSFER_VERIFY:
                 for node in ast.walk(fn):
                     if (
@@ -2128,7 +2148,7 @@ def check_source(path, src):
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")
             if path == PANEL and name == "HTTPServer" and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)":
                 v.hit(n, "D2", "review panel is loopback only")
-            if path in {SELECT, POSE, SENSE, PICK, INLET, LAYERS} and name in {
+            if path in {SELECT, POSE, SENSE, PICK, INLET, LAYERS, TOP_READ} and name in {
                 "load",
                 "save",
                 "savez",

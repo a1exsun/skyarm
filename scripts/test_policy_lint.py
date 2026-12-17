@@ -262,6 +262,11 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.INLET, "np.load(path)"))
         self.assertTrue(rules(pl.INLET_RUN, "from sim import feed_transfer_score"))
 
+    def test_handover_observations(self):
+        self.assertTrue(rules(pl.H03_CAPTURE, "def integrate():\n    d.ctrl[:] = z['ctrl'][k + 1]"))
+        self.assertTrue(rules(pl.H03_PREDICT, "from perception import h03_score"))
+        self.assertTrue(rules(pl.TOP_READ, "np.load(path)"))
+
     def test_receiver_drive(self):
         for call in ("measure(name)", "analyze(batch, name)", "np.load(trace)"):
             self.assertTrue(rules(pl.TRANSFER, "def run():\n    " + call))

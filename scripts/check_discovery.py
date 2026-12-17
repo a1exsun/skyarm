@@ -95,6 +95,10 @@ REQUIRED = {
         "test_mixed_feed.MixedFeed.test_refuse_overlap",
     ),
     "perception": (
+        "test_top_read.SurfaceTest.test_large_stop",
+        "test_top_read.SurfaceTest.test_sync",
+        "test_top_read.SurfaceTest.test_blank",
+        "test_top_read.SurfaceTest.test_ownership",
         "test_under_rectify.RectifyTest.test_height",
         "test_under_rectify.RectifyTest.test_values",
         "test_under_rectify.RectifyTest.test_full_extent",
