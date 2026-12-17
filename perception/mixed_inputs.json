@@ -1,0 +1,29 @@
+{
+  "cells_47": {
+    "steps": 3686,
+    "first": null,
+    "failed_steps": 0,
+    "sha256": {
+      "47_soft_1000us.xml": "a16173589b4a614646c6d19ba4a29f5928a4820712e6dd51afe4c8388896d951",
+      "47_soft_1000us.npz": "920c0871a2fc4ae1e8647426c53ab7fb56fac2d6a2b4774b3945a609fb1d4d1b"
+    }
+  },
+  "cells_101": {
+    "steps": 5605,
+    "first": null,
+    "failed_steps": 0,
+    "sha256": {
+      "101_soft_1000us.xml": "803554986d43d5dfbc0afe6322099742340e6f9d70e152fde998194603b93574",
+      "101_soft_1000us.npz": "02c6eb336d49057636fe3fac4ad7181d2356d63b671453b413173871967e0c71"
+    }
+  },
+  "dev_47": {
+    "steps": 3686,
+    "first": 148,
+    "failed_steps": 3538,
+    "sha256": {
+      "47_soft_1000us.xml": "b75779445374d5bc37a202b2660570678fd34aee618af628329b694404caff7e",
+      "47_soft_1000us.npz": "c0be868c1b11595fe5eaab00f142ed26825210aa12a27959a8afcbfec6231625"
+    }
+  }
+}
