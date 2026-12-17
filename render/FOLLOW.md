@@ -85,3 +85,43 @@ Q 在 7390、10105、11441、13941、14691。最大角差 44.31°，幅宽比 13
 预留 60–90 秒和 64 MiB，含独立进程装载、无字原帧、索引及审阅页。只在另行
 交接和实图入口门禁通过后，以 nice 19 双线程串行离屏、10 采样执行。首错保留，
 不补动作、不拼为单一任务。本轮未运行 Blender、编码器或仿真。
+
+### 四批独立原图入口
+
+实现 3fa4409。纯测与四档只读检查已完成。将选片结果序列化后，与上节
+509cdd2 的索引逐项比较，12 个机位的目标、方向、幅宽、步号、秒、受力、
+带架及总遮挡、四指与主体画边均相符。首张和跳过的帧不沿用全片的帧间位移统计。
+B、Q 原机位反例直接用上节旧图，SHA-256 分别为
+`9c36928f54845bf8e0efed92c78ee05dca878532db6d9636f78f1b7309e721dd`、
+`fe6cac058e9a75f6ce0831665f153feccfa773d9f596f88cfb06f9dc9c643372`，
+不再出两张重复图。
+
+- 只写独占目录的无字 PNG 与 index.json。按 case、step、mode 关联图外说明。
+  时间取几何步前秒。original 只用于 H07 第 7800 步低位对照。J02 只用原纸，
+  Q 沿用低反光色。横筒依局部 z 轴、真实半径和半长建 96 棱闭合面，封口法向向外，
+  随完整四元数滚动，不加条纹、码或端盖。H07 固定台面无带速。颜色采用 AgX，
+  材质为开发展示近似。出图时复查相机轴和光心、所有顶点、文件头及摘要。
+- owners 按接触几何所属体记录。B 61/63 和 Q 62/64 各归右爪指 1/2。
+  r01 再触为右指 1 的 50。H07 26/28 为左爪，50/52 为右爪。
+  max_inside_m 是四个原厂可视指网格顶点在物体局部坐标中的最大内伸量，
+  正值表示存在内伸，负值不能排除三角面相交。B 8175 约 0.055 mm，
+  Q 10115 约 0.345 mm，H07 7800 约 0.038 mm，均按原样保留。
+  r01 再触时最近顶点仍在筒外约 0.035 mm。不能以视觉网格替代碰撞几何或接触力。
+- 各批预留每张 5 MiB，合计 60 MiB，余下 4 MiB 用于日志与索引等。
+  启动前核对目录和总余量，首错停，逐批验图后再执行下一批。
+  以下为授权后单批命令，按 single、conflict、trial、normal 顺序分别调用。
+
+```sh
+set -eC
+export TMPDIR="$PWD/render/out" PYTHONDONTWRITEBYTECODE=1
+export BLENDER_USER_CONFIG="$TMPDIR/config" BLENDER_USER_SCRIPTS="$TMPDIR/scripts"
+export BLENDER_USER_EXTENSIONS="$TMPDIR/extensions" VECLIB_MAXIMUM_THREADS=1
+function skyarm_review_stills() {
+  local tag="review_$1"
+  test ! -e "render/out/$tag"
+  nice -n 19 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup \
+    -noaudio -t 2 --python-exit-code 1 --python render/nero_scene.py -- "$tag" review "$1" \
+    > "render/out/$tag.log" 2>&1
+  du -sh "render/out/$tag"
+}
+```
