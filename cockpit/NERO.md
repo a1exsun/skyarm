@@ -1,6 +1,6 @@
-# NERO 双臂平带复看
+# NERO 双臂平带操作台
 
-独立的本机入口，来源始终为 `unverified`。只复看公开观测，页面不会启动浏览器或仿真。没有机械指令出口。**安全停按钮也未接线**，不能依赖本页停止任何设备。
+页面只连接本机回环服务，不启动浏览器或仿真。离线入口只供复看，来源为 `unverified`，所有技能与停止按钮均禁用。独立工位进程可另建在线会话，脚本来源为 `script`，操作者身份仍未核实。**仿真安全停只针对本次仿真，不能停止实际设备。**
 
 ## 本机离线入口
 
@@ -16,7 +16,7 @@ nice -n 15 sim/.venv/bin/python -B cockpit/nero_panel.py --arrival --sha256 7622
 
 `--arrival` 使用 `perception/out/arrival/public` 的 NPZ 和同名 JSON。前者的 SHA-256 必须与触发头一致，后者的原始字节摘要必须唯一匹配 `predictions.jsonl` 的 meta。静态模式在 `perception/out/belt_pose` 只按 NPZ 摘要配对预测。不读取评分、私有轨迹或场景。保留 [公开定位](../perception/BELT_POSE.md) 的原始估计和拒绝，不按标称尺寸修正。图中轴深转为带上高度灰度预览，原始 float32 米制轴深用于反投影。单帧无法排除相贴等高邻件，轮廓吻合不证明身份或可夹持。
 
-## 在线模拟的最短接法
+## 公开观测接法
 
 由外部桥接进程在刷新光幕当步同步采集 `feed_top`，不得把模型对象交给面板。复看应在独立工作线程处理，避免用图像编码或等待点击阻塞积分。下列参数均由桥接层传入，面板不导入仿真、感知或评分模块。
 
@@ -33,7 +33,7 @@ panel.publish(packet, prediction, trigger=frame["shot"], t_sim=frame["t"],
 - a01 仅传 `select=select`，回执仅含 status 和两行 161 列 distances。a02 仅传 `select_ramp=select_ramp` 及可选单爪 `review`，回执为同一步五字段 status、speed、target、center、velocity 加两行 231 列 distances。要求 stopped、下一步速度为零、绝对估速不超过 0.01 m/s、目标为 0 或 0.30 m、中心偏差不超过 20 mm。两种选择器不得混用，原始光幕不裁剪。
 - [点选器](../perception/ARRIVAL.md) 收到 RGB、深度、焦距、原图整数列行和光幕回执。仅在本次点击、光幕和几何复核通过后调用 `review(rgb, depth, focal, receipt, click=point)`，核对同点和同一定位。单爪视觉拒绝单列，复看确认不会覆盖拒绝。后续真正启用技能还需要独立的全路径间隙、停机、持重与掉件联锁，以及真实执行回执。
 
-## 回执与检查
+## 离线回执与检查
 
 `GET /state` 每半秒刷新。两秒无心跳作废原选择，重连须重选。图像按帧请求 `/<frame>/rgb` 与 `/<frame>/depth`。同源 `POST /review` 仅接受 session、frame、随机 id、最新 ack、action、point。动作只有 select、clear 和 confirm。重复 id、旧确认、旧帧和跨会话请求均拒绝。未得到回执不能推定完成。
 
@@ -45,3 +45,21 @@ nice -n 15 node cockpit/test_nero.mjs
 ```
 
 测试只用合成数组、本机短时 HTTP 和模拟 DOM。另在本机读取七份已有到件公开包，八个存档表面点中两个可确认复看。使用实际选择器和单爪视觉函数对合成单件与邻件核对，后者返回 `non_unique`。未测真实窗口、实时制动与抓放。
+
+## 独立仿真工位
+
+[工位进程](../runner/nero_station.py) 在自己的进程中创建 `LivePanel(source="script", submit=box.submit)`，首次按上述接口发布 231 列同步观测，传入 `select_ramp` 与 `review`。复用相同的回环网关、会话头、CSP 和路由。只有该实例发布 `state.live`。运行脚本客户端时不要同时打开操作页面，任何读取状态的客户端都会续心跳。当前 runner 只监督一次请求，尚未验证连续人工操作。单爪原位抓放以外的路径、分拣投放、扫码、隔离和手动控制进料均未启用。
+
+- 按可见图点选 `select`，在确认轮廓后发送 `confirm`。只有单爪复核一致才显示可用的 `pick_place`，必须原样携带当次整数像素。重新取像用 `refresh`。每次沿用上一节六键协议，除选点和抓放外 point 均为 null。来源、帧、版本和动作号不得从前一会话借用。普通请求只留一个在途名额，回调须非阻塞入队，`queued` 仅代表受理。
+- 旧帧的年龄保持原值。在线允许长时间看图后在原帧表达意图，停带连续性由工位逐次光幕采样核实。工位出队后重新取像，调用 `recheck(id, continuous=连续未失去跟踪, **新观测)`。只对原点重新执行视觉估计、光幕比对和单爪检查。要求帧号、采集时间和仿真时钟递增，目标一致，光幕命中列不变。开发筛查暂取中心、尺寸、点位和距离变化各不超过 1 mm，轴角变化不超过 0.5°，点位周围最多 25×25 像素的 RGB 平均绝对变化不超过 5 灰阶。这些阈值未经真实工况标定。光学不可区分的替换件仍须依赖连续光幕与外部身份联锁，证据不足传 False。
+- `reviewed(id)` 返回新帧的原始单爪复核结果。工位解完整路径后，首次运动前及每步都必须检查 `allowed(id)`。从新帧采集至首次执行不得超过 5 秒。心跳间隔达到 2 秒即取消确认，在途动作失联会锁停。独立的 `estop` 使用同会话全新命令号，可越过陈旧帧和版本，抢占普通请求。被抢占的复核即使迟到也不能恢复授权。
+- 末帧由 `postcheck(id, **新观测)` 保留。失去光幕或视觉复核失败，工位应回传 `finish(id, "failed", "review_rejected")`。仅接受同一在途动作的终态。只有实际完成且复核通过才允许工位发回 `done/completed`，不据此认定持重合格或核实操作者。重新取像或失败后必须重选。锁停后需另建会话。
+
+无窗口联合测试使用以下两条命令。
+
+```sh
+nice -n 15 sim/.venv/bin/python -B -m unittest cockpit.test_nero_panel cockpit.test_nero_live runner.test_nero_station
+nice -n 15 node cockpit/test_nero.mjs
+```
+
+本轮只验证合成观测、回环 HTTP 与模拟 DOM，未启动真实窗口、工位仿真或机械执行。
