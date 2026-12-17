@@ -131,6 +131,102 @@ class SealedConfig(unittest.TestCase):
                     batch.seal_receipt(root, self.plan)
                 path.write_bytes(original)
 
+    def test_synthetic_handshake_and_input_tamper(self):
+        args = argparse.Namespace(
+            mode="run",
+            freeze=self.commit,
+            line=batch.LINE,
+            source="script",
+            window=False,
+            prompt=None,
+            support=False,
+            port=18791,
+        )
+        batch.OUT.mkdir(exist_ok=True)
+        for tamper in (False, True):
+            with self.subTest(tamper=tamper), tempfile.TemporaryDirectory(dir=batch.OUT) as folder:
+                root = Path(folder)
+                run = root / "trial"
+                src = run / "prepared"
+                src.mkdir(parents=True)
+                (root / "registry").mkdir()
+                names = ["box"] + [f"synthetic{i}" for i in range(29)]
+                boxes = [
+                    dict(name=n, size=[0.2, 0.15, 0.1], yaw=0, pos=[-0.67 - i * 0.3, 0, 0.8001])
+                    for i, n in enumerate(names)
+                ]
+                batch.write(src / "input.json", dict(parcels=boxes))
+                batch.write(src / "routes.json", {})
+                plan = dict(
+                    self.plan,
+                    order=names,
+                    prompt_sha256=batch.digest(batch.BASELINE),
+                    input_sha256=batch.digest(src / "input.json"),
+                    routes_sha256=batch.digest(src / "routes.json"),
+                    reference_digest="e" * 64,
+                )
+                del plan["register_sha256"]
+                reg = root / "registry/synthetic.json"
+                batch.write(reg, plan)
+                plan["register_sha256"] = batch.digest(reg)
+                batch.write(src / "plan.json", plan)
+                if tamper:
+                    with (src / "input.json").open("ab") as file:
+                        file.write(b" ")
+                incoming, send = os.pipe()
+                response, outgoing = os.pipe()
+                proc = mock.Mock()
+                proc.poll.return_value = None
+                proc.wait.return_value = 0
+                proc.stdout = os.fdopen(incoming, "rb", buffering=0)
+                proc.stdin = os.fdopen(outgoing, "wb", buffering=0)
+                with os.fdopen(send, "wb") as sender:
+                    sender.write(json.dumps(dict(self.ticket, register_sha256=batch.digest(reg))).encode() + b"\n")
+
+                def station(path, record, options, locked, faults, *, assessor, expected=proc):
+                    self.assertIs(assessor, expected)
+                    self.assertEqual(self.ticket["faults"], faults)
+                    self.assertFalse(any(p.name in ("faults.json", "truth.json") for p in path.rglob("*")))
+                    plant = path / "line/batch"
+                    (plant / "telemetry").mkdir(parents=True)
+                    (plant / "ops.jsonl").write_bytes(b"synthetic")
+                    batch.write(plant / "telemetry/manifest.json", {})
+                    ops = batch.digest(plant / "ops.jsonl")
+                    batch.write(
+                        plant / "batch.json",
+                        dict(ops_sha256=ops, telemetry_manifest_sha256=batch.digest(plant / "telemetry/manifest.json")),
+                    )
+                    batch.write(
+                        path / "session.json",
+                        dict(batch_id="synthetic", register_sha256=record["register_sha256"], ops_sha256=ops),
+                    )
+                    (path / "grade").mkdir()
+                    batch.write(path / "grade/report.json", dict(batch_id="synthetic"))
+                    return True
+
+                with (
+                    os.fdopen(response, "rb") as received,
+                    mock.patch.object(batch, "OUT", root),
+                    mock.patch.object(batch, "frozen"),
+                    mock.patch.object(batch, "check_reference"),
+                    mock.patch.object(batch, "continuous", side_effect=station) as launch,
+                    mock.patch.object(batch.subprocess, "Popen", return_value=proc) as spawn,
+                ):
+                    if tamper:
+                        with self.assertRaisesRegex(ValueError, "inconsistent sealed inputs"):
+                            batch.sealed_run(run, args)
+                        launch.assert_not_called()
+                        self.assertEqual(received.read(), b"")
+                        self.assertTrue(batch.read(run / "failure.json")["failed"])
+                    else:
+                        self.assertEqual(batch.sealed_run(run, args), 0)
+                        launch.assert_called_once()
+                        self.assertEqual(json.loads(received.read()), batch.read(run / "seal.json"))
+                    spawn.assert_called_once()
+                    cmd = spawn.call_args.args[0]
+                    self.assertIn("--sealed-stdin", cmd)
+                    self.assertFalse({"--dataset", "--seed-ledger", "--layout-only"}.intersection(cmd))
+
 
 class ContinuousConfig(unittest.TestCase):
     def setUp(self):
