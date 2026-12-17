@@ -94,6 +94,21 @@ def fault_errors(dataset, hook):
     return errors
 
 
+def pressure_errors(source):
+    watch = next(n for n in ast.parse(source).body if isinstance(n, ast.ClassDef) and n.name == "VacuumWatch")
+    checks = {
+        "len(ps) != 4",
+        "min(ps) < 44",
+        "self.slope < -10",
+        "self.slope < -1",
+        "self.reason = 'loss'",
+        "self.reason = 'decay'",
+        "return t - self.stable_since >= 0.3",
+        "return self.reason == 'decay' and min(pressures) >= 44 and (min(pressures) + 3 * self.slope > 32.5)",
+    }
+    return checks - {ast.unparse(n) for n in ast.walk(watch)}
+
+
 def bearing_errors(source):
     tree = ast.parse(source)
     sample = next(
@@ -159,6 +174,19 @@ def support_errors(source):
 
 
 class Contracts(unittest.TestCase):
+    def test_pressure_release_limits(self):
+        source = ast.unparse(ast.parse(read("sim/interlocks.py")))
+        self.assertFalse(pressure_errors(source), pressure_errors(source))
+        for before, after in (
+            ("min(ps) < 44", "max(ps) < 44"),
+            ("self.slope < -10", "self.slope < -100"),
+            ("self.stable_since >= 0.3", "self.stable_since >= 0.03"),
+            ("self.reason == 'decay'", "self.reason != 'invalid'"),
+        ):
+            with self.subTest(before=before):
+                self.assertIn(before, source)
+                self.assertTrue(pressure_errors(source.replace(before, after)))
+
     def test_dual_bearing_latch(self):
         source = ast.unparse(ast.parse(read("sim/support.py")))
         self.assertFalse(bearing_errors(source), bearing_errors(source))
