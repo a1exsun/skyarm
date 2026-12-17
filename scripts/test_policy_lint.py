@@ -23,7 +23,7 @@ class StaticRules(unittest.TestCase):
 
     def test_unclassified_file_fails_closed_to_policy(self):
         self.assertEqual(rules("gateway/server.py", "x = d.geom_xpos\n"), [("B1", "reads geom_xpos")])
-        self.assertEqual(rules("perception/test_decoder.py", "x = d.geom_xpos\n"), [])
+        self.assertEqual(rules("perception/test_perception.py", "x = d.geom_xpos\n"), [])
 
     def test_b2_writes_aliases_and_teleports(self):
         for src in (
@@ -50,6 +50,66 @@ class StaticRules(unittest.TestCase):
         self.assertEqual([r for r, _ in rules("sim/skills.py", assist)], ["B2"])
         self.assertEqual(rules("sim/skills.py", doc), [])
         self.assertEqual([r for r, _ in rules("sim/cell.xml", mjcf)], ["B2"])
+
+
+class NewModules(unittest.TestCase):
+    """cockpit/ and evaluation/: no broad grants, nested look-alikes and forged roles stay policy."""
+
+    def test_pinned_and_default_policy_files(self):
+        for path in (
+            "cockpit/protocol.py",
+            "cockpit/server.py",
+            "cockpit/baseline.py",
+            "cockpit/bridge.py",
+            "cockpit/test_server.py",
+            "evaluation/score.py",
+            "evaluation/test_score.py",
+            "new_tool.py",
+        ):
+            with self.subTest(path):
+                self.assertEqual(pl.role(path), "policy")
+                self.assertEqual(rules(path, "x = d.xpos\n"), [("B1", "reads xpos")])
+                self.assertEqual([r for r, _ in rules(path, "d.qpos[0] = 1\n")], ["B1", "B2"])
+
+    def test_nested_same_name_and_traversal(self):
+        for path in (
+            "cockpit/sim/runtime.py",
+            "evaluation/telemetry/recorder.py",
+            "cockpit/perception/bench.py",
+            "sim/../cockpit/server.py",
+            "./cockpit/bridge.py",
+            "cockpit/station.py",
+        ):
+            with self.subTest(path):
+                self.assertEqual(pl.role(path), "policy")
+                self.assertEqual(rules(path, "x = d.contact\n"), [("B1", "reads contact")])
+
+    def test_forged_role_declarations_are_ignored(self):
+        comment = "# policy: role plant\nx = d.xpos\n"
+        self.assertEqual(sorted(r for r, _ in rules("cockpit/server.py", comment)), ["B1", "EX"])
+        variable = "__role__ = 'plant'\nx = d.xpos\n"
+        self.assertEqual([r for r, _ in rules("cockpit/server.py", variable)], ["B1"])
+        audit = "x = d.xpos  # policy: allow B1 audit -- forged\n"
+        self.assertEqual(sorted(r for r, _ in rules("evaluation/score.py", audit)), ["B1", "EX"])
+
+    def test_forbidden_imports(self):
+        for src in (
+            "import mujoco\n",
+            "from sim import runtime\n",
+            "from telemetry import recorder\n",
+            "from perception import bench\n",
+            "import scene\n",
+            "import mink\n",
+        ):
+            with self.subTest(src):
+                self.assertEqual([r for r, _ in rules("cockpit/server.py", src)], ["D2"])
+        self.assertEqual([r for r, _ in rules("cockpit/server.py", "import websockets\n")], ["D3"])
+        self.assertEqual([r for r, _ in rules("evaluation/score.py", "import station\n")], ["D2"])
+        for path in ("sim/runtime.py", "telemetry/recorder.py", "perception/bench.py", "cockpit/server.py"):
+            with self.subTest(path):
+                self.assertEqual([r for r, _ in rules(path, "from evaluation import grade\n")], ["D2"])
+        ok = "import json\nimport numpy as np\nfrom cockpit import protocol\nfrom perception import decoder\n"
+        self.assertEqual(rules("cockpit/server.py", ok), [])
 
 
 class Exemptions(unittest.TestCase):

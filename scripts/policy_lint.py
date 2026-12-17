@@ -6,6 +6,7 @@ B8  a paused, non-continuous or invalid batch reports no throughput (data check 
 D1  no first-party code imports or puts on sys.path anything under research/ (third-party clones).
 D2  first-party imports stay inside one environment (root MVP vs sim/perception/telemetry vs stdlib-only tools);
     policy-role modules import only policy-role modules and no simulator package.
+    Nothing outside evaluation/ imports evaluation/.
 D3  every third-party import is declared by the importing file's environment.
 
 Exemptions are one line each, on the reported line: `# policy: allow B2 init -- <reason>` inside an init or reset
@@ -19,6 +20,7 @@ Usage: python3 -I scripts/policy_lint.py FILE...      static rules on .py and MJ
 import ast
 import io
 import json
+import posixpath
 import re
 import sys
 import tokenize
@@ -31,8 +33,12 @@ TRUTH = WRITES | {"xpos", "xquat", "xmat", "geom_xpos", "geom_xmat", "contact"}
 STATE_SETTERS = {"mj_setState"}  # overwrite the integrator state wholesale: a teleport unless it is init or replay
 INPLACE = {"fill", "put", "itemset", "setfield", "__setitem__"}
 INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
-# First match wins. Anything unlisted is "policy", the strictest role, until it is classified here.
+# First match wins. Anything unlisted is "policy", the strictest role, until it is classified here. A file is
+# listed by exact path only after its code was read; directory grants exist only for sim/ telemetry/ and tools.
 ROLES = [
+    ("cockpit/protocol.py", "policy"),  # pinned: the browser-facing gateway never sees truth
+    ("cockpit/server.py", "policy"),
+    ("cockpit/baseline.py", "policy"),  # scripted operator: same inputs as Skydive
     ("perception/decoder.py", "policy"),
     ("perception/router.py", "policy"),
     ("perception/labels.py", "plant"),
@@ -40,13 +46,18 @@ ROLES = [
     ("perception/bench.py", "audit"),  # grader process: generates truth and scores reads
     ("perception/sweep.py", "audit"),
     ("perception/station_check.py", "audit"),  # grader: expected px and tilt from the station model
+    ("perception/test_perception.py", "audit"),
     ("sim/", "plant"),
     ("telemetry/", "audit"),
     ("scripts/", "audit"),
     ("research/", "audit"),
 ]
+# Root MVP: discrete simulation without a physics engine. Any other root-level file is policy.
+ROOT_MVP = {"benchmark.py", "demo.py", "expected.py", "probe.py", "qwen_policy.py", "station.py", "vision.py"}
+ROOT_MVP |= {"test_benchmark.py", "test_station.py"}
 POLICY_THIRD_PARTY = {"numpy", "zxingcpp", "PIL"}  # pixels in, codes out; no simulator handle
-PACKAGES = {"perception", "telemetry", "sim", "scripts", "research"}
+SIM_ENV = ("sim", "perception", "telemetry", "cockpit", "evaluation")  # all run with sim/.venv
+PACKAGES = {*SIM_ENV, "scripts", "research"}
 IMPORT_NAME = {"zxing-cpp": "zxingcpp", "pillow": "PIL", "mlx-vlm": "mlx_vlm"}
 PRAGMA = re.compile(r"#\s*policy:(.*)")
 PRAGMA_FULL = re.compile(r"\s*allow\s+(B1|B2)\s+(init|audit)\s+--\s+\S.*")
@@ -55,10 +66,9 @@ THROUGHPUT = re.compile(r"throughput|takt|tact|parcels?_per_(hour|min|s)|节拍"
 
 
 def role(path):
-    if "/" not in path:
-        return "plant"  # root MVP: discrete simulation without a physics engine
-    if Path(path).name.startswith("test_"):
-        return "audit"  # tests build truth to grade the module under test
+    path = posixpath.normpath(path)  # "sim/../cockpit/x.py" must not borrow sim/'s role
+    if path in ROOT_MVP:
+        return "plant"
     return next(
         (r for prefix, r in ROLES if path == prefix or path.startswith(prefix) and prefix.endswith("/")), "policy"
     )
@@ -81,7 +91,7 @@ def _declared(names):
 
 def env_of(path):
     top = path.split("/")[0] if "/" in path else ""
-    if top in ("sim", "perception", "telemetry"):  # run with sim/.venv
+    if top in SIM_ENV:
         deps = tomllib.loads((ROOT / "sim/pyproject.toml").read_text())["project"]["dependencies"]
         return "sim", _declared(re.split(r"[=<>!~\[; ]", d)[0] for d in deps)
     if top in ("scripts", "research"):
@@ -237,7 +247,7 @@ class Visitor(ast.NodeVisitor):
             target = "/".join(parts[:2]) + ".py" if len(parts) > 1 else top + "/"
         elif (ROOT / (top + ".py")).exists():
             target = top + ".py"
-        elif found := [d for d in ("sim", "perception", "telemetry") if (ROOT / d / (top + ".py")).exists()]:
+        elif found := [d for d in SIM_ENV if (ROOT / d / (top + ".py")).exists()]:
             target = f"{found[0]}/{top}.py"  # another directory put on sys.path
         elif top in sys.stdlib_module_names or top == "__future__":
             return
@@ -249,6 +259,8 @@ class Visitor(ast.NodeVisitor):
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
+        elif target.startswith("evaluation/") and not self.path.startswith("evaluation/"):
+            self.hit(node, "D2", f"only evaluation/ may import {target}: grading must not feed back into the run")
         elif self.role == "policy" and role(target) != "policy":
             self.hit(node, "D2", f"policy-role module imports {role(target)}-role {target}")
 
@@ -276,6 +288,7 @@ def _pragmas(src):
 
 def check_source(path, src):
     """Return sorted (line, rule, message) violations for one repo-relative file."""
+    path = posixpath.normpath(path)
     if path.endswith(".xml"):
         return [
             (i, "B2", "MJCF " + B2_WORD.pattern)
