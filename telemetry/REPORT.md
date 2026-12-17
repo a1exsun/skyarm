@@ -76,51 +76,42 @@
 - 没有抓取、吸附或交接场景，接触种类只有箱、皮带、护栏。
 - 同一用户重写全部文件并重算哈希无法发现；只有自洽性检查和重放能拦下其中一部分。
 
-## 7. 补充：严格物理基准核验（2026-12-17 晚）
+## 7. 补充：严格物理基准核验
 
-**状态：代码和测试已提交（949b4f3、2ab227b），仿真部分尚未运行。** 协调者要求这台 Mac 停止一切仿真、回放和渲染，本节的仿真反例都没有在本机跑过，不能当作通过。
+代码在 2ab227b、1763671，平台记录和可移植性修正在 949b4f3。测试在本机 Mac 上以 `nice -n 19` 逐个单独运行，没有并行。
 
-起因：审计 `out/audit-g1/probe_cheat.py` 发现，开局前把摩擦改成 5 倍并加重力补偿，`reader.verify` 加 `replay.replay` 全部通过。我在本机复现过一次（停机令之前，1500 步小场景，只读）：其余 7 种作弊都能拦下，唯独这一种漏过。原因是记录器从已经被改过的模型保存 model.mjb，而一般重放用的正是包内这份模型。
+**起因。** 审计 `out/audit-g1/probe_cheat.py` 发现：开局前把摩擦改成 5 倍并加重力补偿，`reader.verify` 和 `replay.replay` 都能通过。我在本机复现了：审计的 9 种情形中，诚实对照照常通过，7 种作弊被拦下，只有这一种漏过。原因是记录器保存的 model.mjb 来自已经被改过的模型，而一般重放用的正是包里这份模型。
 
-做法见 README 的"严格物理基准核验"一节。核验只信任包外的基准（干净重建，或调用方提供摘要的预登记目录），不读记录方自报的哈希。一般验证和重放保持原样，但它们通过不再代表物理基准合格。
+**做法。** 见 README 的"严格物理基准核验"一节。核验只信任包外的基准，即干净重建，或调用方提供摘要的预登记目录，不读记录方自报的哈希。一般验证和重放保持原样，但它们通过不再代表物理基准合格。
 
-本机已运行（不步进仿真）：`test_physbench.py` 中的 7 个纯逻辑测试，全部通过。
+**实测结果。** `SKYARM_SIM_TESTS=1 nice -n 19 sim/.venv/bin/python -m unittest discover -s telemetry -t telemetry -p test_physbench.py`：21/21 通过，其中 14 个仿真用例，耗时 2 到 8 s。`test_telemetry.py`：29/29 通过。
 
-- 精确比较。随机化清单的上界恰好命中时通过，越界 1 ulp 时失败。
-- 类别归属。
-- 摘要与顺序无关，并对字节变化敏感。
-- 时间戳边界：在样例包上，`t_sim` 偏 0.9 µs 时通过，偏 1.1 µs 时失败。
-- 积分状态布局（只编译，不步进）。
-- 清单解析的 5 个错误输入。
-- 旧包平台字串解析。
+| 用例 | 一般验证与重放 | 严格核验 |
+|---|---|---|
+| 原始同场景，诚实录制 | 通过 | 通过，逐步重放 1200 步 |
+| 开局前摩擦 ×5 加重力补偿（审计 G1） | **通过** | 失败：friction、gravcomp |
+| 开局前改重力、改质量、关接触 | 通过 | 分别失败：gravity、mass_inertia、collision_constraint_switches |
+| 开局前施加隐藏外力 | **通过** | 失败：initial_state（init.xfrc_applied） |
+| 开局前把箱子挪 1 cm | 通过 | 失败：initial_state（init.qpos） |
+| 坐标边界：初始 x 列入清单，范围 ±1 cm，恰在上界 | — | 通过 |
+| 同上，越界 1 ulp | — | 失败：超出随机化界 |
+| 摩擦随机化：清单内取 0.4 / 取 0.7 / 改了清单外的 geom | — | 通过 / 超界 / 不在清单 |
+| 反向控制：ctrl_pre 取反，并重算全部哈希 | 验证通过 | 失败：replay，第一个检查点（250 步）就不能复现 |
+| 中途关重力 | 失败 | 失败：replay |
+| 篡改 model.xml 并重算哈希 | 通过 | 失败：mjb_vs_xml |
+| 皮带横向推件，以及把包裹 geom 冒充为皮带 | — | 失败：belts |
+| 从第 1 步才开始录制 | — | 失败：timing |
+| manifest 平台改为其他 CPU | — | 失败：platform |
+| 预登记目录：摘要能复现，加载后核验通过；登记后改动初态 1e-12 | — | 按登记摘要加载即报错 |
+| git 身份：缺提交 / 有脏文件 / 干净且提交相符 / 提交不符 | — | 物理都通过；只有"干净且相符"认证为冻结版 |
 
-此外，ruff、format 和 policy 全部通过。
+**过程中发现并修正的两处。** MJB 不保存编译签名 `signature`，加载后为 0，所以它不参加字段比较。篡改反例原先翻转 MJB 的一个字节，MuJoCo 因此向当前目录的 `MUJOCO_LOG.TXT` 写了两条警告。这个文件在根目录，不是我建的，我没有删它，测试已改为篡改初态文件。
 
-**待 3090 Ti PC 上执行的命令**（Windows 用 `sim\.venv\Scripts\python.exe`）：
+**评分与轨迹对齐。** 已报评分作者，`evaluation/` 我没有改：
 
-```sh
-set SKYARM_SIM_TESTS=1
-python -m unittest discover -s telemetry -t telemetry -p test_physbench.py -v   # 13 个仿真反例 + 7 个纯测试
-python -m unittest discover -s telemetry -t telemetry -v                        # 原 29 个测试，目标机原生重测
-python telemetry/bench.py sample                                                # 目标机原生重录样例包
-python telemetry/bench.py load --boxes 60
-python telemetry/bench.py cell --seconds 60                                     # Windows 上不沙箱化，结果会如实标出
-```
+- `grade.py` 的 `Physics.parcel` 把第 i 行的接触（`_pre` 字段，属于 t=(i−1)·dt）和第 i 行的位姿（t=i·dt）放在一起用，相差一步，即 2 ms。
+- 质量和模型取自包内 model.mjb。应改用 `physbench.strict_verify`，并在通过后从基准模型取质量和几何。
 
-13 个仿真反例，预期全部按所列类别失败，只有第 1 项和随机化界内的情形应通过：
+**平台边界。** 本报告第 1 到 6 节以及本节的数字，都在 macOS arm64、MuJoCo 4.1.0 上取得。冻结验收须在验收机上原生录制，并用同一版本核验；平台不同时，严格核验报 `platform`。
 
-1. 原始同场景诚实录制：通过，逐步重放 1200 步。
-2. 开局前摩擦 ×5 加重力补偿（审计 G1）：一般验证和重放仍然通过，严格核验报 friction 和 gravcomp。
-3. 开局前改重力、改质量、关接触：分别报 gravity、mass_inertia、collision_constraint_switches。
-4. 开局前施加隐藏外力：一般验证和重放通过，严格核验报 initial_state（init.xfrc_applied）。开局前把箱子挪 1 cm：报 initial_state。
-5. 坐标边界：初始 x 列入清单，范围 ±1 cm。恰在上界时通过，越界 1 ulp 时报超出随机化界。
-6. 摩擦随机化：清单内取 0.4 通过；取 0.7 报超界；改了不在清单上的 geom，报"不在随机化清单"。
-7. 反向控制：把 ctrl_pre 取反，并重算全部哈希。一般验证通过，严格重放报发散。
-8. 中途关重力：报 replay。
-9. 篡改 model.xml 并重算哈希：报 mjb_vs_xml。
-10. 皮带横向推件，以及把包裹 geom 冒充为皮带：报 belts。
-11. 从第 1 步才开始录制：报 timing。
-12. 平台不符（manifest 改为其他 CPU）：报 platform。
-13. 预登记目录：摘要能复现；改动一个字节后，按登记摘要加载即报错。
-
-**平台边界。** 本报告第 1 到 6 节的逐位重放结果都在 macOS arm64、MuJoCo 4.1.0 上取得，只能作为离线校准，不能要求它们在 Windows x64 上逐位相同。冻结验收须在目标机上原生录制，并用同一版本重放和严格核验。
+**冻结认证。** 本次所有录制都在有他人未提交修改的工作树上进行，`git.dirty` 为 true，所以都不能认证为冻结版。

@@ -13,7 +13,7 @@
 | `physbench.py` | 严格物理基准核验：以包外的干净重建或预登记模型为准，见下文 | MuJoCo、numpy |
 | `bench.py` | 样例包、开销与磁盘基准、整机联调与沙箱独立重放 | MuJoCo、Pillow |
 | `test_telemetry.py` | 29 个测试，全部要步进仿真 | MuJoCo、Pillow |
-| `test_physbench.py` | 7 个纯逻辑测试随时可跑；13 个仿真反例只在 `SKYARM_SIM_TESTS=1` 时运行 | MuJoCo |
+| `test_physbench.py` | 7 个纯逻辑测试，加 14 个仿真反例（设 `SKYARM_SIM_TESTS=1` 才运行，避免误起仿真） | MuJoCo |
 | `sample/` | 样例包：3.2 s、1 s 一段、含贴图面单 | — |
 
 ## 用法
@@ -32,7 +32,6 @@ sim/.venv/bin/python telemetry/bench.py cell --seconds 60                # 接 s
 
 `reader.py` 和 `replay.py` 发现问题时退出码为 1，并在 JSON 的 `problems` 里逐条列出。
 
-Windows x64 上把 `sim/.venv/bin/python` 换成 `sim\.venv\Scripts\python.exe`，环境变量用 `set SKYARM_SIM_TESTS=1`（cmd）或 `$env:SKYARM_SIM_TESTS=1`（PowerShell）。macOS 的 `sandbox-exec` 在 Windows 上没有，`bench.py cell` 的独立重放会标为未沙箱化（`sandbox_denied_reads` 为空，`sandbox_blocks_sim_assets` 为 false），不能当作"未读原缓存"的证据。Windows 没有负载均值，manifest 里记为 null。
 
 ## 严格物理基准核验（physbench）
 
@@ -69,7 +68,9 @@ sim/.venv/bin/python telemetry/physbench.py digest REFDIR
 
 `field` 可以是模型数组（行用 `name` 或 `index` 定位，列用 `col`），也可以是 `init.qpos` 或 `init.qvel`（用 `joint` 名或 `index` 定位）。界含端点。
 
-**平台边界。** MuJoCo 的结果只在同一版本、同一操作系统和同一 CPU 架构上逐位可复现。Apple Silicon 上的旧记录只能用于离线校准，不得在 Windows x64 上要求逐位一致，也不得用作冻结验收。冻结验收须在目标机上原生录制，并用同一版本做严格核验。
+**平台边界。** MuJoCo 的结果只在同一版本、同一操作系统和同一 CPU 架构上逐位可复现，manifest 的 `platform` 记录这三项。换了其中任何一项，严格核验都报 `platform`。别处录制的包只能用于离线校准；冻结验收须在验收机上原生录制，并用同一版本核验。
+
+**冻结认证。** `physics_benchmark` 只看物理。`frozen_certified` 还要求：manifest 记有 git 提交、录制时工作树干净（`git.dirty` 为 false，`dirty_paths` 为空），并且提交等于评分方传入的 `frozen_commit`（命令行为 `--frozen-commit`）。没有 git 身份或带脏文件的包，物理可以通过，但不能认证为冻结版。
 
 **仍然拦不住的。** ctrl 和皮带速度是输入。核验只证明"在基准物理下，这组输入产生了这条轨迹"，不判断输入本身是否合规。评分进程与记录在同一用户下运行，干净重建所用的源码和预登记摘要，其可信度取决于冻结流程。
 
