@@ -16,8 +16,8 @@ if __name__ == "__main__":
 
 from runner import nero_supervisor as base
 
-BACKDROP = "cockpit/native/out/Backdrop"
-BACKDROP_SHA = "78d6ca15e22c40419ced992bfde1d7716413047c9899bf87946eb03f1d2f7fdd"
+BACKDROP = "cockpit/native/out/Backdrop-v2"
+BACKDROP_SHA = "175a32cc2f013609d7238788ee9abeede2f304d506b4b9d83d3768e811ee4088"
 EXTRA = {"runner/nero_foreground.py", "cockpit/native/Backdrop.swift"}
 
 
