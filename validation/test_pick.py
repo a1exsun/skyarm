@@ -18,6 +18,7 @@ from validation.pick import (
     section,
     silhouette,
     sole_lane,
+    stopping,
     surface,
     touches,
     trigger,
@@ -25,6 +26,14 @@ from validation.pick import (
 
 
 class Pick(unittest.TestCase):
+    def test_stop_tail(self):
+        pos = np.zeros((501, 3))
+        vel = np.zeros_like(pos)
+        vel[249, 0] = 0.011
+        self.assertEqual(stopping(pos, vel)["first_stable"], 250)
+        pos[-1, :2] = 0.0015
+        self.assertIsNone(stopping(pos, vel)["first_stable"])
+
     def test_half_column(self):
         line = np.zeros((444, 2), bool)
         line[63:65] = True

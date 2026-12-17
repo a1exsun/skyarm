@@ -2263,12 +2263,43 @@ def silhouette(line):
     return bool(len(columns) and line[columns].all() and (np.diff(columns) == 1).all())
 
 
-def isolated_pair():
+def stopping(pos, vel):
+    # Input begins at the first integrated boundary after the alarm.
+    mm = 1000 * (pos - pos[0])
+    rate = 1000 * vel
+    speed = np.linalg.norm(rate, axis=1)
+    dist = np.linalg.norm(mm, axis=1)
+    peak = int(dist.argmax())
+    spread = np.maximum.accumulate(mm[::-1], axis=0) - np.minimum.accumulate(mm[::-1], axis=0)
+    diag = np.linalg.norm(spread, axis=1)[::-1]
+    stable = np.flatnonzero((diag <= 2) & (np.maximum.accumulate(speed[::-1])[::-1] <= 10))
+    return dict(
+        first_stable=int(stable[0]) if len(stable) and stable[0] <= len(mm) - 251 else None,
+        tail_peak=speed[-251:].max(),
+        tail_span=diag[-251],
+        peak_mm=dist[peak],
+        samples=[
+            dict(offset=i, xyz_mm=(1000 * pos[i]).tolist(), delta_mm=mm[i].tolist(), v_mm_s=rate[i].tolist())
+            for i in (0, 250, peak, len(mm) - 1)
+        ],
+    )
+
+
+def isolated_pair(brake=False):
     sha = "b9d19015bc46265a5a52c721af599c742da5c16fb36518297930829a2c148165"
-    report, packet = sealed(OUT / "feed_pair/k04", sha)
-    _, old = sealed(OUT / "feed_pair/k02", "9057dd5e3806162f873742efc53422fc6b9edd497a5504e626d8f1e8baffd2db")
-    n = 64001
-    require(report["steps"] == n and report["error"] == [n, "ValueError", "lost silhouette"])
+    if brake:
+        base, old = sealed(OUT / "feed_pair/k04", sha)
+        sha = "68421de0d7144a9498ad049775ed8b47962768c558f0a825d54805e2c3770e24"
+        report, packet = sealed(OUT / "feed_pair/k05", sha)
+        require(base["sha256"]["model.npz"] == report["sha256"]["model.npz"])
+        n = 65247
+        require(report["steps"] == n and report["error"] == [63997, "ValueError", "low deck load"])
+        controls = []
+    else:
+        report, packet = sealed(OUT / "feed_pair/k04", sha)
+        _, old = sealed(OUT / "feed_pair/k02", "9057dd5e3806162f873742efc53422fc6b9edd497a5504e626d8f1e8baffd2db")
+        n = 64001
+        require(report["steps"] == n and report["error"] == [n, "ValueError", "lost silhouette"])
     m = packet("model.npz")
     names = m["name_geom"]
     site = m["sensor_objid"][30:].reshape(5, 5)
@@ -2278,7 +2309,7 @@ def isolated_pair():
     pads = np.zeros((n, 2, 2))
     nearest = np.full((n, 2), np.inf)
     enc = np.empty((n, 55))
-    light = np.empty((6401, 5, 444, 2), bool)
+    light = np.empty(((n + 9) // 10, 5, 444, 2), bool)
     q = np.empty((n + 1, 33))
     v = np.empty((n + 1, 31))
     speed = np.empty((n, 5))
@@ -2292,7 +2323,23 @@ def isolated_pair():
     for a in range(0, n, 1000):
         b = min(a + 1000, n)
         d = packet(f"steps_{b:06d}.npz")
-        if a < 36881:
+        if brake:
+            controls.append(d["ctrl"])
+            if a < 63000:
+                file = f"steps_{b:06d}.npz"
+                require(base["sha256"][file] == report["sha256"][file])
+            if a == 63000:
+                prior = old("steps_064000.npz")
+                for key in prior:
+                    limit = 997
+                    if key in ("raw", "ranges", "sample_step"):
+                        limit = 100
+                    if key.startswith("contact_"):
+                        limit = int((prior["contact_step"] < 63997).sum())
+                    require(bits(prior[key][:limit], d[key][:limit]))
+            if a == 64000:
+                edge = d["ranges"][0, 1, :273]
+        elif a < 36881:
             prior = old(f"steps_{min(b, 36881):06d}.npz")
             for key in delta:
                 delta[key] = max(delta[key], abs(prior[key] - d[key][: len(prior[key])]).max())
@@ -2422,16 +2469,40 @@ def isolated_pair():
             gaps=int((force[start + 6300 :, j, 1:3].sum(1) <= 0).sum()),
             invalid_line=[i * 10 for i in range(send // 10, [3902, 6401][j]) if not silhouette(light[i, 2 - j])],
         )
+    if brake:
+        out.pop("prefix")
+        u = np.maximum(0, 1 - np.arange(1, 1251) / 250)
+        same(speed[63997:, 1], speed[63996, 1] * u**3 * (10 - 15 * u + 6 * u * u), "braking")
+        require(not np.diff(np.concatenate(controls)[63996:], axis=0).any())
+        require((abs(enc[63996:, 2:30:2]) < 0.015).all() and (abs(enc[63996:, 3:30:2]) < 0.025).all())
+        low = np.flatnonzero((readings[:, 1, 0] + readings[:, 1, 3] < 0.10) & (np.arange(n) >= 58811))
+        measured = {i * 10: silhouette(light[i, 1]) for i in range(6400, len(light))}
+        require(measured == {e["k"]: e["matched"] for e in report["events"] if "matched" in e})
+        require(low.tolist() == [e["k"] for e in report["events"] if "alarm" in e])
+        out.update(
+            low=low.tolist(),
+            mismatch=[i for i, vv in measured.items() if not vv],
+            travel_mm=speed[63997:, 1].sum() * 2,
+            zero=int(np.flatnonzero(speed[:, 1])[-1] + 1),
+            peak_decel=-np.diff(speed[63996:, 1]).min() / DT,
+            min_support_N=[force[63997:, 0, 2].min(), force[63997:, 1, 1].min()],
+            other_force_N=abs(force[63997:][:, 0, [0, 1, 3]]).max() + abs(force[63997:][:, 1, [0, 2, 3]]).max(),
+            rack_error_mm=1000 * abs(enc[63996:, 0] - 0.6).max(),
+            rack_speed_mm_s=1000 * abs(enc[63996:, 1]).max(),
+            stopping=[stopping(q[63997:, i : i + 3], v[63997:, j : j + 3]) for i, j in ((1, 1), (26, 25))],
+        )
+    else:
+        edge = d["ranges"][0, 1, :273]
     line = m["grid"][1, :273].copy()
-    line[:, :, 1] += enc[-1, 0]
-    rot = rotations(q[-2:-1, 29:33])[0]
-    origin = (line - q[-2, 26:29]) @ rot
+    line[:, :, 1] += enc[64000, 0]
+    rot = rotations(q[64000:64001, 29:33])[0]
+    origin = (line - q[64000, 26:29]) @ rot
     direction = rot[1]
     bounds = np.stack([(-0.03 - origin) / direction, (0.03 - origin) / direction])
     lo = bounds.min(0).max(-1)
     hi = bounds.max(0).min(-1)
     distance = np.where((lo <= hi) & (hi >= 0), lo, 0.555)
-    out["ray_error_mm"] = 1000 * abs(distance - d["ranges"][0, 1, :273]).max()
+    out["ray_error_mm"] = 1000 * abs(distance - edge).max()
     out["edge_mm"] = (1000 * distance[63:66]).tolist()
     out["edge_x_mm"] = 1000 * line[65, 0, 0]
     out["edge_local_excess_mm"] = (1000 * (abs(origin[65] + 0.275 * direction).max(1) - 0.03)).tolist()
@@ -2440,7 +2511,7 @@ def isolated_pair():
     out["meter_last_mm"] = meter[-1][1]
     out["B_end"] = [
         dict(step=i, contacts=int(counts[i]), vz_mm_s=1000 * v[i, 27], touch_N=readings[i, 1, 0])
-        for i in range(63990, n)
+        for i in range(63990, 64001)
     ]
     out["B_gap"] = [
         dict(
