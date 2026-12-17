@@ -223,6 +223,8 @@ H07 = "sim/nero_handover_h07.py"
 H07_CASE = "sim/test_nero_handover_h07.py"
 COVERAGE = "perception/paper_coverage.py"
 COVERAGE_TEST = "perception/test_paper_coverage.py"
+ROUND_PLAN = "sim/nero_round.py"
+ROUND_PLAN_TEST = "sim/test_nero_round.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -454,6 +456,8 @@ ROLES = [
     (H07_CASE, "audit"),
     (COVERAGE, "policy"),
     (COVERAGE_TEST, "audit"),
+    (ROUND_PLAN, "plant"),
+    (ROUND_PLAN_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -646,6 +650,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    ROUND_PLAN: {"pathlib", "numpy", "mujoco", "sim"},
     BRAKE_RUN: {"hashlib", "io", "json", "pathlib", "numpy", "sim"},
     P01_CAPTURE: {"hashlib", "json", "pathlib", "time", "numpy", "perception", "sim"},
     H06_RUN: {"numpy", "mujoco", "sim", "io", "json", "pathlib", "hashlib"},
@@ -719,6 +724,7 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    ROUND_PLAN_TEST: {"unittest", "numpy", "sim"},
     COVERAGE_TEST: {"unittest", "numpy", "perception"},
     COVERAGE: {"math", "numpy"},
     H07_CASE: {"unittest", "numpy", "sim"},
@@ -916,6 +922,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    ROUND_PLAN_TEST: {ROUND_PLAN},
+    ROUND_PLAN: {SENSE, OUTFEED, PRESS},
     COVERAGE_TEST: {COVERAGE},
     COVERAGE: set(),
     H07_CASE: {H07},
@@ -2412,6 +2420,7 @@ def arm_checks(v, tree):
     """Only isolated single-arm planning and static FK checks may set private joint state."""
     private = {
         (ARM, "gravity"): {"self.scratch.qpos[:7] = q"},
+        (ROUND_PLAN, "gaps"): {"data.qpos[:] = joints"},
         (OUTFEED, "clearance"): {"data.qpos[:] = joints"},
         (HANDOVER, "pose"): {"data.qpos[slots] = joints"},
         (PRESS, "pose"): {"self.data.qpos[:] = [*q, OPEN, -OPEN]"},
@@ -2714,6 +2723,45 @@ def arm_checks(v, tree):
                         ("build", "model.flg_surfacevel = 1"),
                     }:
                         v.hit(op, "B4", "paired transport only accepts the reviewed belt and rack controls")
+        if v.path == ROUND_PLAN:
+            if fn.name == "gaps" and [ast.unparse(a) for a in fn.body[:3]] != [
+                "data = m.MjData(model)",
+                "data.qpos[:] = joints",
+                "m.mj_fwdPosition(model, data)",
+            ]:
+                v.hit(fn, "B2", "drum gaps require a fresh empty fixture state")
+            for op in ast.walk(fn):
+                if (
+                    isinstance(op, ast.Attribute)
+                    and op.attr in {"MjData", "mj_fwdPosition", "qpos"}
+                    and not (fn.name == "gaps" and any(op in ast.walk(stmt) for stmt in fn.body[:3]))
+                ):
+                    v.hit(op, "B2", "one private static pose only")
+                if (
+                    isinstance(op, ast.Call)
+                    and _attr(op.func) in {"fixture", "gaps"}
+                    and (
+                        fn.name != "evaluate"
+                        or ast.unparse(op)
+                        not in {
+                            "path.fixture(0.64)",
+                            "gaps(model, [0.0] * 9 + [*q, w, -w], center, pose[2], w, pose[1])",
+                        }
+                    )
+                ):
+                    v.hit(op, "B2", "stock empty fixture only")
+                if isinstance(op, ast.Attribute) and op.attr in {
+                    "step",
+                    "mj_step",
+                    "run",
+                    "trigger",
+                    "ctrl",
+                    "Renderer",
+                    "save",
+                    "write_text",
+                    "write_bytes",
+                }:
+                    v.hit(op, "B2", "static drum geometry only")
         if v.path == H06_RUN:
             allowed = set()
             for op in ast.walk(fn):
@@ -3212,7 +3260,7 @@ def check_source(path, src):
     tree = ast.parse(src, path)
     v = Visitor(path, tree)
     v.visit(tree)
-    if path in {H06, H06_STATIC, H06_TEST, H06_PREFIX, H07, H07_CASE, PRIVATE_FIXTURE, PRIVATE_CASE}:
+    if path in {H06, H06_STATIC, H06_TEST, H06_PREFIX, H07, H07_CASE, ROUND_PLAN_TEST, PRIVATE_FIXTURE, PRIVATE_CASE}:
         forbidden = TRUTH | {"MjData", "ctrl", "step", "trigger", "run", "Renderer", "geom_surfacevel"}
         for item in ast.walk(tree):
             if isinstance(item, ast.Attribute) and (item.attr in forbidden or item.attr.startswith("mj_")):

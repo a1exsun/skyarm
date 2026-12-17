@@ -345,6 +345,16 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.H06_RUN, "def run():\n    " + code))
         self.assertFalse(rules(pl.H06_RUN, "def run():\n    packet = reader.read(step, data.sensordata)"))
 
+    def test_round_pose_is_local(self):
+        source = (pl.ROOT / pl.ROUND_PLAN).read_text()
+        for old, new in (
+            ("m.MjData(model)", "station.data"),
+            ("m.mj_fwdPosition", "m.mj_step"),
+            ("path.fixture(0.64)", "path.fixture(0.6)"),
+        ):
+            self.assertIn(old, source)
+            self.assertTrue(rules(pl.ROUND_PLAN, source.replace(old, new)))
+
     def test_passive_assembly(self):
         for path in (pl.H06, pl.H06_STATIC, pl.H06_TEST, pl.PRIVATE_FIXTURE, pl.PRIVATE_CASE):
             for code in (
