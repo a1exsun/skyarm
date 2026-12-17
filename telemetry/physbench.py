@@ -14,7 +14,7 @@ Strict pass needs all of:
   4. the first checkpoint (full integration state: qpos, qvel, act, ctrl, applied forces, eq_active, mocap) equals the
      reference initial state, except listed init.qpos / init.qvel elements;
   5. one continuous replay from that state with the REFERENCE model (listed randomized values copied in) and the
-     recorded ctrl_pre / surfacevel_pre reproduces every row's body poses and every checkpoint bit for bit.
+     recorded ctrl_pre / surfacevel_pre reproduces all body poses, sensors, contacts and checkpoints exactly.
 
 Usage: python physbench.py PACKAGE --reference REFDIR --reference-digest SHA256 [--allow allow.json]
        python physbench.py digest REFDIR     prints the digest of a reference directory (for pre-registration)
@@ -33,6 +33,7 @@ import mujoco
 import numpy as np
 
 import reader
+from recorder import contact_forces
 
 STATE_SPEC = mujoco.mjtState.mjSTATE_INTEGRATION
 FORMAT = "skyarm-physbench"
@@ -247,7 +248,17 @@ def _compile_xml(xml: str, assets: dict):
 # ---- strict check -------------------------------------------------------------------------------------------------
 def strict_verify(package, reference: Reference, allow=(), frozen_commit=None) -> dict:
     """physics_benchmark is pass/fail on physics alone; frozen_certified additionally needs clean git provenance."""
-    r = _strict(package, reference, allow)
+    return strict_verify_stream(package, reference, allow, frozen_commit)
+
+
+def strict_verify_stream(package, reference: Reference, allow=(), frozen_commit=None, *, on_segment=None) -> dict:
+    """Pass each verified segment to a read-only consumer. Discard all reductions unless the final result passes."""
+    summary = {}
+    try:
+        r = _strict(package, reference, allow, on_segment, summary)
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        r = _result([f"package unreadable: {e}"], {"package"}, reference, None, 0)
+    r["summary"] = summary
     try:
         git = json.loads((pathlib.Path(package) / "manifest.json").read_text()).get("git") or {}
     except (OSError, ValueError):
@@ -266,7 +277,7 @@ def strict_verify(package, reference: Reference, allow=(), frozen_commit=None) -
     return r
 
 
-def _strict(package, reference: Reference, allow) -> dict:
+def _strict(package, reference: Reference, allow, on_segment, summary) -> dict:
     path = pathlib.Path(package)
     p, cats = [], set()
 
@@ -274,20 +285,12 @@ def _strict(package, reference: Reference, allow) -> dict:
         p.extend(probs)
         cats.update(c)
 
-    v = reader.verify(path)
-    if not v["ok"]:
-        add([f"package: {x}" for x in v["problems"]], ["package"])
-    try:
-        pkg = reader.Package(path)
-    except (OSError, ValueError) as e:
-        return _result(p + [f"package unreadable: {e}"], cats | {"package"}, reference, None, 0)
-    here, rec = runtime_platform(), pkg.manifest.get("platform") or _legacy_platform(pkg.manifest)
+    man = json.loads((path / "manifest.json").read_text())
+    static = reader.load_npz(path / "static.npz")
+    here, rec = runtime_platform(), man.get("platform") or _legacy_platform(man)
     if rec != here:
         add([f"recorded on {rec}, verifying on {here}: bitwise replay is only claimed on the same MuJoCo build, OS and "
              "CPU; re-record natively on the target machine"], ["platform"])  # fmt: skip
-    if int(pkg.rows["step"][0]) != 0 or float(pkg.rows["t_sim"][0]) != 0.0:
-        add([f"recording starts at step {int(pkg.rows['step'][0])}, t={pkg.rows['t_sim'][0]!r}; must be 0"], ["timing"])
-
     # the package model is loaded and hashed here; manifest hashes are not consulted
     pm = mujoco.MjModel.from_binary_path(str(path / "model.mjb"))
     rm = reference.model
@@ -309,55 +312,118 @@ def _strict(package, reference: Reference, allow) -> dict:
     except (OSError, ValueError) as e:
         add([f"model.xml does not compile from package assets: {e}"], ["mjb_vs_xml"])
 
-    ck_step = np.concatenate([s["ckpt_step"] for s in pkg.segments])
-    ck_state = np.concatenate([s["ckpt_state"] for s in pkg.segments])
-    if ck_state.shape[1] != reference.state0.size:
-        add([f"checkpoint size {ck_state.shape[1]} != reference state {reference.state0.size}"], ["initial_state"])
-        return _result(p, cats, reference, digest(pf), 0)
-    if len(ck_step) == 0 or ck_step[0] != 0:
-        add(["no checkpoint at step 0"], ["initial_state"])
-    else:
-        add(*compare(state_fields(rm, reference.state0), state_fields(rm, ck_state[0]), allowed, "initial state"))
+    if man["belts"] != reference.belts or not np.array_equal(static["belt_geom"], reference.belt_ids):
+        add([f"package belts {man['belts']} != reference belts {reference.belts}"], ["belts"])
+    if man["dt"] != rm.opt.timestep or man["checkpoint_every"] <= 0:
+        add(["invalid timestep or checkpoint period"], ["timing"])
+    for key in ("nu", "nbody", "ncam", "nsensordata", "nq"):
+        if man["model"][key] != getattr(rm, key):
+            add([f"manifest {key} differs from reference"], ["package"])
+    for key in ("sensor_adr", "sensor_dim", "geom_bodyid"):
+        if not np.array_equal(static[key], getattr(rm, key)):
+            add([f"static {key} differs from reference"], ["package"])
+    for kind in ("sensor", "geom", "body"):
+        names = [getattr(rm, kind)(i).name for i in range(getattr(rm, "n" + kind))]
+        if static[kind + "_name"].tolist() != names:
+            add([f"static {kind} names differ from reference"], ["package"])
 
-    # surfacevel is a control input only on the reference's belts and only along the belt
-    if not np.array_equal(np.asarray(pkg.static["belt_geom"], np.int32), reference.belt_ids):
-        add([f"package belts {pkg.manifest.get('belts')} != reference belts {reference.belts}"], ["belts"])
-    elif np.any(pkg.rows["surfacevel_pre"][1:, :, 1:] != 0):
-        add(["belt surfacevel has components other than the along-belt speed"], ["belts"])
-
-    steps = 0
-    if not p:
-        rp, steps = _replay(pkg, rm, pm, allowed, ck_step, ck_state)
-        add(rp, ["replay"] if rp else [])
-    return _result(p, cats, reference, digest(pf), steps)
-
-
-def _replay(pkg, rm, pm, allowed, ck_step, ck_state) -> tuple[list, int]:
-    """One continuous run from the verified initial state with the reference model; never re-seeds from checkpoints."""
     m = copy.deepcopy(rm)
     for (field, idx), _ in allowed.items():
         if not field.startswith("init."):
             getattr(m, field).reshape(-1)[idx] = getattr(pm, field).reshape(-1)[idx]
     d = mujoco.MjData(m)
-    mujoco.mj_setState(m, d, ck_state[0], STATE_SPEC)  # policy: allow B2 audit -- offline replay copy
     m.flg_surfacevel = 1
-    belts = pkg.static["belt_geom"]  # equal to the reference's belts, checked before replay
-    r = pkg.rows
-    ck = {int(s): i for i, s in enumerate(ck_step)}
-    s = np.empty(ck_state.shape[1])
-    for i in range(1, len(r["step"])):
-        d.ctrl[:] = r["ctrl_pre"][i]
-        m.geom_surfacevel[belts] = r["surfacevel_pre"][i]
-        mujoco.mj_step(m, d)
-        mujoco.mj_kinematics(m, d)  # offline copy: cannot affect the recorded run
-        k = int(r["step"][i])
-        if not np.array_equal(d.xpos.astype(np.float32), r["body_pos"][i]):
-            return [f"replay with the reference model diverges at step {k}"], i
+    steps = 0
+    state = np.empty_like(reference.state0)
+
+    initialized = False
+
+    def consume(seg):
+        nonlocal steps, initialized
+        if p:
+            return
+        start = 0
+        if not initialized and int(seg["step"][0]) == 0:
+            if np.any(seg["belt_travel"][0] != 0):
+                add(["nonzero initial belt travel"], ["belts"])
+                return
+            if seg["t_sim"][0] != 0:
+                add(["recording must start at t=0"], ["timing"])
+                return
+            initial = seg["ckpt_state"][0]
+            if initial.shape != state.shape:
+                add(["checkpoint size differs from reference"], ["initial_state"])
+                return
+            add(*compare(state_fields(rm, reference.state0), state_fields(rm, initial), allowed, "initial state"))
+            if p:
+                return
+            mujoco.mj_setState(m, d, initial, STATE_SPEC)  # policy: allow B2 audit -- offline replay copy
+            start = 1
+        elif seg["step"][0] != steps + 1 or not initialized:
+            add(["recording must start at step 0 and remain contiguous"], ["timing"])
+            return
+        initialized = True
+        if np.any(seg["surfacevel_pre"][start:, :, 1:] != 0):
+            add(["belt surfacevel has components other than the along-belt speed"], ["belts"])
+            return
+        err, steps = _check_segment(m, d, reference.belt_ids, seg, state, steps)
+        if err:
+            add([err], ["replay"])
+        elif on_segment is not None:
+            on_segment(seg)
+
+    v = reader.verify(path, on_segment=consume)
+    summary.update(v.get("summary", {}))
+    if not v["ok"]:
+        add([f"package: {x}" for x in v["problems"]], ["package"])
+    if not p and (not initialized or steps != summary["steps"] - 1):
+        add(["incomplete continuous replay"], ["replay"])
+    return _result(p, cats, reference, digest(pf), steps)
+
+
+def _contact_mismatch(segment, offset, count, values):
+    for name, value in zip(reader.CONTACT_KEYS, values, strict=True):
+        actual = segment[name][offset : offset + count]
+        if not np.array_equal(value.astype(actual.dtype, copy=False), actual):
+            return name
+    return None
+
+
+def _check_segment(m, d, belts, r, state, steps):
+    """Advance the same integration state across every boundary. Checkpoints are comparison targets only."""
+    ck = dict(zip(r["ckpt_step"], r["ckpt_state"], strict=True))
+    offset = 0
+    for i, step in enumerate(r["step"]):
+        k = int(step)
+        if k:
+            if k != steps + 1:
+                return f"step gap at {k}", steps
+            d.ctrl[:] = r["ctrl_pre"][i]
+            m.geom_surfacevel[belts] = r["surfacevel_pre"][i]
+            mujoco.mj_step(m, d)
+            steps = k
+            if not np.array_equal(d.sensordata.astype(np.float32), r["sensor_pre"][i]):
+                return f"sensor differs at step {k}", steps
+            n = d.ncon
+            if n != r["contact_n_pre"][i]:
+                return f"contact count differs at step {k}", steps
+            if n:
+                c = d.contact
+                values = (c.geom, c.pos, c.frame[:, :3], c.dist, c.friction, contact_forces(m, d, c))
+                mismatch = _contact_mismatch(r, offset, n, values)
+                if mismatch:
+                    return f"{mismatch} differs at step {k}", steps
+                offset += n
+        mujoco.mj_kinematics(m, d)
+        if not np.array_equal(d.xpos.astype(np.float32), r["body_pos"][i]) or not np.array_equal(
+            d.xquat.astype(np.float32), r["body_quat"][i]
+        ):
+            return f"replay with the reference model diverges at step {k}", steps
         if k in ck:
-            mujoco.mj_getState(m, d, s, STATE_SPEC)
-            if not np.array_equal(s, ck_state[ck[k]]):
-                return [f"checkpoint state at step {k} not reproduced by the reference model"], i
-    return [], len(r["step"]) - 1
+            mujoco.mj_getState(m, d, state, STATE_SPEC)
+            if not np.array_equal(state, ck[k]):
+                return f"checkpoint state at step {k} not reproduced by the reference model", steps
+    return None, steps
 
 
 def _legacy_platform(man) -> dict:

@@ -86,6 +86,85 @@ class Pure(unittest.TestCase):
             p = reader.check_rows(pkg.static, pkg.manifest, rows)
             self.assertEqual(any("t_sim != step*dt" in x for x in p), bad, (shift, p))
 
+    def test_stream_rejects_missing_and_rehashed_boundary_errors(self):
+        def jump(s):
+            s["step"][0] += 1
+
+        def travel(s):
+            s["belt_travel"] += 0.125
+
+        def counts(s):
+            s["contact_n_pre"][:2] += [-100, 100]
+
+        def sensor(s):
+            s["sensor_pre"][0, 0] = np.nan
+
+        for mutate, text in (
+            (jump, "rows disagree"),
+            (travel, "belt_travel"),
+            (counts, "contact counts"),
+            (sensor, "sensor_pre"),
+        ):
+            with self.subTest(text), tempfile.TemporaryDirectory() as tmp:
+                pkg = shutil.copytree(HERE / "sample", pathlib.Path(tmp) / "pkg")
+                forge(pkg, lambda s, fn=mutate: fn(s) if s["step"][0] == 500 else None)
+                accepted = []
+                result = reader.verify(pkg, on_segment=lambda s, seen=accepted: seen.append(int(s["step"][0])))
+                self.assertIn(text, str(result["problems"]))
+                self.assertEqual(accepted, [0])
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = shutil.copytree(HERE / "sample", pathlib.Path(tmp) / "pkg")
+            accepted = []
+            result = reader.verify(pkg, on_segment=lambda s, seen=accepted: seen.append(int(s["step"][0])))
+            self.assertTrue(result["ok"], result)
+            self.assertEqual(accepted, [0, 500, 1000, 1500])
+            (pkg / "manifest.json.tmp").touch()
+            self.assertFalse(reader.verify(pkg)["ok"])
+            (pkg / "manifest.json.tmp").unlink()
+            (pkg / "steps/00001.npz").unlink()
+            self.assertIn("missing", str(reader.verify(pkg)["problems"]))
+
+    def test_each_contact_field_is_compared_at_its_ragged_offset(self):
+        seg = reader.load_npz(HERE / "sample/steps/00001.npz")
+        i = np.flatnonzero(seg["contact_n_pre"])[1]
+        offset = int(seg["contact_n_pre"][:i].sum())
+        n = int(seg["contact_n_pre"][i])
+        expected = [seg[k][offset : offset + n].copy() for k in reader.CONTACT_KEYS]
+        self.assertIsNone(physbench._contact_mismatch(seg, offset, n, expected))
+        for key in reader.CONTACT_KEYS:
+            altered = dict(seg)
+            altered[key] = seg[key].copy()
+            altered[key][offset] += 1
+            self.assertEqual(physbench._contact_mismatch(altered, offset, n, expected), key)
+
+    def test_sixteen_independent_belt_accumulators(self):
+        pkg = reader.Package(HERE / "sample")
+        carry = {}
+        man = dict(pkg.manifest, belts=[str(i) for i in range(16)])
+        for seg in pkg.segments[:2]:
+            rows = dict(seg)
+            for key in ("belt_travel", "surfacevel_pre"):
+                rows[key] = np.repeat(seg[key], 16, axis=1)
+                rows[key][:, 1::2] *= -1
+            before = carry.copy()
+            self.assertEqual(reader.check_rows(pkg.static, man, rows, carry=carry), [])
+        rows["belt_travel"][0, -1] += 1e-5
+        carry = before
+        self.assertIn("belt_travel", str(reader.check_rows(pkg.static, man, rows, carry=carry)))
+
+    def test_clock_guard_spans_segments(self):
+        def stall(s):
+            step = s["step"]
+            lag = np.clip((step - 400) * 0.004, 0, 0.30)
+            s["t_wall_ns"][:] = ((s["t_sim"] + lag) * 1e9).astype(np.int64)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg = shutil.copytree(HERE / "sample", pathlib.Path(tmp) / "pkg")
+            forge(pkg, stall)
+            result = reader.verify(pkg)
+            self.assertIn("wall-clock guard", str(result["problems"]))
+            self.assertTrue(result["summary"]["realtime_guard_tripped"])
+
     def test_state_layout_and_allow_resolution(self):
         """Compile only, no stepping: offsets of the integration state and how allow entries address elements."""
         m = mujoco.MjModel.from_xml_string(
@@ -228,7 +307,7 @@ class Strict(unittest.TestCase):
         shutil.rmtree(cls.tmp)
 
     @classmethod
-    def record(cls, name, before=None, during=None, steps=N, pre_steps=0):
+    def record(cls, name, before=None, during=None, steps=N, pre_steps=0, seg_steps=5000):
         """Record a MiniSim run; `before(sim)` edits the plant before the recorder attaches (the audit G1 hole)."""
         s = cls.minisim.MiniSim()
         if before:
@@ -237,7 +316,11 @@ class Strict(unittest.TestCase):
         meta = s.meta()
         out = cls.tmp / name
         rec = cls.recorder.Recorder(
-            s.model, s.data, out, **{k: meta[k] for k in ("belts", "cameras", "model_xml", "asset_files", "clock")}
+            s.model,
+            s.data,
+            out,
+            seg_steps=seg_steps,
+            **{k: meta[k] for k in ("belts", "cameras", "model_xml", "asset_files", "clock")},
         )
         s.add_step_callback(rec.on_step)
         for k in range(steps):
@@ -303,6 +386,33 @@ class Strict(unittest.TestCase):
         self.assertFails(self.strict(hi, allow), "friction", "outside its randomization bounds")
         other = self.record("mu_other", before=set_friction(g + 1, 0.4))
         self.assertFails(self.strict(other, allow), "friction", "not on the randomization list")
+
+    def test_stream_rejects_rehashed_contact_and_sensor_across_noncheckpoint_boundary(self):
+        source = self.record("multi", seg_steps=401)
+        accepted = []
+        result = physbench.strict_verify_stream(
+            source, self.ref, on_segment=lambda s, seen=accepted: seen.append(int(s["step"][0]))
+        )
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(accepted, [0, 401, 802])
+        self.assertEqual(result["steps_replayed"], N)
+        for field in ("sensor_pre", "contact_force", "body_quat", "ctrl_pre"):
+
+            def mutate(s, key=field):
+                if s["step"][0] == 401:
+                    if key == "body_quat":
+                        s[key][0, 0] *= -1
+                    else:
+                        s[key][0, 0] += 1
+
+            pkg = shutil.copytree(source, self.tmp / field)
+            forge(pkg, mutate)
+            accepted = []
+            result = physbench.strict_verify_stream(
+                pkg, self.ref, on_segment=lambda s, seen=accepted: seen.append(int(s["step"][0]))
+            )
+            self.assertFails(result, "replay")
+            self.assertEqual(accepted, [0])
 
     def test_reversed_control_with_rehashed_package(self):
         d = self.tmp / "reversed"

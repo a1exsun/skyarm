@@ -6,9 +6,11 @@ Prints a JSON report; exit status 1 when any problem is found.
 
 import argparse
 import hashlib
+import io
 import json
 import pathlib
 import sys
+import zipfile
 
 import numpy as np
 
@@ -179,7 +181,7 @@ def check_all(static, manifest, rows, ck_step, ck_state) -> list:
     return p + check_checkpoints(static, manifest, rows, ck_step, ck_state) if not p else p
 
 
-def check_rows(static, manifest, rows) -> list:
+def check_rows(static, manifest, rows, *, carry=None) -> list:
     p = []
     dt = float(manifest["dt"])
     model = manifest["model"]
@@ -213,18 +215,27 @@ def check_rows(static, manifest, rows) -> list:
         p.append(f"t_sim != step*dt, worst {err.max():.3g} s at step {step[err.argmax()]}")
     if np.any(np.diff(rows["t_wall_ns"]) < 0):
         p.append("t_wall_ns not monotonic")
-    lag_max, tripped = realtime_guard(rows)
-    if manifest["clock"] == "continuous" and tripped:
-        p.append(f"wall-clock guard tripped (sim behind wall by up to {lag_max:.3f} s) in a continuous batch")
-    # belt_travel must equal the running sum of the surfacevel each step actually used
-    sv = rows["surfacevel_pre"][1:, :, 0]
-    if np.isnan(sv).any():
-        p.append("surfacevel_pre is NaN after the first row")
-    else:
-        travel = rows["belt_travel"][0] + np.cumsum(sv * dt, axis=0)
-        e = np.abs(travel - rows["belt_travel"][1:])
-        if e.size and e.max() > 1e-9:
-            p.append(f"belt_travel != cumulative surfacevel*dt, worst {e.max():.3g} m")
+    if carry is None:
+        p += _clock_problems(rows, manifest)
+        carry = {}
+    # Carry the unrounded accumulator, never restart from a potentially forged segment boundary.
+    start = 0 if carry else 1
+    for key in ("ctrl_pre", "surfacevel_pre", "sensor_pre"):
+        if not np.isfinite(rows[key][start:]).all():
+            p.append(f"{key} non-finite after the first row")
+    if not carry:
+        if any(not np.isnan(rows[key][0]).all() for key in ("ctrl_pre", "sensor_pre", "surfacevel_pre")):
+            p.append("initial pre-step fields must be NaN")
+        carry.update(origin=rows["belt_travel"][0].copy(), total=np.zeros(len(manifest["belts"])))
+    increments = rows["surfacevel_pre"][start:, :, 0] * dt
+    total = np.cumsum(np.vstack((carry["total"], increments)), axis=0)
+    carry["total"] = total[-1].copy()
+    e = np.abs(carry["origin"] + total[1:] - rows["belt_travel"][start:])
+    if e.size and e.max() > 1e-9:
+        p.append(f"belt_travel != cumulative surfacevel*dt, worst {e.max():.3g} m")
+    for key in ("body_pos", "body_quat", "cam_pos", "cam_quat", "belt_travel", "t_sim"):
+        if not np.isfinite(rows[key]).all():
+            p.append(f"{key} non-finite")
     for k in ("body_quat", "cam_quat"):
         e = np.abs(np.linalg.norm(rows[k], axis=-1) - 1)
         if e.size and e.max() > 1e-5:
@@ -269,7 +280,60 @@ def check_events(events, manifest, last_step) -> list:
     return p
 
 
-def verify(path, model_sha=None, allow_incomplete=False) -> dict:
+def _clock_problems(rows, manifest):
+    lag_max, tripped = realtime_guard(rows)
+    if manifest["clock"] == "continuous" and tripped:
+        return [f"wall-clock guard tripped (sim behind wall by up to {lag_max:.3f} s) in a continuous batch"]
+    return []
+
+
+def segment_problems(s, r, st, man, carry):
+    n = len(s["step"])
+    if not n or n != r["rows"] or s["step"][0] != r["first"] or s["step"][-1] != r["last"]:
+        return ["rows disagree with index"]
+    if any(len(s[k]) != n for k in ROW_KEYS) or any(
+        s[k].ndim != 1 for k in ("step", "t_sim", "t_wall_ns", "contact_n_pre")
+    ):
+        return ["row lengths or scalar shapes disagree"]
+    problems = check_rows(st, man, s, carry=carry)
+    counts = s["contact_n_pre"]
+    if np.any(counts < 0) or (r["seg"] == 0 and counts[0]):
+        problems.append("invalid contact counts")
+    count = int(counts.sum())
+    for key, tail in zip(CONTACT_KEYS, ((2,), (3,), (3,), (), (5,), (6,)), strict=True):
+        data = s[key]
+        if data.shape != (count, *tail) or data.dtype != (np.int32 if key == "contact_geom" else np.float32):
+            problems.append(f"invalid contact array {key} for sum(contact_n_pre)={count}")
+        elif not np.isfinite(data).all():
+            problems.append(f"non-finite {key}")
+    ck = s["ckpt_step"]
+    if ck.dtype != np.int64 or s["ckpt_state"].dtype != np.float64 or len(ck) != len(s["ckpt_state"]):
+        return problems + ["invalid checkpoint layout"]
+    expected = s["step"][s["step"] % man["checkpoint_every"] == 0]
+    if not r["seg"] and (not len(expected) or expected[0] != r["first"]):
+        expected = np.r_[s["step"][:1], expected]
+    # Old writers could flush the final full segment before close added its optional tail checkpoint.
+    if man.get("complete") and r["last"] == man["steps"]["last"] and len(ck) and ck[-1] == r["last"]:
+        if not len(expected) or expected[-1] != r["last"]:
+            expected = np.r_[expected, s["step"][-1:]]
+    if not np.array_equal(ck, expected):
+        problems.append("missing or displaced checkpoint")
+    if count and (s["contact_geom"].min() < 0 or s["contact_geom"].max() >= len(st["geom_bodyid"])):
+        problems.append("contact geom out of range")
+    if len(ck):
+        problems += check_checkpoints(st, man, s, ck, s["ckpt_state"], first=not r["seg"])
+    return problems
+
+
+def verify(path, model_sha=None, allow_incomplete=False, *, on_segment=None) -> dict:
+    """Validate indexed bytes one segment at a time. Callback reductions are provisional until ok."""
+    try:
+        return _verify(path, model_sha, allow_incomplete, on_segment)
+    except (OSError, ValueError, KeyError, IndexError, TypeError, zipfile.BadZipFile, EOFError) as e:
+        return {"ok": False, "problems": [f"unreadable package: {e!r}"]}
+
+
+def _verify(path, model_sha, allow_incomplete, on_segment):
     path = pathlib.Path(path)
     p = []
     try:
@@ -278,14 +342,30 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
         return {"ok": False, "problems": [f"manifest unreadable: {e}"]}
     if man.get("format") != FORMAT:
         return {"ok": False, "problems": ["not a telemetry package"]}
+    if (
+        man.get("clock") not in ("continuous", "paused")
+        or not np.isfinite(man["dt"])
+        or man["dt"] <= 0
+        or man["checkpoint_every"] <= 0
+    ):
+        p.append("invalid clock or checkpoint period")
     if not man.get("complete") and not allow_incomplete:
         p.append("package not closed: truncated or still recording")
+    if (
+        man.get("complete")
+        and not {"state.npz", "index.jsonl", "events.jsonl", "static.npz", "model.mjb"} <= man["files"].keys()
+    ):
+        p.append("incomplete batch hash inventory")
+    if man.get("complete") and any(path.glob("*.tmp")):
+        p.append("uncommitted temporary files in package")
     if model_sha and man["model"]["mjb_sha256"] != model_sha:
         p.append("model hash differs from the expected model")
     for f, key in (("model.mjb", "mjb_sha256"), ("static.npz", "static_sha256")):
         if not (path / f).exists() or sha256_file(path / f) != man["model"][key]:
             p.append(f"{f}: missing or sha256 mismatch")
-    if man["model"].get("xml_sha256") and sha256_file(path / "model.xml") != man["model"]["xml_sha256"]:
+    if man["model"].get("xml_sha256") and (
+        not (path / "model.xml").exists() or sha256_file(path / "model.xml") != man["model"]["xml_sha256"]
+    ):
         p.append("model.xml: sha256 mismatch")
     listed = {a["name"]: a["sha256"] for a in man["model"].get("assets", [])}
     for name, h in listed.items():
@@ -314,14 +394,14 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
             p.append(f"index: chain broken at segment {r['seg']}")
             break
         prev = hashlib.sha256(raw + b"\n").hexdigest()
+        if r["file"] != f"steps/{len(segs):05d}.npz":
+            p.append("index: unexpected segment filename")
+            break
         if r["seg"] != len(segs):
             p.append(f"index: segment {r['seg']} out of order")
         f = path / r["file"]
         if not f.exists():
             p.append(f"{r['file']}: missing")
-            break
-        if sha256_file(f) != r["sha256"]:
-            p.append(f"{r['file']}: sha256 mismatch (tampered or corrupt)")
             break
         if last is not None and r["first"] != last + 1:
             p.append(f"{r['file']}: starts at step {r['first']}, expected {last + 1}")
@@ -330,6 +410,8 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
     if man.get("complete"):
         if prev != man.get("index_head") or len(segs) != man["steps"]["segments"]:
             p.append(f"index: {len(segs)} segments / head {prev[:12]} != manifest (truncated or rewritten)")
+        if segs and segs[0]["first"] != man["steps"]["first"]:
+            p.append("first step differs from manifest")
         if last != man["steps"]["last"]:
             p.append(f"last step {last} != manifest {man['steps']['last']}")
     listed = {r["file"] for r in segs}
@@ -342,27 +424,42 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
         p.append(f"unindexed files in steps/: {extra[:3]}")
 
     rows = {}
-    st = {}
-    # semantic checks run even after a hash failure, so a forgery with rewritten hashes is still caught
     try:
         st = load_npz(path / "static.npz")
-        seg_data = [load_npz(path / r["file"]) for r in segs]
-        for s, r in zip(seg_data, segs, strict=True):
-            if len(s["step"]) != r["rows"] or s["step"][0] != r["first"] or s["step"][-1] != r["last"]:
-                p.append(f"{r['file']}: rows disagree with index")
-            lens = {len(s[k]) for k in CONTACT_KEYS}
-            if lens != {int(s["contact_n_pre"].sum())}:
-                p.append(f"{r['file']}: contact arrays {lens} != sum(contact_n_pre)")
-        if seg_data:
-            rows = {k: np.concatenate([s[k] for s in seg_data]) for k in ROW_KEYS}
-            ck_step = np.concatenate([s["ckpt_step"] for s in seg_data])
-            ck_state = np.concatenate([s["ckpt_state"] for s in seg_data])
-            p += check_all(st, man, rows, ck_step, ck_state)
-            if (path / "state.npz").exists():
-                sn = load_npz(path / "state.npz")
-                if not (np.array_equal(sn["step"], ck_step) and np.array_equal(sn["state"], ck_state)):
-                    p.append("state.npz checkpoints differ from segment checkpoints")
-    except (OSError, ValueError, KeyError) as e:
+        sn = load_npz(path / "state.npz") if (path / "state.npz").exists() else None
+        carry, offset = {}, 0
+        clocks = {k: [] for k in ("step", "t_sim", "t_wall_ns")}
+        for r in segs:
+            raw = (path / r["file"]).read_bytes()
+            if hashlib.sha256(raw).hexdigest() != r["sha256"]:
+                p.append(f"{r['file']}: sha256 mismatch (tampered or corrupt)")
+                break
+            s = load_npz(io.BytesIO(raw))
+            del raw
+            errors = segment_problems(s, r, st, man, carry)
+            p.extend(f"{r['file']}: {err}" for err in errors)
+            if errors:
+                break
+            for key in clocks:
+                clocks[key].append(s[key])
+            end = offset + len(s["ckpt_step"])
+            if sn is not None and any(not np.array_equal(sn[k][offset:end], s["ckpt_" + k]) for k in ("state", "step")):
+                p.append("state.npz checkpoints differ from segment checkpoints")
+            if not p and on_segment is not None:
+                on_segment(s)
+            offset = end
+            del s
+        if man.get("complete") and (sn is None or len(sn["step"]) != offset or len(sn["state"]) != offset):
+            p.append("state.npz checkpoint count mismatch")
+        if clocks["step"]:
+            rows = {k: np.concatenate(v) for k, v in clocks.items()}
+            clocks.clear()
+            if np.any(np.diff(rows["t_wall_ns"]) < 0):
+                p.append("t_wall_ns not monotonic across segments")
+            p += _clock_problems(rows, man)
+        elif not segs:
+            p.append("no step rows")
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
         p.append(f"unreadable data: {e!r}")
     ev_path = path / "events.jsonl"
     raws = ev_path.read_bytes().splitlines() if ev_path.exists() else []
@@ -386,12 +483,12 @@ def verify(path, model_sha=None, allow_incomplete=False) -> dict:
     return {"ok": not p, "problems": p, "summary": summary}
 
 
-def check_checkpoints(static, man, rows, ck_step, ck_state) -> list:
+def check_checkpoints(static, man, rows, ck_step, ck_state, *, first=True) -> list:
     """Checkpoint state layout starts with time then qpos (mjSTATE_INTEGRATION); both must match the same row."""
     p = []
     if ck_state.shape[1:] != (man["state_size"],):
         return [f"checkpoint size {ck_state.shape[1:]} != {man['state_size']}"]
-    if len(ck_step) == 0 or ck_step[0] != rows["step"][0]:
+    if len(ck_step) == 0 or (first and ck_step[0] != rows["step"][0]):
         p.append("no checkpoint at the first recorded step")
     every = man["checkpoint_every"]
     if np.any(ck_step[1:-1] % every):  # first and last rows are always checkpointed
