@@ -27,9 +27,9 @@ PRESS = 60.0  # inward newtons per arm
 G = 9.81
 # Midpoint of the two open fingertips in link7, whose x axis runs along the tool and z along the finger slide.
 TIP = np.array([nero.TOOL, 0.0, -0.0235])
-# End face frozen in validation/nero/PRESS.md: finger-body +y, x within 10 mm, z from 0 to 7 mm, plus 1 mm slack.
-FACE = ((-0.011, 0.011), (-0.001, 0.001), (-0.001, 0.008))
-FACE_TILT = 5.0  # degrees between the contact normal and the finger-body y axis
+# End face frozen in validation/nero/PRESS.md, in the finger body: y = 0 facing +y, x within 10 mm, z from 0 to 7 mm.
+FACE = np.array([[-0.01, 0.01], [0, 0], [0, 0.007]])
+FACE_SLACK, FACE_TILT = 0.001, 5.0  # metres to the nearest point of that face, degrees from +y
 # Joint angles that mirror an arm across its own x-z plane.
 MIRROR = np.array([-1, 1, -1, 1, -1, -1, 1.0])
 # Joints that bend the arm, as opposed to turning it about its own length.
@@ -238,7 +238,7 @@ def run(name):
         ),
         "friction": RUNS[name][1],
         "press_N": RUNS[name][2],
-        "fingertip_face_m": FACE,
+        "fingertip_face_m": FACE.tolist(),
         "fingertip_tilt_deg": FACE_TILT,
         "bodies": bodies,
         "geoms": {str(i): model.body(model.geom_bodyid[i]).name for i in range(model.ngeom) if model.geom_contype[i]},
@@ -254,10 +254,11 @@ def run(name):
     print(name, "saved", sum(f.stat().st_size for f in folder.iterdir()), "bytes", report["warnings"])
 
 
-def on_face(point, normal, finger, turn):
-    """Whether a world contact lies on a fingertip end face with its normal along the finger."""
-    inside = all(lo <= v <= hi for v, (lo, hi) in zip(turn.T @ (point - finger), FACE, strict=True))
-    return bool(inside and abs(normal @ turn[:, 1]) >= math.cos(math.radians(FACE_TILT)))
+def on_face(point, outward, finger, turn):
+    """Whether a point on the finger surface lies on its end face and pushes the box along the finger's +y."""
+    at = turn.T @ (point - finger)
+    near = np.linalg.norm(at - np.clip(at, FACE[:, 0], FACE[:, 1])) <= FACE_SLACK
+    return bool(near and outward @ turn[:, 1] >= math.cos(math.radians(FACE_TILT)))
 
 
 def measure(name):
@@ -303,10 +304,12 @@ def measure(name):
             world = sign * (frame[i].T @ a["contact_force"][i, :3])
             lift[n] += world
             f = report["bodies"].index(other) if "gripper_link" in other else None
-            tip = f and on_face(a["contact_pos"][i], frame[i, 0], a["xpos"][n, f], spin[f][n])
+            outward = sign * frame[i, 0]  # from the robot into the box
+            surface = a["contact_pos"][i] - outward * a["contact_dist"][i] / 2
+            tip = f and on_face(surface, outward, a["xpos"][n, f], spin[f][n])
             push[s][n] += a["contact_force"][i, 0] if tip else 0
             rates.add(float(a["contact_friction"][i, 0]))
-            other = s + ("_fingertip" if tip else "_finger_side" if f else "_" + other.split("_", 1)[1])
+            other += (":tip" if tip else ":side") if f else ""
         touch.setdefault(other, set()).add(n)
         depth[other] = max(depth.get(other, 0), -1e3 * float(a["contact_dist"][i]))
     window = set(range(held.start, held.stop))

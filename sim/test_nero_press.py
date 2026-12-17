@@ -56,12 +56,11 @@ class Press(unittest.TestCase):
             fingers = [model.joint(f"{s}_gripper_joint{i}").qposadr[0] for s in nero.SIDES for i in (1, 2)]
             start = model.joint("feed_000_free").qposadr[0]
             for k in range(0, len(planned["goal"]), 25):
-                data.qpos[slots] = np.delete(
-                    planned["goal"][k], [7, 15]
-                )  # policy: allow B2 private -- static pose only
+                arms = np.delete(planned["goal"][k], [7, 15])
+                height = kind[2] / 2 + 0.0002 + planned["tip"][k, 1] - kind[4]
+                data.qpos[slots] = arms  # policy: allow B2 private -- static pose only
                 data.qpos[fingers] = 0.05, -0.05, 0.05, -0.05  # policy: allow B2 private -- static pose only
-                rise = planned["tip"][k, 1] - kind[4]
-                data.qpos[start + 2] = kind[2] / 2 + 0.0002 + rise  # policy: allow B2 private -- static pose only
+                data.qpos[start + 2] = height  # policy: allow B2 private -- static pose only
                 m.mj_forward(model, data)
                 for c in data.contact:
                     names = {model.body(model.geom_bodyid[g]).name for g in c.geom}
@@ -70,10 +69,12 @@ class Press(unittest.TestCase):
                     self.assertLess(-c.dist, 1e-4)
 
     def test_fingertip_face(self):
-        turn = np.eye(3)
-        self.assertTrue(nero_press.on_face(np.array([0.01, 0, 0.0035]), turn[1], np.zeros(3), turn))
-        self.assertFalse(nero_press.on_face(np.array([0.01, -0.02, 0.0035]), turn[1], np.zeros(3), turn))
-        self.assertFalse(nero_press.on_face(np.array([0, 0, 0.0035]), turn[2], np.zeros(3), turn))
+        turn, origin = np.eye(3), np.zeros(3)
+        self.assertTrue(nero_press.on_face(np.array([0.01, 0.0009, 0.0035]), turn[1], origin, turn))
+        self.assertFalse(nero_press.on_face(np.array([0.01, 0, 0.0035]), -turn[1], origin, turn))  # pulls
+        self.assertFalse(nero_press.on_face(np.array([0.0108, 0.0008, 0.0035]), turn[1], origin, turn))  # past a corner
+        self.assertFalse(nero_press.on_face(np.array([0.01, -0.02, 0.0035]), turn[1], origin, turn))  # finger side
+        self.assertFalse(nero_press.on_face(np.array([0, 0, 0.0035]), turn[2], origin, turn))
 
 
 if __name__ == "__main__":
