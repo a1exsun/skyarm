@@ -237,6 +237,8 @@ SLOPE_CASE = "sim/test_feed_slope.py"
 SLOPE_RUN = "sim/feed_slope_trial.py"
 SLOPE_SCORE = "sim/feed_slope_score.py"
 SLOPE_TEST = "sim/test_feed_slope_score.py"
+COMPACT = "runner/j02_layout.py"
+COMPACT_TEST = "runner/test_j02_layout.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -482,6 +484,8 @@ ROLES = [
     (SLOPE_RUN, "plant"),
     (SLOPE_SCORE, "audit"),
     (SLOPE_TEST, "audit"),
+    (COMPACT, "audit"),
+    (COMPACT_TEST, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -752,6 +756,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    COMPACT_TEST: {"unittest", "runner"},
+    COMPACT: {"ast", "os", "secrets", "signal", "stat", "sys", "pathlib", "runner"},
     SLOPE_TEST: {"unittest", "numpy", "sim"},
     SLOPE_SCORE: {"hashlib", "json", "pathlib", "numpy"},
     SLOPE_CASE: {"math", "unittest", "numpy", "sim"},
@@ -958,6 +964,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    COMPACT_TEST: {COMPACT},
+    COMPACT: {DUAL_SUP, SUPERVISOR},
     SLOPE_TEST: {SLOPE_SCORE},
     SLOPE_SCORE: set(),
     SLOPE_RUN: {DOCK, DOCK_RUN, SLOPE, TAIL, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
@@ -3714,6 +3722,23 @@ def check_source(path, src):
                         break
             if expected or launches:
                 v.hit(ast.Pass(lineno=1), "D2", "only the three pinned supervisor children")
+        if path == COMPACT:
+            replacements = [
+                ast.unparse(op) for op in ast.walk(tree) if isinstance(op, ast.Call) and _attr(op.func) == "replace"
+            ]
+            if replacements != ["raw.replace(EXPRESSION, base.canonical(NEW_CSS), 1)"]:
+                v.hit(ast.Pass(lineno=1), "D2", "only the compact CSS digest expression may change")
+            for op in ast.walk(tree):
+                if isinstance(op, ast.Attribute) and op.attr in {
+                    "Popen",
+                    "exec",
+                    "start_host",
+                    "start_background",
+                    "start_station",
+                    "write_bytes",
+                    "write_text",
+                }:
+                    v.hit(op, "D2", "compact layout reuses the original supervisor")
         if path == DUAL_SUP:
             for fn in ast.walk(tree):
                 if isinstance(fn, ast.FunctionDef) and fn.name == "start_station":
@@ -3807,6 +3832,7 @@ def check_source(path, src):
                 SESSION,
                 SUPERVISOR,
                 FOREGROUND,
+                COMPACT,
                 DUAL_SUP,
                 DUAL_CELL,
                 OBSERVE,
@@ -3825,7 +3851,7 @@ def check_source(path, src):
                     if kw.arg in {"score", "certified"} and ast.unparse(kw.value) != "False":
                         v.hit(kw, "B1", "diagnostic sessions cannot score or certify")
             if (
-                path in {SUPERVISOR, FOREGROUND, SESSION, OBSERVE, OBS_CELL, DUAL_SUP, DUAL_CELL}
+                path in {SUPERVISOR, FOREGROUND, SESSION, OBSERVE, OBS_CELL, DUAL_SUP, DUAL_CELL, COMPACT}
                 and isinstance(n.func, ast.Attribute)
                 and (
                     n.func.attr

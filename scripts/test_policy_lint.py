@@ -333,6 +333,11 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.P01, "from perception import private_fixture"))
         self.assertTrue(rules(pl.P01_SCORE, "from perception import paper_read"))
 
+    def test_layout_replacements(self):
+        code = (pl.ROOT / pl.COMPACT).read_text()
+        self.assertTrue(rules(pl.COMPACT, code.replace("base.canonical(NEW_CSS), 1", "other, 2")))
+        self.assertTrue(rules(pl.COMPACT, code + "\nsubprocess.Popen(args)"))
+
     def test_supervised_camera_mode(self):
         source = (pl.ROOT / pl.DUAL_SUP).read_text()
         for old in ('base.read(self.snapshot / "mode.json", base.digest(self.mode))', "base.read(binary, FIXED[HOST])"):

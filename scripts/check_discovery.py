@@ -470,6 +470,11 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_j02_layout.Compact.test_explicit_invocation_only",
+        "test_j02_layout.Compact.test_preregistrations_are_distinct",
+        "test_j02_layout.Compact.test_wrong_assembly_and_forged_gateway",
+        "test_j02_layout.Compact.test_refuse_ambiguous_or_already_patched",
+        "test_j02_layout.Compact.test_pin_is_the_only_change",
         "test_j02_supervisor.Isolation.test_fresh_permit_and_full_index",
         "test_j02_supervisor.Isolation.test_observation_rejects_input_and_missing_preview",
         "test_j02_supervisor.Isolation.test_focus_and_stop_preempt",

@@ -140,6 +140,7 @@ boundaries() {
   node cockpit/test_nero.mjs
   node cockpit/test_j01.mjs
   node cockpit/test_j02.mjs
+  node cockpit/test_j02_compact.mjs
 }
 
 policy() {
