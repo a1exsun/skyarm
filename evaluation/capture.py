@@ -34,9 +34,13 @@ def utc():
     return datetime.datetime.now(datetime.UTC).isoformat()
 
 
+class Rejected(ValueError):
+    """Only literal policy reasons, never external exception messages."""
+
+
 def require(ok, reason):
     if not ok:
-        raise ValueError(reason)
+        raise Rejected(reason)
 
 
 def options(argv=None):
@@ -47,6 +51,7 @@ def options(argv=None):
     parser.add_argument("--title", choices=[TITLE], required=True)
     parser.add_argument("--bundle", choices=[BUNDLE], required=True)
     parser.add_argument("--prompt-sha256", required=True)
+    parser.add_argument("--reply-sha256")
     parser.add_argument("--out", type=Path, required=True)
     a = parser.parse_args(argv)
     require(
@@ -56,6 +61,8 @@ def options(argv=None):
         "invalid duration or identifiers",
     )
     require(re.fullmatch("[a-f0-9]{64}", a.prompt_sha256), "expected lowercase SHA-256")
+    if a.reply_sha256 is not None:
+        require(a.items == 1 and re.fullmatch("[a-f0-9]{64}", a.reply_sha256), "bad reply commitment")
     return a
 
 
@@ -104,7 +111,7 @@ def lines(result, a, browser):
 
 
 def launcher_state(rows, digest):
-    seen, typed, working = False, False, False
+    seen, typed, working = False, False, "container Working" in rows
     for row in rows:
         m = re.fullmatch(r"text entry area \(settable\) Instructions(?: (.+))?, Placeholder: Control computer", row)
         if m:
@@ -112,8 +119,8 @@ def launcher_state(rows, digest):
             if m[1]:
                 require(sha(m[1].encode()) == digest, "foreign instruction")
                 typed = True
-        elif row == "container Working":
-            working = True
+        elif row == "container Working" or (working and row in ("image", "text 处理仿真包裹")):
+            continue
         else:
             require(
                 re.fullmatch(
@@ -148,6 +155,34 @@ VOCAB = re.compile(
     r"|在选点吸取|释放真空|转|归位|扫码位|底扫读底面|侧扫读朝向它的侧面|扫码|底扫相机|侧扫相机|夹爪|交接|夹紧|张开"
     r"|翻面并交回|放到|放件手臂|隔离|微动手臂|微动|完成本件|复位|急停|后|[\s0-9.,:()（）·：°+%#、/|_−{}\"-]+"
 )
+
+
+REPLY = r"([a-f0-9]{8}) (SA[0-9]{8}) ([ABCDQ])"
+
+
+def station_view(rows, commitment):
+    if not commitment:
+        return (*station_state(rows), None)
+    closed = any("本件已结束" in row and "只读" in row for row in rows)
+    clean = []
+    reply = None
+    for row in rows:
+        heading = re.fullmatch("heading 本地答复 " + REPLY, row)
+        field = re.fullmatch(r"text (?:field|entry area) \(settable\) 本地答复内容(?:, Value: " + REPLY + r")?", row)
+        if heading or field or row in ("button 确认本地答复", "text 本地答复内容"):
+            require(closed, "reply before closure")
+            match = heading or field
+            if match and match[1]:
+                require(sha(match[1].encode()) == commitment, "wrong reply nonce")
+                if heading:
+                    require(reply is None, "duplicate local reply")
+                    reply = {"nonce_sha256": commitment, "code": match[2], "outlet": match[3]}
+        else:
+            clean.append(row)
+    challenge, receipts = station_state(clean)
+    if reply:
+        require(any(x[2:] == ("item_done", "done") for x in receipts), "reply without final receipt")
+    return challenge, receipts, reply
 
 
 def station_state(rows):
@@ -205,6 +240,19 @@ def write_new(path, data):
 
 
 def collect(a, fetch=read, clock=time.monotonic, wait=time.sleep):
+    a.stage = "setup"
+    a.failure_path = None
+    try:
+        return observe(a, fetch, clock, wait)
+    except (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.TimeoutExpired) as exc:
+        code = str(exc).replace(" ", "_") if isinstance(exc, Rejected) else type(exc).__name__
+        if a.failure_path:
+            error = {"utc": utc(), "stage": a.stage, "reason": code}
+            write_new(a.failure_path, json.dumps(error).encode())
+        raise
+
+
+def observe(a, fetch, clock, wait):
     out = a.out.absolute()
     require(
         (out.is_relative_to(ROOT / "evaluation/out") or out.is_relative_to(ROOT / "runner/out"))
@@ -217,6 +265,7 @@ def collect(a, fetch=read, clock=time.monotonic, wait=time.sleep):
     )
     folder = out.with_suffix(".images")
     folder.mkdir(mode=0o700)
+    a.failure_path = folder / "stopped.json"
     deadline = clock() + a.seconds
     events = []
     prior = None
@@ -228,6 +277,7 @@ def collect(a, fetch=read, clock=time.monotonic, wait=time.sleep):
 
     def sample(browser, pixels):
         nonlocal launcher_id
+        a.stage = ("station" if browser else "launcher") + ("_image" if pixels else "_ax")
         remain = deadline - clock()
         require(remain > 0, "deadline reached")
         result = fetch(command(a, browser, pixels), min(4, remain))
@@ -238,21 +288,26 @@ def collect(a, fetch=read, clock=time.monotonic, wait=time.sleep):
             if launcher_id is None:
                 launcher_id = int(wid)
             require(launcher_id == int(wid), "Launcher window changed")
-        return (station_state(body) if browser else launcher_state(body, a.prompt_sha256)), result
+        return (station_view(body, a.reply_sha256) if browser else launcher_state(body, a.prompt_sha256)), result
 
     while deadline - clock() > 1 and len(events) < MAX_PAIRS:
         tick = clock()
-        (code, receipts), _ = sample(True, False)
+        (code, receipts, reply), _ = sample(True, False)
         (state, has_input), _ = sample(False, False)
+        a.stage = "event"
         require(challenge in (None, code), "challenge changed")
         challenge = code
-        if prior != (state, has_input, receipts):
+        if prior != (state, has_input, receipts, reply):
             event = {"utc": utc(), "launcher": state, "input_visible": has_input, "receipts": receipts}
+            if reply:
+                require(typed and any(x["launcher"] == "working" for x in events), "reply without working history")
+                event["local_reply"] = reply
             shots = []
-            for browser, expected in [(True, (code, receipts)), (False, (state, has_input))]:
+            for browser, expected in [(True, (code, receipts, reply)), (False, (state, has_input))]:
                 observed, result = sample(browser, True)
                 require(observed == expected, "state changed during capture")
                 shots.append(image_data(result))
+            a.stage = "save"
             for side, raw in zip(("station", "launcher"), shots, strict=True):
                 path = folder / f"{len(events):02d}-{side}.jpg"
                 write_new(path, raw)
@@ -264,11 +319,16 @@ def collect(a, fetch=read, clock=time.monotonic, wait=time.sleep):
             if has_input and not typed:
                 print("Matched Instructions saved.", flush=True)
             typed |= has_input
-            prior = state, has_input, receipts
-            if sum(x[2:] == ("item_done", "done") for x in history.values()) >= a.items:
+            prior = state, has_input, receipts, reply
+            if (not a.reply_sha256 or reply) and sum(
+                x[2:] == ("item_done", "done") for x in history.values()
+            ) >= a.items:
                 break
         wait(max(0, min(deadline - clock(), tick + 1 - clock())))
+    a.stage = "finish"
     require(events, "no events")
+    if a.reply_sha256:
+        require(events[-1].get("local_reply"), "missing local reply")
     record = {
         "format": "skyarm-window-evidence-v1",
         "start_utc": started,

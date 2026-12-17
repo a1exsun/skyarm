@@ -124,6 +124,52 @@ The focused UI element is 0 system dialog Skydive Launcher."""
         with self.assertRaises(ValueError):
             self.collect()
 
+    def test_launcher_working_title_only(self):
+        base = ["text entry area (settable) Instructions, Placeholder: Control computer"]
+        rows = [
+            "image",
+            "container Working",
+            "text 处理仿真包裹",
+            "button Dismiss usage notice",
+            "text Usage Weekly usage · 32%",
+        ]
+        self.assertEqual(c.launcher_state(base + rows, self.args.prompt_sha256), ("working", False))
+        for extra in (["image"], ["text 处理仿真包裹"], ["container Working", "text 其他任务"]):
+            with self.assertRaises(ValueError):
+                c.launcher_state(base + extra, self.args.prompt_sha256)
+
+    def test_local_reply(self):
+        self.args.reply_sha256 = c.sha(b"ab12cd34")
+
+        def fetch(cmd, timeout):
+            r = self.fetch(cmd, timeout)
+            if self.tick >= 2 and "pid:112" in cmd:
+                r["snapshot"]["treeText"] += "\n 21 heading 本件已结束 · 只读"
+                if self.tick == 2:
+                    r["snapshot"]["treeText"] += "\n 22 text field (settable) 本地答复内容\n 23 button 确认本地答复"
+                else:
+                    r["snapshot"]["treeText"] += "\n 24 heading 本地答复 ab12cd34 SA12345678 A"
+            return r
+
+        result = c.collect(self.args, fetch, lambda: self.tick, lambda s: setattr(self, "tick", self.tick + s))
+        self.assertEqual(result["events"][-1]["local_reply"]["code"], "SA12345678")
+        self.assertNotIn("ab12cd34", self.out.read_text())
+        self.assertIsNone(result["final_text"])
+        rows = ["HTML content " + c.TITLE, "heading 挑战码 " + "a" * 32, "heading #11 2211abcd item_done done"]
+        answer = "heading 本地答复 ab12cd34 SA12345678 A"
+        for extra in ([answer], ["heading 本件已结束 只读", answer.replace("ab12", "beef")]):
+            with self.assertRaises(ValueError):
+                c.station_view(rows + extra, self.args.reply_sha256)
+
+    def test_sanitized_stop(self):
+        self.launcher += "\n 55 text PRIVATE"
+        with self.assertRaises(ValueError):
+            self.collect()
+        raw = (self.out.with_suffix(".images") / "stopped.json").read_text()
+        self.assertNotIn("PRIVATE", raw)
+        self.assertEqual(json.loads(raw)["stage"], "launcher_ax")
+        self.assertEqual(json.loads(raw)["reason"], "unknown_Launcher_content")
+
     def test_stop_before_pixels(self):
         for k, (attr, old, new) in enumerate(
             [
