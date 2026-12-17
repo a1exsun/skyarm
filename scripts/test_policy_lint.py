@@ -300,6 +300,16 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.CUSTODY, "def checkpoint(self):\n    np.load(self.fd)"))
         self.assertTrue(rules(pl.CUSTODY, "def checkpoint(self):\n    load(path)"))
 
+    def test_latched_brake(self):
+        for code in (
+            "decide(data.qpos)",
+            "decide(data.sensordata)",
+            "self.tick(arm, position, lane, speed=1)",
+            "self.cell.step()",
+        ):
+            self.assertTrue(rules(pl.BRAKE_RUN, "def stop():\n    " + code))
+        self.assertTrue(rules(pl.BRAKE, "from sim import feed_isolated_trial"))
+
     def test_fixed_paper_home(self):
         for code in (
             "command = d.qpos",

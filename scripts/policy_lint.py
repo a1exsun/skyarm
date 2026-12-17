@@ -213,6 +213,10 @@ CUSTODY_TEST = "evaluation/test_nero_custody.py"
 DUAL_SUP = "runner/j02_supervisor.py"
 DUAL_CELL = "runner/j02_cell.py"
 DUAL_TEST = "runner/test_j02_supervisor.py"
+BRAKE = "sim/feed_brake.py"
+BRAKE_TEST = "sim/test_feed_brake.py"
+BRAKE_RUN = "sim/feed_brake_trial.py"
+BRAKE_SCORE = "sim/feed_brake_score.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -434,6 +438,10 @@ ROLES = [
     (DUAL_SUP, "audit"),
     (DUAL_CELL, "plant"),
     (DUAL_TEST, "audit"),
+    (BRAKE, "policy"),
+    (BRAKE_TEST, "audit"),
+    (BRAKE_RUN, "plant"),
+    (BRAKE_SCORE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -626,6 +634,7 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
+    BRAKE_RUN: {"hashlib", "io", "json", "pathlib", "numpy", "sim"},
     P01_CAPTURE: {"hashlib", "json", "pathlib", "time", "numpy", "perception", "sim"},
     H06_RUN: {"numpy", "mujoco", "sim", "io", "json", "pathlib", "hashlib"},
     PRIVATE_FIXTURE: {"hashlib", "json", "math", "re", "xml", "mujoco", "numpy", "zxingcpp", "perception", "sim"},
@@ -698,6 +707,9 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    BRAKE_SCORE: {"numpy", "json", "hashlib", "pathlib", "sim"},
+    BRAKE_TEST: {"numpy", "unittest", "sim"},
+    BRAKE: {"math"},
     DUAL_TEST: {"unittest", "runner"},
     DUAL_CELL: {"json", "os", "sys", "threading", "pathlib", "cockpit", "runner"},
     DUAL_SUP: {"ast", "json", "os", "secrets", "signal", "stat", "subprocess", "sys", "time", "pathlib", "runner"},
@@ -886,6 +898,10 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    BRAKE_SCORE: {BRAKE, ISOLATED_SCORE},
+    BRAKE_RUN: {BRAKE, ISOLATED_RUN},
+    BRAKE_TEST: {BRAKE},
+    BRAKE: set(),
     DUAL_TEST: {DUAL_CELL, DUAL_SUP, FOREGROUND_TEST},
     DUAL_CELL: {J02, J02_STATION},
     DUAL_SUP: {FOREGROUND, SUPERVISOR},
@@ -2773,6 +2789,40 @@ def arm_checks(v, tree):
                     and op.id == "command"
                 ):
                     v.hit(op, "B1", "only fixed home and recorded camera observations")
+        if v.path == BRAKE_RUN:
+            allowed = set()
+            for op in ast.walk(fn):
+                if not isinstance(op, ast.Call):
+                    continue
+                if (fn.name, ast.unparse(op)) in {
+                    ("tick", "super().tick(arm, position, lane, feed, speed)"),
+                    ("stop", "self.tick(arm, position, lane, speed=value)"),
+                    ("photo", "self.cell.trigger('feed_top', 1280, 800)"),
+                    (
+                        "finish",
+                        "save('final.npz', dict(t=data.time, qpos=data.qpos, qvel=data.qvel, "
+                        "ctrl=data.ctrl, qacc_warmstart=data.qacc_warmstart))",
+                    ),
+                }:
+                    allowed.update(ast.walk(op))
+            for op in ast.walk(fn):
+                if (
+                    op not in allowed
+                    and isinstance(op, ast.Attribute)
+                    and op.attr
+                    in TRUTH
+                    | {
+                        "ctrl",
+                        "tick",
+                        "step",
+                        "mj_step",
+                        "trigger",
+                        "geom_surfacevel",
+                        "flg_surfacevel",
+                        "qacc_warmstart",
+                    }
+                ):
+                    v.hit(op, "B1", "braking uses the public load sensors and latched commands only")
         if v.path == STRIP_RUN:
             allowed = set()
             final = {
@@ -3151,6 +3201,7 @@ def check_source(path, src):
             DOCK_SCORE,
             PAIR_SCORE,
             ISOLATED_SCORE,
+            BRAKE_SCORE,
             P01_SCORE,
             STRIP_SCORE,
         }:
@@ -3530,6 +3581,7 @@ def check_source(path, src):
                 PAIR_POLICY,
                 STRIP,
                 STRIP_TEST,
+                BRAKE,
                 HINGE,
                 HINGE_TEST,
                 H05,

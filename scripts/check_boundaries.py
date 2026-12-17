@@ -144,6 +144,10 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
+    "sim/feed_brake_score.py": "627237b7f988556ffe645b676937be19163db72f86c9599a7a114c8bb4b653f6",
+    "sim/feed_brake_trial.py": "cbbafe0cb7c65f3e95da867ed44f5de689e4772c1efbacbfcab7e91512c62dc6",
+    "sim/test_feed_brake.py": "095eeae3abd766dd201cf8eb972fd6ae963d785756cba80f3cdedde42f8a4f20",
+    "sim/feed_brake.py": "aecfafdcbfb053835d9fa22d93f04fdb78299a88156acd3115f224a447a2a0a0",
     "runner/test_j02_supervisor.py": "8b8c9dc03b6e9e004bf21af37df76007b3b093a689e14aef80bb8dbfced1513b",
     "runner/j02_cell.py": "162e025366275b7899bc9bd9afb41f3cd545af01a96797ee539a3393ad0d8a28",
     "runner/j02_supervisor.py": "c77ba6fae11f2ba9ff24bd0d4fe37289904adf400520f0ed32d1d3f94b59195b",
