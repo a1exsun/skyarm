@@ -3,7 +3,18 @@ from xml.etree import ElementTree as ET
 
 import numpy as np
 
-from validation.nero import WEIGHT, assess, check_model, contacts, lower_clearance, world_wrench
+from validation.nero import (
+    WEIGHT,
+    assess,
+    check_model,
+    contacts,
+    hold_metrics,
+    lower_clearance,
+    press_motion,
+    return_metrics,
+    tip_face,
+    world_wrench,
+)
 
 
 class Nero(unittest.TestCase):
@@ -107,3 +118,56 @@ class Nero(unittest.TestCase):
         self.assertTrue(trace["external"].all())
         self.assertTrue(trace["neighbor"][2])
         self.assertFalse(trace["grip"].any())
+
+
+class Press(unittest.TestCase):
+    def setUp(self):
+        self.x = np.zeros((500, 7, 3))
+        self.x[:, :, 2] = 0.21
+        self.x[:, [2, 3], 1] = 0.125
+        self.x[:, [5, 6], 1] = -0.125
+        self.r = np.tile(np.eye(3), (500, 7, 1, 1))
+        self.normal = np.full((500, 4), 20.0)
+        self.support = np.zeros(500, bool)
+        self.velocity = np.zeros((500, 3))
+
+    def metrics(self):
+        motion = press_motion(self.x, self.r, np.array([0.175, 0.125, 0.1]))
+        return hold_metrics(
+            motion, self.x[:, 0], self.normal, np.ones((500, 4)), self.support, self.velocity, 4, 1, 500
+        )
+
+    def test_tip_face(self):
+        points = np.array([[0, 0, 0.003], [0, -0.01, 0.003], [0.012, 0, 0.003], [0, 0, 0.003]])
+        normal = np.array([[0.0, 1, 0]] * 3 + [[0, -1, 0]])
+        np.testing.assert_equal(tip_face(points, normal), [True, False, False, False])
+
+    def test_press_roll(self):
+        a = 0.02
+        self.r[-1, 0] = [[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]]
+        self.assertIn("slip", self.metrics()["failed"])
+
+    def test_common_drift(self):
+        self.x[-1, :, 2] -= 0.02
+        m = self.metrics()
+        self.assertLess(max(m["tip_wrist_mm"]), 1e-10)
+        self.assertIn("clearance", m["failed"])
+
+    def test_missing_tip(self):
+        self.normal[45, 3] = 0
+        self.assertIn("four_tips", self.metrics()["failed"])
+
+    def test_release_penetration(self):
+        self.normal[250:] = 0
+        height = np.zeros(500)
+        height[300] = -0.002
+        result = return_metrics(
+            height, np.zeros(500), self.x[:, 0], self.normal, np.ones(500), self.support, self.velocity, 250, 1
+        )
+        self.assertEqual(result["failed"], ["penetration"])
+
+    def test_uneven_tips(self):
+        self.x[:, 2, 2] += 0.01
+        self.x[100, 2, 2] += 0.002
+        self.x[100, 3, 2] -= 0.002
+        self.assertIn("slip", self.metrics()["failed"])

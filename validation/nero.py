@@ -252,7 +252,7 @@ def same(actual, expected, name):
         raise ValueError(name)
 
 
-def compiled(z):
+def compiled(z, mass=0.18, half=(0.03, 0.03, 0.03), mount=0.45):
     """Compare each prefixed block with the sealed single-arm export, remapping object IDs."""
     one = {k[6:]: z[k] for k in z.files if k.startswith("stock_")}
     two = {k[5:]: z[k] for k in z.files if k.startswith("dual_")}
@@ -264,10 +264,10 @@ def compiled(z):
         if tuple(len(m[key + "_" + attr]) for m in (one, two)) != n:
             raise ValueError(key)
     same(two["geom_bodyid"][:2], [0, 1], "fixture IDs")
-    same(two["geom_size"][:2], [[1, 0.36, 0.02], [0.03] * 3], "fixture size")
+    same(two["geom_size"][:2], [[1, 0.36, 0.02], list(half)], "fixture size")
     same(two["body_gravcomp"], np.zeros(22), "gravity compensation")
-    same(two["body_mass"][1], 0.18, "parcel mass")
-    same(two["body_inertia"][1], [0.000108] * 3, "parcel inertia")
+    same(two["body_mass"][1], mass, "parcel mass")
+    same(two["body_inertia"][1], mass / 3 * (np.sum(np.square(half)) - np.square(half)), "parcel inertia")
     same(two["jnt_type"][0], 0, "parcel free")
     same(two["jnt_bodyid"][0], 1, "parcel body")
     factory = stock()
@@ -333,7 +333,7 @@ def compiled(z):
         for key in ("body_pos", "body_quat"):
             same(two[key][offset + 2 : offset + 11], one[key][2:], key)
         sign = 1 - 2 * idx
-        same(two["body_pos"][offset + 1], [0, sign * 0.45, 0.15], "mount")
+        same(two["body_pos"][offset + 1], [0, sign * mount, 0.15], "mount")
         same(two["body_quat"][offset + 1], np.array([1, 0, 0, sign]) / np.sqrt(2), "yaw")
         parent = one["body_parentid"][1:]
         same(two["body_parentid"][offset + 1 : offset + 11], np.where(parent, parent + offset, 0), "parent")
@@ -499,6 +499,101 @@ def audit(folder):
     if result["warnings"] or result["iteration_peak"] >= 100:
         result["failures"].append("solver")
     return result
+
+
+def tip_face(local, normal):
+    """Distance from the finger-side witness to the closed +y end rectangle, SI."""
+    offset = local - np.clip(local, [-0.01, 0, 0], [0.01, 0, 0.007])
+    return (np.linalg.norm(offset, axis=-1) <= 0.001) & (normal[..., 1] >= np.cos(np.deg2rad(5)))
+
+
+def press_motion(x, r, half):
+    """Ordered bodies: box, left wrist and fingers, right wrist and fingers."""
+    box = x[:, 0]
+    turns = r[:, 0]
+    fingers = [2, 3, 5, 6]
+    wrists = [1, 4]
+    ends = x[:, fingers] + 0.0035 * r[:, fingers][..., 2]
+    local = np.einsum("tji,tfj->tfi", turns, ends - box[:, None])
+    wrist = np.einsum("twji,twj->twi", r[:, wrists], box[:, None] - x[:, wrists])
+    relative = np.concatenate([local, wrist], axis=1)
+    return dict(
+        relative=relative,
+        ends=ends,
+        bottom=box[:, 2] - abs(turns[:, 2]) @ half,
+        tilt=np.rad2deg(np.arccos(np.clip(turns[:, 2, 2], -1, 1))),
+        rail_angle=np.rad2deg(np.arcsin(np.clip(abs(r[:, fingers, 2, 2]), 0, 1))),
+        orientation=r[:, wrists].transpose(0, 1, 3, 2) @ turns[:, None],
+    )
+
+
+def hold_metrics(motion, box, normal, vertical, belt, velocity, weight, start, stop):
+    hold = slice(start, stop)
+    steady = slice(stop - 250, stop)
+    drift = motion["relative"][hold] - motion["relative"][start]
+    slip = 1000 * np.linalg.norm(drift, axis=2).max(axis=0)
+    attitude = motion["orientation"][hold] @ motion["orientation"][start].transpose(0, 2, 1)
+    angle = np.rad2deg(np.arccos(np.clip((np.trace(attitude, axis1=2, axis2=3) - 1) / 2, -1, 1)))
+    height = motion["bottom"][hold]
+    tilt = motion["tilt"][hold]
+    speed = np.linalg.norm(velocity[steady], axis=1).max()
+    accel = np.linalg.norm(np.diff(velocity[stop - 251 : stop], axis=0), axis=1).max() / DT
+    load = abs(vertical[steady].sum(axis=1) / weight - 1).max()
+    four = (normal[hold] > 0).all(axis=1)
+    sides = vertical[hold].reshape(-1, 2, 2).sum(axis=2)
+    checks = dict(
+        four_tips=four.all(),
+        unsupported=not belt[hold].any(),
+        both_lifting=(sides > 0).all(),
+        clearance=height.min() >= 0.1,
+        tilt=tilt.max() <= 5,
+        slip=slip.max() <= 1,
+        steady=speed <= 0.005 and accel <= 0.2,
+        weight=load <= 0.05,
+    )
+    return dict(
+        failed=[k for k, v in checks.items() if not v],
+        tip_wrist_mm=slip.tolist(),
+        world_drift_mm=1000 * np.linalg.norm(box[hold] - box[start], axis=1).max(),
+        relative_angle_deg=angle.max(axis=0).tolist(),
+        tilt_deg=tilt.max(),
+        min_height_mm=1000 * height.min(),
+        min_rise_mm=1000 * (height.min() - motion["bottom"][0]),
+        four_steps=int(four.sum()),
+        full_steps=int((four & ~belt[hold] & (height >= 0.1) & (sides > 0).all(axis=1)).sum()),
+        speed_mm_s=1000 * speed,
+        accel_m_s2=accel,
+        weight_error=load,
+        normal_N=normal[steady].mean(axis=0).tolist(),
+        vertical_N=vertical[steady].mean(axis=0).tolist(),
+        rail_deg=motion["rail_angle"][hold].max(axis=0).tolist(),
+        tip_height_mm=(1000 * motion["ends"][start, :, 2]).tolist(),
+    )
+
+
+def return_metrics(bottom, depth, box, normal, support, robot, velocity, stop, weight):
+    squeeze = (normal.reshape(-1, 2, 2).sum(axis=2) > 0).all(axis=1)
+    loss = np.flatnonzero(~squeeze[stop:])
+    release = stop + int(loss[0]) if len(loss) and squeeze[stop - 1] else None
+    drop = max(0.0, 1000 * bottom[release]) if release is not None else None
+    terminal = slice(-250, None)
+    offset = 1000 * np.linalg.norm(box[terminal, :2] - box[0, :2], axis=1).max()
+    peak = 1000 * max(0.0, depth.max(), -bottom.min())
+    stable = (
+        not robot[terminal].any()
+        and (support[terminal] > 0).all()
+        and np.linalg.norm(velocity[terminal], axis=1).max() <= 0.005
+    )
+    checks = dict(penetration=peak <= 1, release=drop is not None and drop <= 10, rest=stable and offset <= 10)
+    return dict(
+        failed=[k for k, v in checks.items() if not v],
+        release_frame=release,
+        drop_mm=drop,
+        peak_mm=peak,
+        return_penetration_mm=1000 * max(0.0, depth[stop:].max(), -bottom[stop:].min()),
+        offset_mm=offset,
+        rest_support_ratio=support[terminal].mean() / weight,
+    )
 
 
 if __name__ == "__main__":
