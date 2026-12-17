@@ -301,6 +301,9 @@ def analyze(z, rows):
             result["failures"].append("miss_" + name)
             continue
         i = int(hit[0])
+        if name == "drum" and (xyz[i, 2] <= 0 or abs(xyz[i, 1]) > 0.35):
+            result["failures"].append("off_belt_drum")
+            continue
         result["arrivals"][name] = [i, *xyz[i]]
     for name in ("letter", "bag"):
         delta = pos[name][:, 0] - pos[name][0, 0]
@@ -352,6 +355,24 @@ def audit(folder, save=False):
                 middle = (abs(x) < 0.075) & (abs(y) < 0.05) & (h > 0.06)
                 roof = nodes[:, middle, 2].mean(axis=1) * 1000
                 stats["roof_mm"] = [roof[i * scale : (i + 100) * scale].mean() for i in (300, 1000, 1800)]
+                stats["compression_mm"] = stats["roof_mm"][0] - stats["roof_mm"][1]
+                stats["recovery_mm"] = stats["roof_mm"][2] - stats["roof_mm"][1]
+                stats["failures"] = list(case["failures"])
+                if abs(case["hold_n"] - 6) > 0.1 and stem.endswith("us"):
+                    stats["failures"].append("hold_load")
+                if "plate_n" in z:
+                    root = ET.parse(folder / f"{stem}.xml")
+                    damping = float(root.find(".//joint[@name='stroke']").get("damping"))
+                    mass = float(root.find(".//geom[@name='plate']").get("mass"))
+                    hold = slice(1000 * scale, 1100 * scale)
+                    normal = z["plate_n"][:, 2]
+                    tangent = z["plate_t"][:, 2]
+                    residual = z["force"] - damping * z["qvel"][:, 0] - normal - tangent - mass * z["ram_acc"]
+                    stats.update(
+                        normal_z_n=normal[hold].mean(),
+                        tangent_z_n=tangent[hold].mean(),
+                        balance_error_n=abs(residual[hold]).max(),
+                    )
             else:
                 # Follow each loaded contact material point to the next pose.
                 names = list(z["geom_names"])
@@ -385,6 +406,36 @@ def audit(folder, save=False):
                 edge = np.abs(z["xpos"][:, drum, 1]) + extent - 0.35
                 stats["drum_overhang_mm"] = 1000 * max(0.0, edge.max())
                 stats["failures"] = case["failures"] + (["drum_overhang"] if edge.max() > 0 else [])
+                drum_xyz = z["xpos"][:, drum]
+                arrival = case["arrivals"].get("drum")
+                stats["valid_drum_arrival"] = bool(arrival and arrival[3] > 0 and abs(arrival[2]) <= 0.35)
+                if not stats["valid_drum_arrival"]:
+                    stats["failures"].append("invalid_drum_arrival")
+                if drum_xyz[:, 2].min() < 0:
+                    stats["failures"].append("drum_fell")
+                for fixture in ("floor", "rail_l", "rail_r"):
+                    if fixture not in names:
+                        continue
+                    touch = contacts[(contacts[:, 1:3] == names.index(fixture)).any(axis=1)]
+                    ix = touch[:, 0].astype(int)
+                    forces = np.bincount(ix, weights=touch[:, 6], minlength=len(drum_xyz))
+                    stats[fixture] = dict(
+                        peak_n=float(forces.max()),
+                        impulse_ns=forces.sum() * dt,
+                        loaded_s=np.count_nonzero(forces > 0) * dt,
+                        contact_s=len(np.unique(ix)) * dt,
+                        depth_mm=-touch[:, 5].min(initial=0) * 1000,
+                    )
+                    if fixture.startswith("rail"):
+                        active = np.zeros(len(forces), dtype=bool)
+                        active[ix[(touch[:, 1:3] == names.index("drum")).any(axis=1) & (touch[:, 6] > 0)]] = True
+                        span = round(0.25 / dt)
+                        count = np.cumsum(np.r_[0, active])
+                        stalled = (count[span:] - count[:-span] >= 0.9 * span) & (
+                            drum_xyz[span - 1 :, 0] - drum_xyz[: len(active) - span + 1, 0] < 0.005
+                        )
+                        if stalled.any():
+                            stats["failures"].append("drum_jam")
                 for row in case["rows"]:
                     name = row["name"]
                     if name not in case["arrivals"]:
@@ -406,8 +457,24 @@ def audit(folder, save=False):
                 stats["initial_y"] = [r["pos"][1] for r in case["rows"]]
                 stats["read_y"] = [hit[2] for hit in case["arrivals"].values()]
             metrics[stem] = stats
-            if not save:
-                print(stem, json.dumps(stats, allow_nan=False))
+    for stem, stats in metrics.items():
+        if not stem.endswith("us"):
+            continue
+        if stem.startswith("press_soft"):
+            other = stem.replace("soft", "rigid")
+            if other not in metrics or abs(results[stem]["hold_n"] - results[other]["hold_n"]) > 0.1:
+                stats["failures"].append("paired_load")
+        if stem.endswith("_250us"):
+            coarse = stem.replace("_250us", "_500us")
+            if coarse not in metrics or abs(results[stem]["depth_mm"] - results[coarse]["depth_mm"]) > 0.2:
+                stats["failures"].append("depth_convergence")
+            if stem.startswith("press") and (
+                coarse not in metrics or abs(stats["compression_mm"] - metrics[coarse]["compression_mm"]) > 1
+            ):
+                stats["failures"].append("compression_convergence")
+    if not save:
+        for stem, stats in metrics.items():
+            print(stem, json.dumps(stats, allow_nan=False))
     return metrics
 
 
@@ -417,15 +484,19 @@ def main():
     parser.add_argument("seeds", type=int, nargs="*", default=[42, 47])
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--v2", action="store_true")
-    parser.add_argument("--press", choices=("flat", "balance"))
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--press", choices=("flat", "balance"))
+    mode.add_argument("--boundary", choices=("floor", "rails"))
     args = parser.parse_args()
+    if (args.press or args.boundary) and not args.v2:
+        parser.error("v2 mode required")
     if not args.tag.isidentifier() or len(set(args.seeds)) != len(args.seeds):
         parser.error("use a new identifier and distinct seeds")
     folder = ROOT / args.tag
     if args.v2:
         folder = ROOT / "v2" / args.tag
         if not args.audit:
-            development(folder, args.press)
+            development(folder, args.press or args.boundary)
             return
     if args.audit:
         audit(folder)
@@ -537,6 +608,10 @@ def sample(folder, stem, xml, rows, speed, substeps, occluded):
         target[1] = -1
         gid = np.array([-1], dtype=np.int32)
         mj.mj_ray(m, d, target, np.array([0.0, 1.0, 0.0]), None, 1, -1, gid)
+        if gid[0] >= 0 and m.geom(gid[0]).name == "rail_l":
+            # The outer ray is obstructed by the rail. Verify parcel-to-parcel occlusion separately.
+            target[1] = -0.351
+            mj.mj_ray(m, d, target, np.array([0.0, 1.0, 0.0]), None, 1, -1, gid)
         if gid[0] != m.geom("box" if occluded else "letter").id:
             raise ValueError("unexpected occlusion")
     steps = (math.ceil(3.05 / (speed * DT)) if rows else 1900) * substeps
@@ -556,10 +631,22 @@ def sample(folder, stem, xml, rows, speed, substeps, occluded):
     return result
 
 
+def boundary(xml, mode):
+    root = ET.fromstring(xml)
+    w = root.find("worldbody")
+    ET.SubElement(w, "geom", name="floor", type="box", pos="0 0 -.825", size="4 2 .025")
+    if mode == "rails":
+        for side, y in (("l", -0.362), ("r", 0.362)):
+            ET.SubElement(w, "geom", name="rail_" + side, type="box", pos=vec([0, y, 0.063]), size="3 .010 .06")
+    return ET.tostring(root, encoding="unicode")
+
+
 def development(folder, press=None):
     folder.mkdir(parents=True, exist_ok=False)
     cases = [(None, rigid, n) for n in (1, 2, 4) for rigid in (False, True)]
-    if not press:
+    if press in ("floor", "rails"):
+        cases = [(seed, False, 1) for seed in (47, 101)]
+    elif not press:
         cases.extend((42, False, n) for n in (1, 2, 4))
         cases.extend((seed, False, 1) for seed in (47, 101, 102))
     plan = {}
@@ -570,6 +657,7 @@ def development(folder, press=None):
         "rules",
         source=digest(Path(__file__)),
         cases=cases,
+        configuration=press or "dev",
         depth_mm=1,
         overhang_mm=0,
         hold_n=6,
@@ -580,6 +668,8 @@ def development(folder, press=None):
     for seed, rigid, n in cases:
         stem = f"{seed or 'press'}_{'rigid' if rigid else 'soft'}_{1000 // n}us"
         xml, rows, speed = trial(seed, rigid, n)
+        if press in ("floor", "rails"):
+            xml = boundary(xml, press)
         if press == "flat":
             root = ET.fromstring(xml)
             root.find(".//body[@name='ram']").set("pos", "0 0 .09")

@@ -61,3 +61,14 @@ class MixedFeed(unittest.TestCase):
             xml, _, _ = feed.trial(None, True, n)
             self.assertIn(f'timestep="{0.001 / n}"', xml)
             self.assertIn('forcerange="-6 6"', xml)
+
+    def test_boundary_preserves_inputs(self):
+        for seed in (47, 101):
+            xml, _, _ = feed.trial(seed, False, 1)
+            for mode in ("floor", "rails"):
+                scene = feed.boundary(xml, mode)
+                self.assertIn('name="floor"', scene)
+                self.assertEqual(scene.count('name="rail_'), 2 if mode == "rails" else 0)
+                self.assertEqual(
+                    xml.split("<body", 1)[1].split("</body>")[:-1], scene.split("<body", 1)[1].split("</body>")[:-1]
+                )
