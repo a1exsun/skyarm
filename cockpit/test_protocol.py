@@ -65,6 +65,12 @@ class Commands(unittest.TestCase):
             self.assertIsNone(got, want)
             self.assertEqual(why, want)
 
+    def test_scan_angles_and_start(self):
+        for yaw in (-90, 0, 90, 180):
+            self.assertIsNone(parse(cmd(skill="scan", args={"yaw_deg": yaw}))[1])
+        self.assertEqual(parse(cmd(skill="scan", args={"yaw_deg": 45}))[1], "out_of_range:args.yaw_deg")
+        self.assertIsNone(parse(cmd(skill="start", args={}, frame_id=0))[1])
+
     def test_bool_is_not_a_number(self):
         _, why = parse(cmd(skill="rotate", args={"deg": True}))
         self.assertEqual(why, "out_of_range:args.deg")
@@ -99,6 +105,7 @@ OBS = {
     "running": True,
     "paused": False,
     "estop": False,
+    "standby": False,
     "step": 10,
     "t_sim": 0.02,
     "lag_ms": 0.0,
@@ -114,6 +121,7 @@ OBS = {
     "grip_force_n": 0.0,
     "arms": {"left": "idle", "right": "idle"},
     "busy": False,
+    "alarms": [],
     "queue": [],
     "receipts": [
         {

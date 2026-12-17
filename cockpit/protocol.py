@@ -36,7 +36,7 @@ def _one(*choices):
 SKILLS = {
     "pick": {"cam": _one("top"), "u": _num(0.0, 1.0), "v": _num(0.0, 1.0), "yaw_deg": _num(-90.0, 90.0)},
     "release": {},
-    "scan": {},
+    "scan": {"yaw_deg": _one(-90, 0, 90, 180)},  # tool yaw at the scan pose: the side camera sees another face
     "place": {"arm": _one(*ARMS), "outlet": _one(*OUTLETS)},
     "handover": {},
     "grip": {"opening_mm": _num(0.0, 140.0)},
@@ -46,9 +46,10 @@ SKILLS = {
     "home": {"arm": _one(*ARMS)},
     "item_done": {},
     "estop": {},
+    "start": {},  # standby only: let the infeed bring the first parcel
     "reset": {},
 }
-IMMEDIATE = {"estop"}  # bypasses the queue and interrupts the running skill
+IMMEDIATE = {"estop", "start"}  # handled at once, never refused for a stale view (estop also interrupts)
 ENVELOPE = {"v", "session", "cmd_id", "item_seq", "frame_id", "skill", "args", "client_ms"}
 
 RECEIPT_STATUS = ("rejected", "queued", "running", "done", "failed", "dropped")
@@ -133,6 +134,7 @@ OBS = {
     "running": _BOOL,
     "paused": _BOOL,
     "estop": _BOOL,
+    "standby": _BOOL,  # waiting for the operator's start before the infeed runs
     "step": _INT,
     "t_sim": _NUM,
     "lag_ms": _NUM,
@@ -148,6 +150,7 @@ OBS = {
     "grip_force_n": _NUM,
     "arms": {"left": _STR, "right": _STR},
     "busy": _BOOL,
+    "alarms": [_STR],  # sensor-only: drop_left, drop_right, vacuum_low
     "queue": [_STR],
     "receipts": [_RECEIPT],
     "scans": [_SCAN],
