@@ -4,8 +4,6 @@
 
 只做合成仿真，不接真机，不启动 Skydive。
 
-日期 2026-12-17。本机（Mac）只跑过两个 3 件开发批次。按协调者指令，Mac 已停止全部仿真，剩余实测改到 PC 上做，见第 7 节。
-
 ## 1. 文件与角色
 
 | 文件 | 作用 | 门禁角色 |
@@ -16,26 +14,37 @@
 | `station.py` | 唯一持有 `Sim` 的桥。负责物理线程、技能线程、渲染线程、解码进程、日志、`run_batch` 和 `main` | plant |
 | `web/` | 页面、脚本、样式 | Biome、html-validate |
 | `e2e.mjs`、`package.json` | 无头浏览器流程，用 playwright-core 1.66.0，装在 `cockpit/node_modules`（已忽略） | Biome |
-| `test_protocol.py`、`test_server.py` | 不起仿真的测试，16 项 | policy |
-| `test_station.py` | 真实工位场景与反例 | audit，待门禁作者登记 |
+| `test_protocol.py`、`test_server.py` | 不起仿真的协议和 HTTP 测试 | policy |
+| `test_station.py` | 真实工位场景与反例 | audit |
 
 ## 2. 启动
 
-在仓库根目录执行：
+### 本机单件开发窗口
+
+在 Mac 仓库根目录显式运行下面的命令。需要 Google Chrome、Swift 和已安装依赖的 sim/.venv。
 
 ```sh
-# Mac/Linux
-sim/.venv/bin/python cockpit/station.py                         # 3 件开发集，浏览器打开 http://127.0.0.1:8790/
-sim/.venv/bin/python cockpit/station.py --station-input evaluation/<批>/station_input.json --routes evaluation/<批>/routes.json \
-  --source unverified --heartbeat 1.0 --register-sha256 <台账哈希> --seed-sha256 <种子哈希>
-sim/.venv/bin/python cockpit/baseline.py http://127.0.0.1:8790/ --items 3      # 另开终端；站点用 --source script 启动
-
-# Windows（原生 x64，Python 3.12）
-sim\.venv\Scripts\python.exe cockpit\station.py
-sim\.venv\Scripts\python.exe cockpit\baseline.py http://127.0.0.1:8790/ --items 3
+nice -n 15 sim/.venv/bin/python cockpit/station.py --window --port 0 --source unverified --idle-end 600 --item-timeout 180 --heartbeat 2 --result-hold 45
 ```
 
-- 默认端口是 8790。本机 8765 已被别的服务占用。
+- `--window` 包含 `--single --standby`。工位只在 127.0.0.1 监听，系统分配端口。页面显示合成标记、32 位随机会话挑战码、声明来源和按件回执。挑战码与来源也记录在 ops.jsonl 首行。来源声明不能替代独立来源证据。
+- `window.swift` 请求 macOS 后台新建独立 Chrome 实例，将一次性用户目录和 TMPDIR 放入已忽略的 cockpit/out，使用应用模式和全屏，禁用同步和扩展。代理例外只放行本次环回端口，其他地址指向不可用代理。此配置不能代替操作系统网络隔离。无远程调试参数，也不接入 Playwright。
+- 点击「启动进料」后等待止挡有件。顶视图选点，换抓用偏航 0°、箱中心下方约 15 个原图像素。吸取后等待回执，逐面扫码，按原文自行查表并选择出口。需要翻面时先左右交接，再翻面并交回左臂，重新扫码。放置、归位后点「完成本件」。失联急停后须复位并重看画面。
+- 600 秒内没有进件则退出。单件从止挡开件计时，完成或 180 秒超时后保留约 3 秒末次回执。可选的 `--result-hold 45` 在轨迹关闭后只读显示指令、扫码原文和回执 45 秒，再停服。该时间不计入物理时钟。辅助进程收到管道关闭后请求退出独立实例，实例退出后删除其临时目录。专用窗口不会在挑战失效后自动转入下段。首轮已核对新实例 PID、停服和临时目录清理，未操作前台。后续的只读页和项目内临时目录改动待实窗验证。
+
+### 多段复用
+
+runner 在首段 ready 后用 `subprocess.Popen(["/usr/bin/swift", str(ROOT / "cockpit/window.swift"), str(port), "--segments"], stdin=subprocess.PIPE, cwd=ROOT)` 启动一次，末段后关 stdin 并 wait。中间各段共享同一端口，允许因挑战码失效重新加载。每段独立记录，禁止复用前段命令。分段不启用单件结束页。
+
+### 只启动服务
+
+```sh
+nice -n 15 sim/.venv/bin/python cockpit/station.py --single --standby --heartbeat 2 --port 8790
+# 分段输入需已生成 pos，每段单独运行，公开路由为单号到出口的映射
+nice -n 15 sim/.venv/bin/python cockpit/station.py --station-input SEGMENT/input.json --routes DATA/routes.json --source script
+```
+
+- 省略单件选项和外部输入时启动三件开发集。普通页面在分段网关返回 bad_session 时重新加载，旧选点、回执及命令不会重发。
 - 批次目录默认在 `cockpit/out/batches/<时间>/`，目标目录已存在时拒绝写入。
 - 浏览器在页面顶部留了 64 px 空白，供 Skydive 浮层使用。
 
@@ -65,12 +74,14 @@ sim\.venv\Scripts\python.exe cockpit\baseline.py http://127.0.0.1:8790/ --items 
 | 技能 | 参数 |
 |---|---|
 | `pick` | `cam=top`，`u`、`v` ∈ [0,1]，`yaw_deg` |
+| `pick_aligned` | `cam=top`，`u`、`v` ∈ [0,1]，量规纠偏，固定偏航 0° |
 | `place` | `arm`，`outlet` ∈ A/B/C/D/Q |
 | `grip` | `opening_mm` |
 | `rotate` | `deg` = ±90 |
 | `jog` | `arm`，`dx_mm`、`dy_mm`、`dz_mm`，各 ≤50 |
 | `home` | `arm` |
-| `release`、`scan`、`handover`、`flip`、`item_done`、`estop`、`reset` | 无 |
+| `scan` | `yaw_deg` = 0、90、180、−90 |
+| `start`、`release`、`handover`、`flip`、`item_done`、`estop`、`reset` | 无 |
 
 拒收原因：
 
@@ -88,12 +99,15 @@ sim\.venv\Scripts\python.exe cockpit\baseline.py http://127.0.0.1:8790/ --items 
 
 回执的 `status` 取 rejected、queued、running、done、failed、dropped。件结束时，这件排队中的命令一律 dropped，`reason=item_closed`，不会跨件执行。
 
+终态保留本件最近六条，格式为 `#<ops.seq> <cmd_id末8位> <skill> <status>`。挑战码是独立文本节点。回执表明技能执行情况，不能据此推断实物落点。
+
 技能失败只给物理原因，例如：
 
 - `no_seal kPa=[…]`：吸盘没吸住，附真空读数。
 - `left_not_holding`：左臂没有持件。
 - `right_arm_cannot_reach_outlet`：右臂只能放 C、D、Q。
 - `estop`：被急停打断。
+- `handover_height_mm`、`handover_length_mm`、`handover_clearance_mm` 表示测高超过 130 mm、测长低于 200 mm 或指尖余量不足 10 mm。动作前即拒绝，保持左吸与原姿态。
 
 ### 不提示答案
 
@@ -107,7 +121,7 @@ A、B、C、D 和隔离 Q 在任何状态下都并列显示，顺序、样式和
 
 ### 换件
 
-满足下面两个条件就开新件：止挡光电有件，第三段皮带停稳 0.2 s。
+止挡光电有件且第三段皮带停稳 0.2 s 后开件。上件必须先离开过止挡，上一技能必须已结束。
 
 - `item_seq` 单调递增。`item_token` 取自 `os.urandom(16)`，和包裹身份无关。
 - 件结束有三种方式：操作者点"完成本件"、单件超时、批次结束。
@@ -138,9 +152,9 @@ A、B、C、D 和隔离 Q 在任何状态下都并列显示，顺序、样式和
 
 ### 批次接口
 
-`station.run_batch(parcels, routes, out, port=0, source=..., realtime=1.0, heartbeat_s=None, item_timeout=180, batch_timeout=5400, seed_sha256=None, register_sha256=None, plant_hook=None, on_ready=None)`
+`station.run_batch(parcels, routes, out, port=0, source=..., realtime=1.0, heartbeat_s=None, item_timeout=180, batch_timeout=5400, seed_sha256=None, register_sha256=None, plant_hook=None, on_ready=None, seen_cmd_ids=(), standby=False, result_hold_s=0.0)`
 
-- 返回 `batch.json` 的内容。
+- 返回 `batch.json` 的内容。runner 每段传入先前各段的 seen_cmd_ids，使用新挑战和独立批次目录。
 - `plant_hook(sim)` 在每个物理步的回调末尾调用，也就是下一步控制器写入之前。它由评分方提供，用于注入漏气和断气。
 - 包裹名原样用作 MuJoCo body 名。
 - `load_input(station_input.json)` 只读几何、质量、摩擦和面单图像，不读路由。
@@ -172,64 +186,20 @@ A、B、C、D 和隔离 Q 在任何状态下都并列显示，顺序、样式和
   - 浏览器和正式基线只经 HTTP 访问，碰不到它。
   - `test_station.py` 里的 `Op` 类直接调用 Station，只用于测试，不得计入基线成绩。
 
-## 6. Mac 上的结果（开发集，脚本基线，非正式）
+## 6. 串行短测
 
-| 批次 | 内容 | 结果 |
-|---|---|---|
-| dev1 | 3 件，基线在技能执行与物理同线程的旧版上跑 | 3 件都经吸取、底扫、放置；1 件无标送 Q，2 件读码后送 C 和 A |
-| dev2 | 3 件，技能已移到独立线程 | 同上 |
+在当前目录的上一级运行。每次只启动一个工位。
 
-dev2 详情：
-
-- 读码原文：第 1 件两台相机都是 none（无标），第 2、3 件 `scan_bottom` 为 ok。
-- 单件仿真用时分别为 20.9 s、21.5 s 和 27.4 s。
-- 两批都**无效**：dev1 滞后峰值 2.49 s，dev2 为 2.62 s。dev2 的最大单步间隔 1.0 s 出现在 t≈56.2–56.5 s：当时第 3 件已扫码完毕，没有技能在跑，而那次解码耗时 483 ms，是平时的 4 倍。
-- 测量时机器负载均值在 60 到 85 之间，因此推断是整机过载加 GIL 争用，而不是技能规划造成的。之后已把解码移到独立进程，但还没有重新实测。
-- 这两批的物理落点没有评分，只看了回执和读码。
-
-性能量级，同样是高负载下测得：
-
-| 项目 | 耗时 |
-|---|---|
-| 裸步进 | 约 45 µs/步 |
-| 640×480 渲染 | 约 14 ms/帧 |
-| 3840×2880 扫码帧解码 | 110–480 ms |
-| 3 件的批次目录 | 约 136 MB，其中模型和网格约 100 MB |
-
-## 7. 待在 PC 上执行
-
-以下都没有在本机运行。运行前请先把 `sim/.venv` 建好（`uv sync --project sim`）。
-
-```bat
-REM 1 无仿真测试（Mac 上已通过）
-sim\.venv\Scripts\python.exe -m unittest discover -s cockpit -p "test_p*.py" -t cockpit
-sim\.venv\Scripts\python.exe -m unittest discover -s cockpit -p "test_se*.py" -t cockpit
-REM 2 真实工位场景与反例（需要仿真，几分钟）
-sim\.venv\Scripts\python.exe -m unittest -v cockpit\test_station.py
-REM 3 一件真实工位加无头浏览器截图
-sim\.venv\Scripts\python.exe cockpit\station.py --source script --out cockpit\out\batches\e2e1
-cd cockpit && npm ci --ignore-scripts && set PLAYWRIGHT_BROWSERS_PATH=%CD%\out\browsers && npx playwright-core install chromium-headless-shell && node e2e.mjs http://127.0.0.1:8790/ out\e2e 3
-REM 4 HTTP 基线三件，满负载实时检查（A4 的一部分）
-sim\.venv\Scripts\python.exe cockpit\station.py --source script --out cockpit\out\batches\base1
-sim\.venv\Scripts\python.exe cockpit\baseline.py http://127.0.0.1:8790/ --items 3
-sim\.venv\Scripts\python.exe telemetry\reader.py cockpit\out\batches\base1\telemetry
+```sh
+nice -n 15 sim/.venv/bin/python -m unittest -v cockpit.test_protocol cockpit.test_server cockpit.test_station
+# 另起一轮，仅选下面两个客户端中的一个，在脚本工位启动后运行
+nice -n 15 sim/.venv/bin/python cockpit/station.py --single --standby --source script --port 18790 --heartbeat 2
+# 客户端一，HTTP 基线
+nice -n 15 sim/.venv/bin/python cockpit/baseline.py http://127.0.0.1:18790/ --items 1
+# 客户端二，1600×900 无头截图，需 cockpit/node_modules 及可用 Chromium
+CHROME_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' nice -n 15 node cockpit/e2e.mjs http://127.0.0.1:18790/ cockpit/out/e2e-local 1
 ```
 
-Windows 上需要确认的几点：
+基线按顶视图暖棕色区域及止挡方向选点，深度、测长和止挡距离用于计算偏置。四个朝向分别采集底扫和侧扫，全部无读数才尝试交接翻面。尺寸或偏置超过交接边界时保留左吸并送 Q。固定出口负对照 `--mode fixed:A` 直接投放，不用于找标能力评测。冲突、破损、表外或翻面后仍无读数按 Q 处理。掉件、无安全持件或交接失败时停机。不同光照、遮挡和材质下的选点仍可能失败。无头脚本只验单件底扫交互，不能替代四向基线。
 
-- MuJoCo 在 Windows 上默认用 GLFW（WGL）建离屏上下文，而本桥在渲染线程里创建 Renderer。GLFW 文档要求在主线程建窗口，Win32 上通常也能在其他线程工作，但未验证。如果失败，就把 Renderer 的创建挪到 `start()` 里。
-- 解码进程用 spawn 方式启动，`main` 已有 `__main__` 保护。
-- Python 3.11 起，Windows 上 `time.sleep` 用高精度计时器，节拍对齐依赖这一点。
-
-## 8. 真实缺口
-
-- **没有无头浏览器截图。** `e2e.mjs` 已写好，语法和 Biome 检查通过，但从未运行。
-- **`test_station.py` 从未运行**，场景里的断言可能需要调参。
-- **没有有效批次。** 两个 Mac 批次都因滞后无效，满负载实时还没达标。
-- **选点抓取的局限：**
-  - 深度取自顶视深度图，从偏离中心的点吸取时，放置会有偏差。
-  - handover 和右放需要量规长度，选点本身不提供长度；连续两件之间量规先进先出的对应关系没有做容错。
-- **基线找件靠颜色。** 顶视灯光过曝，纸箱接近白色，阈值很脆，也没覆盖遮挡和异常件。
-- **页面功能不全：** 不支持扫码帧缩略图回看，不能用侧扫相机单独扫侧面，没有"暂存"位。
-- **失焦重连只测了 Station 层的心跳。** 浏览器后台标签被节流的情形，在无头模式下无法复现。
-- **静态门禁拦不住进程内绕过。** 见第 5 节。
+2026-12-17 的 Mac 开发短测中，macbase1 的 210 mm 箱吸取偏置为 −24 mm，四次扫码后送 A，时钟峰值滞后 64 ms，急停 0 次。旧版 dev1 和 dev2 的峰值滞后分别为 2.49 和 2.62 秒，两批无效。当前解码和 PNG 编码在独立进程中执行，初态记录移至物理线程启动前。另一次短箱实测 macflip6 完成侧吸、翻面和顶标扫码。macui2 的六张截图均为 1600×900，峰值滞后 144 ms。上述调试数据不含独立评分和完整实时验收。要测结束页，可在脚本单件服务上加 `--result-hold 45` 并在无头客户端设置 `EXPECT_HISTORY=1`。
