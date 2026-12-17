@@ -173,6 +173,8 @@ J02_STATION = "runner/j02_station.py"
 J02_STATION_TEST = "runner/test_j02_station.py"
 V4 = "runner/nero_v4.py"
 V4_TEST = "runner/test_nero_v4.py"
+H05 = "sim/nero_handover_h05.py"
+H05_CASE = "sim/test_nero_handover_h05.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
 LIVE = "cockpit/nero_live.py"
 PRINT_TEST = "perception/test_nero_print.py"
@@ -353,6 +355,8 @@ ROLES = [
     (J02_STATION_TEST, "audit"),
     (V4, "audit"),
     (V4_TEST, "audit"),
+    (H05, "policy"),
+    (H05_CASE, "audit"),
     (LIVE_TEST, "policy"),
     (LIVE, "policy"),
     (PRINT_TEST, "audit"),
@@ -605,6 +609,8 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
+    H05_CASE: {"unittest", "numpy", "sim"},
+    H05: {"numpy", "sim"},
     V4_TEST: {"unittest", "runner"},
     V4: {"ast", "sys", "pathlib", "runner"},
     J02_STATION_TEST: {"unittest", "runner"},
@@ -763,6 +769,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    H05_CASE: {H05},
+    H05: {H04},
     V4_TEST: {V4},
     V4: {FOREGROUND, SUPERVISOR},
     J02_STATION_TEST: {J02_STATION},
@@ -2849,6 +2857,20 @@ def check_source(path, src):
                     v.hit(node, "B1", "no station handles in the pick planner")
                 if isinstance(node, ast.Constant) and node.value in {"name", "seed", "kind", "layout", "case", "mass"}:
                     v.hit(node, "B1", "no private case information in pick decisions")
+        if path in {H05, H05_CASE}:
+            for item in ast.walk(tree):
+                if isinstance(item, ast.Attribute) and (
+                    item.attr in {"run", "step", "command", "trigger", "mj_step", "Station", "model", "data", "ctrl"}
+                    or (ast.unparse(item.value) == "h04" and item.attr != "plan")
+                ):
+                    v.hit(item, "D2", "H05 uses only precomputed H04 plans")
+                if (
+                    isinstance(item, ast.ImportFrom)
+                    and item.module == "sim"
+                    and ast.unparse(item)
+                    not in {"from sim import nero_handover_h04 as h04", "from sim import nero_handover_h05 as h05"}
+                ):
+                    v.hit(item, "D2", "only the registered handover plan")
         if path in {V4, V4_TEST}:
             for op in ast.walk(tree):
                 if isinstance(op, ast.Attribute) and op.attr in {
@@ -2997,6 +3019,8 @@ def check_source(path, src):
                 DOCK,
                 DOCK_TEST,
                 PAIR_POLICY,
+                H05,
+                H05_CASE,
                 PAIR_CASE,
             } and name in {
                 "load",
