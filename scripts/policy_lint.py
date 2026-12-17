@@ -78,6 +78,8 @@ SUPERVISOR_TEST = "runner/test_nero_supervisor.py"
 SESSION = "runner/nero_session.py"
 SUPERVISOR = "runner/nero_supervisor.py"
 JOIN_SCORE = "sim/nero_integrated_score.py"
+TAIL = "sim/feed_tail.py"
+TAIL_TEST = "sim/test_feed_tail.py"
 JOIN_PLAN = "sim/nero_integrated.py"
 JOIN_RUN = "sim/nero_integrated_trial.py"
 JOIN_TEST = "sim/test_nero_integrated.py"
@@ -226,6 +228,8 @@ ROLES = [
     (SESSION, "plant"),
     (SUPERVISOR, "audit"),
     (JOIN_SCORE, "audit"),
+    (TAIL, "policy"),
+    (TAIL_TEST, "policy"),
     (JOIN_PLAN, "policy"),
     (JOIN_RUN, "plant"),
     (JOIN_TEST, "audit"),
@@ -629,6 +633,8 @@ CELL_LIBS = {
     SCAN: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
     PICK_TEST: {"sim", "unittest", "numpy", "perception"},
     JOIN_SCORE: {"numpy", "json", "pathlib", "sim"},
+    TAIL: {"math"},
+    TAIL_TEST: {"sim", "unittest"},
     JOIN_PLAN: {"numpy", "perception", "sim"},
     PICK: {"math", "numpy", "sim", "perception"},
     PB_TEST: {"sim", "unittest", "numpy", "xml"},
@@ -677,6 +683,8 @@ OFFLINE_IMPORTS = {
     SESSION: {INTERACTIVE},
     SUPERVISOR: set(),
     JOIN_SCORE: {TRANSFER},
+    TAIL: set(),
+    TAIL_TEST: {TAIL},
     JOIN_PLAN: {FEED_READ, TOP_READ, PRESS},
     JOIN_RUN: {INLET, INLET_RUN, ARRIVAL, ARM, RACK, JOIN_PLAN, TRANSFER},
     JOIN_TEST: {RACK, JOIN_PLAN, JOIN_RUN},
@@ -2568,7 +2576,19 @@ def check_source(path, src):
                 v.hit(n, "D2", "no dynamic code in cell inputs or audit")
             if path == PANEL and name == "HTTPServer" and ast.unparse(n) != "HTTPServer(('127.0.0.1', 0), Handler)":
                 v.hit(n, "D2", "review panel is loopback only")
-            if path in {SELECT, POSE, SENSE, PICK, INLET, LAYERS, TOP_READ, FEED_READ, JOIN_PLAN} and name in {
+            if path in {
+                SELECT,
+                POSE,
+                SENSE,
+                PICK,
+                INLET,
+                LAYERS,
+                TOP_READ,
+                FEED_READ,
+                JOIN_PLAN,
+                TAIL,
+                TAIL_TEST,
+            } and name in {
                 "load",
                 "save",
                 "savez",
