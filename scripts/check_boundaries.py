@@ -144,7 +144,11 @@ MIXED_REPLAY_SHA = "f95ba33efd520aad69325c763a094f70ed110f8105591331d94361095555
 
 # These experiments must remain isolated from the normal decoder and the direct byte codec.
 EXPERIMENTS = {
-    "sim/test_feed_drum.py": "65cfedd4d0bdfa9a410342629adb627f4d32f7788b870c5e66da5943b4d70e39",
+    "sim/feed_drum_score.py": "f597d995f25aa33f7faf74f45b06350877ad88898f1813ad65161d3ac4623864",
+    "perception/under_rectify_score.py": "963d48bcb13f2918d840fc0f85d9fd9cc6986bef78c16a829c472b60afce3ac9",
+    "perception/test_under_rectify.py": "c0251149cb638083b2c04b0b14cf91b8d89b6295caf60994b5897777c7f58747",
+    "perception/under_rectify.py": "8f2a96e04903583bd2cb7401470c7009babaf071faa1d746a4150920966ad1e5",
+    "sim/test_feed_drum.py": "254bf566392a14f24797a7a12e7db95ca4770af889cc90c20a4a40f31b398448",
     "sim/feed_drum.py": "3ee8b100f6279bf4a2cc92e881106cb11ba5cec518009960e29b88aa5930d0cd",
     "telemetry/test_pick_replay.py": "6f5a79bc97588d23b7c7eb52870b42c16872e89a33552bfb578670a3461c5fc1",
     "telemetry/pick_replay.py": "5c3be732e0af7acab3436622891d97b6c1f9fcafecaedc8f97a4c3fd00a38c38",
@@ -159,8 +163,8 @@ EXPERIMENTS = {
     "runner/test_nero_station.py": "22dbe905567ec4e88f6c9e8c5271e89994884b6cc37151fa6e36c95af5fe806d",
     "runner/nero_client.py": "c37dcec77f670671055174664037cfd8143c6b76a5dfab571e50f0a60a0bc1ad",
     "runner/nero_station.py": "83b04d5574aebe77cf1a4f8e1c4115db2e8c615eb47fc5d5b6c02bd5fc668137",
-    "validation/test_pick.py": "470ccc4df5d7d43da14c43f1add1e5b2f8a3b495404e4ec470c56078fa5e333f",
-    "validation/pick.py": "ff6289f8c47ecbb390e34e5e26246fdb51a36d4e90387fd238e70284b97f4b80",
+    "validation/test_pick.py": "3257dfab79087c6e2e48de6be9d6862a856111c8a92c4fb3ccf1792d13ae6e6a",
+    "validation/pick.py": "f58a433b51e091df963275f9714d3574fa62a94bfe8c994338a390a2499868f6",
     "cockpit/native/Host.swift": "d338f7e21e0a0864418ce4159a06e8d7d841b2fa58583404d83b8dde59801f95",
     "cockpit/native/Checks.swift": "7c924a81a9221979c421b4753f9003aefa053b429d675cb37ed0748b9ec6530c",
     "cockpit/native/Audit.swift": "7be77c06b35d208b21f7bd27f95add82dbd64140a22c537bc6615be0cdfdd758",
@@ -196,7 +200,7 @@ EXPERIMENTS = {
     "perception/belt_select.py": "ead1b66cfbc090785e077031bc46619a9a0901a187f1627ea3450c945458e804",
     "sim/nero_press.py": "82ab8aca2d0dee77c9fa4f4e7f8f3a4556b9fc4d0479686600fea97d43d84a2c",
     "validation/test_nero.py": "82eff8085a515a1c9aa9d8357c289e3f7aa86578112678cb18fe9f7390340284",
-    "validation/nero.py": "7398e6f2de7c2610684478ec3bde028519c24e76ea98bb37be3353017c1b2cdf",
+    "validation/nero.py": "c4d319e31c15368022bb190bd0e671215514548569b03a8852b14f667ea3bde6",
     "sim/test_nero_press.py": "b7354455036f0d79d6dac527a99302b046ef32247a0489681cc3f26b3d84a1ce",
     "render/nero_scene.py": "23efc0e9c212f0f56502553ae5526414c422313829e4b9876f9679ba301e327d",
     "render/test_nero_raw.py": "b255767c12d94dd86ad1e74359595f871359684988e9f04a767628724ada1e6e",
@@ -232,6 +236,7 @@ EXPERIMENTS = {
 
 # Reports may append findings below the original protocol. Never rewrite the registered portion.
 PROTOCOLS = {
+    "perception/UNDER_RECTIFY.md": (2182, "2f61ddaa7bb934647057d14524dee2c20252c3c2f2a9729966da01271ea2ddf0"),
     "sim/FEED_DRUM.md": (2145, "c345b128a59ef4c55c1a4cdf4cce9882af793ddf641d6b1a18e737306f107a6d"),
     "perception/UNDER_SCAN.md": (1776, "0c22f15a2d48c19c8041aa723697b3681c6ff1dcc381e3831dc8e1c4dde2ba09"),
     "perception/NERO_SCAN.md": (2414, "bc1ccfce5d56f5409484a15ea7fdc5b87e7ab7fbf11b71b9cedfd453b372f17a"),

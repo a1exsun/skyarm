@@ -68,6 +68,10 @@ INIT_FUNC = re.compile(r"_*(init|initial|initialize|reset)(_\w*)?")
 CLICK = "evaluation/click_audit.py"
 CLICK_TEST = "evaluation/test_click_audit.py"
 ARM = "sim/nero.py"
+RECTIFY_SCORE = "perception/under_rectify_score.py"
+RECTIFY_TEST = "perception/test_under_rectify.py"
+RECTIFY = "perception/under_rectify.py"
+D01_SCORE = "sim/feed_drum_score.py"
 DRUM_BATCH_TEST = "sim/test_feed_drum.py"
 DRUM_BATCH = "sim/feed_drum.py"
 PICK_VERIFY_TEST = "telemetry/test_pick_replay.py"
@@ -157,6 +161,10 @@ DELTA_TEST = "telemetry/test_contact_delta.py"
 CODEC = "telemetry/mixed_codec.py"
 CODEC_TEST = "telemetry/test_mixed_codec.py"
 ROLES = [
+    (RECTIFY_SCORE, "audit"),
+    (RECTIFY_TEST, "audit"),
+    (RECTIFY, "policy"),
+    (D01_SCORE, "audit"),
     (DRUM_BATCH_TEST, "audit"),
     (DRUM_BATCH, "plant"),
     (PICK_VERIFY_TEST, "audit"),
@@ -397,7 +405,11 @@ ARM_LIBS = {
     ARM_TEST: {"shutil", "tempfile", "unittest", "pathlib", "numpy", "mujoco", "sim"},
 }
 CELL_LIBS = {
-    DRUM_BATCH_TEST: {"unittest", "sim"},
+    RECTIFY_SCORE: {"hashlib", "json", "pathlib", "PIL", "numpy"},
+    RECTIFY_TEST: {"numpy", "unittest", "perception"},
+    RECTIFY: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
+    D01_SCORE: {"json", "pathlib", "hashlib", "numpy"},
+    DRUM_BATCH_TEST: {"unittest", "numpy", "sim"},
     DRUM_BATCH: {"json", "pathlib", "shutil", "sys", "numpy", "sim"},
     PICK_VERIFY_TEST: {"numpy", "unittest", "pick_replay"},
     UNDER_SCORE: {"hashlib", "json", "pathlib"},
@@ -453,7 +465,11 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
-    DRUM_BATCH_TEST: {DRUM_BATCH},
+    RECTIFY_SCORE: set(),
+    RECTIFY_TEST: {RECTIFY},
+    RECTIFY: {"perception/decoder.py"},
+    D01_SCORE: set(),
+    DRUM_BATCH_TEST: {DRUM_BATCH, D01_SCORE},
     DRUM_BATCH: {CELL_FEED, ARRIVAL},
     PICK_VERIFY_TEST: {PICK_VERIFY},
     PICK_VERIFY: {PRESS_VERIFY, REINTEGRATE},
@@ -550,6 +566,8 @@ SIM_LIMITS = {
     SCAN_CAM: {"numpy", "mujoco", "PIL"},
     SCAN: {"numpy", "PIL"},
     UNDER_SCAN: {"numpy", "PIL"},
+    RECTIFY: {"numpy", "PIL"},
+    RECTIFY_SCORE: {"numpy", "PIL"},
     UNDER: {"numpy", "mujoco", "PIL"},
     FEED: {"mujoco", "numpy"},
     FEED_TEST: set(),
