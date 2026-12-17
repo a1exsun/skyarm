@@ -121,18 +121,22 @@ class Forks:
 
     def tick(self):
         sim = self.sim
-        if sim.estop or self.mode == "parked":
+        if sim.estop or self.mode in ("parked", "failed"):
             return
         dt = sim.model.opt.timestep
         loads = self.loads()
         total = sum(loads)
+        if self.mode != "support" and (sim.pick_watch is None or (self.mode != "follow" and sim.pick_watch.reason)):
+            self.mode = "failed"
+            sim.trigger_estop()
+            return
         if self.mode in ("preload", "follow", "support"):
             self.ready = self.bearing.sample(loads, dt, self.mode != "preload")
             if self.bearing.failed:
                 if self.mode == "support":
                     sim.event("drop", arm="left", data={"reason": "support_lost", "loads": loads})
                 self.mode = "failed"
-                sim.event("safe_stop", data={"reason": "support_load", "loads": loads})
+                sim.event("recheck", data={"reason": "support_load", "loads": loads})
                 sim.trigger_estop()
                 return
             if self.mode == "follow" and sim.pick_watch.reason:

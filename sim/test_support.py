@@ -1,8 +1,10 @@
 """Twin load channel interlock tests, without a physics process."""
 
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock
 
-from support import Bearing
+from support import Bearing, Forks
 
 
 class SupportTests(unittest.TestCase):
@@ -39,3 +41,15 @@ class SupportTests(unittest.TestCase):
         b = Bearing(10.0)
         self.assertAlmostEqual(b.follow(0.05, 0.0, 0.002), 0.05006)
         self.assertAlmostEqual(b.follow(0.05, 40.0, 0.002), 0.04994)
+
+    def test_insertion_alarm_stops_once(self):
+        sim = Mock(estop=False, pick_watch=SimpleNamespace(reason="loss"))
+        sim.model.opt.timestep = 0.002
+        sim.sensor.return_value = [0.0]
+        f = Forks(sim)
+        f.mode = "insert"
+        f.tick()
+        f.tick()
+        sim.trigger_estop.assert_called_once()
+        sim.set_holding.assert_not_called()
+        self.assertEqual(f.mode, "failed")
