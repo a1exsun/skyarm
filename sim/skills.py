@@ -273,11 +273,12 @@ def left_target(est: Estimate, offset_x: float, centre, yaw: float) -> tuple[np.
     return np.asarray(centre, float) - R @ off_tool, R
 
 
-def scan_bottom(sim: Sim, cell: Cell, mon, est, offset_x, standoff=0.40) -> bool:
-    """Hold the parcel bottom `standoff` above the upward scanner. `mon` is anything with frame(tag, cam, size), or
-    None; it is called once per scanner as the trigger."""
+def scan_bottom(sim: Sim, cell: Cell, mon, est, offset_x, standoff=0.40, yaw=0.0) -> bool:
+    """Hold the parcel bottom `standoff` above the upward scanner, turned by `yaw` about the vertical (call again with
+    another yaw to show scan_side a different side face). `mon` is anything with frame(tag, cam, size), or None; it
+    is called once per scanner as the trigger."""
     c = [scene.SCAN[0], scene.SCAN[1], scene.BELT_Z + standoff + est.size[2] / 2]
-    pos, R = left_target(est, offset_x, c, 0.0)
+    pos, R = left_target(est, offset_x, c, yaw)
     ok = cell.move_j("left", pos, R)
     sim.event("command", arm="left", data={"skill": "scan_bottom", "ok": ok})
     if ok:

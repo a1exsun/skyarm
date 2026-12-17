@@ -530,7 +530,7 @@ def sc_neg_offset(name="neg_offset") -> dict:
     """Suction 90 mm off centre: two cups overhang the 220 mm edge, cannot seal, pick must be refused."""
     sim, cell, mon, scan, est, rep = _neg(name)
     phase(sim, "pick", CUPS)
-    ok, why = cell.suction_pick(est, offset_x=0.09)
+    ok, why = cell.suction_pick(est, offset_x=-0.09)  # towards -x: +x would be refused next to the end stop
     rep["steps"].append(["suction_pick", ok, why])
     rep["seal_at_refusal"] = [e["data"] for e in sim.events if e["kind"] == "vacuum" and "seal" in e["data"]]
     on_belt = mon.pose("p")[0][2] < scene.BELT_Z + 0.06
