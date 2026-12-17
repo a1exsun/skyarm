@@ -216,6 +216,17 @@ for step in frames:
 
 
 class CellIsolation(unittest.TestCase):
+    def test_parallax_capture(self):
+        for src in (
+            "def survey(): m.mj_ray(model, data, point, ray, None, False, -1, None)",
+            "def run(): watch.speed = samples[0]",
+            "def update(): self.latch.observe(k, data.qpos, ranges)",
+            "def run(): model.flg_surfacevel = 1",
+            "def run(): optics.classify(line)",
+        ):
+            self.assertTrue(rules(pl.FAN_RUN, src), src)
+        self.assertTrue(rules(pl.FAN_SCORE, "from sim import feed_parallax_trial"))
+
     def test_h08_normal_only(self):
         for line in (
             "program = prior.Delivery('late', phases, profile.plan(rows))",
