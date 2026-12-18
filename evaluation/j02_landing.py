@@ -80,7 +80,7 @@ out.update(
     rejected=[e["kind"] for e in events if e["kind"] in ("post_rejected", "invalid")],
     native_clicks=len(native["clicks"]),
     handoff_to_first_click_s=(native["clicks"][0]["ns"] - handoff) / 1e9 if handoff and native["clicks"] else None,
-    handoff_to_execute_s=(commands[-1]["ns"] - handoff) / 1e9 if handoff and commands else None,
-    publish_to_execute_s=(commands[-1]["ns"] - publish) / 1e9 if commands else None,
+    handoff_to_last_command_s=(commands[-1]["ns"] - handoff) / 1e9 if handoff and commands else None,
+    publish_to_last_command_s=(commands[-1]["ns"] - publish) / 1e9 if commands else None,
 )
 print(json.dumps(out, ensure_ascii=False))

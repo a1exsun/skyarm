@@ -24,3 +24,20 @@ sim/mix_trial.py 是混流物理对照，出口由 mix_flow.decode 本地决定�
 |---|---|---|---:|---:|---|---|---|---|
 | 单件 | 0 | j02-panel-interact-11e765567fe441b982863cfedecfa740 | 6.17 s | 5 | select、confirm、route、execute | B | B，正载 4918 步，末段 1.766 N | 正确 |
 | 未计 | 0 | j02-panel-interact-802895d8e3309404e4c61949e677c974 | — | 0 | — | — | — | 启动器已自行关闭，未下达指令，no_selection，归为工具故障，不计 Skydive 试次 |
+
+## 小批 1（指令 v1，4 件，含 2 件异常）
+
+件序由系统随机源打乱为工装 0、2、1、3，期望出口分别为 B、Q、A、Q。每件新会话、新快照，同一指令，不给历史。下表只列 Skydive 实际收到指令的件。Skydive 用时为提交指令到工位终态。
+
+| 件 | 工装 | 档案 runner/out/ | Skydive 用时 | 命令 | 请求 | 实到 | 结果 |
+|---|---|---|---:|---|---|---|---|
+| 1 | 0 | j02-panel-interact-22a494be34b7f4889dbe2499cc5ed4e5 | 56 s | select、confirm、route B、execute | B | B，正载 4918 步 | 正确 |
+| 2 | 2 冲突码 | j02-panel-interact-f926c404e48023f2984627826238c004 | 55 s | select、confirm、route Q、execute | Q | Q，正载 4923 步 | 正确隔离 |
+| 3 | 1 | j02-panel-interact-51d4b23fdab51ec5b577150ec142086a | 约 195 s | select、confirm、route A | 无 | 未动 | 失败：intent_expired |
+| 4 | 3 空白码 | j02-panel-interact-51166fa98b71bdf6ffe4cc0041bdb9d4 | 37 s | select、confirm、estop | 无 | 未动 | 失败：operator_stop，未隔离 |
+
+- 首扫率 4/4：每件只选点一次，核对一次通过。恢复率 0/2：两次失败都没有恢复动作。自由决策 8 次（4 次选点，B、Q、A 三次选道，1 次安全停），命令 14 条，0 拒绝，0 误投。正常件正确分流 1/2，异常件隔离 1/2。双臂碰撞未单独判定。
+- 件 3：Skydive 读到 SA18572643 并自选 A。第 5 次原生点击落在执行按钮上，距 route 回执 0.6 秒，页面未发出命令，can("execute") 当时为假且无可见提示。指令 v1 写了“不要重试”，Skydive 一直等到 180 秒意向期满。
+- 件 4：窄场无码。Skydive 选点核对后按了仿真安全停。指令 v1 的“也不要点仿真安全停之外的其他东西”有歧义，可能诱导此选择。
+
+工具故障不计 Skydive 试次：j02-panel-interact-6d503d2e894fe3481fe33fb89448a75c、985221a2709aa6b2387219c8f1bc1b55、75196dfd696e33151ad5a541cac62540 在工位启动时缺工装纸源，a8b49d1 已修，前两档的控制器被我误停，缺 controller.json 和 release.json，背景由其关闭按钮关掉。j02-panel-interact-208308155368f484dac4dc33850f1c05 的指令未提交成功，我随后点启动器输入框造成专窗二次失焦，fail_repeat_loss 中断。
