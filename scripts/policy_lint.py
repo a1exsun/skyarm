@@ -1122,7 +1122,7 @@ CELL_LIBS = {
     UNDER_SCAN: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
     OPTICS_TEST: {"numpy", "unittest", "perception"},
     OPTICS: {"numpy"},
-    STATION_TEST: {"runner", "cockpit", "math", "threading", "unittest", "numpy"},
+    STATION_TEST: {"runner", "cockpit", "http", "json", "math", "re", "secrets", "threading", "unittest", "numpy"},
     PICK_AUDIT_TEST: {"validation", "unittest", "numpy"},
     PICK_AUDIT: {"validation", "json", "pathlib", "numpy", "zxingcpp"},
     LIVE_TEST: {"unittest", "cockpit", "numpy", "math", "hashlib", "secrets", "http", "threading", "json"},
