@@ -20,6 +20,8 @@ geoms = report["geoms"]
 parcel = {i for i, g in enumerate(geoms) if g.startswith("feed_000")}
 lanes = {i: g[-1] for i, g in enumerate(geoms) if g.startswith("receive_")}
 grip = {i for i, g in enumerate(geoms) if "gripper" in g}
+side = {i: g.split("_")[0] for i, g in enumerate(geoms) if g.startswith(("left_", "right_"))}
+arm_steps = set()
 steps = report["steps"]
 load = np.zeros((steps, 5))
 gripped = np.zeros(steps, bool)
@@ -34,6 +36,8 @@ for _, _, name in report["blocks"]:
     for k, (a, b), f, fr, d in zip(
         z["contact_step"], z["contact_geom"], z["contact_force"], z["contact_frame"], z["contact_dist"], strict=True
     ):
+        if {side.get(a), side.get(b)} == {"left", "right"}:
+            arm_steps.add(int(k))
         if a in parcel or b in parcel:
             other = b if a in parcel else a
             fz = (f[:3] @ fr.reshape(3, 3))[2] * (-1 if a in parcel else 1)
@@ -66,6 +70,7 @@ out = dict(
     final_m=final.round(6).tolist(),
     max_penetration_mm=-min_dist * 1000,
     steps=steps,
+    arm_arm_contact_steps=len(arm_steps),
 )
 publish = next(e["ns"] for e in events if e["kind"] == "publish")
 commands = [e for e in events if e["kind"] == "command"]
