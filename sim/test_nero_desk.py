@@ -22,6 +22,7 @@ GRADER = Path(__file__).resolve().parents[1] / "evaluation/j02_landing.py"
 BOX = 11  # a small box (seed 11)
 NARROW = 30  # a 121 x 84 x 74 mm box lying across the belt: its 84 mm side fits the stock 100 mm opening
 WIDE = 5006  # a 347 x 270 x 34 mm envelope, yawed: no side fits the opening
+TALL = 5038  # a 144 mm tall box
 BAG = 5025  # a 361 x 277 x 108 mm soft bag, on the bag plate
 
 
@@ -65,7 +66,7 @@ class Atomic(unittest.TestCase):
     def test_point_moves_above_the_surface(self):
         d = self.d
         d.command("point", np.array([-0.1, 0.05, 0.0]))
-        run(d, 3)
+        run(d, 5)
         np.testing.assert_allclose(d.tool("left")[0], [-0.1, 0.05, nd.HOVER], atol=0.003)
         self.assertEqual(d.log[-1][1:], ["left", "point", [-100, 50, 0], "left arm moving"])
         json.dumps(d.log)  # sealed as commands.json
@@ -116,6 +117,21 @@ class Atomic(unittest.TestCase):
         run(d, 1)
         np.testing.assert_allclose(d.q("left"), q, atol=1e-3)
         self.assertIsNone(d.motion["left"])
+
+    @mock.patch.object(nd.Desk, "at_end", return_value=False)  # the belt carries it onto the pads, the quick way
+    def test_a_point_move_passes_over_a_tall_parcel_on_its_way(self, _):
+        d = nd.Desk(TALL)
+        d.command("belt", "run")
+        while d.parcel()[0] < 0.30:
+            d.step()
+        d.command("belt", "stop")
+        run(d, 1)
+        p = d.parcel()
+        d.command("arm", "right")
+        self.assertEqual(d.command("point", np.array([0.512, -0.314, 0.0])), "right arm moving")
+        run(d, 10)
+        np.testing.assert_allclose(d.tool("right")[0], [0.512, -0.314, nd.HOVER], atol=0.005)
+        np.testing.assert_allclose(d.parcel(), p, atol=0.005)  # the straight line from standby shoved it 85 mm
 
     def test_a_point_only_the_other_arm_reaches_names_that_arm(self):
         d = self.d

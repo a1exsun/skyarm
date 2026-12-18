@@ -27,6 +27,10 @@ STANDBY = {
     "right": np.array([1.4837, 0.0999, -0.758, 1.773, 0.2995, 0.6773, 1.2159]),
 }
 HOVER = 0.05  # m above the clicked surface
+# A point move goes via the point over its goal at this height (the tallest parcel is 0.20 m), rising straight up to it
+# first if the tool is lower, and ends with a straight descent; the plain solve if that chain is out of reach.
+# The straight line from the ready pose to a lane dropped through a 144 mm box on the way and shoved it (5038).
+TRAVEL = 0.25
 OPEN = press.OPEN  # finger travel; 2 x 50 mm = the stock 100 mm opening
 BELT = 0.2  # m/s
 SPEED = 0.5  # rad/s, fastest joint during a move
@@ -162,7 +166,7 @@ class Desk:
 
     # --- planning --------------------------------------------------------------------------------------------------
 
-    def _solve(self, side, goal, spin=0.0):
+    def _solve(self, side, goal, spin=0.0, line=False):
         """Joint knots that put the fingertip at a world goal. First a straight fingertip line from where the arm was
         sent, keeping its orientation turned by spin degrees about the vertical; failing that, the goal itself from a
         spread of seeds, with the tool straight down if any seed gets there, else leaning as little as the solver
@@ -181,6 +185,8 @@ class Desk:
                 break
         else:
             return knots
+        if line:
+            raise Refused(f"no straight path for the {side} arm")
         turn = want if spin else down(now)
         for strict in (True, False) if not spin else (True,):
             for seed in (self.aim[side], *SEEDS):
@@ -188,6 +194,18 @@ class Desk:
                 if q is not None:
                     return [self.aim[side], q]
         raise Refused(f"outside {side} arm reach")
+
+    def _via(self, side, goals):
+        """Joint knots through a chain of (fingertip goal, straight line only) from the last goal, or Refused."""
+        aim = self.aim[side]
+        knots = [aim]
+        try:
+            for goal, line in goals:
+                knots += self._solve(side, np.asarray(goal, float), line=line)[1:]
+                self.aim[side] = knots[-1]
+        finally:
+            self.aim[side] = aim
+        return knots
 
     def _ik(self, q, tip, turn, strict):
         """Damped least squares. A move solves the fingertip position and only leans towards the wanted orientation
@@ -344,8 +362,14 @@ class Desk:
             goal_q = self._solve(side, tip, value)
         elif op == "point":
             goal = np.asarray(value, float) + [0, 0, HOVER]
+            high = max(goal[2], TRAVEL)
+            rise = [([*tip[:2], high], True)] if tip[2] < high else []
             try:
-                goal_q = self._solve(side, goal)
+                goal_q = self._via(side, [*rise, ([*goal[:2], high], False), (goal, True)])
+            except Refused:
+                goal_q = None
+            try:
+                goal_q = goal_q or self._solve(side, goal)
             except Refused:
                 other = SIDES[1 - SIDES.index(side)]
                 try:

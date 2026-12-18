@@ -83,6 +83,7 @@ REQUIRED = {
         "test_nero_desk.Atomic.test_stop_holds_both_arms_and_the_belt",
         "test_nero_desk.Atomic.test_an_arm_stopped_just_past_a_joint_limit_can_still_go_home",
         "test_nero_desk.Atomic.test_a_point_only_the_other_arm_reaches_names_that_arm",
+        "test_nero_desk.Atomic.test_a_point_move_passes_over_a_tall_parcel_on_its_way",
         "test_nero_desk.Atomic.test_standby_is_a_tool_down_ready_pose_tucked_upstream",
         "test_nero_desk.Atomic.test_the_belt_stops_by_itself_when_a_parcel_reaches_its_end",
         "test_nero_desk.Grip.test_closing_on_nothing_reads_no_force",
