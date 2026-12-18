@@ -118,11 +118,12 @@ class Atomic(unittest.TestCase):
         self.assertEqual(d.command("point", np.array([-0.2, -0.3, 0.0])), "right arm moving")
         np.testing.assert_allclose(d.q("left"), q, atol=1e-6)
 
-    def test_standby_is_a_tool_down_ready_pose_over_the_belt(self):
-        for side, y in (("left", 0.15), ("right", -0.15)):
-            tip, _, tilt = self.d.tool(side)
-            np.testing.assert_allclose(tip, [0.0, y, 0.30], atol=0.002)
+    def test_standby_is_a_tool_down_ready_pose_tucked_upstream(self):
+        for side, y in (("left", 0.25), ("right", -0.25)):
+            tip, yaw, tilt = self.d.tool(side)
+            np.testing.assert_allclose(tip, [-0.2, y, 0.35], atol=0.002)
             self.assertLess(tilt, 1)
+            self.assertLess(abs(yaw), 1)
 
     def test_path_into_the_other_arm_is_refused(self):
         d = self.d
@@ -152,7 +153,7 @@ class Atomic(unittest.TestCase):
 
     def test_an_arm_stopped_just_past_a_joint_limit_can_still_go_home(self):
         d = self.d
-        past = nd.STANDBY.copy()
+        past = nd.STANDBY["left"].copy()
         past[1] = d.kin.low[1] - 0.004  # a contact pressed joint 2 past its limit when the stop came
         with mock.patch.object(d, "q", return_value=past):
             d.command("stop")
@@ -208,7 +209,21 @@ class Reach(unittest.TestCase):
             for j, y in enumerate(ys):
                 said = fresh.command("point", np.array([x, y, 0.0]))
                 self.assertEqual(not said.startswith("refused: outside"), mask[i, j], (x, y, said))
-                fresh.motion["left"], fresh.aim["left"] = None, nd.STANDBY.copy()  # next point from standby again
+                # next point from standby again
+                fresh.motion["left"], fresh.aim["left"] = None, nd.STANDBY["left"].copy()
+
+    def test_an_idle_arm_at_standby_blocks_few_of_the_other_arms_moves(self):
+        d = nd.Desk(BOX)
+        blocked = []
+        for x in np.arange(-0.3, 0.71, 0.2):
+            for y in np.arange(-0.45, 0.46, 0.15):
+                d.aim["left"] = nd.STANDBY["left"].copy()
+                try:
+                    d._path("left", d._solve("left", np.array([x, y, 0.06])))
+                except nd.Refused as exc:
+                    if "hit" in str(exc):
+                        blocked.append((round(x, 2), round(y, 2)))
+        self.assertLessEqual(len(blocked), 1, blocked)
 
 
 def pick(d):
@@ -287,7 +302,7 @@ class Grade(unittest.TestCase):
         d.command("arm", side)
         d.command("grip", "close")
         d.command("point", np.array([p[0], p[1], 2 * p[2] - nd.HOVER - 0.005]))  # 5 mm into its top
-        run(d, 4)
+        run(d, 7)
         self.assertGreater(min(d.gripper(side)[1]), 3)
         for _ in range(2):
             d.command("jog", ("y", -50))
@@ -350,7 +365,9 @@ class Grade(unittest.TestCase):
         result = json.loads(out.stdout)
         self.assertEqual((result["actual"], result["correct"]), ("A", True), result)
         self.assertEqual(result["arm_arm_contact_steps"], 0)
-        self.assertEqual(result["arm_structure_contact_steps"], {})
+        # fingertips pushing low may brush the belt, which the desk allows; no other link touches the station
+        touched = result["arm_structure_contact_steps"]
+        self.assertEqual({k: n for k, n in touched.items() if "_gripper_link" not in k.split("|")[0]}, {})
 
 
 if __name__ == "__main__":

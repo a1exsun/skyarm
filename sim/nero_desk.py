@@ -18,8 +18,13 @@ from sim import nero_mixed as mixed
 from sim import nero_press as press
 
 SIDES = ("left", "right")
-# Ready pose: tool straight down 0.3 m over the belt end, 0.15 m off centre, each joint 17 degrees or more off a limit
-STANDBY = np.array([0.0, 0.187, 0.0, 1.841, 0.0, 0.0, 1.113])
+# Ready pose: tool straight down 0.35 m up, 0.2 m upstream of the belt end and 0.25 m off centre, fingers' closing line
+# along the belt, each joint 16 degrees or more off a limit. Tucked there, an idle arm blocks about half as many of the
+# other arm's moves as it did straight over the belt end at 0.15 m off centre (sim/test_nero_desk.py, Reach).
+STANDBY = {
+    "left": np.array([-1.4837, 0.0999, 0.758, 1.773, -0.2995, -0.6773, 1.2159]),
+    "right": np.array([1.4837, 0.0999, -0.758, 1.773, 0.2995, 0.6773, 1.2159]),
+}
 HOVER = 0.05  # m above the clicked surface
 OPEN = press.OPEN  # finger travel; 2 x 50 mm = the stock 100 mm opening
 BELT = 0.2  # m/s
@@ -32,7 +37,7 @@ TURN = (5, 15, 45)  # degrees
 
 
 # Fallback IK seeds: the standby pose and a spread of base turns, shoulder lifts and elbow bends.
-SEEDS = [STANDBY] + [
+SEEDS = [*STANDBY.values()] + [
     np.array([j1, j2, 0, j4, 0, 0, 0]) for j1 in (-1.5, -0.75, 0, 0.75, 1.5) for j2 in (0.4, 1.2) for j4 in (0.8, 1.8)
 ]
 
@@ -75,7 +80,7 @@ class Desk:
             for s in SIDES
         }
         self.motion = dict.fromkeys(SIDES)
-        self.aim = {s: STANDBY.copy() for s in SIDES}  # joint targets of the last move sent to each arm
+        self.aim = {s: STANDBY[s].copy() for s in SIDES}  # joint targets of the last move sent to each arm
         self.fingering = dict.fromkeys(SIDES)
         self.touching = {s: set() for s in SIDES}  # forbidden contacts already there when the arm's move began
         self.arm = "left"
@@ -94,9 +99,9 @@ class Desk:
     def home_pose(self):
         """Initial pose only: both arms at standby, grippers open, rack parked."""
         for s in SIDES:
-            for adr, q in zip(self.joints[s], STANDBY, strict=True):
+            for adr, q in zip(self.joints[s], STANDBY[s], strict=True):
                 self.data.qpos[adr] = q  # policy: allow B2 private -- initial standby pose before the first step
-            self._hold(s, STANDBY)
+            self._hold(s, STANDBY[s])
             self.data.ctrl[self.grippers[s]] = OPEN
 
     def _classify(self):
@@ -257,7 +262,7 @@ class Desk:
 
     def reach_grid(self, side, xs, ys, z):
         """Which world points (x, y, z) this arm reaches from standby, by the same solver a click uses."""
-        aim, self.aim[side] = self.aim[side], STANDBY.copy()
+        aim, self.aim[side] = self.aim[side], STANDBY[side].copy()
         try:
             mask = np.zeros((len(xs), len(ys)), bool)
             for i, x in enumerate(xs):
@@ -311,8 +316,13 @@ class Desk:
             self.fingering[side] = [now + (goal - now) * u, 0]  # a smooth squeeze, not a snap
             return f"{side} gripper {value}"
         tip = self.tool(side, self.aim[side])[0]  # from where the arm was sent, so jogs add up without sag
-        if op == "home":
-            goal_q = [self.aim[side], STANDBY]
+        if op == "home":  # straight up to the ready height first, so the fingers never sweep the belt or a parcel
+            up = tip.copy()
+            up[2] = max(up[2], self.tool(side, STANDBY[side])[0][2])
+            try:
+                goal_q = [*self._solve(side, up), STANDBY[side]]
+            except Refused:
+                goal_q = [self.aim[side], STANDBY[side]]
         elif op == "jog":
             axis, mm = value
             if axis not in "xyz" or abs(mm) not in JOG:
