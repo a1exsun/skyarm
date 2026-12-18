@@ -19,9 +19,9 @@ world.add(grid);
 
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
 camera.up.set(0, 0, 1);
-camera.position.set(-2.3, -1.4, 1.6);
+camera.position.set(-1.2, -1.9, 1.9);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(-0.3, 0, 0.4);
+controls.target.set(-0.85, 0, 0.75);
 controls.update();
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;

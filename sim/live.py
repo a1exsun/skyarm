@@ -1,4 +1,4 @@
-"""Read-only live state stream of a running station on 127.0.0.1. Feeders: sim/live_j02.py, sim/live_mix.py.
+"""Read-only live state stream of a running station on 127.0.0.1. Feeder: sim/live_mix.py.
 
 The stream is JSON lines out only: the socket's read side is shut at accept, so no client can steer the run.
   {"type":"item","item":N,"build":B,"args":A,"commit":SHA,"nq":NQ}  once per item; the viewer rebuilds B from A
