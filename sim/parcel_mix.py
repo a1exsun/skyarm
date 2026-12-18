@@ -65,13 +65,13 @@ BELT_HALF = 0.36  # m, NERO flat belt is 720 mm wide (sim/NERO.md)
 SPEED = 0.25  # m/s belt
 GAP = 0.15  # m between neighbouring footprints on the belt
 SCAN_X = 0.0  # fixed cameras look at this belt station; the bottom one sees through a window in the belt cover
-CAMERAS = {  # name: pos, xyaxes, fovy, (width, height)
-    "top": ((0, 0, 1.1), (1, 0, 0, 0, 1, 0), 40, (1920, 1440)),
-    "bottom": ((0, 0, -0.9), (1, 0, 0, 0, -1, 0), 40, (1920, 1440)),
-    "left": ((0, 0.80, 0.10), (-1, 0, 0, 0, -0.15, 0.99), 34, (1920, 1440)),
-    "right": ((0, -0.80, 0.10), (1, 0, 0, 0, 0.15, 0.99), 34, (1920, 1440)),
-    "front": ((0.55, 0, 0.42), (0, 1, 0, -0.6, 0, 0.8), 40, (1920, 1440)),
-    "back": ((-0.55, 0, 0.42), (0, -1, 0, 0.6, 0, 0.8), 40, (1920, 1440)),
+CAMERAS = {  # name: pos, xyaxes, fovy, (width, height); 3840 x 2880 like the G1 scan cameras (sim/scene.py)
+    "top": ((0, 0, 1.1), (1, 0, 0, 0, 1, 0), 40, (3840, 2880)),
+    "bottom": ((0, 0, -0.9), (1, 0, 0, 0, -1, 0), 40, (3840, 2880)),
+    "left": ((0, 0.80, 0.10), (-1, 0, 0, 0, -0.15, 0.99), 34, (3840, 2880)),
+    "right": ((0, -0.80, 0.10), (1, 0, 0, 0, 0.15, 0.99), 34, (3840, 2880)),
+    "front": ((0.55, 0, 0.42), (0, 1, 0, -0.6, 0, 0.8), 40, (3840, 2880)),
+    "back": ((-0.55, 0, 0.42), (0, -1, 0, 0.6, 0, 0.8), 40, (3840, 2880)),
 }
 
 
@@ -273,16 +273,18 @@ def _bag(item, pos):
     for body, q in zip(nodes, shaped, strict=True):
         body.pos = np.asarray(pos) + R @ q
     n = scene.face_frame(item.face)[:, 2]
-    # Label points lie on the outline, 3 mm (node radius) plus wrinkle depth outside it.
-    conform = lambda v: _pillow(v - n * 0.0004, half) + n * 0.0055  # noqa: E731
+    # Label points lie 8 mm outside the outline: 3 mm node radius plus wrinkle depth.
+    conform = lambda v: _pillow(v - n * 0.0004, half) + n * 0.008  # noqa: E731
     parts = _label_parts(item, half, conform=conform)
     # A skin glued to the bag: each label point follows its three nearest nodes (inverse distance weights), so the
     # label creases and slumps with the skin instead of riding on one node.
     _label_material(child, item, "label")
     for suffix, verts, tex, faces in parts:
-        d = np.linalg.norm(verts[:, None] - shaped[None], axis=2)
-        pick = np.argsort(d, axis=1)[:, :3]
-        weight = 1 / (np.take_along_axis(d, pick, 1) + 1e-3)
+        layer = np.flatnonzero(local @ n >= (local @ n).max() - 1e-6)  # only nodes on the label's own face
+        d = np.linalg.norm(verts[:, None] - shaped[None, layer], axis=2)
+        order = np.argsort(d, axis=1)[:, :3]
+        weight = 1 / (np.take_along_axis(d, order, 1) + 1e-3)
+        pick = layer[order]
         weight /= weight.sum(1, keepdims=True)
         bones = sorted(set(pick.ravel()))  # every bone carries at least one vertex
         skin = child.add_skin(name="label" + suffix)
@@ -301,7 +303,7 @@ def _bag(item, pos):
         if not suffix:
             centre_node = int(pick[len(pick) // 2, 0])
     # The grader projects this site to tell this label's reads from a neighbour's.
-    nodes[centre_node].add_site(name="label", pos=[0, 0, 0])
+    nodes[centre_node].add_site(name="label", pos=[0, 0, 0], size=[0.0005, 0, 0], group=3)
     # Rangefinders and mj_ray do not see a flex. Spheres on the outer nodes, half a node spacing across, nearly
     # transparent and without contact, give light curtains and depth rays a surface within a few mm of the skin.
     outer = (np.abs(local) >= np.abs(local).max(0) - 1e-6).any(1)
@@ -338,7 +340,7 @@ def build(items, xs):
     length = 2 * (max(xs) - min(xs)) + 8.0
     grey = 'contype="0" conaffinity="0" rgba=".12 .12 .13 1"'
     xml = f"""<mujoco><option timestep="{DT}" integrator="implicitfast" cone="elliptic" impratio="10"/>
-      <visual><global offwidth="1920" offheight="1440"/><quality shadowsize="4096"/></visual>
+      <visual><global offwidth="3840" offheight="2880"/><quality shadowsize="4096"/></visual>
       <worldbody>
         <light pos="0 0 3" dir="0 0 -1" directional="true" diffuse=".55 .55 .55" specular="0 0 0"/>
         <light pos="0 0 -2" dir="0 0 1" directional="true" diffuse=".45 .45 .45" specular="0 0 0" castshadow="false"/>
