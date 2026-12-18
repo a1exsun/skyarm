@@ -193,6 +193,8 @@ HINGE_TEST = "sim/test_nero_soft_grip_hinge.py"
 BLIND = "evaluation/nero_blind.py"
 BLIND_TEST = "evaluation/test_nero_blind.py"
 THREE = "evaluation/nero_three.py"
+LANDING = "evaluation/j02_landing.py"
+LANDING_TEST = "evaluation/test_j02_landing.py"
 THREE_TEST = "evaluation/test_nero_three.py"
 ISOLATED_RUN = "sim/feed_isolated_trial.py"
 ISOLATED_SCORE = "sim/feed_isolated_score.py"
@@ -504,6 +506,8 @@ ROLES = [
     (BLIND, "audit"),
     (BLIND_TEST, "audit"),
     (THREE, "audit"),
+    (LANDING, "audit"),
+    (LANDING_TEST, "audit"),
     (THREE_TEST, "audit"),
     (ISOLATED_RUN, "plant"),
     (ISOLATED_SCORE, "audit"),
@@ -993,6 +997,8 @@ CELL_LIBS = {
     ISOLATED_SCORE: {"numpy", "json", "hashlib", "pathlib"},
     THREE_TEST: {"json", "sys", "unittest", "pathlib", "nero_blind", "nero_three"},
     THREE: {"json", "re", "nero_blind", "evaluation"},
+    LANDING: {"glob", "json", "os", "sys", "numpy"},
+    LANDING_TEST: {"json", "subprocess", "sys", "tempfile", "unittest", "pathlib", "numpy"},
     BLIND_TEST: {"json", "sys", "unittest", "pathlib", "nero_blind"},
     BLIND: {"hashlib", "json", "re"},
     HINGE_TEST: {"unittest", "numpy", "sim"},
@@ -1301,6 +1307,8 @@ OFFLINE_IMPORTS = {
     ISOLATED_RUN: {PAIR_POLICY, DOCK_RUN, DOCK, TAIL, ARRIVAL, INLET_RUN, INLET, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
     THREE_TEST: {BLIND, THREE},
     THREE: {BLIND},
+    LANDING: set(),
+    LANDING_TEST: set(),
     BLIND_TEST: {BLIND},
     BLIND: set(),
     HINGE_TEST: {HINGE},
