@@ -862,7 +862,7 @@ ARM_LIBS = {
     H05_RUN: {"numpy", "mujoco", "json", "io", "hashlib", "pathlib", "sim"},
     WAIT_RUN: {"json", "time", "pathlib", "numpy", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
-    STREAM_MIX: {"dataclasses", "json", "random", "sys", "time", "pathlib", "mujoco", "numpy", "sim"},
+    STREAM_MIX: {"dataclasses", "json", "random", "sys", "time", "pathlib", "mujoco", "numpy", "sim", "parcel_mix"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     H04_CASE: {"unittest", "numpy", "sim"},
     H04: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
@@ -2809,6 +2809,7 @@ def arm_checks(v, tree):
         (OUTFEED, "clearance"): {"data.qpos[:] = joints"},
         (HANDOVER, "pose"): {"data.qpos[slots] = joints"},
         (PRESS, "pose"): {"self.data.qpos[:] = [*q, OPEN, -OPEN]"},
+        (STREAM_MIX, "home"): {"data.qpos[model.jnt_qposadr[model.actuator_trnid[i, 0]]] = q"},
         (PRESS_TEST, "test_only_fingertips_meet_the_box"): {
             "data.qpos[slots] = arms",
             "data.qpos[fingers] = (0.05, -0.05, 0.05, -0.05)",

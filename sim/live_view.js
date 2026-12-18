@@ -1,27 +1,40 @@
 // Draws the live station from body poses streamed by sim/live_view.py. MuJoCo is z-up, quaternions are w x y z.
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(window.devicePixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
 
 const world = new THREE.Scene();
 world.background = new THREE.Color(0xdfe6ec);
-world.add(new THREE.HemisphereLight(0xffffff, 0x8a8f98, 2.2));
-const sun = new THREE.DirectionalLight(0xffffff, 2.0);
-sun.position.set(-2, -3, 5);
+world.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+world.environmentIntensity = 0.8;
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(-1.5, -2.5, 4);
+sun.castShadow = true;
+sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.bias = -0.0003;
+Object.assign(sun.shadow.camera, { left: -3, right: 3, top: 3, bottom: -3, near: 0.1, far: 12 });
 world.add(sun);
-const grid = new THREE.GridHelper(8, 32, 0x9aa5b1, 0xc3ccd5);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.ShadowMaterial({ opacity: 0.18 }));
+floor.receiveShadow = true;
+const grid = new THREE.GridHelper(12, 48, 0x9aa5b1, 0xc3ccd5);
 grid.rotation.x = Math.PI / 2;
-world.add(grid);
+world.add(floor, grid);
 
+// Default: upstream of the arms and above the belt, clear of the rack posts. #cam=x,y,z,tx,ty,tz overrides it.
+const view = (location.hash.match(/cam=([-\d.,]+)/)?.[1] ?? "-2.1,-1.25,1.25,-0.7,0,0.1").split(",").map(Number);
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
 camera.up.set(0, 0, 1);
-camera.position.set(-0.9, -1.45, 2.35);
+camera.position.set(view[0], view[1], view[2]);
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(-0.85, 0, 0.75);
+controls.target.set(view[3], view[4], view[5]);
 controls.update();
 window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -39,8 +52,7 @@ function color(g) {
   if (g.name.startsWith("receive_")) return LANES[g.name.slice(8)] ?? 0x777777;
   if (g.name.startsWith("reflect_")) return 0xf5f7fa;
   if (/^(post|crossbeam)/.test(g.name)) return 0x8a8f98;
-  if (g.body.startsWith("feed_") && g.tex === null) return 0xc49a6c; // cardboard parcels
-  return new THREE.Color(g.rgba[0], g.rgba[1], g.rgba[2]);
+  return new THREE.Color().setRGB(g.rgba[0], g.rgba[1], g.rgba[2], THREE.SRGBColorSpace); // stock MJCF colours
 }
 
 async function blob(id) {
@@ -61,18 +73,16 @@ async function shape(g) {
   if (g.type === 6) return new THREE.BoxGeometry(2 * a, 2 * b, 2 * c);
   if (g.type !== 7) return null;
   const buf = await blob(g.mesh);
-  const [nv, nf, hasUv] = new Uint32Array(buf, 0, 3);
+  const [nv, hasUv] = new Uint32Array(buf, 0, 2);
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(buf, 12, nv * 3), 3));
-  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(buf, 12 + nv * 12, nf * 3), 1));
-  if (hasUv)
-    geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(buf, 12 + nv * 12 + nf * 12, nv * 2), 2));
-  geo.computeVertexNormals();
+  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(buf, 8, nv * 3), 3));
+  geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(buf, 8 + nv * 12, nv * 3), 3));
+  if (hasUv) geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(buf, 8 + nv * 24, nv * 2), 2));
   return geo;
 }
 
 async function material(g) {
-  if (g.tex === null) return new THREE.MeshStandardMaterial({ color: color(g), roughness: 0.7, metalness: 0.05 });
+  if (g.tex === null) return new THREE.MeshStandardMaterial({ color: color(g), roughness: 0.45, metalness: 0.05 });
   const buf = await blob(g.tex);
   const [w, h] = new Uint32Array(buf, 0, 2);
   const map = new THREE.DataTexture(new Uint8Array(buf, 8, w * h * 4), w, h, THREE.RGBAFormat);
@@ -90,6 +100,7 @@ async function load() {
     const geo = await shape(g);
     if (!geo) continue;
     const mesh = new THREE.Mesh(geo, await material(g));
+    mesh.castShadow = mesh.receiveShadow = true;
     mesh.position.fromArray(g.pos);
     mesh.quaternion.set(g.quat[1], g.quat[2], g.quat[3], g.quat[0]);
     next[g.b].add(mesh);
@@ -97,6 +108,8 @@ async function load() {
   for (const group of bodies) if (group) world.remove(group);
   bodies = next;
   for (const group of bodies) if (group) world.add(group);
+  const bottom = new THREE.Box3().setFromObject(bodies[0] ?? world).min.z;
+  floor.position.z = grid.position.z = Number.isFinite(bottom) ? bottom : 0;
   item = head.item;
 }
 
@@ -145,7 +158,7 @@ function apply(f) {
       group.quaternion.set(f.xquat[4 * b + 1], f.xquat[4 * b + 2], f.xquat[4 * b + 3], f.xquat[4 * b]);
     });
   }
-  const ev = Object.entries(f.ev ?? {}).map(([k, v]) => `${k} ${JSON.stringify(v)}`);
+  const ev = Object.entries(f.ev ?? {}).map(([k, v]) => `${k} ${typeof v === "string" ? v : JSON.stringify(v)}`);
   const last = f.result ? `上一件 #${f.result.item}: ${outcome(f.result)}` : "";
   left.textContent = [
     `件号 ${f.item ?? "-"}  ${f.link}`,

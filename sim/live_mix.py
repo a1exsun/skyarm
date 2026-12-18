@@ -1,8 +1,10 @@
-"""Still station for reviewing mixed parcels (sim/parcel_mix.py) on the live stream of sim/live.py. Arms never move.
+"""Still NERO station for reviewing mixed parcels (sim/parcel_mix.py) on the live stream of sim/live.py. Arms hold.
 
-Each batch draws up to six parcels of mixed shape and size class with free yaw and label face, spot and tape, lays
-them on the belt front to back, lets physics settle them at 1x clock with the arms holding home, then keeps the
-settled scene up for review before the next batch. Arms move only under Skydive commands, which this file never sends.
+The scene is the J02 station of sim/NERO.md (two stock NERO arms from agx_arm_sim 10eb262 with their own grippers,
+either side of the flat belt, receiver rack) with its single J02 cube removed and mixed parcels put on the belt.
+Each batch draws six parcels of mixed shape and size class with free yaw and label face, spot and tape, lays them
+on the belt front to back, lets physics settle them at 1x clock with the arms holding the station's home pose, then
+keeps the settled scene up for review. Arms move only under Skydive commands, which this file never sends.
 
   sim/.venv/bin/python -m sim.live_mix show [HOLD_S]    batches forever, each held HOLD_S seconds (default 60)
   sim/.venv/bin/python -m sim.live_mix mjb ARGS OUT     one batch's compiled model (JSON), for the viewer
@@ -19,12 +21,15 @@ import mujoco
 import numpy as np
 
 from sim import live
+from sim import nero_index as idx
+from sim import nero_integrated as planner
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # parcel_mix keeps its flat sim/ imports
 import parcel_mix as pm  # noqa: E402
 
-FRONT, BACK, GAP = 0.09, -1.85, 0.05  # belt x span between the end stop and the infeed end, and the spacing
+FRONT, GAP = -0.30, 0.06  # first parcel's front edge upstream of the arms, and the spacing behind it
 SETTLE = 4.0  # seconds of physics before a batch counts as settled
+STATION = "松灵 NERO × 2 · 原装夹爪 · 原厂模型 10eb262"
 
 
 def item(args):
@@ -34,34 +39,44 @@ def item(args):
 
 def build(args):
     """args: {"items": [Item fields], "pos": [[x, y, z]]}. The same call on the station and in the viewer."""
-    pairs = zip(args["items"], args["pos"], strict=True)
-    return pm.ex.Sim([pm.parcel(item(a), f"p{i}", tuple(p)) for i, (a, p) in enumerate(pairs)])
+    spec = idx.spec()
+    spec.delete(spec.body("feed_000"))  # the J02 cube; the mixed parcels take its place on the flat belt
+    for i, (a, p) in enumerate(zip(args["items"], args["pos"], strict=True)):
+        pm.scene.add_parcel(spec, pm.parcel(item(a), f"p{i}", tuple(p)))
+    return spec.compile()
+
+
+def home(model):
+    """The station's home pose: joints placed and servo targets held, so the arms start and stay there."""
+    data = mujoco.MjData(model)
+    rest = planner.home(planner.press.Arm())
+    for i, q in enumerate(rest):
+        data.qpos[model.jnt_qposadr[model.actuator_trnid[i, 0]]] = q  # policy: allow B2 private -- initial home pose
+    data.ctrl[:] = np.r_[rest, 0.0]
+    mujoco.mj_forward(model, data)
+    return data
 
 
 def batch(rng):
-    """Up to six parcels, one of each shape first, front to back on the belt while the yawed footprints fit."""
+    """Six parcels, one of each shape first, front to back on the belt."""
     shapes = list(pm.SHAPES)
     random.shuffle(shapes)
     classes = [(s, random.choice(pm.SIZES)) for s in shapes]
     classes += random.sample([(s, z) for s in pm.SHAPES for z in pm.SIZES], 8)
     items, pos, front = [], [], FRONT
-    for shape, size in classes:
+    for shape, size in classes[:6]:
         it = pm.draw(rng, shape, size)
         c, s = abs(np.cos(it.yaw)), abs(np.sin(it.yaw))
         dx = it.size[0] * c + it.size[1] * s
-        if front - dx < BACK:
-            continue
         items.append(dataclasses.asdict(it))
-        pos.append([front - dx / 2, 0.0, pm.scene.BELT_Z + it.size[2] / 2 + 0.002])
+        pos.append([front - dx / 2, 0.0, it.size[2] / 2 + 0.002])  # the J02 belt top is z = 0
         front -= dx + GAP
-        if len(items) == 6:
-            break
     return dict(items=items, pos=pos)
 
 
 def describe(args):
     """HUD lines, one per parcel: what the owner checks by eye. Codes stay out."""
-    ev = dict(source="still, arms hold home")
+    ev = dict(station=STATION, source="still, arms hold home")
     for i, a in enumerate(args["items"]):
         it = item(a)
         dims = " x ".join(f"{100 * v:.0f}" for v in it.size)
@@ -75,23 +90,24 @@ def show(hold):
     rng = np.random.default_rng()
     while True:
         args = batch(rng)
-        sim = build(args)
+        model = build(args)
+        data = home(model)
         ev = describe(args)
-        pub.start("mix", args, sim.model.nq)
+        pub.start("mix", args, model.nq)
         start = time.monotonic()
-        for k in range(round(SETTLE / sim.model.opt.timestep)):
-            sim.step()
+        for k in range(round(SETTLE / model.opt.timestep)):
+            mujoco.mj_step(model, data)
             if k % live.EVERY == 0:
-                pub.frame(sim.data, ev)
-                time.sleep(max(0.0, start + sim.data.time - time.monotonic()))
+                pub.frame(data, ev)
+                time.sleep(max(0.0, start + data.time - time.monotonic()))
         ev["state"] = "settled"
         while time.monotonic() - start < SETTLE + hold:
-            pub.frame(sim.data, ev)  # the settled state, unchanged, so a late viewer still sees it
+            pub.frame(data, ev)  # the settled state, unchanged, so a late viewer still sees it
             time.sleep(0.5)
 
 
 def save(args, path):
-    mujoco.mj_saveModel(build(args).model, path, None)
+    mujoco.mj_saveModel(build(args), path, None)
 
 
 if __name__ == "__main__":

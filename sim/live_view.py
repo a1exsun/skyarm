@@ -86,17 +86,16 @@ def scene(model):
 
 
 def mesh(model, i, textured):
-    """uint32 nv, nf, uv flag; float32 positions; uint32 faces; float32 uv. Textured meshes are unrolled per corner."""
-    v = model.mesh_vert[model.mesh_vertadr[i] : model.mesh_vertadr[i] + model.mesh_vertnum[i]]
-    f = model.mesh_face[model.mesh_faceadr[i] : model.mesh_faceadr[i] + model.mesh_facenum[i]]
+    """uint32 corner count and uv flag; float32 positions, then the stock OBJ normals, then uv; one row per corner."""
+    faces = slice(model.mesh_faceadr[i], model.mesh_faceadr[i] + model.mesh_facenum[i])
+    v = model.mesh_vert[model.mesh_vertadr[i] :][model.mesh_face[faces].ravel()]
+    n = model.mesh_normal[model.mesh_normaladr[i] :][model.mesh_facenormal[faces].ravel()]
     uv = b""
     if textured and model.mesh_texcoordnum[i]:
-        t = model.mesh_texcoord[model.mesh_texcoordadr[i] : model.mesh_texcoordadr[i] + model.mesh_texcoordnum[i]]
-        ft = model.mesh_facetexcoord[model.mesh_faceadr[i] : model.mesh_faceadr[i] + model.mesh_facenum[i]]
-        v, uv = v[f.ravel()], t[ft.ravel()].astype(np.float32).tobytes()
-        f = np.arange(len(v)).reshape(-1, 3)
-    head = np.array([len(v), len(f), bool(uv)], np.uint32).tobytes()
-    return head + v.astype(np.float32).tobytes() + f.astype(np.uint32).tobytes() + uv
+        uv = model.mesh_texcoord[model.mesh_texcoordadr[i] :][model.mesh_facetexcoord[faces].ravel()]
+        uv = uv.astype(np.float32).tobytes()
+    head = np.array([len(v), bool(uv)], np.uint32).tobytes()
+    return head + v.astype(np.float32).tobytes() + n.astype(np.float32).tobytes() + uv
 
 
 class Score:
