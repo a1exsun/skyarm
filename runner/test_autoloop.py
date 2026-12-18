@@ -6,7 +6,7 @@ from runner import autoloop
 
 
 def state(item=5000, commands=0, history=(), message="ready", force=0.0):
-    arms = {side: dict(force_n=force) for side in ("left", "right")}
+    arms = {side: dict(finger_n=[force, force + 1]) for side in ("left", "right")}  # the weaker finger is the grip
     return dict(item=item, commands=commands, history=list(history), message=message, arms=arms)
 
 

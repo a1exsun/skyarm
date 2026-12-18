@@ -68,7 +68,7 @@ class Watch:
         item = state.get("item")
         peak = self.forces.setdefault(item, {})
         for side, arm in state.get("arms", {}).items():
-            peak[side] = max(peak.get(side, 0.0), arm.get("force_n", 0.0))
+            peak[side] = max(peak.get(side, 0.0), min(arm.get("finger_n", [0.0])))  # a squeeze needs both fingers
         key = (item, state.get("commands"), tuple(state.get("history", ())), state.get("message"))
         if key != self.key:
             if self.key is not None and key[0] == self.key[0]:
