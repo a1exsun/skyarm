@@ -154,10 +154,62 @@ function scene3d(scene, buffer) {
   world.add(grid);
   const floor = box(world, [0, 0, -0.32], [18, 18, 0.04], 0x172334);
   floor.castShadow = false;
+  // J02 fixed downward optical axes. Intersect the selected frustum with the belt plane.
+  // The wide and centre sensors share one optical centre in the archived model.
+  const field = new T.Group();
+  world.add(field);
+  const frusta = scene.cameras.map((_, i) => {
+    const rig = new T.Group();
+    const x = i < 4 ? 0 : -0.3,
+      y = [0, 0, -0.18, 0.18, 0, -0.18, 0.18][i],
+      z = 1.4;
+    rig.position.set(x, y, z);
+    field.add(rig);
+    const h = z * Math.tan(((i === 0 ? 45 : 11.5) * Math.PI) / 360),
+      w = h * 1.6;
+    const points = [
+      [-w, -h],
+      [w, -h],
+      [w, h],
+      [-w, h],
+    ].map(([a, b]) => new T.Vector3(a, b, 0.002 - z));
+    const origin = new T.Vector3();
+    const rays = points.flatMap((p, j) => [origin, p, p, points[(j + 1) % 4]]);
+    rig.add(
+      new T.LineSegments(
+        new T.BufferGeometry().setFromPoints(rays),
+        new T.LineBasicMaterial({ color: 0x63ffd5, opacity: 0.85, transparent: true }),
+      ),
+    );
+    const cone = new T.BufferGeometry().setFromPoints(points.flatMap((p, j) => [origin, p, points[(j + 1) % 4]]));
+    rig.add(
+      new T.Mesh(
+        cone,
+        new T.MeshBasicMaterial({
+          color: 0x43eeca,
+          opacity: 0.055,
+          transparent: true,
+          side: T.DoubleSide,
+          depthWrite: false,
+        }),
+      ),
+    );
+    box(rig, [0, 0, 0.026], [0.11, 0.085, 0.055], 0x4ce6c4).castShadow = false;
+    const lens = solid(rig, new T.CylinderGeometry(0.028, 0.028, 0.034, 24), [0, 0, -0.012], 0x112336);
+    lens.rotation.x = Math.PI / 2;
+    lens.castShadow = false;
+    rig.visible = i === 1;
+    return rig;
+  });
+  $("field").onclick = () => {
+    field.visible = !field.visible;
+    $("field").setAttribute("aria-pressed", String(field.visible));
+    paint();
+  };
   let mode = "wide",
-    az = -2.21,
-    el = 0.49,
-    r = 3.08,
+    az = -2.68,
+    el = 0.56,
+    r = 3.04,
     drag;
   const target = new T.Vector3();
   function paint() {
@@ -165,7 +217,7 @@ function scene3d(scene, buffer) {
       h = stage.clientHeight;
     const factor = Math.max(1, (1.36 * h) / w);
     if (mode === "follow") target.copy(bodies[2].position);
-    else target.set(0.12, 0.025, mode === "top" ? 0 : 0.4);
+    else target.set(0.12, 0.025, mode === "top" ? 0 : field.visible ? 0.51 : 0.36);
     const rr = r * factor;
     cam.position.set(rr * Math.cos(az) * Math.cos(el), rr * Math.sin(az) * Math.cos(el), rr * Math.sin(el)).add(target);
     cam.lookAt(target);
@@ -184,7 +236,7 @@ function scene3d(scene, buffer) {
       mode = btn.dataset.view;
       for (const b of $("angles").children) b.setAttribute("aria-pressed", String(b === btn));
       [az, el, r] =
-        mode === "wide" ? [-2.21, 0.49, 3.08] : mode === "top" ? [-Math.PI / 2, 1.57, 3.4] : [-2.8, 0.32, 0.63];
+        mode === "wide" ? [-2.68, 0.56, 3.04] : mode === "top" ? [-Math.PI / 2, 1.57, 3.4] : [-2.8, 0.32, 0.63];
       paint();
     };
   canvas.onpointerdown = (e) => {
@@ -205,13 +257,20 @@ function scene3d(scene, buffer) {
     r = Math.min(6, Math.max(0.24, r * Math.exp(e.deltaY * 0.0015)));
     paint();
   };
-  return (values) => {
+  function draw(values) {
     values.forEach((row, i) => {
       bodies[i].position.fromArray(row);
       orient(bodies[i], row.slice(3));
     });
     paint();
+  }
+  draw.select = (index) => {
+    frusta.forEach((f, i) => {
+      f.visible = i === index;
+    });
+    paint();
   };
+  return draw;
 }
 async function start() {
   const [scene, runs, buffer] = await Promise.all([get("/scene.json"), get("/data"), get("/links.bin", "arrayBuffer")]);
@@ -236,12 +295,13 @@ async function start() {
     console.warn(err);
     $("model").hidden = true;
     $("angles").hidden = true;
+    $("field").hidden = true;
     $("fallback").hidden = false;
     document.querySelector(".legend").hidden = true;
     $("tip").textContent = "固定视角 · 启用 WebGL 2 可旋转";
   }
   let index = 1,
-    cursor = 13560,
+    cursor = 15600,
     playing = false,
     startTime,
     base,
@@ -264,6 +324,7 @@ async function start() {
     b.title = scene.cameras[i];
     b.onclick = () => {
       index = i;
+      draw?.select(index);
       display();
     };
     $("cameras").append(b);
@@ -293,6 +354,22 @@ async function start() {
     if ($("dialog").open) copy($("zoom"), index, shot);
   }
   const frames = scene.frames;
+  const cache = new Map();
+  function mosaic(key) {
+    if (!cache.has(key)) {
+      const img = new Image();
+      img.src = `/cam${key}.jpg`;
+      cache.set(
+        key,
+        img
+          .decode()
+          .then(() => img)
+          .catch(() => null),
+      );
+      if (cache.size > 5) cache.delete(cache.keys().next().value);
+    }
+    return cache.get(key);
+  }
   function render(t) {
     let low = 0,
       high = frames.length;
@@ -305,24 +382,32 @@ async function start() {
     if (frame === row) return;
     frame = row;
     const [tick, key, values] = frame;
-    $("seek").value = tick;
-    $("time").textContent = fmt(tick);
-    $("phase").textContent =
-      phases[Object.keys(scene.phases).find((k) => scene.phases[k][0] <= tick && scene.phases[k][1] > tick)];
-    if (draw) draw(values);
-    if (request === key) return;
     request = key;
-    if (loaded?.t === key) return;
-    const img = new Image();
-    img.src = `/cam${key}.jpg`;
-    img
-      .decode()
-      .then(() => {
-        if (key !== request) return;
+    function present(img) {
+      if (frame !== row || key !== request) return;
+      if (!img) {
+        pause();
+        fail(Error("missing mosaic"));
+        return;
+      }
+      $("seek").value = tick;
+      $("time").textContent = fmt(tick);
+      $("phase").textContent =
+        phases[Object.keys(scene.phases).find((k) => scene.phases[k][0] <= tick && scene.phases[k][1] > tick)];
+      if (draw) draw(values);
+      if (loaded?.t !== key) {
         loaded = { t: key, img };
         display();
-      })
-      .catch(fail);
+      }
+    }
+    if (loaded?.t === key) present(loaded.img);
+    else mosaic(key).then(present);
+    if (playing) {
+      for (const ahead of [2, 4]) {
+        const next = frames[low + ahead];
+        if (next) mosaic(next[1]);
+      }
+    }
   }
   function pause() {
     cancelAnimationFrame(raf);
@@ -361,6 +446,7 @@ async function start() {
   for (const btn of document.querySelectorAll("[data-shot]"))
     btn.onclick = () => {
       if (index > 1) index = 1;
+      draw?.select(index);
       seek(originals[Number(btn.dataset.shot)] - 1);
       pause();
       display();

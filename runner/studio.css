@@ -426,3 +426,32 @@ dialog::backdrop {
     margin-left: auto;
   }
 }
+
+#field {
+  font-size: 13px;
+  padding: 5px 9px;
+}
+#field[aria-pressed="true"] {
+  color: var(--accent);
+  background: #123331;
+  border-color: #296558;
+}
+#angles[hidden] {
+  display: none;
+}
+@media (max-width: 480px) {
+  #space .bar {
+    gap: 4px;
+  }
+  #space h2 {
+    font-size: 13px;
+  }
+  #angles {
+    gap: 1px;
+  }
+  #field,
+  #angles button {
+    padding: 5px;
+    font-size: 12px;
+  }
+}

@@ -468,9 +468,9 @@ def allowed(headers):
 
 
 STUDIO = {
-    "studio.html": "7d7dcf3c6ba5834ceb12f58af4a08af212b022c8634b06d664d4b0fae4f37f58",
-    "studio.js": "3a2c11d2a5f4977c44f1f20bd5bf4c42bb5e56be391f9464a60080b21f5622ff",
-    "studio.css": "e6a1a286aff3cdd9f3de876c3a2c7338c7ed3e50385f0305b4217a73e87e3614",
+    "studio.html": "ee3c9c48fa2c4b778134ab04ca26918db1b89170f4ada8208b0f84792d787c71",
+    "studio.js": "d3610d98d8c1bb4e7d406675aa2ed3ece26342a06e42947c1f2b29fa1d6fa699",
+    "studio.css": "43fdaa689d38486e15150d0887c7c2a71db217bfcc86c190d18859cb5891f9c4",
 }
 VIEW_INDEX = "5ba3cd68597a19e5078780dfeb0edb008defd99d88c494bb52f227da7cf9313b"
 MIME = {
