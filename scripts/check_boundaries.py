@@ -161,6 +161,7 @@ EXPERIMENTS = {
     "sim/mix_flow.py": "d9193ecf6ade5acd7da2e6520f4ef0da64e37f677bcd53036e683571f1e195c0",
     "sim/test_mix_flow.py": "a9b73015367abf07be11dac48b259e767d7a82bc60c9265305c58244cdf14c09",
     "sim/mix_trial.py": "564fd871a6e7df28cd220268b8338b86ca74b4e649871d3c7965c085100d1355",
+    "sim/mix_views.py": "c49b6adb5bdd4fab5923c857affda6f807a53f0267af19329fe87d99b26db0bc",
     "runner/j02_preview.html": "ab191e50844760e9dee163c8c33f51701ede804c8fc2bba11224c55f5cb18567",
     "perception/flag_scores.json": "40208f728bfb145be4240112807e1d13750c1e695633a66dae06eb68e52317bf",
     "sim/test_feed_shuttle.py": "0390acc02fba6f9a66258892011eafcbf54276ecbbb3cd011c431a26ab77247b",

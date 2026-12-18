@@ -296,6 +296,7 @@ SCRIPT_INTENT = "cockpit/j02_policy.py"
 SCRIPT_INTENT_CASE = "cockpit/test_j02_policy.py"
 SHUTTLE = "sim/feed_shuttle.py"
 SHUTTLE_TEST = "sim/test_feed_shuttle.py"
+MIX_VIEWS = "sim/mix_views.py"
 MIX_TRIAL = "sim/mix_trial.py"
 MIX_FLOW = "sim/mix_flow.py"
 MIX_TEST = "sim/test_mix_flow.py"
@@ -606,6 +607,7 @@ ROLES = [
     (SCRIPT_INTENT_CASE, "audit"),
     (SHUTTLE, "policy"),
     (SHUTTLE_TEST, "audit"),
+    (MIX_VIEWS, "audit"),
     (MIX_TRIAL, "plant"),
     (MIX_FLOW, "policy"),
     (MIX_TEST, "audit"),
@@ -1163,6 +1165,7 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    MIX_VIEWS: {MIX_TRIAL, PANEL_VIEWS},
     MIX_TRIAL: {MIX_FLOW, FEED_READ, PAPER, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, TRANSFER},
     MIX_FLOW: {INLET, PRESS, JOIN_PLAN},
     MIX_TEST: {MIX_FLOW},
@@ -1504,6 +1507,7 @@ SIM_LIMITS = {
     PREVIEW: set(),
     PREVIEW_TEST: set(),
     MIX_TRIAL: {"mujoco", "numpy"},
+    MIX_VIEWS: {"mujoco", "numpy", "PIL"},
     PANEL_VIEWS: {"numpy", "mujoco", "PIL"},
     PICK_AUDIT: {"numpy", "zxingcpp"},
     CLICK: set(),
@@ -2036,7 +2040,7 @@ class Visitor(ast.NodeVisitor):
         }:
             self.hit(node, "D2", "offline geometry audit only")
             return
-        if self.path == PANEL_VIEWS and top not in {
+        if self.path in {MIX_VIEWS, PANEL_VIEWS} and top not in {
             "hashlib",
             "io",
             "json",
