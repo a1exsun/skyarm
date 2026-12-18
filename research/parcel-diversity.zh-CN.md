@@ -86,8 +86,16 @@
 import numpy as np
 from sim import feed_transfer as f, nero_integrated as g
 
-cases = [(60, 60, 60, 0), (60, 60, 60, 100), (70, 70, 70, 0), (90, 60, 60, 0),
-         (230, 170, 70, 0), (250, 200, 120, 0), (400, 290, 140, 0), (230, 155, 12, 0)]
+cases = [
+    (60, 60, 60, 0),
+    (60, 60, 60, 100),
+    (70, 70, 70, 0),
+    (90, 60, 60, 0),
+    (230, 170, 70, 0),
+    (250, 200, 120, 0),
+    (400, 290, 140, 0),
+    (230, 155, 12, 0),
+]
 for length, width, height, offset in cases:
     d = np.full((len(f.Z), 2, len(f.X)), -1.0)
     for i, z in enumerate(f.Z):
@@ -99,8 +107,15 @@ for length, width, height, offset in cases:
         gate = f.profile(d)[0]
     except ValueError as error:
         gate = str(error)
-    pose = dict(x=0.0, y=offset / 1000, height=height / 1000, width=width / 1000,
-                length=length / 1000, yaw=0.0, period=90 if width == length else 180)
+    pose = dict(
+        x=0.0,
+        y=offset / 1000,
+        height=height / 1000,
+        width=width / 1000,
+        length=length / 1000,
+        yaw=0.0,
+        period=90 if width == length else 180,
+    )
     v = dict(click=[0, 0], geometry_step=0, matched=True, reasons=[], pose=pose)
     try:
         g.confirm(v, dict(v, geometry_step=3000))
