@@ -3,6 +3,7 @@
 //   skyctl status        one JSON line: running, menu items enabled, the texts Skydive shows
 //   skyctl open          start Skydive, or bring it forward
 //   skyctl menu TITLE    choose one of Skydive's menu items, such as "Start Voice" or "Stop Skydive"
+//   skyctl press LABEL   press a button in Skydive's own windows, such as "Continue"
 import AppKit
 import ApplicationServices
 
@@ -100,7 +101,28 @@ case "menu" where args.count == 2:
   }
   let pressed = AXUIElementPerformAction(item, kAXPressAction as CFString) == .success
   emit(["menu": args[1], "pressed": pressed])
+case "press" where args.count == 2:
+  guard let app = skydive() else {
+    emit(["error": "Skydive is not running"])
+    exit(4)
+  }
+  var button: AXUIElement?
+  let root = AXUIElementCreateApplication(app.processIdentifier)
+  for window in value(root, kAXWindowsAttribute) as? [AXUIElement] ?? [] {
+    walk(window) {
+      let label = [text($0, kAXDescriptionAttribute), text($0, kAXTitleAttribute)]
+      if button == nil && label.contains(args[1]) && text($0, kAXRoleAttribute) == "AXButton" {
+        button = $0
+      }
+    }
+  }
+  guard let button else {
+    emit(["press": args[1], "pressed": false])
+    exit(5)
+  }
+  let pressed = AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+  emit(["press": args[1], "pressed": pressed])
 default:
-  print("usage: skyctl status | open | menu TITLE")
+  print("usage: skyctl status | open | menu TITLE | press LABEL")
   exit(2)
 }
