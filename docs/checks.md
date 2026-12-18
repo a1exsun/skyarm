@@ -6,8 +6,8 @@
 
 两个入口分开：
 
-- **`static`（默认）**：`py web sh swift text boundaries policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender、`demo.py` 或服务。
-- **`full`（全量复验入口）**：在 static 之后加 `mvp`（`demo.py` 回归）、`tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner、validation 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。此外 `tests` 单独在隔离 Python 中分别发现 `render/test_feed.py` 和 `render/test_nero_raw.py` 的合成用例，不设置仿真开关。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
+- **`static`（默认）**：`py web sh swift text boundaries policy html research commits negatives`。只跑 linter 和纯单测，不启动仿真、回放、Blender 或服务。
+- **`full`（全量复验入口）**：在 static 之后加 `tests` 和 `render`。全量复验含耗时的物理和渲染测试，要低优先级单独跑，不要和各模块作者的长测并发。`tests` 跑 sim、perception、telemetry、cockpit、evaluation、runner、validation 各自的测试，设 `SKYARM_RUN_SIM=1` 和 `SKYARM_SIM_TESTS=1`，所以需要仿真的测试也会真跑。此外 `tests` 单独在隔离 Python 中分别发现 `render/test_feed.py` 和 `render/test_nero_raw.py` 的合成用例，不设置仿真开关。独立的 `render` 分区用 `BLENDER` 跑 `render/test_render.py`。
 - **缺运行环境不能算过**：没有 `sim/.venv`、没有 `BLENDER`、仍有 skipped 的测试，或本平台没有 `trace.json` 基线，都列为 `UNTESTED`，门禁以“incomplete”结束，退出码 3。
 
 ```sh
@@ -29,14 +29,14 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 | `text` | 根目录 `.gitattributes` 为 `* -text`：不做换行转换，`core.autocrlf` 改写不了哈希证据。每个文本文件必须是 LF，出现 CR 即失败 |
 | `policy` | `scripts/policy_lint.py`，见下文；先跑它的反例单测 |
 | `html` | `results/` 下历史证据按 `scripts/evidence.sha256` 校验，不得覆盖；`results/index.html` 的完整性和它与 `results/metrics.json` 的一致性 |
-| `mvp` | 在两个临时 Python 3.12 环境串行执行相同 MVP 单测，只切换 zxing-cpp 2.3.0 和 3.2.2，保留根锁和 sim 环境。每版 `demo.py` 运行两次，字节一致，`trace.json` 等于 README 记录的哈希；生成页和 `benchmark.replay` 页过完整性检查和 html-validate |
+| `mvp` | 已删除，见提交 2e1c1a0 |
 | `research` | 克隆清单检查器的单测；克隆存在时只用 git 读取元数据 |
 | `commits` | commitlint（Conventional Commits），默认从 MVP 末端 `55b6d55` 之后开始；四条信息超长的提交按完整 SHA 豁免，见下文；推送前由 `scripts/pre-push.sh` 检查待推送提交 |
 | `negatives` | 每个外部工具都必须拒绝一个已知坏样本，CRLF 检查也一样 |
 | `render` | Blender 后台运行合成包验包、篡改反例、插值与投影测试，不渲染画面。测试未运行或跳过时记 UNTESTED |
 | `tests`（仅 full） | 各模块自己的单测。scripts/check_discovery.py 静态核对台架、连续评分、流式验证与封存等关键方法，运行后逐项比对测试源码与详细日志，缺项或跳过均失败。 |
 
-`scripts/check_html.py` 只用于旧版回放：`results/index.html`，以及 `demo.py` 和 `benchmark.replay` 的生成页。它不会套用到 `cockpit/` 等新网页上，新网页只走 `web` 分区。它只读：页面只能有一个内联脚本，不能留模板占位符，不能引用网络，每步三视图都要解析成完整 PNG（逐块 CRC 和 IEND），嵌入数据要等于给定 trace 或与归档指标一致。
+`scripts/check_html.py` 只用于旧版回放 `results/index.html`（生成它的 `demo.py` 和 `benchmark.py` 已删除，见提交 2e1c1a0）。它不会套用到 `cockpit/` 等新网页上，新网页只走 `web` 分区。它只读：页面只能有一个内联脚本，不能留模板占位符，不能引用网络，每步三视图都要解析成完整 PNG（逐块 CRC 和 IEND），嵌入数据要等于给定 trace 或与归档指标一致。
 
 ## NERO 装配与观测隔离
 
@@ -263,7 +263,7 @@ ln -s ../../scripts/pre-push.sh "$(git rev-parse --git-common-dir)/hooks/pre-pus
 |---|---|---|
 | A1 | sim/.venv 中导入 mujoco、mink、zxingcpp 并查包版本 | Python 3.12.11，分别为 4.1.0、1.4.0、3.2.2 |
 | A2 | validation/reach.py | 原 17/17 固定目标。新台架待跑 1000 随机姿态，首解和最多五次重启后分列 |
-| A3 | scripts/check.sh mvp | 2.3.0 和 3.2.2 各 7 项通过，两版 trace 逐字节相同，SHA-256 均为 `2fe6063b522e412b73d482e4cb143da9032144385c5f23f28c70faeb7fec26ea` |
+| A3 | scripts/check.sh mvp | 已删除，见提交 2e1c1a0 |
 | A4 | 实验 perf、cockpit/station.py | 60 s 无节拍器探针。缺记录负载后含浏览器、网页、渲染的连续 600 s 守卫与实时比 |
 | A5 | telemetry/replay.py | [整机 30000 步](../telemetry/REPORT.md)一致，但 9211026 段 06 第 15517 步分歧，需定位复验 |
 | A6 | telemetry/reader.py、bench.py | 同报告无缺步，皮带累积误差 ≤1e−9 m，队列深度峰值 1。长线全负载待核 |

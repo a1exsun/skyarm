@@ -10,7 +10,7 @@
 
 找标、选扫码点、读码和选道全部由 Skydive 在专窗上完成。本地拒绝不替它改选，拒绝后安全停机。
 
-sim/mix_trial.py 是混流物理对照，出口由 mix_flow.decode 本地决定，报告标 decider=local-script，不作为操作者或 Skydive 试次，也不接入专窗。
+sim/mix_trial.py 混流脚本对照已删除，见提交 2474fcb。
 
 ## 运行
 
