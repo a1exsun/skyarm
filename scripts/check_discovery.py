@@ -73,6 +73,7 @@ REQUIRED = {
         "test_feed_transfer.Transfer.test_interrupted",
         "test_feed_transfer.Transfer.test_reject",
         "test_feed_transfer.Transfer.test_stops",
+        "test_parcel_mix.ParcelMixTest.test_curtain_sees_the_bag_skin",
         "test_nero_transfer.Transfer.test_revision",
         "test_nero_transfer.Transfer.test_program",
         "test_nero_transfer.Transfer.test_fixture",

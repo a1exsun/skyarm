@@ -51,10 +51,11 @@ DIMS = {
 FRICTION = {"box": (0.45, 0.65), "flat": (0.30, 0.50), "tube": (0.40, 0.60), "bag": (0.35, 0.55)}  # assumed ranges
 BELT_FRICTION = 0.9  # MuJoCo takes the larger of the pair by default, so the parcel value is used only if larger
 # Bag softness: time constant (s) of the soft equality constraint on every flex edge. Under the NERO station options
-# (implicitfast, 2 ms) FEM elasticity is not available. Measured on S, M and L bags after 3 s: 0.05 s keeps 95 % of
-# the drawn height, 0.06 s 80 to 94 %, 0.065 s 61 to 70 %, 0.07 s 55 to 65 %. A constraint softness, not a measured
-# material modulus.
-SOFT = (0.05, 0.063)
+# (implicitfast, 2 ms) FEM elasticity is not available, and edge constraints alone let a tetrahedron flip inside out.
+# Measured on 12 bags (4 per size) after 4 s with 2.5 s of conveying: 0.05 to 0.06 s keeps 92 to 99 % of the drawn
+# height with no inverted element; at 0.065 s an L bag inverts 34 elements and from 0.07 s L bags collapse. The range
+# keeps a margin below that. A constraint softness, not a measured material modulus.
+SOFT = (0.048, 0.058)
 COLOURS = {"box": (0.72, 0.56, 0.36, 1), "flat": (0.92, 0.90, 0.84, 1), "tube": (0.55, 0.62, 0.70, 1),
            "bag": (0.30, 0.42, 0.62, 1)}  # fmt: skip
 CODES = ("SA20481733", "SA77310429", "SA51902866", "SA30657714")
@@ -238,23 +239,42 @@ def _add_label(spec, body, item, name, half, radius=None):
         body.add_geom(name=name + suffix, type=mujoco.mjtGeom.mjGEOM_MESH, meshname=name + suffix, **look, **visual)
 
 
+RIM = 0.6  # |u| or |v| beyond which a filled mailer rounds off; inside it the top is a flat plateau
+PINCH = 0.0
+
+
+def _rim(a):
+    """0 on the plateau, rising smoothly to 1 at the edge."""
+    t = np.clip((np.abs(a) - RIM) / (1 - RIM), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
 def _pillow(local, half, rng=None):
-    """Soft bag outline in the parcel frame: domed top falling to 60 % of the height at the rim, sides pulled in
-    towards the top and bottom (rounded edges), and with rng 2 mm random wrinkles on every node off the floor."""
-    u, v, w = np.clip(local / half, -1, 1).T
-    dome = np.where(w > 0, 0.6 + 0.4 * (1 - u**2) * (1 - v**2), 1.0)
-    pinch = 1 - 0.15 * w**2
+    """Filled poly mailer outline in the parcel frame: a flat top over the middle (where the contents fill it and
+    the label goes), rounding off to 75 % of the height at the rim, sides pulled in 10 % towards the top and bottom,
+    and with rng up to 2 mm random wrinkles that grow from zero on the plateau to full size at the rim. A wrinkle
+    moves a surface node only along the normal of the face it lies on (shear jitter of interior nodes made sliver
+    elements that turned inside out under load) and never the floor layer."""
+    unit = np.clip(local / half, -1, 1)
+    u, v, w = unit.T
+    edge = np.maximum(_rim(u), _rim(v))
+    dome = np.where(w > 0, 1 - 0.25 * edge, 1.0)
+    pinch = 1 - PINCH * w**2
     out = np.stack([local[:, 0] * pinch, local[:, 1] * pinch, w * half[2] * dome], 1)
     if rng is not None:
-        out += rng.uniform(-0.002, 0.002, out.shape) * (w > -1 + 1e-6)[:, None]
+        on_face = np.abs(unit) > 1 - 1e-6
+        on_face[:, 2] &= w > 0
+        # On each face, wrinkles grow towards that face's own edges; its middle stays smooth.
+        near_edge = np.stack([np.maximum(*(_rim(unit[:, j]) for j in range(3) if j != k)) for k in range(3)], 1)
+        out += rng.uniform(-0.002, 0.002, out.shape) * on_face * near_edge
     return out
 
 
 def _bag(item, pos):
     """Soft bag as a child MjSpec: a 3D flex grid of point-mass nodes (item.mass shared equally) moved into the
     _pillow outline, held by soft equality constraints on every edge (time constant item.soft), so the outline is
-    its rest shape and it slumps further under its own weight. The label is a mesh shaped to the same outline on the
-    node nearest its centre."""
+    its rest shape and it slumps a little further under its own weight. The label is a skin on the nodes of its own
+    face, shaped to the same outline."""
     half = np.array(item.size) / 2
     count = [max(3, int(round(s / 0.04)) + 1) for s in item.size]
     spacing = [s / (c - 1) for s, c in zip(item.size, count, strict=True)]
@@ -268,25 +288,44 @@ def _bag(item, pos):
     nodes = [b for b in child.bodies if b.name.startswith("bag_")]
     local = np.array([b.pos for b in nodes])
     local -= (local.max(0) + local.min(0)) / 2
-    shaped = _pillow(local, half, np.random.default_rng(abs(hash((item.code, item.size))) % 2**32))
+    seed = int.from_bytes(hashlib.sha256(repr((item.code, item.size, item.yaw)).encode()).digest()[:8], "little")
+    shaped = _pillow(local, half, np.random.default_rng(seed))  # same item, same wrinkles in every process
     R = _Rz(item.yaw)
     for body, q in zip(nodes, shaped, strict=True):
         body.pos = np.asarray(pos) + R @ q
     n = scene.face_frame(item.face)[:, 2]
-    # Label points lie 8 mm outside the outline: 3 mm node radius plus wrinkle depth.
-    conform = lambda v: _pillow(v - n * 0.0004, half) + n * 0.008  # noqa: E731
+    # Label points lie 4 mm outside the outline: the 3 mm node radius plus 1 mm. The plateau under a label is flat;
+    # a label placed near the rim bends over the rounded edge with the skin.
+    conform = lambda v: _pillow(v - n * 0.0004, half) + n * 0.004  # noqa: E731
     parts = _label_parts(item, half, conform=conform)
-    # A skin glued to the bag: each label point follows its three nearest nodes (inverse distance weights), so the
-    # label creases and slumps with the skin instead of riding on one node.
+    # A skin glued to the bag: every label point follows the boundary triangle of the flex under it (barycentric
+    # weights on its three nodes), so the label stays the same height above the skin and creases where it creases.
+    model = child.compile()
+    adr, num = model.flex_shelldataadr[0], model.flex_shellnum[0]
+    first = model.flex_vertadr[0]
+    index = {b.name: k for k, b in enumerate(nodes)}
+    node_of = np.array(
+        [index[model.body(b).name] for b in model.flex_vertbodyid[first : first + model.flex_vertnum[0]]]
+    )
+    tris = node_of[model.flex_shell[adr : adr + 3 * num].reshape(num, 3)]
+    tris = tris[(local[tris] @ n >= (local @ n).max() - 1e-6).all(1)]  # the boundary triangles of the label's face
+    plane = scene.face_frame(item.face)[:, :2]
     _label_material(child, item, "label")
     for suffix, verts, tex, faces in parts:
-        layer = np.flatnonzero(local @ n >= (local @ n).max() - 1e-6)  # only nodes on the label's own face
-        d = np.linalg.norm(verts[:, None] - shaped[None, layer], axis=2)
-        order = np.argsort(d, axis=1)[:, :3]
-        weight = 1 / (np.take_along_axis(d, order, 1) + 1e-3)
-        pick = layer[order]
+        q, (ta, tb, tc) = verts @ plane, (shaped[tris[:, i]] @ plane for i in range(3))
+        det = (tb[:, 0] - ta[:, 0]) * (tc[:, 1] - ta[:, 1]) - (tc[:, 0] - ta[:, 0]) * (tb[:, 1] - ta[:, 1])
+        lb = (
+            (q[:, None, 0] - ta[:, 0]) * (tc[:, 1] - ta[:, 1]) - (tc[:, 0] - ta[:, 0]) * (q[:, None, 1] - ta[:, 1])
+        ) / det
+        lc = (
+            (tb[:, 0] - ta[:, 0]) * (q[:, None, 1] - ta[:, 1]) - (q[:, None, 0] - ta[:, 0]) * (tb[:, 1] - ta[:, 1])
+        ) / det
+        lam = np.stack([1 - lb - lc, lb, lc], 2)  # vertex x triangle x corner
+        best = lam.min(2).argmax(1)  # the triangle that contains the point, or the nearest one past the rim
+        weight = np.clip(lam[np.arange(len(q)), best], 0, None)
         weight /= weight.sum(1, keepdims=True)
-        bones = sorted(set(pick.ravel()))  # every bone carries at least one vertex
+        corner = tris[best]
+        bones = sorted(set(corner[weight > 0]))
         skin = child.add_skin(name="label" + suffix)
         skin.vert = (np.asarray(pos) + verts @ R.T).ravel()
         if tex is not None:
@@ -295,21 +334,16 @@ def _bag(item, pos):
         else:
             skin.rgba = TAPE
         skin.face = faces
-        skin.bodyname = [nodes[b].name for b in bones]
-        skin.bindpos = np.concatenate([nodes[b].pos for b in bones])
+        skin.bodyname = [nodes[k].name for k in bones]
+        skin.bindpos = np.concatenate([nodes[k].pos for k in bones])
         skin.bindquat = [1, 0, 0, 0] * len(bones)
-        skin.vertid = [np.nonzero((pick == b).any(1))[0].tolist() for b in bones]
-        skin.vertweight = [weight[pick == b].tolist() for b in bones]
+        skin.vertid = [np.nonzero(((corner == k) & (weight > 0)).any(1))[0].tolist() for k in bones]
+        skin.vertweight = [weight[(corner == k) & (weight > 0)].tolist() for k in bones]
         if not suffix:
-            centre_node = int(pick[len(pick) // 2, 0])
+            middle = len(q) // 2
+            centre_node = int(corner[middle, weight[middle].argmax()])
     # The grader projects this site to tell this label's reads from a neighbour's.
     nodes[centre_node].add_site(name="label", pos=[0, 0, 0], size=[0.0005, 0, 0], group=3)
-    # Rangefinders and mj_ray do not see a flex. Spheres on the outer nodes, half a node spacing across, nearly
-    # transparent and without contact, give light curtains and depth rays a surface within a few mm of the skin.
-    outer = (np.abs(local) >= np.abs(local).max(0) - 1e-6).any(1)
-    ghost = dict(contype=0, conaffinity=0, density=0, mass=0, rgba=[*COLOURS["bag"][:3], 0.004], group=3)
-    for k in np.flatnonzero(outer):
-        nodes[k].add_geom(name=f"ray{k}", type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[min(spacing) / 2, 0, 0], **ghost)
     return child
 
 
@@ -358,7 +392,7 @@ def build(items, xs):
     for name, (pos, xy, fovy, _) in CAMERAS.items():
         spec.worldbody.add_camera(name=name, pos=[SCAN_X + pos[0], *pos[1:]], xyaxes=list(xy), fovy=fovy)
     for i, (it, x) in enumerate(zip(items, xs, strict=True)):
-        add_parcel(spec, it, f"p{i}", (x, 0, it.size[2] / 2 + (0.004 if it.shape == "bag" else 0.002)))
+        add_parcel(spec, it, f"p{i}", (x, 0, it.size[2] / 2 + (0.003 if it.shape == "bag" else 0.002)))
     return spec.compile()
 
 
