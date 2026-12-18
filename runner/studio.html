@@ -20,11 +20,19 @@
         </div>
         <span class="crumb">/</span>
         <h1>双臂分拣回放</h1>
-        <span class="spacer"></span><span class="tag">本机仿真</span><a href="/archive">运行档案 ↗</a>
+        <span class="spacer"></span><span class="tag">本机仿真</span><a href="/archive">J02 档案 ↗</a>
       </div>
     </header>
     <main class="wrap">
-      <div class="summary">
+      <nav id="cases" aria-label="选择仿真场次">
+        <a href="/mix41">01　右臂 · 长盒</a>
+        <a href="/mix42">02　左臂 · 长盒</a>
+        <a href="/mix43">03　薄封紧邻大箱</a>
+        <a href="/mix44">04　横筒在前</a>
+        <a href="/mix45">05　横筒提前制动</a>
+        <a href="/single">J02　方盒单件</a>
+      </nav>
+      <div class="summary" hidden>
         <b>NERO <span>/</span> J02</b><span class="code">SA28371564</span><span id="phase">加载中</span
         ><span class="spacer"></span><span class="result">实到 <b>B</b> 道</span>
       </div>
@@ -78,18 +86,19 @@
           ><button type="button" data-t="22620">送出</button>
         </div>
       </div>
+      <div id="queue" hidden></div>
       <div class="rail">
         <h2>全部相机 <em>07</em></h2>
         <span>点击切换主画面 · 空带表示该镜头未拍到包裹</span><span class="spacer"></span><span id="sync"></span>
       </div>
       <div id="cameras"></div>
-      <div class="originals">
+      <div class="originals" hidden>
         <b>原始采集</b>
         <button type="button" data-shot="0">初拍 4.10 s</button><button type="button" data-shot="1">复拍 21.12 s</button
         ><button type="button" data-shot="2">抓前 27.12 s</button>
         <span>仅广角与中心窄场留有原图，其余画面按记录位姿重建。</span>
       </div>
-      <footer>
+      <footer hidden>
         公开样件 · 右臂抓放，左臂待机。离线复核实到 B 道并前移 300 mm。整档时钟未通过，输入来源未认证，未核实下游交付。<a
           href="/archive"
           >查看原图、回执与异常记录 ↗</a

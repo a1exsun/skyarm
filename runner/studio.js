@@ -2,6 +2,7 @@ const $ = (id) => document.getElementById(id);
 const titles = ["进料广角", "中心窄场", "中心 · 负 Y", "中心 · 正 Y", "上游窄场", "上游 · 负 Y", "上游 · 正 Y"];
 const phases = {
   feed: "进料",
+  brake: "制动",
   wait: "等待选点",
   check: "复拍",
   index: "接收带换位",
@@ -20,7 +21,7 @@ const phases = {
   convey: "输送",
   stop: "停稳",
 };
-const originals = [2051, 10561, 13561];
+
 const fmt = (t) => (t / 500).toFixed(2).padStart(5, "0");
 async function get(path, method = "json") {
   const res = await fetch(path);
@@ -32,6 +33,147 @@ function fail(e) {
   $("error").textContent = "画面加载失败，请刷新页面。";
   console.error(e);
 }
+const single = location.pathname === "/single";
+const path = single ? "" : location.pathname === "/" ? "/mix41" : location.pathname;
+const productNames = { L: "长盒", E: "薄封", B: "大箱", T: "邮筒" };
+const colors = { L: 0xff8b2f, E: 0xffd87d, B: 0xb97943, T: 0x43b6cf };
+
+function setup(scene, end) {
+  const q = (selector) => document.querySelector(selector);
+  for (const a of $("cases").children) if (a.pathname === (path || "/single")) a.setAttribute("aria-current", "page");
+  for (const key of [".summary", ".originals", "footer"]) q(key).hidden = false;
+  if (single) return;
+  const { seed, items, checks, sent, lane, loads } = scene;
+  const boxes = Object.values(items);
+  const stopped = seed === 43 ? "间距不足" : seed === 44 ? "追撞后仍在滚动" : "提前制动 · 未接触";
+  q(".summary b").textContent = "NERO / 四件同带";
+  q(".code").textContent = sent ? checks[0].associated[0] : seed === 43 ? "首缝 3 mm" : "横筒 Ø60 × 420 mm";
+  q(".result").textContent = sent
+    ? `首件到 ${lane} 道 · 送出 ${scene.distance.toFixed(0)} mm · 余 3 件`
+    : `${stopped} · 未抓取`;
+  q(".result").classList.toggle("refused", !sent);
+  q(".legend").textContent = "选下方包裹跟随";
+  $("seek").max = end;
+  q(".duration").textContent = `${fmt(end)} s`;
+  $("chapters").replaceChildren();
+  function jump(container, label, key, t) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.dataset[key] = t;
+    b.textContent = label;
+    container.append(b);
+  }
+  for (const key of sent ? ["feed", "index", "close", "transfer", "release", "convey"] : ["feed", "brake"]) {
+    if (seed === 44 && key === "brake") jump($("chapters"), "追撞", "t", 1221);
+    jump($("chapters"), key === "index" ? "换道" : phases[key], "t", scene.phases[key][0]);
+  }
+  if (!sent) jump($("chapters"), "末帧", "t", end);
+  const strip = q(".originals");
+  strip.replaceChildren();
+  const steps = Object.keys(scene.shots);
+  for (const [i, t] of steps.entries()) jump(strip, `${(i ? "复拍 " : "初拍 ") + fmt(t)} s`, "shot", i);
+  const note = document.createElement("span");
+  note.textContent = steps.length
+    ? "点击初拍或复拍查看原图。其他镜头与时刻按同场位姿重建。"
+    : "未触发读码。七路画面均由同场位姿重建。";
+  strip.append(note);
+  const summary = sent
+    ? "首件抬升 " +
+      boxes[0].rise.toFixed(1) +
+      " mm，接收带初触后有 " +
+      loads[lane].lost +
+      " 步失载，末段独立承重 " +
+      loads[lane].solo +
+      " 步。未验证下游交付。"
+    : seed === 43
+      ? "薄封与大箱相距 3 mm，光幕判定间距不足，四件留在带上。"
+      : seed === 44
+        ? "第 1,221 步后盒追撞横筒，累计接触 11 步。带停后横筒仍在运动，末 0.1 秒平均轴向进料速度 " +
+          scene.tailSpeed.toFixed(1) +
+          " mm/s。"
+        : "与 04 同初态，提前 1.58 秒制动，筒盒最小间距 133.2 mm，邮筒未到抓取区。";
+  q("footer").textContent = `本机传感器策略开发试验 · 未使用 Skydive。${summary} 薄封为刚体，邮筒无标签。`;
+  $("queue").hidden = false;
+  for (const [i, item] of boxes.entries()) {
+    const button = document.createElement("button"),
+      c = document.createElement("canvas"),
+      label = document.createElement("b"),
+      meta = document.createElement("small");
+    button.type = "button";
+    button.dataset.parcel = item.body;
+    button.title = `跟随${productNames[item.key]}`;
+    button.setAttribute("aria-pressed", "false");
+    c.width = 112;
+    c.height = 80;
+    const g = c.getContext("2d");
+    const rgb = colors[item.key];
+    g.fillStyle = `#${rgb.toString(16).padStart(6, "0")}`;
+    if (item.key === "T") {
+      g.translate(56, 40);
+      g.rotate(-0.35);
+      g.beginPath();
+      g.roundRect(-48, -13, 96, 26, 12);
+      g.fill();
+      g.fillStyle = "#175569";
+      g.beginPath();
+      g.ellipse(38, 0, 8, 12, 0, 0, Math.PI * 2);
+      g.fill();
+    } else {
+      const h = item.key === "E" ? 4 : item.key === "B" ? 29 : 19;
+      const a = item.key === "L" ? 33 : 46;
+      g.translate(56, 39 - h / 2);
+      function face(coords, opacity) {
+        g.globalAlpha = opacity;
+        g.beginPath();
+        for (const [x, y] of coords) g.lineTo(x, y);
+        g.closePath();
+        g.fill();
+      }
+      face(
+        [
+          [-a, -1],
+          [-9, -19],
+          [a, -4],
+          [9, 15],
+        ],
+        1,
+      );
+      face(
+        [
+          [-a, -1],
+          [9, 15],
+          [9, 15 + h],
+          [-a, h - 1],
+        ],
+        0.77,
+      );
+      face(
+        [
+          [a, -4],
+          [9, 15],
+          [9, 15 + h],
+          [a, h - 4],
+        ],
+        0.52,
+      );
+      g.fillStyle = "white";
+      face(
+        [
+          [-13, -3],
+          [-1, -8],
+          [14, -4],
+          [1, 3],
+        ],
+        0.93,
+      );
+    }
+    label.textContent = `${i + 1}  ${productNames[item.key]} · ${Math.round(item.mass * 1000)} g`;
+    meta.textContent = `${item.key === "T" ? "420 × Ø60" : item.mm.join(" × ")} mm`;
+    button.append(c, label, meta);
+    $("queue").append(button);
+  }
+}
+
 function scene3d(scene, buffer) {
   const T = window.THREE,
     stage = $("stage"),
@@ -105,9 +247,30 @@ function scene3d(scene, buffer) {
       orient(solid(b, meshes[i], pos, color, 46), quat);
       continue;
     }
+    const cargo = scene.items?.[name];
+    if (cargo) {
+      if (cargo.key === "T") {
+        const tube = new T.CylinderGeometry(size[0], size[0], 2 * size[1], 48);
+        tube.rotateX(Math.PI / 2);
+        orient(solid(b, tube, pos, colors.T), quat);
+      } else {
+        orient(
+          box(
+            b,
+            pos,
+            size.map((s) => s * 2),
+            colors[cargo.key],
+          ),
+          quat,
+        );
+        const paper = box(b, [0, 0, size[2] + 0.0001], [0.055, 0.055, 0.00012], 0xffffff);
+        paper.material.map = new T.TextureLoader().load(`/paper${cargo.print_id}.png`, () => paint());
+      }
+      continue;
+    }
     const lane = name.startsWith("receive_"),
       feed = name === "feed_belt",
-      selected = name === "receive_B";
+      selected = name === `receive_${single ? "B" : scene.lane}`;
     const color =
       body === 2
         ? 0xff8b16
@@ -202,7 +365,7 @@ function scene3d(scene, buffer) {
     const lens = solid(housing, new T.CylinderGeometry(0.028, 0.028, 0.034, 24), [0, 0, -0.012], 0x112336);
     lens.rotation.x = Math.PI / 2;
     lens.castShadow = false;
-    rig.visible = i === 1;
+    rig.visible = i === (single ? 1 : 0);
     return rig;
   });
   $("field").onclick = () => {
@@ -210,10 +373,12 @@ function scene3d(scene, buffer) {
     $("field").setAttribute("aria-pressed", String(field.visible));
     paint();
   };
+  const wide = single ? [-2.68, 0.56, 3.04] : [-1.81, 0.82, 3.69];
+  let follow = 2;
   let mode = "wide",
-    az = -2.68,
-    el = 0.56,
-    r = 3.04,
+    az = wide[0],
+    el = wide[1],
+    r = wide[2],
     drag;
   const target = new T.Vector3();
   function paint() {
@@ -221,7 +386,8 @@ function scene3d(scene, buffer) {
       h = stage.clientHeight;
     const factor = Math.max(1, (1.36 * h) / w);
     for (const item of housings) item.visible = el < 1.32;
-    if (mode === "follow") target.copy(bodies[2].position);
+    if (mode === "follow") target.copy(bodies[follow].position);
+    else if (!single) target.set(-0.34, 0.07, mode === "top" ? 0 : 0.24);
     else if (mode === "top") target.set(0.22, 0.3, 0);
     else target.set(0.12, 0.025, field.visible ? 0.51 : 0.36);
     const rr = r * factor;
@@ -242,8 +408,25 @@ function scene3d(scene, buffer) {
       mode = btn.dataset.view;
       for (const b of $("angles").children) b.setAttribute("aria-pressed", String(b === btn));
       [az, el, r] =
-        mode === "wide" ? [-2.68, 0.56, 3.04] : mode === "top" ? [-Math.PI, 1.57, 3.85] : [-2.8, 0.32, 0.63];
+        mode === "wide"
+          ? wide
+          : mode === "top"
+            ? [single ? -Math.PI : -Math.PI / 2, 1.57, 4.17]
+            : [
+                -2.25,
+                0.63,
+                single
+                  ? 0.63
+                  : Math.max(0.56, Math.max(...Object.values(scene.items).find((x) => x.body === follow).mm) * 0.00255),
+              ];
+      for (const entry of $("queue").children)
+        entry.setAttribute("aria-pressed", String(mode === "follow" && Number(entry.dataset.parcel) === follow));
       paint();
+    };
+  for (const entry of $("queue").children)
+    entry.onclick = () => {
+      follow = Number(entry.dataset.parcel);
+      $("angles").lastElementChild.click();
     };
   canvas.onpointerdown = (e) => {
     canvas.setPointerCapture(e.pointerId);
@@ -279,21 +462,43 @@ function scene3d(scene, buffer) {
   return draw;
 }
 async function start() {
-  const [scene, runs, buffer] = await Promise.all([get("/scene.json"), get("/data"), get("/links.bin", "arrayBuffer")]);
+  const [scene, runs, buffer] = await Promise.all([
+    get(`${path}/scene.json`),
+    single ? get("/data") : [],
+    get("/links.bin", "arrayBuffer"),
+  ]);
   const run = runs.find((d) => d.offlineSupport === "B" && d.steps === 24111);
-  if (run?.shots.length !== 3 || scene.cameras.length !== 7) throw Error("archive unavailable");
-  const raw = await Promise.all(
-    run.shots.map((s) =>
-      Promise.all(
-        s.pair.map(async (p) => {
-          const img = new Image();
-          img.src = `data:image/png;base64,${p.image}`;
-          await img.decode();
-          return img;
+  if ((single && run?.shots.length !== 3) || scene.cameras.length !== 7) throw Error("archive unavailable");
+  const end = scene.frames.at(-1)[0];
+  setup(scene, end);
+  const originals = single ? [2050, 10560, 13560] : Object.keys(scene.shots).map(Number);
+  const raw = single
+    ? await Promise.all(
+        run.shots.map((s) =>
+          Promise.all(
+            s.pair.map(async (p) => {
+              const img = new Image();
+              img.src = `data:image/png;base64,${p.image}`;
+              await img.decode();
+              return img;
+            }),
+          ),
+        ),
+      )
+    : await Promise.all(
+        originals.map(async (t) => {
+          const row = [];
+          for (const i of scene.shots[t]) {
+            const img = new Image();
+            img.src = `${path}/shot${t}-${i}.png`;
+            await img.decode();
+            row[i] = img;
+          }
+          return row;
         }),
-      ),
-    ),
-  );
+      );
+  const width = single ? 800 : 640,
+    height = single ? 500 : 400;
   let draw;
   try {
     draw = scene3d(scene, buffer);
@@ -306,8 +511,8 @@ async function start() {
     document.querySelector(".legend").hidden = true;
     $("tip").textContent = "固定视角 · 启用 WebGL 2 可旋转";
   }
-  let index = 1,
-    cursor = 15600,
+  let index = single ? 1 : 0,
+    cursor = single ? 15600 : (originals[0] ?? 0),
     playing = false,
     startTime,
     base,
@@ -338,12 +543,23 @@ async function start() {
   });
   function copy(canvas, i, shot) {
     const ctx = canvas.getContext("2d");
-    if (shot >= 0 && i < 2) ctx.drawImage(raw[shot][i], 0, 0, canvas.width, canvas.height);
-    else ctx.drawImage(loaded.img, (i % 4) * 800, Math.floor(i / 4) * 500, 800, 500, 0, 0, canvas.width, canvas.height);
+    if (raw[shot]?.[i]) ctx.drawImage(raw[shot][i], 0, 0, canvas.width, canvas.height);
+    else
+      ctx.drawImage(
+        loaded.img,
+        (i % 4) * width,
+        Math.floor(i / 4) * height,
+        width,
+        height,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
   }
   function display() {
     if (!loaded) return;
-    const shot = [2050, 10560, 13560].indexOf(loaded.t);
+    const shot = originals.indexOf(loaded.t);
     for (const [i, c] of cameras.entries()) {
       c.parentNode.setAttribute("aria-pressed", String(i === index));
       copy(c, i, shot);
@@ -351,7 +567,7 @@ async function start() {
     if (!draw) copy($("fallback"), 7, shot);
     copy($("mainCam"), index, shot);
     $("name").textContent = titles[index];
-    const source = shot >= 0 && index < 2 ? "采集原图" : "位姿重建";
+    const source = raw[shot]?.[index] ? "采集原图" : "位姿重建";
     $("type").textContent = source;
     $("lensId").textContent = `${scene.cameras[index]}  /  ${index === 0 ? "45°" : "11.5°"}`;
     $("stamp").textContent = `${fmt(loaded.t)} s`;
@@ -364,7 +580,7 @@ async function start() {
   function mosaic(key) {
     if (!cache.has(key)) {
       const img = new Image();
-      img.src = `/cam${key}.jpg`;
+      img.src = `${path}/cam${key}.jpg`;
       cache.set(
         key,
         img
@@ -400,7 +616,8 @@ async function start() {
       $("seek").value = tick;
       $("time").textContent = fmt(tick);
       $("phase").textContent =
-        phases[Object.keys(scene.phases).find((k) => scene.phases[k][0] <= tick && scene.phases[k][1] > tick)];
+        phases[Object.keys(scene.phases).find((k) => scene.phases[k][0] <= tick && scene.phases[k][1] > tick)] ??
+        (tick === end ? "未抓取" : "静置观察");
       if (draw) draw(values);
       if (loaded?.t !== key) {
         loaded = { t: key, img };
@@ -419,7 +636,7 @@ async function start() {
   function pause() {
     cancelAnimationFrame(raf);
     playing = false;
-    $("play").textContent = cursor >= 24110 ? "↺ 重播" : "▶ 播放";
+    $("play").textContent = cursor >= end ? "↺ 重播" : "▶ 播放";
   }
   function loop(now) {
     if (!playing) return;
@@ -428,9 +645,9 @@ async function start() {
       raf = requestAnimationFrame(loop);
       return;
     }
-    cursor = Math.min(24110, base + (Math.max(0, now - startTime) * Number($("speed").value)) / 2);
+    cursor = Math.min(end, base + (Math.max(0, now - startTime) * Number($("speed").value)) / 2);
     render(cursor);
-    if (cursor >= 24110) pause();
+    if (cursor >= end) pause();
     else raf = requestAnimationFrame(loop);
   }
   function seek(t) {
@@ -446,7 +663,7 @@ async function start() {
     }
     playing = true;
     $("play").textContent = "Ⅱ 暂停";
-    seek(cursor >= 24110 ? 0 : cursor);
+    seek(cursor >= end ? 0 : cursor);
     raf = requestAnimationFrame(loop);
   };
   $("speed").onchange = () => seek(cursor);
@@ -461,9 +678,9 @@ async function start() {
     };
   for (const btn of document.querySelectorAll("[data-shot]"))
     btn.onclick = () => {
-      if (index > 1) index = 1;
+      index = raw[Number(btn.dataset.shot)].length - 1;
       draw?.select(index);
-      seek(originals[Number(btn.dataset.shot)] - 1);
+      seek(originals[Number(btn.dataset.shot)]);
       pause();
       display();
     };

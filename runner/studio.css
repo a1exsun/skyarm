@@ -176,6 +176,17 @@ input:focus-visible {
   background: transparent;
   border: 1px solid transparent;
 }
+#queue button {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  align-items: center;
+  gap: 2px 10px;
+  text-align: left;
+  padding: 9px 12px;
+  background: #141e2b;
+  border-color: var(--line);
+  font-size: 13px;
+}
 #angles button[aria-pressed="true"],
 #angles button:hover,
 #chapters button:hover,
@@ -453,5 +464,76 @@ dialog::backdrop {
   #angles button {
     padding: 5px;
     font-size: 12px;
+  }
+}
+#cases {
+  display: flex;
+  gap: 24px;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+}
+#cases a {
+  white-space: nowrap;
+  padding: 15px 2px 12px;
+  color: #a4b2c3;
+  border-bottom: 2px solid transparent;
+  font-weight: 550;
+}
+#cases a:hover {
+  color: white;
+  text-decoration: none;
+}
+#cases [aria-current] {
+  color: var(--accent);
+  border-bottom-color: currentColor;
+}
+#queue {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 9px;
+  margin: 12px 0 0;
+}
+#queue button:hover,
+#queue button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: #172c33;
+}
+#queue canvas {
+  grid-row: span 2;
+}
+#queue small {
+  color: #a4b7cb;
+  font-size: 12px;
+}
+.summary {
+  flex-wrap: wrap;
+  padding: 8px 0;
+}
+.result.refused {
+  color: #ffc682;
+}
+@media (max-width: 980px) {
+  #queue {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  #cases {
+    gap: 16px;
+  }
+}
+@media (max-width: 580px) {
+  #queue button {
+    grid-template-columns: 1fr;
+    gap: 2px;
+    font-size: 12px;
+    padding: 7px;
+  }
+  #queue small {
+    font-size: 10px;
+  }
+  #queue canvas {
+    display: none;
+  }
+  .summary .result {
+    width: 100%;
   }
 }

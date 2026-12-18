@@ -468,9 +468,9 @@ def allowed(headers):
 
 
 STUDIO = {
-    "studio.html": "ee3c9c48fa2c4b778134ab04ca26918db1b89170f4ada8208b0f84792d787c71",
-    "studio.js": "6d7f7aa2b6aeb5f73bef32da0e1d93a21809e4acbe468af9d550d24449ea1b9e",
-    "studio.css": "43fdaa689d38486e15150d0887c7c2a71db217bfcc86c190d18859cb5891f9c4",
+    "studio.html": "09dba1a942d61edcfda9b32d2bb46b684a55717d1d23f4aa14a037e6a66850f9",
+    "studio.js": "b16cffafb82a6de2312e0b43f082b7a15d9a6f0e6b8e8d3ae7a3ca3b325c4f52",
+    "studio.css": "05b5f57857c0dad5667e9c9177fd541fcf974fb064a9c1106efad0378f48fcee",
 }
 VIEW_INDEX = "5ba3cd68597a19e5078780dfeb0edb008defd99d88c494bb52f227da7cf9313b"
 MIME = {
@@ -480,11 +480,50 @@ MIME = {
     "json": "application/json",
     "bin": "application/octet-stream",
     "jpg": "image/jpeg",
+    "png": "image/png",
 }
 
 
+MIX_INDEX = {
+    45: "96896d059bd5364d7c670a13790375ad442758cf3ca5a0d5b54d3698f54eb89b",
+    41: "754cb8dc90bc394fdd70e60c02d162ee0568bd472fdab4087103d845e807449c",
+    42: "c553d29c6d7d62d96b8a8119b03cf656dd277a50928e87b362e799274d087801",
+    43: "770e326b9af54ff6772541191132c88d770b4faddb54d90d78892575eff6abab",
+    44: "04da0c6386582702af8a81b553d0eefae0d00fae36d8706b8f281f472f09a969",
+}
+PAPERS = {
+    "paper0.png": "1f47bc1afd84ea544742d11c9cd3b7334c3d453d793528b7824e908e9b37f6c9",
+    "paper1.png": "e939ffc5dedbf2f5ab6809b2461a72e663adb6c97f5be182d7ca2814f6ac14c9",
+    "paper2.png": "0ec2128908f50d979d3455dfdfe2c70c02776c610a24f681d7c471aafd9cb4ba",
+    "paper3.png": "fcfc7ea8d8fe5cdfbb1614c62bfbf9a3681a7ac6ecb6153530bf97ca2c151d4b",
+}
+
+
+def mixed_assets(routes, seed, index_pin):
+    prefix = ("out", "mix-views-v1", str(seed))
+    index = json.loads(read((*prefix, "index.json"), index_pin))
+    require(isinstance(index, dict) and "scene.json" in index and len(index) < 600)
+    blob = read((*prefix, "scene.json"), index["scene.json"])
+    scene = json.loads(blob)
+    require(scene["seed"] == seed and len(scene["cameras"]) == 7 and len(scene["items"]) == 4)
+    expected = (
+        {"scene.json"}
+        | {f"cam{row[1]}.jpg" for row in scene["frames"]}
+        | {f"shot{t}-{i}.png" for t, indices in scene["shots"].items() for i in indices}
+    )
+    require(set(index) == expected)
+    root = f"/mix{seed}"
+    routes[root] = routes["/"]
+    for name, pin in index.items():
+        require(re.fullmatch(r"scene\.json|cam[0-9]+\.jpg|shot[0-9]+-[0-6]\.png", name))
+        routes[root + "/" + name] = (
+            blob if name == "scene.json" else read((*prefix, name), pin),
+            MIME[name.rsplit(".", 1)[1]],
+        )
+
+
 def assets():
-    """Validate the entire single-run bundle before binding the loopback listener."""
+    """Validate every local bundle before binding the loopback listener."""
     directory = ("out", "panel-views-v1")
     index = json.loads(read((*directory, "index.json"), VIEW_INDEX))
     keys = {*range(0, 24111, 40), 2050, 24110}
@@ -497,6 +536,11 @@ def assets():
         for name, pin in pins.items():
             path = "/" if name == "studio.html" else "/" + name
             routes[path] = read((*prefix, name), pin), MIME[name.rsplit(".", 1)[1]]
+    routes["/single"] = routes["/"]
+    for name, pin in PAPERS.items():
+        routes["/" + name] = read(("out", "mix-views-v1", name), pin), MIME["png"]
+    for seed, index_pin in MIX_INDEX.items():
+        mixed_assets(routes, seed, index_pin)
     return routes
 
 
