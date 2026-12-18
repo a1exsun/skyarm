@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "runner/out/mix-views-v1"
 WIDTH, HEIGHT = 640, 400
 PINS = {
+    45: "d0be61734eabbec748adfd2bcd633f08e0f966f4c1f0671b606a1c4a2c1fb6df",
     41: "909a2a8bd9b6f27973de23568a774bf30fddcfb8688df620557d3da111ea741a",
     42: "e36e34894e3af985d901bb2ace703290106f7504a72db86afd850135f58a7992",
     43: "6aa9c90343f9b5d680a6cb361e2dda981c7744bf87da8168f95cef8a0f4a918f",
@@ -114,12 +115,26 @@ def parts(model, items):
     return result
 
 
+def tube_clearance(model, qs, hits):
+    a, b = (model.geom(f"feed_{i:03d}").id for i in range(2))
+    contact = hits[np.all(np.sort(hits[:, 1:3], axis=1) == sorted((a, b)), axis=1)]
+    d = mj.MjData(model)
+    gaps = []
+    for q in qs:
+        panel_views.pose(model, d, q)
+        gaps.append(mj.mj_geomDistance(model, d, a, b, 1.0, None))
+    return dict(
+        min_mm=min(gaps) * 1000, at=int(np.argmin(gaps)), contact_steps=np.unique(contact[:, 0]).astype(int).tolist()
+    )
+
+
 def export(seed):
     source = mix_trial.OUT / str(seed) / "run"
     report = json.loads(panel_views.checked(source / "report.json", PINS[seed]))
-    model = mix_trial.build(seed)
+    layout_seed = 44 if seed == 45 else seed
+    model = mix_trial.build(layout_seed)
     data = mj.MjData(model)
-    if report["items"] != mix_trial.layout(seed):
+    if report["items"] != mix_trial.layout(layout_seed):
         raise ValueError("assembly changed")
 
     def archive(name):
@@ -128,6 +143,8 @@ def export(seed):
     with archive("trace.npz") as f:
         qs = f["qpos"]
         result = audit(model, report, qs, f["contacts"])
+        if seed in (44, 45):
+            print(tube_clearance(model, qs, f["contacts"]), flush=True)
     print(seed, {k: v for k, v in result.items() if k != "items"}, flush=True)
     names = [model.camera(i).name for i in range(model.ncam)]
     if names != ["feed_top", *(f"scan_{i}_{j}" for i in range(2) for j in range(3))]:
