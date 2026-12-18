@@ -32,6 +32,10 @@ ssh 断开后它照样运行。启动时如果 8790 上已有操作台在跑，�
 - Skydive 会在用量检查点暂停，显示“Paused · 50% of weekly limit left”和 Continue 按钮。只有显示还剩额度、且没有任何关于 credits 的字样时，才按 Continue，这用的是套餐自带的额度。出现其他关于限额、用量或 credits 的字样时，等 30 分钟，什么都不按，绝不购买额度。只报告额度的提示条（如“Weekly limit · 40% left”，带“Dismiss usage notice”按钮）在剩余额度大于 0、且没有 Paused、reached、credit、purchase、upgrade、buy 字样时不算限额：照常用语音说“继续”，什么都不按（2026-12-19 协调者同意）。剩 0% 时仍等 30 分钟。
 - 操作台退出后停掉 Skydive，读每件的 grade.json 和 history.json，写汇总。
 
+## 阶段性简化（2026-12-19）
+
+桌面上的每路相机都朝下看，标签若在底面或侧面就读不到，而判分仍按单号查表。所以快递标签暂时一律贴在顶面（`sim/nero_mixed.py:draw` 默认只用顶面）。标签在面上的位置、大小、偏转、胶带，快递的尺寸、形状、绕竖直轴的朝向，以及空白和未列单号，仍然都随机。这是第一阶段的简化，不是需求：在任意面上找到标签仍是项目目标。`seeded(seed, all_faces=True)` 可以回到六面随机，同一种子的其余字段不变。判分不变。
+
 ## 输出（runner/out/autoloop/）
 
 - `autoloop.log`：事件，包括 launch、batch、start、nudge、restart、stop、update，以及 Skydive 状态文字的变化。

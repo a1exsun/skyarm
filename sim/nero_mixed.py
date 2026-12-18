@@ -52,9 +52,11 @@ def codes():
     return [line.split()[0] for line in TABLE.read_text(encoding="utf-8").splitlines() if line.startswith("SA")]
 
 
-def draw(rng):
-    """Any shape and size class, free yaw and label placement; listed, unlisted or blank code."""
-    item = pm.draw(rng, str(rng.choice(pm.SHAPES)), str(rng.choice(pm.SIZES)))
+def draw(rng, all_faces=False):
+    """Any shape and size class, free yaw and label placement on the top face (all_faces: on any face); listed,
+    unlisted or blank code. Top only is a stage-1 simplification while every desk camera looks down; finding a label on
+    any face stays the project's aim (runner/AUTOLOOP.md)."""
+    item = pm.draw(rng, str(rng.choice(pm.SHAPES)), str(rng.choice(pm.SIZES)), top_only=not all_faces)
     listed = codes()
     kind = rng.choice(["listed"] * 6 + ["unlisted", "blank"])
     code = None
@@ -65,9 +67,9 @@ def draw(rng):
     return dataclasses.replace(item, code=code)
 
 
-def seeded(seed):
+def seeded(seed, all_faces=False):
     """The item a J02 fixture number stands for: a fresh draw from its own seed, as plain fields."""
-    return dataclasses.asdict(draw(np.random.default_rng(seed)))
+    return dataclasses.asdict(draw(np.random.default_rng(seed), all_faces))
 
 
 def item(args):

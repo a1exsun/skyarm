@@ -98,25 +98,34 @@ class Item:
         return {"+z": "up", "-z": "down"}.get(self.face, "side")
 
 
-def draw(rng, shape, size_class):
-    """One random item of the class. Yaw is unrestricted; the label face, spot and tape are drawn independently."""
+def draw(rng, shape, size_class, top_only=False):
+    """One random item of the class. Yaw is unrestricted; the label face, spot and tape are drawn independently.
+    top_only puts the label on the top face (+z), as label-up induction does; the face is still drawn, so every other
+    field of a seed is the same either way."""
     a, b, c, (m0, m1) = DIMS[shape, size_class]
     if shape == "tube":
         d = rng.uniform(*b)
         size = (rng.uniform(*a), d, d)
     else:
         size = (rng.uniform(*a), rng.uniform(*b), rng.uniform(*c))
+
+    def fit(face):  # the face's half extents, whether it is a tube's end cap, and the label it can carry
+        u, v, n = (np.abs(col) for col in scene.face_frame(face).T)
+        fu, fv = u @ size / 2, v @ size / 2
+        cap = shape == "tube" and n[0] > 0.5
+        room = size[1] / np.sqrt(2) - 0.004 if cap else min(fu, fv) * 2 - 0.008
+        return fu, fv, cap, float(min(room, 0.09))
+
     while True:  # faces that cannot carry a 40 mm label (a small bag's rim, a thin tube's end cap) are redrawn
         face = FACES[rng.integers(len(FACES))]
         if shape == "flat":  # an envelope has no printable rim: up or down only
             face = ("+z", "-z")[rng.integers(2)]
-        u, v, n = (np.abs(col) for col in scene.face_frame(face).T)
-        fu, fv = u @ size / 2, v @ size / 2  # face half extents
-        cap = shape == "tube" and n[0] > 0.5
-        room = size[1] / np.sqrt(2) - 0.004 if cap else min(fu, fv) * 2 - 0.008
-        label = float(min(room, 0.09))
+        fu, fv, cap, label = fit(face)
         if label >= 0.04:
             break
+    if top_only:  # every top face carries 40 mm or more
+        face = "+z"
+        fu, fv, cap, label = fit(face)
     mu, mv = (0.0, 0.0) if cap else (max(fu - label / 2 - 0.004, 0.0), max(fv - label / 2 - 0.004, 0.0))
     spot = ("centre", "corner", "offset")[rng.integers(3)]
     if spot == "centre":

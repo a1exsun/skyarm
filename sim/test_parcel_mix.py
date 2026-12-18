@@ -42,6 +42,21 @@ class ParcelMixTest(unittest.TestCase):
                     self.assertLessEqual(abs(it.offset[0]) + it.label / 2, u @ half + 1e-9)
                     self.assertLessEqual(abs(it.offset[1]) + it.label / 2, v @ half + 1e-9)
 
+    def test_top_only_labels_sit_on_the_top_face_and_keep_every_other_field(self):
+        for shape in pm.SHAPES:
+            for size in pm.SIZES:
+                for seed in range(20):
+                    top = pm.draw(np.random.default_rng(seed), shape, size, top_only=True)
+                    anywhere = pm.draw(np.random.default_rng(seed), shape, size)
+                    self.assertEqual(top.face, "+z")
+                    self.assertGreaterEqual(top.label, 0.04)
+                    self.assertEqual((top.size, top.yaw, top.code, top.spot), (anywhere.size, anywhere.yaw,
+                                     anywhere.code, anywhere.spot))  # fmt: skip
+                    u, v, _ = (np.abs(c) for c in pm.scene.face_frame(top.face).T)
+                    half = np.array(top.size) / 2
+                    self.assertLessEqual(abs(top.offset[0]) + top.label / 2, u @ half + 1e-9)
+                    self.assertLessEqual(abs(top.offset[1]) + top.label / 2, v @ half + 1e-9)
+
     def test_mass_inertia_and_curved_label(self):
         rng = np.random.default_rng(1)
         items = [pm.draw(rng, shape, "M") for shape in pm.SHAPES]
