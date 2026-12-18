@@ -160,7 +160,7 @@ EXPERIMENTS = {
     "runner/studio.css": "cdab353b1428808eac10c5a0e20e9d6dec6ce69d220aaeabaef50d1956db2cf6",
     "sim/mix_flow.py": "0dafe3ae936474fcade48d02977f7db65d3252adc070252f0a686097b59dec4c",
     "sim/test_mix_flow.py": "1eac40f607ad1e6a221c0cffa97a290367f5b621cff17a23234cb441bfc97917",
-    "sim/mix_trial.py": "dd86998303266b9faa3c1a9f7bf19ca2cbf3d283e32355e986f7ab4ac103aa71",
+    "sim/mix_trial.py": "aca20d66a8d451bb73c013a3de798a48300a275fdf447c7e2892401cdae64557",
     "sim/mix_views.py": "81e2787e47bdb031269b7230a4edea39134a8582012e748007dd10962241e680",
     "runner/j02_preview.html": "ab191e50844760e9dee163c8c33f51701ede804c8fc2bba11224c55f5cb18567",
     "perception/flag_scores.json": "40208f728bfb145be4240112807e1d13750c1e695633a66dae06eb68e52317bf",

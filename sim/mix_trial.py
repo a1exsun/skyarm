@@ -1,4 +1,7 @@
-"""M01. Four free bodies per world. Public sensor policy has no access to the generator or contact log."""
+"""M01. Four free bodies per world. Public sensor policy has no access to the generator or contact log.
+
+Development physics control only: lanes come from mix_flow.decode, so no record is an operator or Skydive run.
+"""
 
 import json
 from pathlib import Path
@@ -260,6 +263,7 @@ def run(seed):
     tr.save(folder, "trace.npz", trace)
     record = dict(
         seed=seed,
+        decider="local-script",
         items=layout(source),
         steps=len(trace["ctrl"]),
         outcome=outcome,
