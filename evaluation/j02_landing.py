@@ -22,6 +22,8 @@ lanes = {i: g[-1] for i, g in enumerate(geoms) if g.startswith("receive_")}
 grip = {i for i, g in enumerate(geoms) if "gripper" in g}
 side = {i: g.split("_")[0] for i, g in enumerate(geoms) if g.startswith(("left_", "right_"))}
 arm_steps = set()
+fixed = {i for i, g in enumerate(geoms) if g in ("feed_belt", "post0", "post1", "crossbeam") or g.startswith(("receive_", "reflect_"))}
+structure = {}
 steps = report["steps"]
 load = np.zeros((steps, 5))
 gripped = np.zeros(steps, bool)
@@ -38,6 +40,9 @@ for _, _, name in report["blocks"]:
     ):
         if {side.get(a), side.get(b)} == {"left", "right"}:
             arm_steps.add(int(k))
+        if (a in side and b in fixed) or (b in side and a in fixed):
+            pair = f"{geoms[a]}|{geoms[b]}" if a in side else f"{geoms[b]}|{geoms[a]}"
+            structure.setdefault(pair, set()).add(int(k))
         if a in parcel or b in parcel:
             other = b if a in parcel else a
             fz = (f[:3] @ fr.reshape(3, 3))[2] * (-1 if a in parcel else 1)
@@ -71,6 +76,7 @@ out = dict(
     max_penetration_mm=-min_dist * 1000,
     steps=steps,
     arm_arm_contact_steps=len(arm_steps),
+    arm_structure_contact_steps={k: len(v) for k, v in sorted(structure.items())},
 )
 publish = next(e["ns"] for e in events if e["kind"] == "publish")
 commands = [e for e in events if e["kind"] == "command"]

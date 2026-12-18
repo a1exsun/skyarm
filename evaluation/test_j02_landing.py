@@ -14,7 +14,7 @@ def trial(root, lane, grip_at=None):
     """Synthetic sealed run: the parcel rests on one receiver for 600 steps."""
     folder = root / "snapshot/sim/out/nero_operator/s/trial"
     folder.mkdir(parents=True)
-    geoms = ["feed_belt", "receive_A", "receive_B", "feed_000", "left_gripper_link1", "right_link7"]
+    geoms = ["feed_belt", "receive_A", "receive_B", "feed_000", "left_gripper_link1", "right_link7", "post0"]
     steps = np.arange(600)
     other = np.full(600, geoms.index("receive_" + lane))
     if grip_at is not None:
@@ -22,6 +22,7 @@ def trial(root, lane, grip_at=None):
     pairs = np.stack([np.full(600, 3), other], 1)
     if grip_at is not None:
         pairs[grip_at - 1] = [4, 5]  # one left-right arm touch
+        pairs[grip_at - 2] = [6, 5]  # one arm-post touch
     np.savez(
         folder / "t.npz",
         qpos=np.zeros((600, 26)),
@@ -52,6 +53,7 @@ class Landing(unittest.TestCase):
         self.assertEqual((result["actual"], result["correct"]), ("B", True))
         self.assertEqual(result["positive_steps"]["B"], 600)
         self.assertEqual(result["arm_arm_contact_steps"], 0)
+        self.assertEqual(result["arm_structure_contact_steps"], {})
 
     def test_gripper_in_tail_is_not_a_delivery(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -60,6 +62,7 @@ class Landing(unittest.TestCase):
         self.assertIsNone(result["actual"])
         self.assertFalse(result["correct"])
         self.assertEqual(result["arm_arm_contact_steps"], 1)
+        self.assertEqual(result["arm_structure_contact_steps"], {"right_link7|post0": 1})
 
 
 if __name__ == "__main__":
