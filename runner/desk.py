@@ -113,7 +113,7 @@ class Item:
             )  # fmt: skip
         return dict(
             arm=d.arm, arms=arms, belt="run" if d.speed else "stop", message=d.message, history=d.history[-6:],
-            t=round(d.data.time, 1),
+            t=round(d.data.time, 1), commands=d.commands,
         )  # fmt: skip
 
     def render(self):
@@ -161,6 +161,8 @@ class Item:
     def seal(self, seen):
         folder = OUT / f"{time.strftime('%Y%m%d-%H%M%S')}-seed{self.desk.seed}"
         self.desk.seal(folder)
+        # every command outcome in order, for runner/autoloop.py
+        (folder / "history.json").write_text(json.dumps(self.desk.history, ensure_ascii=False))
         want = expected(self.desk.item["code"], seen)
         grade = subprocess.run(
             [sys.executable, "-I", str(ROOT / "evaluation/j02_landing.py"), str(folder), want],
