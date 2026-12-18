@@ -29,7 +29,7 @@ grid.rotation.x = Math.PI / 2;
 world.add(floor, grid);
 
 // Default: upstream of the arms and above the belt, clear of the rack posts. #cam=x,y,z,tx,ty,tz overrides it.
-const view = (location.hash.match(/cam=([-\d.,]+)/)?.[1] ?? "-2.1,-1.25,1.25,-0.7,0,0.1").split(",").map(Number);
+const view = (location.hash.match(/cam=([-\d.,]+)/)?.[1] ?? "-2.2,-1.05,1.35,-0.6,0,0.1").split(",").map(Number);
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
 camera.up.set(0, 0, 1);
 camera.position.set(view[0], view[1], view[2]);

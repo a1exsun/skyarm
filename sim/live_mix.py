@@ -3,7 +3,7 @@
 The scene is the J02 station of sim/NERO.md (two stock NERO arms from agx_arm_sim 10eb262 with their own grippers,
 either side of the flat belt, receiver rack) with its single J02 cube removed and mixed parcels put on the belt.
 Each batch draws six parcels of mixed shape and size class with free yaw and label face, spot and tape, lays them
-on the belt front to back, lets physics settle them at 1x clock with the arms holding the station's home pose, then
+on the belt front to back, lets physics settle them at 1x clock with the arms holding a bent standby pose, then
 keeps the settled scene up for review. Arms move only under Skydive commands, which this file never sends.
 
   sim/.venv/bin/python -m sim.live_mix show [HOLD_S]    batches forever, each held HOLD_S seconds (default 60)
@@ -30,6 +30,7 @@ import parcel_mix as pm  # noqa: E402
 FRONT, GAP = -0.30, 0.06  # first parcel's front edge upstream of the arms, and the spacing behind it
 SETTLE = 4.0  # seconds of physics before a batch counts as settled
 STATION = "松灵 NERO × 2 · 原装夹爪 · 原厂模型 10eb262"
+STANDBY = np.array([0.0, 0.9, 0.0, 1.6, 0.0, 0.8, 0.0])  # joints 1 to 7, bent over the belt and clear of parcels
 
 
 def item(args):
@@ -47,12 +48,13 @@ def build(args):
 
 
 def home(model):
-    """The station's home pose: joints placed and servo targets held, so the arms start and stay there."""
+    """Both arms bent over the belt, grippers down, with gravity feed-forward servo targets so they stay there."""
     data = mujoco.MjData(model)
-    rest = planner.home(planner.press.Arm())
-    for i, q in enumerate(rest):
+    arm = planner.press.Arm()
+    hold = STANDBY + arm.pose(STANDBY)[3] / arm.gain
+    for i, q in enumerate(np.r_[STANDBY, 0.0, STANDBY, 0.0]):
         data.qpos[model.jnt_qposadr[model.actuator_trnid[i, 0]]] = q  # policy: allow B2 private -- initial home pose
-    data.ctrl[:] = np.r_[rest, 0.0]
+    data.ctrl[:] = np.r_[hold, 0.0, hold, 0.0, 0.0]
     mujoco.mj_forward(model, data)
     return data
 
