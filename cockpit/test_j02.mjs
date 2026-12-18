@@ -156,12 +156,12 @@ await poll();
 assert.deepEqual(images, ["/1/rgb", "/2/rgb"]);
 assert.match(get("codes").rows[0].textContent, /框 1 · #2 QR.*<script>/);
 assert.equal(commands.length, 0);
-for (const id of ["confirm", "execute", "A", "B", "C", "D", "Q"]) assert.equal(get(id).disabled, true);
+for (const id of ["confirm", "execute", "A", "B", "C", "D", "Q"]) assert.equal(get(id)["aria-disabled"], "true");
 await click("rgb");
 await click("confirm");
-assert.equal(get("execute").disabled, true);
+assert.equal(get("execute")["aria-disabled"], "true");
 for (const lane of "ABCDQ") {
-  assert.equal(get(lane).disabled, false);
+  assert.equal(get(lane)["aria-disabled"], "false");
   assert.equal(get(lane)["aria-pressed"], "false");
 }
 await click("D");
@@ -187,7 +187,7 @@ assert.equal(commands.length, 4);
 state.terminal = { id: commands.at(-1).id, status: "failed", reason: "refused", actual_lane: "Q", verified: false };
 await poll();
 assert.match(get("result").textContent, /未确认隔离/);
-assert.equal(get("stop").disabled, true);
+assert.equal(get("stop")["aria-disabled"], "true");
 offline = true;
 await poll();
 assert.match(get("result").textContent, /未确认隔离/);
@@ -199,7 +199,7 @@ for (const change of [{ id: "old" }, { request_ack: 0 }, { frame: 2 }, { result:
   const normal = respond;
   respond = async (c) => ({ ...(await normal(c)), ...change });
   await click("rgb");
-  assert.equal(get("confirm").disabled, true);
+  assert.equal(get("confirm")["aria-disabled"], "true");
 }
 await start();
 await click("rgb");
@@ -215,7 +215,7 @@ state.wide.t = 2.022;
 state.step = 1011;
 state.narrow = { ...state.narrow, shot: 4, geometry_step: 1010, t: 2.022 };
 await poll();
-assert.equal(get("execute").disabled, true);
+assert.equal(get("execute")["aria-disabled"], "true");
 assert.equal(get("Q")["aria-pressed"], "false");
 assert.match(get("groups").textContent, /意向 #1 · 换位前 #3/);
 await start();
@@ -224,7 +224,7 @@ offline = true;
 await poll();
 offline = false;
 await poll();
-assert.equal(get("confirm").disabled, true);
+assert.equal(get("confirm")["aria-disabled"], "true");
 ms += 180000;
 await poll();
 assert.match(get("guide").textContent, /过期/);
@@ -234,7 +234,7 @@ await start();
 state.narrow.geometry_step += 10;
 await poll();
 assert.match(get("phase").textContent, /锁定/);
-assert.equal(get("confirm").disabled, true);
+assert.equal(get("confirm")["aria-disabled"], "true");
 
 await start();
 let release;
@@ -254,7 +254,7 @@ assert.deepEqual(
   commands.map((c) => c.action),
   ["select", "estop"],
 );
-assert.equal(get("confirm").disabled, true);
+assert.equal(get("confirm")["aria-disabled"], "true");
 state.terminal = { id: commands[1].id, status: "estop", reason: "interrupted" };
 await poll();
 assert.match(get("result").textContent, /安全停已确认/);
@@ -336,14 +336,14 @@ globalThis.fetch = async (path, opt) => {
 };
 const routed = click("B");
 await tick();
-assert.equal(get("execute").disabled, false);
+assert.equal(get("execute")["aria-disabled"], "false");
 hold();
 globalThis.fetch = fetchState;
 await routed;
 state.enabled = ["estop"];
 state.intent_open = false;
 await poll();
-assert.equal(get("execute").disabled, false);
+assert.equal(get("execute")["aria-disabled"], "false");
 await click("execute");
 assert.equal(commands.length, 3);
 assert.match(get("reply").textContent, /已排队/);
@@ -360,3 +360,26 @@ await start({ ...ready(), intent_open: false, enabled: ["estop"] });
 get("rgb").onclick({ currentTarget: get("rgb"), clientX: 1, clientY: 1, timeStamp: ms, button: 0, detail: 1 });
 await tick();
 assert.match(get("reply").textContent, /未受理/);
+// A click before the first frame is drawn is refused visibly and can be repeated once the frame shows.
+await start({
+  ...ready(),
+  frame: 0,
+  intent_frame: 0,
+  intent_open: false,
+  wide: null,
+  narrow: null,
+  phase: "waiting",
+  enabled: [],
+});
+await click("rgb");
+assert.equal(commands.length, 0);
+assert.match(get("reply").textContent, /画面尚未显示.*重新点选/);
+await click("confirm");
+assert.equal(commands.length, 0);
+assert.match(get("reply").textContent, /未受理/);
+state = ready();
+await poll();
+assert.match(get("guide").textContent, /意向剩余 \d+ s/);
+await click("rgb");
+assert.equal(commands.length, 1);
+assert.equal(commands[0].action, "select");

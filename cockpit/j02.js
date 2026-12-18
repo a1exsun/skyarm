@@ -226,15 +226,16 @@ function can(action) {
   if (action === "route") return chain.action === "confirm" || chain.action === "route";
   return action === "execute" && chain.action === "route" && lanes.includes(chain.lane);
 }
-// A finished route waits for the next state before execute is allowed. Keep execute clickable then and queue it,
-// because a disabled button would swallow the click without any trace.
+// A finished route waits for the next state before execute is allowed. Keep execute clickable then and queue it.
+// Buttons are only aria-disabled: a disabled button would swallow the click without any trace.
 function awaiting() {
   return chain?.action === "route" && lanes.includes(chain.lane) && !pending && !committed && !terminal && !stopped;
 }
 let queued = null;
 function controls() {
   for (const [id, action] of Object.entries(targets))
-    if (id !== "rgb") el(id).disabled = !(can(action) || (action === "execute" && awaiting()));
+    if (id !== "rgb")
+      el(id).setAttribute("aria-disabled", String(!(can(action) || (action === "execute" && awaiting()))));
   for (const lane of lanes) el(lane).setAttribute("aria-pressed", String(chain?.lane === lane));
   el("point").textContent = chain ? `原图 (${chain.point.join(", ")})` : "尚未选点";
   el("execute").textContent = chain?.lane ? `请求复拍并送往 ${chain.lane}` : "请求复拍并执行";
@@ -245,8 +246,15 @@ function guide() {
   if (stopped) return "安全停已请求，请核对回执";
   if (pending) return "等待请求回执";
   if (committed) return "意向已提交，等待复核与执行回执";
-  if (!shown?.frame) return "无有效画面";
+  if (!shown?.frame || shown !== last) return "画面加载中，看到画面后再点";
   if (!intentOpen()) return "意向已过期或锁定，不可执行";
+  return `${next()} · 意向剩余 ${left()} s`;
+}
+function left() {
+  const used = (shown.step - shown.wide.geometry_step) * 2 + performance.now() - received;
+  return Math.max(0, Math.floor(Math.min(expires - performance.now(), 180000 - used) / 1000));
+}
+function next() {
   if (!stoppedBelt(shown.receipt)) return "停带不满足要求";
   if (can("execute")) return "核对所选接收带后再执行";
   if (can("route")) return "请显式选择接收带";
@@ -409,7 +417,11 @@ async function submit(id, e) {
       const t = e?.currentTarget;
       queued = { id, e: e && { ...pick(e), currentTarget: t }, at: performance.now() };
       el("reply").textContent = "执行已排队 · 画面刷新后自动提交";
-    } else el("reply").textContent = `点击未受理 · ${guide()}`;
+    } else
+      el("reply").textContent =
+        !shown?.frame || shown !== last
+          ? "画面尚未显示，本次点击未受理，看到画面后请重新点选"
+          : `本次点击未受理 · ${guide()} · 条件满足后可重点`;
     controls();
     return;
   }

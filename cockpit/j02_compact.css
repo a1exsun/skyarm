@@ -151,7 +151,8 @@ button {
   color: #102223;
   cursor: pointer;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   background: #304556;
   color: #becad3;
   cursor: default;
@@ -167,7 +168,7 @@ button:focus-visible {
 #stop {
   padding-inline: 12px;
 }
-#stop:enabled {
+#stop:enabled:not([aria-disabled="true"]) {
   background: #bd263a;
   color: #fff;
 }
