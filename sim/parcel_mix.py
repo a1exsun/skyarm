@@ -1,33 +1,38 @@
-"""Varied parcel infeed: four shapes x three sizes, any yaw, label up, sideways or down, QR on any face, corner or
-centre, offset and partly taped. Each item runs through the G1 skills (infeed, top scan, suction pick with regrasp
-retries, bottom and side scans, left place on the decoded outlet). An item the cell cannot pick or read comes back
-as a "reposition" receipt with the reason; the infeed range is never narrowed to avoid it.
+"""Varied parcels and their own physics, without any arm: four shapes x three sizes, any yaw, QR label on any face
+(up, sideways or down), at the centre, a corner or an offset, a third partly taped.
 
-Usage (from sim/):  .venv/bin/python parcel_mix.py validate [--per N] [--fast]   # per class runs, pass rates
+The check covers only the parcel: geometry, mass and inertia, friction, the soft bag (MuJoCo FEM flex), settling and
+conveying on a physically moving belt plate, and whether fixed scan cameras see and decode the label. Whether a
+parcel can be grasped is left to Skydive trials.
+
+Usage (from sim/):  .venv/bin/python parcel_mix.py validate [--per N] [--fast]   # mixed continuous lines, 1x clock
+                    .venv/bin/python parcel_mix.py review                         # out/parcel_mix/review.png
                     .venv/bin/python parcel_mix.py overview                       # out/parcel_mix/overview.png
-                    .venv/bin/python parcel_mix.py mixed [--count N]              # one continuous mixed line
 """
 
 import dataclasses
+import hashlib
 import json
-import os
+import pathlib
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-import experiments as ex
 import mujoco
 import numpy as np
 import scene
-import skills
 from PIL import Image, ImageDraw
 
-OUT = ex.HERE / "out" / "parcel_mix"
+HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "perception"))
+import decoder  # noqa: E402
+import labels  # noqa: E402
+
+OUT = HERE / "out" / "parcel_mix"
 SHAPES = ("box", "flat", "tube", "bag")
 SIZES = ("S", "M", "L")
-# Full (x, y, z) ranges in metres and mass ranges in kg. Lengths stay below the 0.42 m belt width and the bag/flat
-# heights above the 20.5 mm outlet clearance that place_left keeps (see skills.place_left).
+# Full (x, y, z) ranges in metres and mass ranges in kg (tube: length, diameter).
 DIMS = {
     ("box", "S"): ((0.10, 0.15), (0.08, 0.12), (0.05, 0.09), (0.2, 0.6)),
     ("box", "M"): ((0.20, 0.28), (0.14, 0.20), (0.08, 0.14), (0.6, 1.5)),
@@ -35,17 +40,38 @@ DIMS = {
     ("flat", "S"): ((0.16, 0.22), (0.11, 0.15), (0.021, 0.026), (0.05, 0.2)),
     ("flat", "M"): ((0.24, 0.30), (0.16, 0.22), (0.022, 0.035), (0.1, 0.4)),
     ("flat", "L"): ((0.32, 0.38), (0.24, 0.30), (0.025, 0.045), (0.2, 0.7)),
-    ("tube", "S"): ((0.15, 0.22), (0.05, 0.06), None, (0.1, 0.3)),  # (length, diameter)
+    ("tube", "S"): ((0.15, 0.22), (0.05, 0.06), None, (0.1, 0.3)),
     ("tube", "M"): ((0.25, 0.32), (0.07, 0.09), None, (0.3, 0.8)),
     ("tube", "L"): ((0.34, 0.40), (0.10, 0.12), None, (0.6, 1.5)),
     ("bag", "S"): ((0.14, 0.20), (0.10, 0.14), (0.04, 0.07), (0.1, 0.4)),
     ("bag", "M"): ((0.22, 0.30), (0.16, 0.22), (0.06, 0.10), (0.3, 1.0)),
     ("bag", "L"): ((0.32, 0.38), (0.22, 0.28), (0.08, 0.13), (0.8, 2.0)),
 }
+FRICTION = {"box": (0.45, 0.65), "flat": (0.30, 0.50), "tube": (0.40, 0.60), "bag": (0.35, 0.55)}  # assumed ranges
+BELT_FRICTION = 0.9  # MuJoCo takes the larger of the pair by default, so the parcel value is used only if larger
+# Bag softness: time constant (s) of the soft equality constraint on every flex edge. Under the NERO station options
+# (implicitfast, 2 ms) FEM elasticity is not available. Measured on S, M and L bags after 3 s: 0.05 s keeps 95 % of
+# the drawn height, 0.06 s 80 to 94 %, 0.065 s 61 to 70 %, 0.07 s 55 to 65 %. A constraint softness, not a measured
+# material modulus.
+SOFT = (0.05, 0.063)
 COLOURS = {"box": (0.72, 0.56, 0.36, 1), "flat": (0.92, 0.90, 0.84, 1), "tube": (0.55, 0.62, 0.70, 1),
            "bag": (0.30, 0.42, 0.62, 1)}  # fmt: skip
-CODES = tuple(ex.ROUTES)  # public development codes with known outlets
+CODES = ("SA20481733", "SA77310429", "SA51902866", "SA30657714")
 FACES = ("+z", "+x", "-x", "+y", "-y", "-z")
+DT = 0.002  # same solver options as the NERO station (sim/NERO.md): implicitfast, elliptic, impratio 10, <= 2 ms
+ROLL = 0.002  # m, rolling friction of a tube on the belt, assumed
+BELT_HALF = 0.36  # m, NERO flat belt is 720 mm wide (sim/NERO.md)
+SPEED = 0.25  # m/s belt
+GAP = 0.15  # m between neighbouring footprints on the belt
+SCAN_X = 0.0  # fixed cameras look at this belt station; the bottom one sees through a window in the belt cover
+CAMERAS = {  # name: pos, xyaxes, fovy, (width, height)
+    "top": ((0, 0, 1.1), (1, 0, 0, 0, 1, 0), 40, (1920, 1440)),
+    "bottom": ((0, 0, -0.9), (1, 0, 0, 0, -1, 0), 40, (1920, 1440)),
+    "left": ((0, 0.80, 0.10), (-1, 0, 0, 0, -0.15, 0.99), 34, (1920, 1440)),
+    "right": ((0, -0.80, 0.10), (1, 0, 0, 0, 0.15, 0.99), 34, (1920, 1440)),
+    "front": ((0.55, 0, 0.42), (0, 1, 0, -0.6, 0, 0.8), 40, (1920, 1440)),
+    "back": ((-0.55, 0, 0.42), (0, -1, 0, 0.6, 0, 0.8), 40, (1920, 1440)),
+}
 
 
 @dataclasses.dataclass
@@ -61,7 +87,9 @@ class Item:
     offset: tuple
     label: float  # label edge in metres
     cover: float
-    lumps: tuple = ()
+    lumps: tuple = ()  # rigid stand-in for the bag in sim/live_mix.py only
+    friction: float = 0.6
+    soft: float = 0.0  # bag only, edge constraint time constant in s
 
     @property
     def facing(self):
@@ -76,13 +104,18 @@ def draw(rng, shape, size_class):
         size = (rng.uniform(*a), d, d)
     else:
         size = (rng.uniform(*a), rng.uniform(*b), rng.uniform(*c))
-    face = FACES[rng.integers(len(FACES))]
-    if shape == "flat":  # an envelope has no printable rim: up or down only
-        face = ("+z", "-z")[rng.integers(2)]
-    u, v, n = (np.abs(col) for col in scene.face_frame(face).T)
-    fu, fv = u @ size / 2, v @ size / 2  # face half extents
-    label = float(np.clip(min(fu, fv) * 2 - 0.01, 0.045, 0.09))
-    mu, mv = max(fu - label / 2 - 0.004, 0.0), max(fv - label / 2 - 0.004, 0.0)
+    while True:  # faces that cannot carry a 40 mm label (a small bag's rim, a thin tube's end cap) are redrawn
+        face = FACES[rng.integers(len(FACES))]
+        if shape == "flat":  # an envelope has no printable rim: up or down only
+            face = ("+z", "-z")[rng.integers(2)]
+        u, v, n = (np.abs(col) for col in scene.face_frame(face).T)
+        fu, fv = u @ size / 2, v @ size / 2  # face half extents
+        cap = shape == "tube" and n[0] > 0.5
+        room = size[1] / np.sqrt(2) - 0.004 if cap else min(fu, fv) * 2 - 0.008
+        label = float(min(room, 0.09))
+        if label >= 0.04:
+            break
+    mu, mv = (0.0, 0.0) if cap else (max(fu - label / 2 - 0.004, 0.0), max(fv - label / 2 - 0.004, 0.0))
     spot = ("centre", "corner", "offset")[rng.integers(3)]
     if spot == "centre":
         offset = (0.0, 0.0)
@@ -92,7 +125,7 @@ def draw(rng, shape, size_class):
         offset = (rng.uniform(-mu, mu), rng.uniform(-mv, mv))
     cover = float(rng.choice([0.0, 0.0, rng.uniform(0.08, 0.2)]))  # one in three partly taped
     lumps = ()
-    if shape == "bag":  # soft-bag skin approximated by ellipsoid bulges at the lower edges, away from the top face
+    if shape == "bag":
         lumps = tuple(
             (sx * size[0] * rng.uniform(0.2, 0.4), sy * size[1] * rng.uniform(0.3, 0.45), -size[2] * 0.2,
              size[0] * 0.15, size[1] * 0.12, size[2] * 0.3)
@@ -100,197 +133,543 @@ def draw(rng, shape, size_class):
         )  # fmt: skip
     return Item(shape, size_class, tuple(float(s) for s in size), float(rng.uniform(m0, m1)),
                 float(rng.uniform(-np.pi, np.pi)), CODES[rng.integers(len(CODES))], face, spot,
-                tuple(float(o) for o in offset), label, cover, lumps)  # fmt: skip
+                tuple(float(o) for o in offset), label, cover, lumps, float(rng.uniform(*FRICTION[shape])),
+                float(rng.uniform(*SOFT)) if shape == "bag" else 0.0)  # fmt: skip
+
+
+def label_png(text):
+    path = OUT / "labels" / f"label_{hashlib.sha256(text.encode()).hexdigest()[:16]}.png"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        labels.make_label(path, text, "qr")
+    return str(path)
 
 
 def parcel(item, name="p", pos=None):
-    lab = scene.Label(item.face, ex.label_png(item.code, "qr"), (item.label, item.label), item.offset, item.cover)
+    """Rigid scene.Parcel for the G1 station preview (sim/live_mix.py); the bag is its rigid stand-in there."""
+    lab = scene.Label(item.face, label_png(item.code), (item.label, item.label), item.offset, item.cover)
     pos = pos if pos is not None else (-1.75, 0.0, scene.BELT_Z + item.size[2] / 2 + 0.002)
-    return scene.Parcel(name, item.size, item.mass, pos, item.yaw, [lab], COLOURS[item.shape], 0.6, item.shape,
-                        item.lumps)  # fmt: skip
+    return scene.Parcel(name, item.size, item.mass, pos, item.yaw, [lab], COLOURS[item.shape], item.friction,
+                        item.shape, item.lumps)  # fmt: skip
+
+
+# --- physics scene ------------------------------------------------------------------------------------------------
+
+
+def _Rz(yaw):
+    return np.array([[np.cos(yaw), -np.sin(yaw), 0], [np.sin(yaw), np.cos(yaw), 0], [0, 0, 1]])
+
+
+def _quat(mat):
+    q = np.zeros(4)
+    mujoco.mju_mat2Quat(q, np.ascontiguousarray(mat, float).ravel())
+    return q
+
+
+def _label_mesh(item, half, radius=None, n=12):
+    """Vertices (parcel frame), texcoords and faces of the label. On a tube's round side it wraps around the axis."""
+    u, v, nrm = scene.face_frame(item.face).T
+    s = item.label / 2
+    a = np.linspace(-s, s, n + 1)
+    verts, tex = [], []
+    for j, bv in enumerate(a[::-1]):  # texture row 0 is the printed top (+v)
+        for i, au in enumerate(a):
+            pu, pv = au + item.offset[0], bv + item.offset[1]
+            if radius is None or abs(nrm[0]) > 0.5:  # flat face or tube end cap
+                p = nrm * (np.abs(nrm) @ half + 0.0004) + u * pu + v * pv
+            else:  # round side: the coordinate across the axis becomes an arc
+                axial, around = (u, v) if abs(u[0]) > 0.5 else (v, u)
+                w_axial, w_around = (pu, pv) if abs(u[0]) > 0.5 else (pv, pu)
+                phi = w_around / (radius + 0.0004)
+                p = axial * w_axial + (radius + 0.0004) * (np.cos(phi) * nrm + np.sin(phi) * around)
+            verts.append(p)
+            tex.append((i / n, j / n))
+    faces = []
+    for j in range(n):
+        for i in range(n):
+            k = j * (n + 1) + i
+            faces += [k, k + n + 1, k + n + 2, k, k + n + 2, k + 1]
+    return np.array(verts), np.array(tex), faces
+
+
+def _add_label(spec, body, item, name, half, radius=None, conform=None, at=None, rot=None):
+    """Label and tape as visual-only meshes on `body`; (p - at) @ rot maps parcel-frame points into the body frame.
+    conform, if given, moves the flat label points onto a curved outline."""
+    n = 12
+    at = np.zeros(3) if at is None else at
+    rot = np.eye(3) if rot is None else rot
+    verts, tex, faces = _label_mesh(item, half, radius, n)
+    if conform is not None:
+        verts = conform(verts)
+    spec.add_texture(name=name, type=mujoco.mjtTexture.mjTEXTURE_2D, file=label_png(item.code))
+    mat = spec.add_material(name=name, specular=0.1)
+    mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = name
+    mesh = spec.add_mesh(name=name)
+    mesh.uservert = ((verts - at) @ rot).ravel()
+    mesh.usertexcoord = tex.ravel()
+    mesh.userface = faces
+    mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
+    visual = dict(contype=0, conaffinity=0, density=0, mass=0, group=1)
+    body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_MESH, meshname=name, material=name, **visual)
+    k = int(round(item.cover * n))
+    if k:  # opaque tape over the lower rows of the print, 0.4 mm above the paper, 4 mm past each side
+        R = scene.face_frame(item.face)
+        grid = verts.reshape(n + 1, n + 1, 3)[n - k :] + R[:, 2] * 0.0004
+        grid[:, 0] -= R[:, 0] * 0.004
+        grid[:, -1] += R[:, 0] * 0.004
+        tape = spec.add_mesh(name=name + "_tape")
+        tape.uservert = ((grid.reshape(-1, 3) - at) @ rot).ravel()
+        tape.userface = [
+            f
+            for j in range(k)
+            for i in range(n)
+            for f in (j * 13 + i, j * 13 + i + 13, j * 13 + i + 14, j * 13 + i, j * 13 + i + 14, j * 13 + i + 1)
+        ]
+        tape.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
+        body.add_geom(name=name + "_tape", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=name + "_tape",
+                      rgba=[0.62, 0.47, 0.25, 1], **visual)  # fmt: skip
+
+
+def _pillow(local, half, rng=None):
+    """Soft bag outline in the parcel frame: domed top falling to 60 % of the height at the rim, sides pulled in
+    towards the top and bottom (rounded edges), and with rng 2 mm random wrinkles on every node off the floor."""
+    u, v, w = np.clip(local / half, -1, 1).T
+    dome = np.where(w > 0, 0.6 + 0.4 * (1 - u**2) * (1 - v**2), 1.0)
+    pinch = 1 - 0.15 * w**2
+    out = np.stack([local[:, 0] * pinch, local[:, 1] * pinch, w * half[2] * dome], 1)
+    if rng is not None:
+        out += rng.uniform(-0.002, 0.002, out.shape) * (w > -1 + 1e-6)[:, None]
+    return out
+
+
+def _bag(item, pos):
+    """Soft bag as a child MjSpec: a 3D flex grid of point-mass nodes (item.mass shared equally) moved into the
+    _pillow outline, held by soft equality constraints on every edge (time constant item.soft), so the outline is
+    its rest shape and it slumps further under its own weight. The label is a mesh shaped to the same outline on the
+    node nearest its centre."""
+    half = np.array(item.size) / 2
+    count = [max(3, int(round(s / 0.04)) + 1) for s in item.size]
+    spacing = [s / (c - 1) for s, c in zip(item.size, count, strict=True)]
+    child = mujoco.MjSpec.from_string(
+        f'<mujoco><worldbody><flexcomp name="bag" type="grid" dim="3" count="{" ".join(map(str, count))}" '
+        f'spacing="{" ".join(f"{s:.5f}" for s in spacing)}" radius="0.003" mass="{item.mass:.6f}" '
+        f'rgba="{" ".join(map(str, COLOURS["bag"]))}"><edge equality="true" solref="{item.soft:.4f} 1"/>'
+        f'<contact condim="3" solref="0.004 1" friction="{item.friction:.3f} 0.005 0.0001" selfcollide="none"/>'
+        "</flexcomp></worldbody></mujoco>"
+    )
+    nodes = [b for b in child.bodies if b.name.startswith("bag_")]
+    local = np.array([b.pos for b in nodes])
+    local -= (local.max(0) + local.min(0)) / 2
+    shaped = _pillow(local, half, np.random.default_rng(abs(hash((item.code, item.size))) % 2**32))
+    R = _Rz(item.yaw)
+    for body, q in zip(nodes, shaped, strict=True):
+        body.pos = np.asarray(pos) + R @ q
+    verts_flat = _label_mesh(item, half)[0]
+    centre = verts_flat.mean(0)
+    node = int(np.argmin(np.linalg.norm(shaped - _pillow(centre[None], half)[0], axis=1)))
+    n = scene.face_frame(item.face)[:, 2]
+    # Label points lie on the outline, 3 mm (node radius) plus wrinkle depth outside it.
+    conform = lambda v: _pillow(v - n * 0.0004, half) + n * 0.0055  # noqa: E731
+    _add_label(child, nodes[node], item, "label", half, conform=conform, at=shaped[node], rot=R.T)
+    return child
+
+
+def add_parcel(spec, item, name, pos):
+    """Put one parcel with its label into any MjSpec (the NERO station or the check below) at world pos, yaw
+    item.yaw. Rigid shapes become body `name` with a free joint; a bag becomes flex `{name}_bag` with node bodies
+    `{name}_bag_<k>`. Every label geom is `{name}_label`."""
+    half = np.array(item.size) / 2
+    if item.shape == "bag":
+        frame = spec.worldbody.add_frame()
+        spec.attach(_bag(item, pos), frame=frame, prefix=f"{name}_")
+        return
+    body = spec.worldbody.add_body(name=name, pos=list(pos), quat=_quat(_Rz(item.yaw)))
+    body.add_freejoint(name=name)
+    contact = dict(rgba=list(COLOURS[item.shape]), friction=[item.friction, 0.005, 0.0001], condim=4,
+                   solref=[0.004, 1], solimp=[0.98, 0.995, 0.001, 0.5, 2])  # fmt: skip
+    if item.shape == "tube":  # condim 6: a cardboard tube on a rubber belt has rolling resistance, ROLL m (assumed)
+        contact.update(condim=6, friction=[item.friction, 0.005, ROLL])
+        body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[half[1], half[0]], zaxis=[1, 0, 0],
+                      mass=item.mass, **contact)  # fmt: skip
+    else:
+        body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_BOX, size=list(half), mass=item.mass, **contact)
+    _add_label(spec, body, item, f"{name}_label", half, half[1] if item.shape == "tube" else None)
+
+
+def build(items, xs):
+    """Belt plate on a slider, fixed scan cameras and one parcel per item with its centre at belt x = xs[i]."""
+    length = 2 * (max(xs) - min(xs)) + 8.0
+    grey = 'contype="0" conaffinity="0" rgba=".12 .12 .13 1"'
+    xml = f"""<mujoco><option timestep="{DT}" integrator="implicitfast" cone="elliptic" impratio="10"/>
+      <visual><global offwidth="1920" offheight="1440"/><quality shadowsize="4096"/></visual>
+      <worldbody>
+        <light pos="0 0 3" dir="0 0 -1" directional="true" diffuse=".55 .55 .55" specular="0 0 0"/>
+        <light pos="0 0 -2" dir="0 0 1" directional="true" diffuse=".45 .45 .45" specular="0 0 0" castshadow="false"/>
+        <light pos="1.5 -1.5 2" dir="-1 1 -1" diffuse=".3 .3 .3" specular="0 0 0"/>
+        <body name="belt"><joint name="belt" type="slide" axis="1 0 0"/>
+          <geom name="belt" type="box" size="{length / 2} {BELT_HALF} 0.005" pos="{min(xs) + length / 2 - 2} 0 -0.005"
+                mass="40" friction="{BELT_FRICTION} 0.005 0.0001" rgba="0 0 0 0"/>
+        </body>
+        <geom name="cover_in" type="box" size="4 {BELT_HALF} 0.004" pos="-4.16 0 -0.005" {grey}/>
+        <geom name="cover_out" type="box" size="4 {BELT_HALF} 0.004" pos="4.16 0 -0.005" {grey}/>
+        <geom name="floor" type="plane" size="6 2 .1" pos="0 0 -0.95" contype="0" conaffinity="0" rgba=".25 .25 .27 1"/>
+      </worldbody>
+      <actuator><velocity name="belt" joint="belt" kv="20000"/></actuator></mujoco>"""
+    spec = mujoco.MjSpec.from_string(xml)
+    for name, (pos, xy, fovy, _) in CAMERAS.items():
+        spec.worldbody.add_camera(name=name, pos=[SCAN_X + pos[0], *pos[1:]], xyaxes=list(xy), fovy=fovy)
+    for i, (it, x) in enumerate(zip(items, xs, strict=True)):
+        add_parcel(spec, it, f"p{i}", (x, 0, it.size[2] / 2 + (0.004 if it.shape == "bag" else 0.002)))
+    return spec.compile()
+
+
+# --- run ----------------------------------------------------------------------------------------------------------
+
+
+def _bodies(model, i):
+    """Body ids of item i: its rigid body or the nodes of its flex."""
+    names = [model.body(b).name for b in range(model.nbody)]
+    if f"p{i}" in names:
+        return [names.index(f"p{i}")]
+    return [b for b, n in enumerate(names) if n.startswith(f"p{i}_")]
+
+
+def _state(model, data, ids):
+    """Mass-weighted centre and linear velocity, and the fastest node speed."""
+    m = model.body_mass[ids]
+    pos = (data.xipos[ids] * m[:, None]).sum(0) / m.sum()
+    vel = np.zeros((len(ids), 6))
+    for k, b in enumerate(ids):
+        mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_BODY, b, vel[k], 0)
+    return pos, (vel[:, 3:] * m[:, None]).sum(0) / m.sum()
+
+
+def physics_checks(model, it, ids):
+    """Compiled mass and inertia against the item spec."""
+    mass = float(model.body_mass[ids].sum())
+    out = dict(mass_kg=mass, mass_ok=bool(abs(mass - it.mass) <= 1e-6 * max(1.0, it.mass)))
+    if len(ids) == 1:
+        inertia = model.body_inertia[ids[0]]
+        h = np.array(it.size) / 2
+        if it.shape == "tube":
+            r, ln = h[1], it.size[0]
+            want = it.mass * np.array([r**2 / 2, (3 * r**2 + ln**2) / 12, (3 * r**2 + ln**2) / 12])
+        else:
+            want = it.mass / 3 * np.array([h[1] ** 2 + h[2] ** 2, h[0] ** 2 + h[2] ** 2, h[0] ** 2 + h[1] ** 2])
+        triangle = all(inertia[k] <= inertia[(k + 1) % 3] + inertia[(k + 2) % 3] for k in range(3))
+        out.update(inertia=inertia.tolist(), inertia_ok=bool(np.allclose(np.sort(inertia), np.sort(want), rtol=1e-6)
+                                                             and triangle))  # fmt: skip
+    else:  # flex: equal point masses on the nodes
+        share = model.body_mass[ids]
+        out.update(inertia=f"{len(ids)} flex nodes", inertia_ok=bool(np.allclose(share, share[0]) and share[0] > 0))
+    return out
+
+
+def _label_up(model, data, it, ids):
+    """Where the label points now: up, down or side (world z of the label normal)."""
+    R = data.xmat[ids[0]].reshape(3, 3) if len(ids) == 1 else _Rz(it.yaw)  # flex label keeps its initial frame
+    z = float((R @ scene.face_frame(it.face)[:, 2])[2])
+    return "up" if z > 0.7 else "down" if z < -0.7 else "side"
 
 
 class Pace:
-    """Hold physics to 1x wall clock (step callback)."""
+    """Hold simulated time to the wall clock (1x)."""
 
-    def __init__(self, sim):
-        self.sim, self.t0 = sim, time.perf_counter()
+    def __init__(self):
+        self.t0 = time.perf_counter()
 
-    def __call__(self, m, d):
-        ahead = d.time - (time.perf_counter() - self.t0)
+    def __call__(self, t):
+        ahead = t - (time.perf_counter() - self.t0)
         if ahead > 0.02:
             time.sleep(ahead)
 
 
-def run(args):
-    """Run one item. Returns pick, scan and place results and a receipt."""
-    item, name, realtime = args
-    sim, cell, mon, scan = ex._start(name, [parcel(item)])
-    if realtime:
-        sim.add_step_callback(Pace(sim))
-    t0 = time.perf_counter()
-    rep = dict(item=dataclasses.asdict(item), facing=item.facing, steps=[])
-    est = skills.infeed(sim, cell)
-    if est is None:
-        return finish(
-            sim, mon, rep, t0, receipt="reposition", why=f"infeed: {sim.sensors()['gauge_fault'] or 'not at the stop'}"
-        )
-    rep["estimate"] = {"centre": est.centre.tolist(), "size": est.size.tolist()}
-    scan.frame("before_pick", "scan_top", scene.CAMERA_RES["scan_top"][::-1])
-    picked, offset = False, 0.0
-    # Regrasp: the cups move along the long axis before the item is given up (labels, lumps or curvature leak).
-    for offset in (0.0, -0.03, 0.03, -0.06):
-        skills.phase(sim, "pick", ex.CUPS)
-        picked, why = cell.suction_pick(est, offset_x=offset)
-        rep["steps"].append(["suction_pick", offset, picked, why, sim.t])
-        if picked or sim.estop:
-            break
-    rep["pick"] = bool(picked)
-    if picked:
-        skills.phase(sim, "carry_left", ex.CUPS)
-        rep["scan_moves"] = bool(ex.covered_scan(sim, cell, scan, est, offset))
-    outlet, why = scan.route()
-    rep["read"] = sorted({t for r in scan.reads for t in r["texts"]})
-    rep["scan"] = rep["read"] == [item.code]
-    rep["outlet"] = outlet
-    if not picked:
-        return finish(sim, mon, rep, t0, receipt="reposition", why=f"pick: {rep['steps'][-1][3]}")
-    ok = skills.place_left(sim, cell, est, offset, outlet)
-    rep["steps"].append(["place_left", outlet, ok, sim.t])
-    sim.wait(3.0)
-    got = mon.outlet_of("p")
-    rep["outlet_truth"] = got
-    rep["place"] = bool(ok and got == outlet and not any(e["kind"] == "drop" for e in sim.events))
-    if not rep["scan"]:
-        return finish(sim, mon, rep, t0, receipt="quarantine", why=f"scan: {why}")
-    return finish(sim, mon, rep, t0, receipt="delivered" if rep["place"] else "reposition",
-                  why="ok" if rep["place"] else "place: not on the routed outlet")  # fmt: skip
+def run_line(items, out, realtime=True):
+    """One continuous mixed line: items in order on one belt, GAP between footprints, conveyed past the fixed scan
+    cameras. Returns one report per item."""
+    xs, front = [], -0.6
+    for it in items:
+        dx = abs(it.size[0] * np.cos(it.yaw)) + abs(it.size[1] * np.sin(it.yaw))
+        xs.append(front - dx / 2)
+        front -= dx + GAP
+    model = build(items, xs)
+    data = mujoco.MjData(model)
+    out.mkdir(parents=True, exist_ok=True)
+    renderer = {}
+    ids = [_bodies(model, i) for i in range(len(items))]
+    belt = model.joint("belt")
+    reps = [dict(item=dataclasses.asdict(it), facing=it.facing, **physics_checks(model, it, ids[i]), frames={},
+                 captures=[]) for i, it in enumerate(items)]  # fmt: skip
+    mujoco.mj_forward(model, data)
+    z0 = [_state(model, data, b)[0][2] for b in ids]
+    settle = 2.0  # s with the belt still while the parcels drop 2 to 4 mm and settle
+    t_end = settle + (SCAN_X - min(xs) + 0.6) / SPEED + 1.0
+    pace = Pace() if realtime else None
+    pen = np.zeros(len(items))
+    owner = {b: i for i, bs in enumerate(ids) for b in bs}
+    flex_owner = {
+        f: int(mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_FLEX, f).split("_")[0][1:]) for f in range(model.nflex)
+    }
+    shots = [[-0.08, 0.0, 0.08] for _ in items]  # centre x relative to SCAN_X at which all cameras trigger
+    step = 0
+    while data.time < t_end:
+        data.ctrl[0] = 0.0 if data.time < settle else SPEED * min(1.0, (data.time - settle) / 0.5)
+        mujoco.mj_step(model, data)
+        step += 1
+        if pace:
+            pace(data.time)
+        if data.warning.number.any() or not np.isfinite(data.qpos).all():
+            raise ValueError(f"solver warning at t={data.time:.3f}")
+        for c in data.contact[: data.ncon]:
+            if c.dist >= 0:
+                continue
+            for g, f in zip(c.geom, c.flex, strict=True):
+                k = flex_owner.get(f) if f >= 0 else owner.get(model.geom_bodyid[g]) if g >= 0 else None
+                if k is not None:
+                    pen[k] = max(pen[k], -c.dist)
+        if step % 10:
+            continue
+        for i, it in enumerate(items):
+            pos, vel = _state(model, data, ids[i])
+            r = reps[i]
+            if "rest" not in r["frames"] and data.time >= settle - 0.005:
+                r["settle"] = dict(z_drop_mm=float((z0[i] - pos[2]) * 1e3), speed_mm_s=float(np.linalg.norm(vel) * 1e3),
+                                   height_mm=float((data.xpos[ids[i]][:, 2].max() - 0) * 1e3) if len(ids[i]) > 1
+                                   else None)  # fmt: skip
+                r["frames"]["rest"] = _snap(model, data, renderer, out, f"{i:02d}_rest", pos)
+                r["rest_up"] = _label_up(model, data, it, ids[i])
+                r["start"] = [float(data.qpos[belt.qposadr[0]]), float(pos[0])]
+            if "slip" not in r and data.time > settle + 1.5:
+                r["slip"] = dict(vx_mm_s=float(vel[0] * 1e3), belt_mm_s=float(data.qvel[belt.dofadr[0]] * 1e3),
+                                 vy_mm_s=float(vel[1] * 1e3))  # fmt: skip
+            if shots[i] and pos[0] >= SCAN_X + shots[i][0]:
+                shots[i].pop(0)
+                r["captures"].append(_capture(model, data, renderer, out, f"{i:02d}_scan{len(r['captures'])}", i))
+                if len(r["captures"]) == 2:
+                    r["frames"]["transit"] = _snap(model, data, renderer, out, f"{i:02d}_transit", pos)
+                    r["transit_up"] = _label_up(model, data, it, ids[i])
+    for i, it in enumerate(items):
+        pos, _ = _state(model, data, ids[i])
+        r = reps[i]
+        r["conveyed_mm"] = float((pos[0] - r["start"][1]) * 1e3)
+        r["belt_mm"] = float((data.qpos[belt.qposadr[0]] - r["start"][0]) * 1e3)
+        r["final_y_mm"] = float(pos[1] * 1e3)
+        r["max_penetration_mm"] = float(pen[i] * 1e3)
+        r["read"] = sorted({t for c in r["captures"] for v in c["reads"].values() for t in v["texts"]})
+        r["read_by"] = sorted({cam for c in r["captures"] for cam, v in c["reads"].items() if it.code in v["texts"]})
+        r["fails"] = _fails(r, it)
+        r["physics"] = not [f for f in r["fails"] if not f.startswith("label")]
+        r["label"] = r["read"] == [it.code]
+        r["pass"] = not r["fails"]
+        r["why"] = "; ".join(r["fails"]) or "ok"
+    for rr in renderer.values():
+        rr.close()
+    return reps
 
 
-def finish(sim, mon, rep, t0, receipt, why):
-    rep.update(receipt=receipt, why=why, t_sim=sim.t, t_wall=time.perf_counter() - t0)
-    for k in ("pick", "scan", "place"):
-        rep.setdefault(k, False)
-    rep["pass"] = rep["pick"] and rep["scan"] and rep["place"]
-    for renderer in mon.scanner.renderers.values():
-        renderer.close()
-    mon.frame("final", "closeup")
-    return rep
+def _fails(r, it):
+    out = []
+    if not (r["mass_ok"] and r["inertia_ok"]):
+        out.append("mass or inertia mismatch")
+    if r["settle"]["speed_mm_s"] >= 5:
+        out.append(f"not settled {r['settle']['speed_mm_s']:.0f} mm/s")
+    if r["max_penetration_mm"] >= 3:
+        out.append(f"penetration {r['max_penetration_mm']:.1f} mm")
+    if "slip" not in r or abs(r["slip"]["vx_mm_s"] - r["slip"]["belt_mm_s"]) >= 0.05 * SPEED * 1e3:
+        out.append("slips on the belt")
+    if abs(r["conveyed_mm"] - r["belt_mm"]) >= 20:
+        out.append(f"lags the belt by {r['belt_mm'] - r['conveyed_mm']:.0f} mm")
+    if abs(r["final_y_mm"]) >= 1e3 * BELT_HALF - 60:
+        out.append(f"drifted {r['final_y_mm']:.0f} mm across, off the belt")
+    if len(r["captures"]) < 3:
+        out.append("did not reach the scan station")
+    if r["read"] != [it.code]:
+        out.append(f"label {r.get('transit_up', '?')}: read {r['read'] or 'nothing'}")
+    return out
 
 
-def items(per, seed=20261218):
+def _render(model, data, renderer, cam, size):
+    if size not in renderer:
+        renderer[size] = mujoco.Renderer(model, size[1], size[0])
+    r = renderer[size]
+    r.update_scene(data, cam)
+    return r.render()
+
+
+def _snap(model, data, renderer, out, tag, at):
+    cam = mujoco.MjvCamera()
+    cam.lookat[:], cam.distance, cam.azimuth, cam.elevation = at, 0.75, 225.0, -35.0
+    Image.fromarray(_render(model, data, renderer, cam, (640, 480))).save(out / f"{tag}.png")
+    return f"{tag}.png"
+
+
+def _project(model, data, cam, size, x):
+    """Pixel (column, row) of world point x in a fixed camera."""
+    c = model.camera(cam).id
+    p = data.cam_xmat[c].reshape(3, 3).T @ (x - data.cam_xpos[c])
+    f = size[1] / 2 / np.tan(np.radians(model.cam_fovy[c]) / 2)
+    return np.array([size[0] / 2 + f * p[0] / -p[2], size[1] / 2 - f * p[1] / -p[2]])
+
+
+def _capture(model, data, renderer, out, tag, i):
+    """Trigger every fixed scan camera at once and decode each frame. A code counts for item i only if its centre is
+    nearer to item i's projected label than to any other label in view (the grader's truth, never a controller's).
+    Keep the frames that saw a code and the top one."""
+    reads = {}
+    labels_ = [g for g in range(model.ngeom) if model.geom(g).name.endswith("_label")]
+    for cam, (*_, size) in CAMERAS.items():
+        rgb = _render(model, data, renderer, cam, size)
+        read = decoder.decode(rgb, tag, cam)
+        own = []
+        for code in read["codes"]:
+            centre = np.mean(code["corners"], 0)
+            near = min(
+                labels_, key=lambda g: np.linalg.norm(_project(model, data, cam, size, data.geom_xpos[g]) - centre)
+            )
+            if model.geom(near).name == f"p{i}_label":
+                own.append(code)
+        read["codes"], read["texts"] = own, sorted({c["text"] for c in own})
+        reads[cam] = dict(status=read["status"], texts=read["texts"], corners=[c["corners"] for c in read["codes"]])
+        if read["codes"] or cam == "top":
+            Image.fromarray(rgb).save(out / f"{tag}_{cam}.png")
+            reads[cam]["frame"] = f"{tag}_{cam}.png"
+    return dict(t=float(data.time), reads=reads)
+
+
+# --- batches, review ----------------------------------------------------------------------------------------------
+
+
+def batches(per, seed=20261218):
+    """per items of every class, shuffled into mixed lines of 12."""
     rng = np.random.default_rng(seed)
-    return [(draw(rng, s, z), f"{s}_{z}_{i}") for s in SHAPES for z in SIZES for i in range(per)]
+    pool = [draw(rng, s, z) for s in SHAPES for z in SIZES for _ in range(per)]
+    pool = [pool[k] for k in rng.permutation(len(pool))]
+    return [pool[k : k + 12] for k in range(0, len(pool), 12)]
 
 
 def validate(per, realtime):
-    # One interpreter per item: a multiprocessing pool of offscreen renderers hung on macOS.
-    cmd = [sys.executable, __file__, "one", str(per)] + ([] if realtime else ["--fast"])
-    with ThreadPoolExecutor(max(1, os.cpu_count() - 4)) as pool:
-        out = pool.map(lambda i: subprocess.run([*cmd, str(i)], capture_output=True, text=True, cwd=ex.HERE),
-                       range(len(items(per))))  # fmt: skip
-        reps = [json.loads(o.stdout.strip().splitlines()[-1]) for o in out]
+    lines = batches(per)
+    cmd = [sys.executable, __file__, "line", str(per)] + ([] if realtime else ["--fast"])
+    with ThreadPoolExecutor(len(lines)) as pool:
+        done = list(pool.map(lambda k: subprocess.run([*cmd, str(k)], capture_output=True, text=True, cwd=HERE),
+                             range(len(lines))))  # fmt: skip
+    reps = []
+    for k, d in enumerate(done):
+        if d.returncode:
+            raise RuntimeError(f"line {k} failed:\n{d.stderr[-3000:]}")
+        reps += json.loads((OUT / f"line{k}" / "report.json").read_text())
     table = {}
     for r in reps:
-        key = f"{r['item']['shape']}_{r['item']['size_class']}"
-        row = table.setdefault(key, dict(n=0, pick=0, scan=0, place=0, all=0, receipts=[]))
+        row = table.setdefault(f"{r['item']['shape']}_{r['item']['size_class']}", dict(n=0, physics=0, label=0, all=0))
         row["n"] += 1
-        for k in ("pick", "scan", "place"):
-            row[k] += bool(r[k])
-        row["all"] += bool(r["pass"])
-        row["receipts"].append([r["receipt"], r["why"], r["facing"]])
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "validate.json").write_text(json.dumps(dict(realtime=realtime, runs=reps, table=table), default=ex._json,
-                                                  indent=1))  # fmt: skip
+        row["physics"] += r["physics"]
+        row["label"] += r["label"]
+        row["all"] += r["pass"]
+    (OUT / "validate.json").write_text(json.dumps(dict(realtime=realtime, per=per, table=table, runs=reps), indent=1))
     for key, row in table.items():
-        print(f"{key:8s} n={row['n']} pick={row['pick']} scan={row['scan']} place={row['place']} all={row['all']}",
-              [x[:2] for x in row["receipts"]])  # fmt: skip
+        print(f"{key:7s} n={row['n']} physics={row['physics']} label={row['label']} both={row['all']}")
+    print("\n".join(f"{r['item']['shape']}_{r['item']['size_class']}: {r['why']}" for r in reps if not r["pass"]))
     return table
 
 
-def _safe(job):
-    try:
-        return run(job)
-    except Exception as e:  # noqa: BLE001 - a crashed run is a failed run in the table, never a silent skip
-        return dict(item=dataclasses.asdict(job[0]), facing=job[0].facing, pick=False, scan=False, place=False,
-                    pass_=False, receipt="error", why=repr(e), **{"pass": False})  # fmt: skip
+def review(src=OUT / "validate.json"):
+    """One row per class: settled at rest, in transit at the scan station, and the scan camera frame that read the
+    code (cropped to it) with the reading. Each row lists the class pass counts and every failure."""
+    runs = json.loads(src.read_text())["runs"]
+    w, h, text_w = 320, 240, 360
+    sheet = Image.new("RGB", (text_w + 3 * w, (h + 4) * 12 + 30), "white")
+    d = ImageDraw.Draw(sheet)
+    for i, head in enumerate(
+        ("class / result", "settled at rest", "in transit at the scanners", "scan camera, decoded")
+    ):
+        d.text((8 + (0 if i == 0 else text_w + (i - 1) * w), 8), head, fill="black")
+    for row, (shape, size) in enumerate((s_, z) for s_ in SHAPES for z in SIZES):
+        mine = [r for r in runs if (r["item"]["shape"], r["item"]["size_class"]) == (shape, size)]
+        shown = next((r for r in mine if r["pass"]), mine[0])
+        it = shown["item"]
+        y = 30 + row * (h + 4)
+        slip = shown["slip"]["vx_mm_s"] - shown["slip"]["belt_mm_s"] if "slip" in shown else float("nan")
+        lines = [
+            f"{shape} {size}: physics {sum(r['physics'] for r in mine)}/{len(mine)}, label "
+            f"{sum(r['label'] for r in mine)}/{len(mine)}",
+            f"{'x'.join(f'{v * 1000:.0f}' for v in it['size'])} mm, {it['mass']:.2f} kg, mu {it['friction']:.2f}"
+            + (f", edge tc {it['soft']:.3f} s" if shape == "bag" else ""),
+            f"yaw {np.degrees(it['yaw']):.0f} deg, QR {it['face']} -> {shown.get('transit_up')}, {it['spot']}, "
+            f"tape {it['cover']:.0%}",
+            f"slip {slip:+.1f} mm/s, pen {shown['max_penetration_mm']:.2f} mm, read by {shown['read_by'] or '-'}",
+        ]
+        lines += [f"{'PASS' if r['pass'] else 'FAIL'} {r['why']}"[:58] for r in mine]
+        d.text((8, y + 4), "\n".join(lines), fill="black" if all(r["pass"] for r in mine) else (170, 0, 0))
+        folder = OUT / shown["line"]
+        for col, key in enumerate(("rest", "transit")):
+            img = Image.open(folder / shown["frames"][key]).convert("RGB")
+            img.thumbnail((w - 2, h - 2))
+            sheet.paste(img, (text_w + col * w, y))
+        hit = next(((cam, v) for c in shown["captures"] for cam, v in c["reads"].items() if v["texts"]), None)
+        if hit is None:
+            img = Image.open(folder / shown["captures"][1]["reads"]["top"]["frame"]).convert("RGB")
+            note, colour = "no camera read a code (top view)", (170, 0, 0)
+        else:
+            cam, v = hit
+            img = Image.open(folder / v["frame"]).convert("RGB")
+            q = np.array(v["corners"][0])
+            (x0, y0), (x1, y1) = q.min(0), q.max(0)
+            pad = max(x1 - x0, y1 - y0) * 0.8
+            img = img.crop((int(x0 - pad), int(y0 - pad), int(x1 + pad), int(y1 + pad)))
+            note, colour = f"{cam}: {v['texts']}", (0, 120, 0)
+        img.thumbnail((w - 2, h - 20))
+        sheet.paste(img, (text_w + 2 * w, y))
+        d.text((text_w + 2 * w + 4, y + h - 16), note, fill=colour)
+    sheet.save(OUT / "review.png")
+    print(OUT / "review.png")
 
 
 def overview(seed=7):
-    """Render every class, plus one item per label facing, each in its own lit scene; tile them into one PNG."""
+    """Every class settled on the belt, one tile each."""
     rng = np.random.default_rng(seed)
-    cells = []
-    for s in SHAPES:
-        for z in SIZES:
-            it = draw(rng, s, z)
-            if s != "flat":  # show label sideways on some items so the sheet shows all facings
-                it = dataclasses.replace(it, face=("+z", "-y", "+x")[SIZES.index(z)], yaw=float(rng.uniform(-0.6, 0.6)))
-                it = dataclasses.replace(it, offset=(0.0, 0.0) if it.spot == "centre" else it.offset)
-                if not _fits(it):
-                    it = dataclasses.replace(it, offset=(0.0, 0.0))
-            cells.append(it)
-    tiles = [_tile(it) for it in cells]
-    w, h = tiles[0].size
-    sheet = Image.new("RGB", (w * 3, h * 4), "white")
+    tiles = []
+    for it in [draw(rng, s, z) for s in SHAPES for z in SIZES]:
+        model = build([it], [0.0])
+        data = mujoco.MjData(model)
+        for _ in range(1500):
+            mujoco.mj_step(model, data)
+        renderer = {}
+        cam = mujoco.MjvCamera()
+        cam.lookat[:], cam.distance, cam.azimuth, cam.elevation = (
+            _state(model, data, _bodies(model, 0))[0],
+            0.75,
+            225,
+            -35,
+        )
+        img = Image.fromarray(_render(model, data, renderer, cam, (480, 360)))
+        for rr in renderer.values():
+            rr.close()
+        ImageDraw.Draw(img).text(
+            (8, 8), f"{it.shape} {it.size_class}  {'x'.join(f'{s * 1000:.0f}' for s in it.size)} mm  {it.mass:.2f} kg\n"
+            f"QR {it.face} ({it.facing}) {it.spot}  tape {it.cover:.0%}", fill="white")  # fmt: skip
+        tiles.append(img)
+    sheet = Image.new("RGB", (480 * 3, 360 * 4), "white")
     for i, t in enumerate(tiles):
-        sheet.paste(t, ((i % 3) * w, (i // 3) * h))
+        sheet.paste(t, ((i % 3) * 480, (i // 3) * 360))
     OUT.mkdir(parents=True, exist_ok=True)
     sheet.save(OUT / "overview.png")
     print(OUT / "overview.png")
-
-
-def _fits(it):
-    u, v, _ = (np.abs(c) for c in scene.face_frame(it.face).T)
-    return abs(it.offset[0]) + it.label / 2 <= u @ it.size / 2 and abs(it.offset[1]) + it.label / 2 <= v @ it.size / 2
-
-
-def _tile(it, w=480, h=360):
-    spec = mujoco.MjSpec()
-    spec.visual.global_.offwidth, spec.visual.global_.offheight = w, h
-    spec.worldbody.add_light(
-        pos=[0, 0, 3], dir=[0, 0, -1], diffuse=[0.6] * 3, type=mujoco.mjtLightType.mjLIGHT_DIRECTIONAL
-    )
-    spec.worldbody.add_light(pos=[1, -1, 2], dir=[-1, 1, -1], diffuse=[0.35] * 3)
-    spec.worldbody.add_geom(type=mujoco.mjtGeom.mjGEOM_PLANE, size=[2, 2, 0.1], rgba=[0.2, 0.2, 0.22, 1])
-    p = parcel(it, pos=(0, 0, it.size[2] / 2 + 0.001))
-    scene.add_parcel(spec, p)
-    r = 0.9 * max(it.size)
-    spec.worldbody.add_camera(name="c", pos=[r * 1.1, -r * 1.5, r * 1.3], xyaxes=[0.81, 0.59, 0, -0.35, 0.48, 0.8])
-    m = spec.compile()
-    d = mujoco.MjData(m)
-    mujoco.mj_forward(m, d)
-    with mujoco.Renderer(m, h, w) as rr:
-        rr.update_scene(d, "c")
-        img = Image.fromarray(rr.render())
-    ImageDraw.Draw(img).text((8, 8), f"{it.shape} {it.size_class}  {'x'.join(f'{s * 1000:.0f}' for s in it.size)} mm"
-                             f"  {it.mass:.2f} kg\nQR {it.face} ({it.facing}) {it.spot}  tape {it.cover:.0%}",
-                             fill="white")  # fmt: skip
-    return img
-
-
-def mixed(count, realtime):
-    """Continuous mixed infeed: items of every class in shuffled order, run one after another at the stop."""
-    rng = np.random.default_rng(99)
-    order = [draw(rng, SHAPES[i % 4], SIZES[(i // 4) % 3]) for i in range(count)]
-    rng.shuffle(order)
-    reps = [_safe((it, f"parcel_mix/mixed_{i}", realtime)) for i, it in enumerate(order)]
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "mixed.json").write_text(json.dumps(reps, default=ex._json, indent=1))
-    for r in reps:
-        print(r["item"]["shape"], r["item"]["size_class"], r["facing"], r["receipt"], r["why"])
-    return reps
 
 
 if __name__ == "__main__":
     argv = sys.argv[1:]
     flag = {a: argv[i + 1] for i, a in enumerate(argv) if a.startswith("--") and i + 1 < len(argv)}
     realtime = "--fast" not in argv
-    if argv[0] == "one":  # one validation item by index, JSON on the last stdout line
-        item, name = items(int(argv[1]))[int(argv[2])]
-        print(json.dumps(_safe((item, f"parcel_mix/{name}", realtime)), default=ex._json))
+    if argv[0] == "line":  # one mixed line by index; report.json in out/parcel_mix/line<k>
+        k = int(argv[2])
+        folder = OUT / f"line{k}"
+        reps = run_line(batches(int(argv[1]))[k], folder, realtime)
+        for r in reps:
+            r["line"] = folder.name
+        (folder / "report.json").write_text(json.dumps(reps, indent=1))
     elif argv[0] == "validate":
         validate(int(flag.get("--per", 2)), realtime)
+    elif argv[0] == "review":
+        review()
     elif argv[0] == "overview":
         overview()
-    elif argv[0] == "mixed":
-        mixed(int(flag.get("--count", 12)), realtime)
