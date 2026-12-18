@@ -275,7 +275,7 @@ def wrist(rgb, model, data, camera, tip):
     for k, text in enumerate(("+X", "+Y")):
         right, up = axes[k, 0], axes[k, 1]  # world axis k in image right and up
         if right * right + up * up > 0.04:  # an axis seen nearly end-on gets no arrow
-            arrow(pen, (80, 90), (44 * right, -44 * up), text, (255, 255, 255), SMALL)
+            arrow(pen, (w - 110, 90), (44 * right, -44 * up), text, (255, 255, 255), SMALL)  # clear of the caption
     rel = axes.T @ (tip - cam.xpos)
     if rel[2] < -1e-3:
         f = h / 2 / np.tan(np.radians(model.cam_fovy[model.camera(camera).id]) / 2)

@@ -39,8 +39,8 @@ class Frame(unittest.TestCase):
         for side, tip in desk.tips(d.model, data).items():
             image = desk.wrist(np.zeros((400, 640, 3), np.uint8), d.model, data, f"{side}_wrist", tip)
             white = (image == 255).all(axis=2)
-            self.assertTrue(white[88:93, 100:120].any(), side)  # +X: right of the legend's origin at (80, 90)
-            self.assertTrue(white[60:80, 78:83].any(), side)  # +Y: above it
+            self.assertTrue(white[88:93, 550:570].any(), side)  # +X: right of the legend's origin at (530, 90)
+            self.assertTrue(white[60:80, 528:533].any(), side)  # +Y: above it
             ys, xs = np.nonzero((image[..., 0] > 200) & (image[..., 2] < 50))  # the yellow tool marker
             self.assertTrue(250 < xs.mean() < 390 and ys.mean() > 200, (side, xs.mean(), ys.mean()))
 
