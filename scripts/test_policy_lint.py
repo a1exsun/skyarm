@@ -16,22 +16,6 @@ def rules(path, src):
 
 
 class StaticRules(unittest.TestCase):
-    def test_mix_sensor_and_readback_boundaries(self):
-        for src in ("layout(41)", "item['mass']", "raw.get('print_id')", "from sim import mix_trial", "data.qpos[2]"):
-            self.assertTrue(rules(pl.MIX_FLOW, src), src)
-        for src in (
-            "station.step()",
-            "mix_trial.run(41)",
-            "mj.mj_step(m,d)",
-            "d.ctrl[0]=1",
-            "import socket",
-            "station.belt(0.15)",
-            "np.load(path)",
-        ):
-            self.assertTrue(rules(pl.MIX_VIEWS, src), src)
-        self.assertFalse(rules(pl.MIX_FLOW, "decode(view['associated'])"))
-        self.assertFalse(rules(pl.MIX_VIEWS, "panel_views.pose(model,data,q)"))
-
     def test_panel_views_only_reconstruct_private_poses(self):
         for src in ("mj.mj_step(m, d)", "d.ctrl[0] = 1", "import socket", "import subprocess", "np.load(path)"):
             self.assertTrue(rules(pl.PANEL_VIEWS, src), src)
@@ -260,12 +244,6 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.RECEIPT_LOG, src), src)
         self.assertTrue(rules(pl.RECEIPT_CASE, "tempfile.TemporaryDirectory()"))
 
-    def test_yaw_public_only(self):
-        self.assertTrue(rules(pl.YAW_DRIFT, "def observed(): return trace['xpos']"))
-        self.assertTrue(rules(pl.YAW_DRIFT, "yaw.compare(trace['qpos'])"))
-        self.assertTrue(rules(pl.YAW_PLAN, "drum.photo()"))
-        self.assertTrue(rules(pl.YAW_PLAN, "from sim import nero_round_drift"))
-
     def test_station_release(self):
         src = (pl.ROOT / pl.BOUND_STATION).read_text()
         self.assertFalse(rules(pl.BOUND_STATION, src))
@@ -290,22 +268,6 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.P04_CAPTURE, src), src)
         self.assertTrue(rules(pl.P04_SCORE, "from perception import flag_capture"))
         self.assertTrue(rules(pl.P03_CAPTURE, "def run(): command = d.geom_xpos"))
-
-    def test_axial_gate(self):
-        for src in (
-            "original.run()",
-            "parallel.plan(pose)",
-            "parallel.checked(data.qpos)",
-            "def run(): receiver = model.geom('receive_B').id",
-        ):
-            self.assertTrue(rules(pl.AXIAL_RUN, src), src)
-        self.assertTrue(rules(pl.AXIAL, "from sim import nero_round_parallel_audit"))
-
-    def test_capsule_initial(self):
-        src = (pl.ROOT / pl.CAPSULE_PROBE).read_text()
-        self.assertFalse(rules(pl.CAPSULE_PROBE, src))
-        for old, new in (("qvel[:9]", "qvel[:10]"), ("model.nv != 15", "False"), ("range(100)", "range(200)")):
-            self.assertIn(("B2", "write to qvel"), rules(pl.CAPSULE_PROBE, src.replace(old, new)))
 
     def test_compilation_signature(self):
         for path in (pl.BINDING, pl.BOUND_STATION, pl.MJB_READ, pl.MJB_PIPE, pl.MJB_CHILD):
@@ -377,28 +339,6 @@ class CellIsolation(unittest.TestCase):
     def test_shuttle_static(self):
         self.assertTrue(rules(pl.SHUTTLE, "import mujoco"))
 
-    def test_h08_normal_only(self):
-        for line in (
-            "program = prior.Delivery('late', phases, profile.plan(rows))",
-            "prior.run()",
-            "packet = data.qpos",
-            "data.ctrl[:] = packet",
-            "command = data.sensordata",
-        ):
-            self.assertTrue(rules(pl.H08_RUN, "def run():\n    " + line), line)
-
-    def test_local_film_velocity_only(self):
-        src = (pl.ROOT / pl.IMPULSE).read_text()
-        self.assertFalse(rules(pl.IMPULSE, src))
-        for before, after in (
-            ("qvel[:9]", "qvel[:10]"),
-            ("data.time != 0", "False"),
-            ("range(100)", "range(101)"),
-            ("film{i}", "roll{i}"),
-        ):
-            self.assertIn(("B2", "write to qvel"), rules(pl.IMPULSE, src.replace(before, after)))
-        self.assertTrue(rules(pl.IMPULSE_TEST, "m.mj_step(model,data)"))
-
     def test_outline_isolation(self):
         for src in (
             "from perception import private_fixture",
@@ -410,14 +350,6 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.P03_CAPTURE, "def run():\n    " + line))
         self.assertTrue(rules(pl.P03_TEST, "outline_capture.batch(0)"))
         self.assertTrue(rules(pl.P03_SCORE, "(ROOT / 'audit.json').open('w')"))
-
-    def test_h08_no_plant(self):
-        for src in (
-            "data.ctrl[:] = command",
-            "from sim import nero_handover_h07_run",
-            "np.load('trace',allow_pickle=False)",
-        ):
-            self.assertTrue(rules(pl.H08, src), src)
 
     def test_latched_ranges_only(self):
         for src in (
@@ -441,20 +373,7 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.BINDING_TEST, "audit.replay.project(folder)"))
         self.assertTrue(rules(pl.THREE_VERIFY, "import three_binding"))
 
-    def test_garment_position_only(self):
-        for expr in ("m.mj_step(model, data)", "station.step()", "data.ctrl[:] = speed"):
-            self.assertTrue(rules(pl.ROLL_QUERY, "def position(model):\n    " + expr))
-        self.assertTrue(rules(pl.ROLL_QUERY, "def local():\n    m.mj_fwdPosition(model, data)"))
-
     def test_round_public_and_offset(self):
-        for line in (
-            "receiver = model.geom('receive_B').id",
-            "data.ctrl[:] = data.qpos",
-            "station.trigger('other', 1280, 800)",
-            "model.geom_surfacevel[0, 0] = speed",
-        ):
-            self.assertTrue(rules(pl.ROUND_RUN, "def run():\n    " + line))
-        self.assertTrue(rules(pl.ROUND_MOTION, "drum.arrival()"))
         self.assertTrue(rules(pl.OUTLINE, "np.load('hidden.npz')"))
         self.assertTrue(rules(pl.OFFSET_MOUNT, "m.mj_step(model, data)"))
 
@@ -467,8 +386,6 @@ class CellIsolation(unittest.TestCase):
     def test_isolated_interactive_and_static_paths(self):
         self.assertTrue(rules(pl.INTERACTIVE, "from runner import nero_client"))
         self.assertTrue(rules(pl.INTERACTIVE_TEST, "from sim import nero"))
-        self.assertTrue(rules(pl.SOFT, "def path():\n    m.mj_step(model, data)"))
-        self.assertTrue(rules(pl.HANDOVER_RUN, "def run():\n    model.flg_surfacevel = 1"))
 
     def test_transfer_replay_only_uses_recorded_rows(self):
         code = """def integrate():
@@ -492,11 +409,6 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.TRANSFER_VERIFY, code.replace(old, new)))
         self.assertTrue(rules(pl.TRANSFER_VERIFY, "from sim import nero_transfer"))
         self.assertTrue(rules(pl.TRANSFER_VERIFY_TEST, "import mujoco"))
-
-    def test_bag_trial_inputs(self):
-        self.assertTrue(rules(pl.SOFT_SCORE, "from sim.pb_live import probe"))
-        self.assertTrue(rules(pl.SOFT_RUN, "def capture():\n    station.command(side, data.qpos, width)"))
-        self.assertTrue(rules(pl.SOFT_RUN, "from sim import nero_soft_grip_score"))
 
     def test_inlet_feedback(self):
         self.assertTrue(rules(pl.INLET_RUN, "def advance():\n    station.belt(data.time)"))
@@ -591,38 +503,6 @@ class CellIsolation(unittest.TestCase):
         for expr in ("Image.open(path)", "open(path)", "Image.open(io.BytesIO(other))", "import subprocess"):
             self.assertTrue(rules(pl.FILM, "def batch_frames():\n    " + expr))
 
-    def test_h07_sensor_boundary(self):
-        for line in (
-            "program = plant.Commands('normal')",
-            "packet = data.qpos",
-            "gate(data.contact)",
-            "data.ctrl[:] = next_row",
-        ):
-            self.assertTrue(rules(pl.H07_RUN, "def run():\n    " + line))
-        self.assertTrue(rules(pl.H06_RUN, "def run():\n    program = Delivery(case, *plant.plan())"))
-
-    def test_h06_previous_packet(self):
-        for code in (
-            "packet = data.qpos",
-            "command = data.sensordata",
-            "data.ctrl[:] = other",
-            "m.mj_step(model, data, 2)",
-            "program = plant.Commands('late')",
-            "gate(data.contact)",
-        ):
-            self.assertTrue(rules(pl.H06_RUN, "def run():\n    " + code))
-        self.assertFalse(rules(pl.H06_RUN, "def run():\n    packet = reader.read(step, data.sensordata)"))
-
-    def test_round_pose_is_local(self):
-        source = (pl.ROOT / pl.ROUND_PLAN).read_text()
-        for old, new in (
-            ("m.MjData(model)", "station.data"),
-            ("m.mj_fwdPosition", "m.mj_step"),
-            ("path.fixture(0.64)", "path.fixture(0.6)"),
-        ):
-            self.assertIn(old, source)
-            self.assertTrue(rules(pl.ROUND_PLAN, source.replace(old, new)))
-
     def test_three_replay_controls(self):
         for line in (
             "data.ctrl[:] = chosen",
@@ -636,7 +516,7 @@ class CellIsolation(unittest.TestCase):
         self.assertFalse(rules(pl.THREE_VERIFY, "def integrate():\n    data.ctrl[:] = z['ctrl'][k]"))
 
     def test_passive_assembly(self):
-        for path in (pl.H06, pl.H06_STATIC, pl.H06_TEST, pl.PRIVATE_FIXTURE, pl.PRIVATE_CASE):
+        for path in (pl.PRIVATE_FIXTURE, pl.PRIVATE_CASE):
             for code in (
                 "data.qpos[:] = start",
                 "read(data.sensordata)",
@@ -662,32 +542,6 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.STRIP_BUILD, read.replace("compare", "build")))
         self.assertTrue(rules(pl.STRIP_BUILD, f"def compare():\n    {field} = 0"))
         self.assertTrue(rules(pl.STRIP_BUILD, "def build():\n    m.MjData(model)"))
-
-    def test_wait_is_passive(self):
-        for code in (
-            "command[0] = v",
-            "data.ctrl[:] = other",
-            "model.geom_surfacevel[:] = v",
-            "trial.build(0)",
-            "operator.Operator()",
-            "station.step()",
-        ):
-            self.assertTrue(rules(pl.WAIT_RUN, "def run():\n    " + code))
-
-    def test_h05_plan_only(self):
-        for code in ("h04.run()", "h04.trial.path()", "import mujoco", "np.load(path, allow_pickle=False)"):
-            self.assertTrue(rules(pl.H05, code), code)
-        self.assertFalse(rules(pl.H05, "h04.plan()"))
-
-    def test_h04_controls(self):
-        for code in (
-            "data.ctrl[:] += delta",
-            "model.flg_surfacevel = 1",
-            "m.mj_step(model, data)",
-            "data.ctrl[:] = other",
-        ):
-            self.assertTrue(rules(pl.H04, "def run():\n    " + code))
-        self.assertTrue(rules(pl.H04_CASE, "def test_static():\n    h04.run()"))
 
     def test_v4_observation(self):
         code = (Path(__file__).resolve().parents[1] / pl.OBSERVE).read_text()
@@ -770,7 +624,6 @@ class CellIsolation(unittest.TestCase):
             (pl.PRINT_RUN, "def run():\n    mesh.uservert = vertices.ravel()"),
             (pl.PRINT_RUN, "def build():\n    model.dof_length[4:7] = radius"),
             (pl.PRINT_CASE, "def test_run():\n    station.step()"),
-            (pl.PRINT_SCORE, "tr.run()"),
             (pl.J_GATE, "HTTPServer(('0.0.0.0', 0), Handler)"),
             (pl.J_GATE, "dict(source='trusted')"),
             (pl.J_GATE, "nero_panel.gateway()"),
@@ -780,15 +633,7 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(path, code))
 
     def test_integrated_audit(self):
-        for code in (
-            "from sim import nero_integrated_trial",
-            "tr.run(name)",
-            "file.write_bytes(raw)",
-            "np.save(path, data)",
-        ):
-            self.assertTrue(rules(pl.JOIN_SCORE, code))
         self.assertTrue(rules(pl.JOIN_RUN, "from sim import nero_integrated_score"))
-        self.assertFalse(rules(pl.JOIN_SCORE, "from sim import nero_transfer as tr\ntr.nero_trial.rotations(q)"))
 
     def test_integrated_plan(self):
         self.assertFalse(
@@ -822,30 +667,6 @@ class CellIsolation(unittest.TestCase):
                 self.assertTrue(rules(pl.JOIN_RUN, f"def run():\n    {change}"))
         self.assertFalse(rules(pl.JOIN_RUN, "def run():\n    data.ctrl[:] = command"))
         self.assertTrue(rules(pl.JOIN_TEST, "def test_motion():\n    station.step()"))
-
-    def test_bag_native_prefix(self):
-        code = (Path(__file__).resolve().parents[1] / pl.BAG_NATIVE).read_text()
-        self.assertFalse(rules(pl.BAG_NATIVE, code))
-        for old, new in (
-            ("targets[:250]", "targets[:251]"),
-            ("program(3.0)", "program(0)"),
-            ("row[7]", "0"),
-            ("station.step()", "data.ctrl[:] = target"),
-        ):
-            with self.subTest(change=old):
-                self.assertIn(old, code)
-                self.assertTrue(rules(pl.BAG_NATIVE, code.replace(old, new, 1)))
-        self.assertTrue(rules(pl.BAG_NATIVE_TEST, "def test_run():\n    native.capture(station)"))
-
-    def test_bag_probe(self):
-        self.assertFalse(rules(pl.BAG_PROBE, "from sim.pb_live import face_distance"))
-        for code in (
-            "from sim.pb_live import probe",
-            "from sim import nero_soft_grip_trial",
-            "station.step()",
-            "np.save(path, q)",
-        ):
-            self.assertTrue(rules(pl.BAG_PROBE, code))
 
     def test_fixed_background(self):
         code = (Path(__file__).resolve().parents[1] / pl.FOREGROUND).read_text()
@@ -887,13 +708,6 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.DRUM_BATCH, "from sim import feed_drum_score"))
 
     def test_layer_occlusion(self):
-        ray = "def ranges(model, data):\n    return m.mj_ray(model, data, start, ray, None, True, -1, None)"
-        self.assertFalse(rules(pl.P03, ray))
-        for change in ("mask, True, -1, None", "None, False, -1, None", "None, True, 7, None", "None, True, -1, ids"):
-            self.assertTrue(rules(pl.P03, ray.replace("None, True, -1, None", change)))
-        self.assertTrue(rules(pl.P03, ray.replace("start", "data.xpos[0]")))
-        self.assertTrue(rules(pl.LAYERS, "from sim import nero_pick_p03"))
-        self.assertTrue(rules(pl.HANDOVER, "def pose():\n    m.mj_step(model, data)"))
         self.assertTrue(rules(pl.RECTIFY, "from perception import under_rectify_score"))
         self.assertTrue(rules(pl.RAIL, "from sim import feed_drum_score"))
 
@@ -914,7 +728,7 @@ class CellIsolation(unittest.TestCase):
             self.assertTrue(rules(pl.PRESS_VERIFY, "def integrate():\n    " + code))
         for path in (pl.PICK_VERIFY, pl.UNDER):
             self.assertTrue(rules(path, "def integrate():\n    d.ctrl[:] = z['qpos'][k]"))
-        for path in (pl.PICK_RUN, pl.STATION):
+        for path in pl.STATION:
             self.assertTrue(rules(path, "def step():\n    self.station.command(side, data.xpos, opening)"))
         for path in (pl.PAPER, pl.SCAN_CAM):
             self.assertTrue(rules(path, "def build():\n    m.mj_step(m,d)"))

@@ -77,7 +77,6 @@ HANDOVER_VERIFY = "telemetry/handover_replay.py"
 SUPERVISOR_TEST = "runner/test_nero_supervisor.py"
 SESSION = "runner/nero_session.py"
 SUPERVISOR = "runner/nero_supervisor.py"
-JOIN_SCORE = "sim/nero_integrated_score.py"
 TAIL = "sim/feed_tail.py"
 TAIL_TEST = "sim/test_feed_tail.py"
 JOIN_PLAN = "sim/nero_integrated.py"
@@ -98,19 +97,8 @@ INLET_SCORE = "sim/feed_transfer_score.py"
 INLET_RUN = "sim/feed_transfer_trial.py"
 INLET_TEST = "sim/test_feed_transfer.py"
 INLET = "sim/feed_transfer.py"
-BAG_NATIVE = "sim/nero_soft_grip_native.py"
-BAG_NATIVE_TEST = "sim/test_nero_soft_grip_native.py"
-BAG_PROBE = "sim/nero_soft_grip_probe.py"
-BAG_PROBE_TEST = "sim/test_nero_soft_grip_probe.py"
-SOFT_RUN_TEST = "sim/test_nero_soft_grip_trial.py"
-SOFT_SCORE = "sim/nero_soft_grip_score.py"
-SOFT_RUN = "sim/nero_soft_grip_trial.py"
 TRANSFER_VERIFY_TEST = "telemetry/test_transfer_replay.py"
 TRANSFER_VERIFY = "telemetry/transfer_replay.py"
-HANDOVER_RUN_TEST = "sim/test_nero_handover_trial.py"
-HANDOVER_RUN = "sim/nero_handover_trial.py"
-SOFT_TEST = "sim/test_nero_soft_grip.py"
-SOFT = "sim/nero_soft_grip.py"
 INTERACTIVE_TEST = "runner/test_nero_interactive.py"
 INTERACTIVE = "runner/nero_interactive.py"
 REALTIME_TEST = "telemetry/test_realtime_replay.py"
@@ -118,13 +106,8 @@ REALTIME = "telemetry/realtime_replay.py"
 TRANSFER_TEST = "sim/test_nero_transfer.py"
 TRANSFER = "sim/nero_transfer.py"
 RAIL_SCORE = "sim/feed_rail_score.py"
-HANDOVER_TEST = "sim/test_nero_handover.py"
-P03 = "sim/nero_pick_p03.py"
-HANDOVER = "sim/nero_handover.py"
 RAIL_TEST = "sim/test_feed_rail.py"
 RAIL = "sim/feed_rail.py"
-LAYERS_TEST = "sim/test_nero_pick_layers.py"
-LAYERS = "sim/nero_pick_layers.py"
 RECTIFY_SCORE = "perception/under_rectify_score.py"
 RECTIFY_TEST = "perception/test_under_rectify.py"
 RECTIFY = "perception/under_rectify.py"
@@ -147,19 +130,10 @@ J_GATE_TEST = "cockpit/test_j01_gateway.py"
 PRINT_PLAN = "sim/nero_printed.py"
 PRINT_RUN = "sim/nero_printed_trial.py"
 PRINT_CASE = "sim/test_nero_printed.py"
-PRINT_SCORE = "sim/nero_printed_score.py"
 DOCK = "sim/feed_dock.py"
 DOCK_RUN = "sim/feed_dock_trial.py"
 DOCK_SCORE = "sim/feed_dock_score.py"
 DOCK_TEST = "sim/test_feed_dock.py"
-FACE_AUDIT = "sim/nero_soft_grip_faces.py"
-FACE_CASE = "sim/test_nero_soft_grip_faces.py"
-STATIC_QUERY = "sim/nero_soft_grip_static.py"
-STATIC_CASE = "sim/test_nero_soft_grip_static.py"
-H_ANALYSIS = "sim/nero_handover_analysis.py"
-H_ANALYSIS_TEST = "sim/test_nero_handover_analysis.py"
-H04 = "sim/nero_handover_h04.py"
-H04_CASE = "sim/test_nero_handover_h04.py"
 PAIR_POLICY = "sim/feed_pair.py"
 PAIR_RUN = "sim/feed_pair_trial.py"
 PAIR_SCORE = "sim/feed_pair_score.py"
@@ -175,11 +149,6 @@ J02_STATION = "runner/j02_station.py"
 J02_STATION_TEST = "runner/test_j02_station.py"
 V4 = "runner/nero_v4.py"
 V4_TEST = "runner/test_nero_v4.py"
-H05 = "sim/nero_handover_h05.py"
-H05_CASE = "sim/test_nero_handover_h05.py"
-WAIT_RUN = "sim/nero_wait.py"
-WAIT_CASE = "sim/test_nero_wait.py"
-H05_RUN = "sim/nero_handover_h05_trial.py"
 STRIP = "sim/feed_strip.py"
 STRIP_TEST = "sim/test_feed_strip.py"
 STRIP_BUILD = "sim/feed_strip_trial.py"
@@ -188,10 +157,6 @@ OBS_CELL = "runner/nero_v4_cell.py"
 OBS_TEST = "runner/test_nero_v4_observe.py"
 STRIP_RUN = "sim/feed_strip_run.py"
 STRIP_SCORE = "sim/feed_strip_score.py"
-WAIT_MORE = "sim/nero_wait_more.py"
-WAIT_MORE_TEST = "sim/test_nero_wait_more.py"
-HINGE = "sim/nero_soft_grip_hinge.py"
-HINGE_TEST = "sim/test_nero_soft_grip_hinge.py"
 BLIND = "evaluation/nero_blind.py"
 BLIND_TEST = "evaluation/test_nero_blind.py"
 THREE = "evaluation/nero_three.py"
@@ -201,13 +166,8 @@ THREE_TEST = "evaluation/test_nero_three.py"
 ISOLATED_RUN = "sim/feed_isolated_trial.py"
 ISOLATED_SCORE = "sim/feed_isolated_score.py"
 ISOLATED_CASE = "sim/test_feed_isolated.py"
-H06 = "sim/nero_handover_h06.py"
-H06_STATIC = "sim/nero_handover_h06_trial.py"
-H06_TEST = "sim/test_nero_handover_h06.py"
 PRIVATE_FIXTURE = "perception/private_fixture.py"
 PRIVATE_CASE = "perception/test_private_fixture.py"
-H06_RUN = "sim/nero_handover_h06_run.py"
-H06_PREFIX = "sim/test_nero_handover_h06_run.py"
 P01 = "perception/paper_read.py"
 P01_CAPTURE = "perception/paper_capture.py"
 P01_SCORE = "perception/paper_score.py"
@@ -221,16 +181,8 @@ BRAKE = "sim/feed_brake.py"
 BRAKE_TEST = "sim/test_feed_brake.py"
 BRAKE_RUN = "sim/feed_brake_trial.py"
 BRAKE_SCORE = "sim/feed_brake_score.py"
-BEADS = "sim/nero_soft_grip_beads.py"
-BEAD_TEST = "sim/test_nero_soft_grip_beads.py"
-H07 = "sim/nero_handover_h07.py"
-H07_CASE = "sim/test_nero_handover_h07.py"
 COVERAGE = "perception/paper_coverage.py"
 COVERAGE_TEST = "perception/test_paper_coverage.py"
-ROUND_PLAN = "sim/nero_round.py"
-ROUND_PLAN_TEST = "sim/test_nero_round.py"
-H07_RUN = "sim/nero_handover_h07_run.py"
-H07_RECORD_TEST = "sim/test_nero_handover_h07_run.py"
 P02_READ = "perception/paper_recheck.py"
 P02_MOUNT = "perception/paper_mount.py"
 P02_TEST = "perception/test_paper_mount.py"
@@ -247,61 +199,34 @@ HANDOFF_TEST = "runner/test_j02_compact.py"
 PANEL_RUN_TEST = "runner/test_j02_panel.py"
 COMPACT = "runner/j02_layout.py"
 COMPACT_TEST = "runner/test_j02_layout.py"
-ROUND_MOTION = "sim/nero_round_motion.py"
-ROUND_RUN = "sim/nero_round_trial.py"
-ROUND_MOTION_TEST = "sim/test_nero_round_motion.py"
-ROUND_AUDIT = "sim/nero_round_audit.py"
 OUTLINE = "perception/paper_outline.py"
 OFFSET_MOUNT = "perception/paper_offset.py"
 OUTLINE_TEST = "perception/test_paper_outline.py"
-ROLL_QUERY = "sim/nero_soft_grip_roll.py"
-ROLL_TEST = "sim/test_nero_soft_grip_roll.py"
 BINDING = "telemetry/three_binding.py"
 BINDING_TEST = "telemetry/test_three_binding.py"
 PARALLAX = "sim/feed_parallax.py"
 PARALLAX_TEST = "sim/test_feed_parallax.py"
-H08 = "sim/nero_handover_h08.py"
-H08_TEST = "sim/test_nero_handover_h08.py"
 P03_READ = "perception/outline_read.py"
 P03_CAPTURE = "perception/outline_capture.py"
 P03_SCORE = "perception/outline_score.py"
 P03_TEST = "perception/test_outline_trial.py"
-IMPULSE = "sim/nero_soft_grip_impulse.py"
-IMPULSE_TEST = "sim/test_nero_soft_grip_impulse.py"
-H08_RUN = "sim/nero_handover_h08_run.py"
-H08_RUN_TEST = "sim/test_nero_handover_h08_run.py"
 FAN_RUN = "sim/feed_parallax_trial.py"
 FAN_SCORE = "sim/feed_parallax_score.py"
 FAN_TEST = "sim/test_feed_parallax_score.py"
 RECEIPT_LOG = "telemetry/three_witness.py"
 RECEIPT_CASE = "telemetry/test_three_witness.py"
-YAW_PLAN = "sim/nero_round_yaw.py"
-YAW_CASE = "sim/test_nero_round_yaw.py"
-YAW_DRIFT = "sim/nero_round_drift.py"
-ROLL_BRANCH = "sim/nero_soft_grip_branch.py"
-ROLL_BRANCH_TEST = "sim/test_nero_soft_grip_branch.py"
 BOUND_STATION = "runner/j02_bound.py"
 BOUND_CASE = "runner/test_j02_bound.py"
 P04_CAPTURE = "perception/flag_capture.py"
 P04_SCORE = "perception/flag_score.py"
 P04_TEST = "perception/test_flag_trial.py"
-AXIAL = "sim/nero_round_parallel.py"
-AXIAL_CASE = "sim/test_nero_round_parallel.py"
-AXIAL_RUN = "sim/nero_round_parallel_trial.py"
-AXIAL_AUDIT = "sim/nero_round_parallel_audit.py"
 MJB_READ = "runner/j02_receive.py"
 MJB_CASE = "runner/test_j02_receive.py"
 MJB_PIPE = "telemetry/three_pipe.py"
 MJB_CHILD = "telemetry/three_child.py"
 MJB_PIPE_CASE = "telemetry/test_three_pipe.py"
-CAPSULE_PROBE = "sim/nero_soft_grip_capsule.py"
-CAPSULE_CASE = "sim/test_nero_soft_grip_capsule.py"
 SHUTTLE = "sim/feed_shuttle.py"
 SHUTTLE_TEST = "sim/test_feed_shuttle.py"
-MIX_VIEWS = "sim/mix_views.py"
-MIX_TRIAL = "sim/mix_trial.py"
-MIX_FLOW = "sim/mix_flow.py"
-MIX_TEST = "sim/test_mix_flow.py"
 PANEL_VIEWS = "sim/panel_views.py"
 PREVIEW = "runner/j02_preview.py"
 PREVIEW_TEST = "runner/test_j02_preview.py"
@@ -315,7 +240,6 @@ SCAN = "perception/nero_scan.py"
 SCAN_CAM = "perception/nero_scan_capture.py"
 PAPER = "perception/nero_print.py"
 OUTFEED = "sim/nero_outfeed.py"
-PICK_RUN = "sim/nero_pick_trial.py"
 PICK_TEST = "sim/test_nero_pick.py"
 PICK = "sim/nero_pick.py"
 PB_TEST = "sim/test_pb_live.py"
@@ -392,7 +316,6 @@ ROLES = [
     (SUPERVISOR_TEST, "audit"),
     (SESSION, "plant"),
     (SUPERVISOR, "audit"),
-    (JOIN_SCORE, "audit"),
     (TAIL, "policy"),
     (TAIL_TEST, "policy"),
     (JOIN_PLAN, "policy"),
@@ -413,19 +336,8 @@ ROLES = [
     (INLET_RUN, "plant"),
     (INLET_TEST, "policy"),
     (INLET, "policy"),
-    (BAG_NATIVE, "audit"),
-    (BAG_NATIVE_TEST, "audit"),
-    (BAG_PROBE, "audit"),
-    (BAG_PROBE_TEST, "audit"),
-    (SOFT_RUN_TEST, "audit"),
-    (SOFT_SCORE, "audit"),
-    (SOFT_RUN, "plant"),
     (TRANSFER_VERIFY_TEST, "audit"),
     (TRANSFER_VERIFY, "audit"),
-    (HANDOVER_RUN_TEST, "plant"),
-    (HANDOVER_RUN, "plant"),
-    (SOFT_TEST, "plant"),
-    (SOFT, "plant"),
     (INTERACTIVE_TEST, "audit"),
     (INTERACTIVE, "plant"),
     (REALTIME_TEST, "audit"),
@@ -433,13 +345,8 @@ ROLES = [
     (TRANSFER_TEST, "plant"),
     (TRANSFER, "plant"),
     (RAIL_SCORE, "audit"),
-    (HANDOVER_TEST, "plant"),
-    (P03, "plant"),
-    (HANDOVER, "plant"),
     (RAIL_TEST, "audit"),
     (RAIL, "plant"),
-    (LAYERS_TEST, "policy"),
-    (LAYERS, "policy"),
     (RECTIFY_SCORE, "audit"),
     (RECTIFY_TEST, "audit"),
     (RECTIFY, "policy"),
@@ -462,19 +369,10 @@ ROLES = [
     (PRINT_PLAN, "policy"),
     (PRINT_RUN, "plant"),
     (PRINT_CASE, "audit"),
-    (PRINT_SCORE, "audit"),
     (DOCK, "policy"),
     (DOCK_RUN, "plant"),
     (DOCK_SCORE, "audit"),
     (DOCK_TEST, "audit"),
-    (FACE_AUDIT, "audit"),
-    (FACE_CASE, "audit"),
-    (STATIC_QUERY, "audit"),
-    (STATIC_CASE, "audit"),
-    (H_ANALYSIS, "audit"),
-    (H_ANALYSIS_TEST, "audit"),
-    (H04, "plant"),
-    (H04_CASE, "audit"),
     (PAIR_POLICY, "policy"),
     (PAIR_RUN, "plant"),
     (PAIR_SCORE, "audit"),
@@ -490,11 +388,6 @@ ROLES = [
     (J02_STATION_TEST, "audit"),
     (V4, "audit"),
     (V4_TEST, "audit"),
-    (H05, "policy"),
-    (H05_CASE, "audit"),
-    (WAIT_RUN, "plant"),
-    (WAIT_CASE, "audit"),
-    (H05_RUN, "plant"),
     (STRIP, "policy"),
     (STRIP_TEST, "audit"),
     (STRIP_BUILD, "audit"),
@@ -503,10 +396,6 @@ ROLES = [
     (OBS_TEST, "audit"),
     (STRIP_RUN, "plant"),
     (STRIP_SCORE, "audit"),
-    (WAIT_MORE, "plant"),
-    (WAIT_MORE_TEST, "audit"),
-    (HINGE, "policy"),
-    (HINGE_TEST, "audit"),
     (BLIND, "audit"),
     (BLIND_TEST, "audit"),
     (THREE, "audit"),
@@ -516,13 +405,8 @@ ROLES = [
     (ISOLATED_RUN, "plant"),
     (ISOLATED_SCORE, "audit"),
     (ISOLATED_CASE, "audit"),
-    (H06, "policy"),
-    (H06_STATIC, "plant"),
-    (H06_TEST, "audit"),
     (PRIVATE_FIXTURE, "plant"),
     (PRIVATE_CASE, "audit"),
-    (H06_RUN, "plant"),
-    (H06_PREFIX, "audit"),
     (P01, "policy"),
     (P01_CAPTURE, "plant"),
     (P01_SCORE, "audit"),
@@ -536,16 +420,8 @@ ROLES = [
     (BRAKE_TEST, "audit"),
     (BRAKE_RUN, "plant"),
     (BRAKE_SCORE, "audit"),
-    (BEADS, "policy"),
-    (BEAD_TEST, "audit"),
-    (H07, "policy"),
-    (H07_CASE, "audit"),
     (COVERAGE, "policy"),
     (COVERAGE_TEST, "audit"),
-    (ROUND_PLAN, "plant"),
-    (ROUND_PLAN_TEST, "audit"),
-    (H07_RUN, "plant"),
-    (H07_RECORD_TEST, "audit"),
     (P02_READ, "audit"),
     (P02_MOUNT, "plant"),
     (P02_TEST, "audit"),
@@ -562,61 +438,34 @@ ROLES = [
     (PANEL_RUN_TEST, "audit"),
     (COMPACT, "audit"),
     (COMPACT_TEST, "audit"),
-    (ROUND_MOTION, "policy"),
-    (ROUND_RUN, "plant"),
-    (ROUND_MOTION_TEST, "audit"),
-    (ROUND_AUDIT, "audit"),
     (OUTLINE, "policy"),
     (OFFSET_MOUNT, "plant"),
     (OUTLINE_TEST, "audit"),
-    (ROLL_QUERY, "audit"),
-    (ROLL_TEST, "audit"),
     (BINDING, "audit"),
     (BINDING_TEST, "audit"),
     (PARALLAX, "policy"),
     (PARALLAX_TEST, "audit"),
-    (H08, "audit"),
-    (H08_TEST, "audit"),
     (P03_READ, "policy"),
     (P03_CAPTURE, "plant"),
     (P03_SCORE, "audit"),
     (P03_TEST, "audit"),
-    (IMPULSE, "plant"),
-    (IMPULSE_TEST, "audit"),
-    (H08_RUN, "plant"),
-    (H08_RUN_TEST, "audit"),
     (FAN_RUN, "plant"),
     (FAN_SCORE, "audit"),
     (FAN_TEST, "audit"),
     (RECEIPT_LOG, "audit"),
     (RECEIPT_CASE, "audit"),
-    (YAW_PLAN, "policy"),
-    (YAW_CASE, "audit"),
-    (YAW_DRIFT, "audit"),
-    (ROLL_BRANCH, "audit"),
-    (ROLL_BRANCH_TEST, "audit"),
     (BOUND_STATION, "plant"),
     (BOUND_CASE, "audit"),
     (P04_CAPTURE, "plant"),
     (P04_SCORE, "audit"),
     (P04_TEST, "audit"),
-    (AXIAL, "policy"),
-    (AXIAL_CASE, "audit"),
-    (AXIAL_RUN, "plant"),
-    (AXIAL_AUDIT, "audit"),
     (MJB_READ, "plant"),
     (MJB_CASE, "audit"),
     (MJB_PIPE, "audit"),
     (MJB_CHILD, "audit"),
     (MJB_PIPE_CASE, "audit"),
-    (CAPSULE_PROBE, "plant"),
-    (CAPSULE_CASE, "audit"),
     (SHUTTLE, "policy"),
     (SHUTTLE_TEST, "audit"),
-    (MIX_VIEWS, "audit"),
-    (MIX_TRIAL, "plant"),
-    (MIX_FLOW, "policy"),
-    (MIX_TEST, "audit"),
     (PANEL_VIEWS, "audit"),
     (PREVIEW, "policy"),
     (PREVIEW_TEST, "policy"),
@@ -630,7 +479,6 @@ ROLES = [
     (SCAN_CAM, "plant"),
     (PAPER, "plant"),
     (OUTFEED, "plant"),
-    (PICK_RUN, "plant"),
     (PICK_TEST, "policy"),
     (PICK, "policy"),
     (PB_TEST, "audit"),
@@ -753,7 +601,8 @@ ROLES = [
     ("sim/check_label_faces.py", "plant"),
     ("sim/check_reach.py", "plant"),
     ("sim/experiments.py", "plant"),
-    ("sim/parcel_mix.py", "plant"),  # varied parcel generator and scripted physical validation, reads truth to grade
+    ("sim/parcel_mix.py", "plant"),  # parcel physics and label checks without arms, grades on truth
+    ("sim/test_parcel_mix.py", "plant"),  # static generator checks
     ("sim/fetch_assets.py", "plant"),
     ("sim/ik.py", "plant"),
     ("sim/test_mixed_feed.py", "policy"),  # experiment fixtures only
@@ -815,7 +664,6 @@ DELTA_LIBS = {
     DELTA_TEST: {"unittest", "tempfile", "json", "pathlib", "numpy", "contact_delta"},
 }
 ARM_LIBS = {
-    CAPSULE_PROBE: {"hashlib", "json", "io", "time", "pathlib", "xml", "shutil", "mujoco", "numpy", "sim"},
     MJB_PIPE: {
         "hashlib",
         "os",
@@ -829,45 +677,26 @@ ARM_LIBS = {
         "sim",
     },
     MJB_READ: {"hashlib", "mujoco"},
-    AXIAL_RUN: {"json", "pathlib", "numpy", "perception", "sim"},
     P04_CAPTURE: {"hashlib", "json", "time", "pathlib", "mujoco", "numpy", "perception", "sim"},
-    ROLL_BRANCH: {"xml", "mujoco", "numpy", "sim"},
     FAN_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
-    H08_RUN: {"sys", "pathlib", "json", "numpy", "mujoco", "sim"},
-    IMPULSE: {"hashlib", "json", "io", "time", "pathlib", "xml", "shutil", "mujoco", "numpy", "sim"},
     P03_CAPTURE: {"hashlib", "json", "time", "pathlib", "mujoco", "numpy", "perception", "sim"},
-    ROLL_QUERY: {"numpy", "mujoco", "xml", "sim"},
     OFFSET_MOUNT: {"numpy", "perception", "sim"},
-    ROUND_RUN: {"json", "pathlib", "xml", "numpy", "perception", "sim"},
     SLOPE_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
     THREE_VERIFY: {"hashlib", "io", "json", "math", "pathlib", "numpy", "mujoco", "zxingcpp"},
     P02_MOUNT: {"math", "numpy", "mujoco", "sim", "perception"},
-    H07_RUN: {"numpy", "mujoco", "io", "json", "pathlib", "sys", "sim"},
-    ROUND_PLAN: {"pathlib", "numpy", "mujoco", "sim"},
     BRAKE_RUN: {"hashlib", "io", "json", "pathlib", "numpy", "sim"},
     P01_CAPTURE: {"hashlib", "json", "pathlib", "time", "numpy", "perception", "sim"},
-    H06_RUN: {"numpy", "mujoco", "sim", "io", "json", "pathlib", "hashlib"},
     PRIVATE_FIXTURE: {"hashlib", "json", "math", "re", "xml", "mujoco", "numpy", "zxingcpp", "perception", "sim"},
-    H06_STATIC: {"numpy", "mujoco", "sim"},
     ISOLATED_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
-    WAIT_MORE: {"json", "time", "pathlib", "numpy", "sim"},
     STRIP_RUN: {"json", "io", "pathlib", "hashlib", "numpy", "mujoco", "sim"},
     STRIP_BUILD: {"numpy", "mujoco", "sim"},
-    H05_RUN: {"numpy", "mujoco", "json", "io", "hashlib", "pathlib", "sim"},
-    WAIT_RUN: {"json", "time", "pathlib", "numpy", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
     STREAM_MIX: {"dataclasses", "json", "random", "sys", "time", "pathlib", "mujoco", "numpy", "sim", "parcel_mix"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
-    H04_CASE: {"unittest", "numpy", "sim"},
-    H04: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
-    STATIC_QUERY: {"numpy", "mujoco", "sim"},
     DOCK_RUN: {"json", "math", "sys", "pathlib", "mujoco", "numpy", "sim"},
     PRINT_CASE: {"unittest", "numpy", "sim"},
     PRINT_RUN: {"json", "pathlib", "time", "xml", "mujoco", "numpy", "sim", "perception"},
     HANDOVER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay", "transfer_replay"},
-    MIX_TRIAL: {"numpy", "json", "mujoco", "pathlib", "sim", "perception"},
-    MIX_FLOW: {"numpy", "sim"},
-    MIX_TEST: {"numpy", "sim", "unittest"},
     JOIN_RUN: {"json", "pathlib", "time", "xml", "mujoco", "numpy", "sim"},
     JOIN_TEST: {"unittest", "numpy", "sim"},
     RACK_TEST: {"unittest", "numpy", "sim"},
@@ -875,16 +704,9 @@ ARM_LIBS = {
     F01_CAPTURE: {"hashlib", "json", "pathlib", "time", "numpy", "mujoco", "sim", "perception"},
     H03_CAPTURE: {"hashlib", "json", "pathlib", "numpy", "mujoco", "sim", "perception"},
     INLET_RUN: {"json", "pathlib", "sys", "shutil", "xml", "numpy", "mujoco", "sim"},
-    BAG_NATIVE: {"io", "json", "numpy", "mujoco", "sim"},
-    BAG_NATIVE_TEST: {"unittest", "numpy", "sim"},
-    SOFT_RUN: {"hashlib", "json", "pathlib", "shutil", "time", "zipfile", "xml", "numpy", "mujoco", "sim"},
     TRANSFER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay"},
-    HANDOVER_RUN: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
-    SOFT: {"numpy", "xml", "sim"},
     REALTIME: {"hashlib", "io", "json", "numpy", "PIL", "mujoco", "nero_replay", "pick_replay"},
     TRANSFER: {"hashlib", "io", "json", "pathlib", "sys", "numpy", "mujoco", "sim"},
-    P03: {"io", "json", "pathlib", "numpy", "mujoco", "sim"},
-    HANDOVER: {"math", "mujoco", "numpy", "sim"},
     PICK_VERIFY: {"argparse", "hashlib", "io", "math", "json", "numpy", "mujoco", "nero_replay", "press_replay"},
     UNDER: {"hashlib", "json", "pathlib", "mujoco", "numpy", "PIL", "perception", "sim"},
     STATION: {
@@ -907,7 +729,6 @@ ARM_LIBS = {
     SCAN_CAM: {"hashlib", "json", "pathlib", "xml", "numpy", "mujoco", "PIL", "perception", "sim"},
     PAPER: {"hashlib", "io", "pathlib", "xml", "PIL", "numpy", "mujoco", "perception"},
     OUTFEED: {"numpy", "mujoco", "sim"},
-    PICK_RUN: {"io", "json", "pathlib", "numpy", "mujoco", "sim"},
     PB_LIVE: {"hashlib", "io", "json", "os", "sys", "time", "pathlib", "xml", "numpy", "mujoco"},
     PRESS_VERIFY: {"argparse", "json", "numpy", "mujoco", "nero_replay"},
     SHOT: {"hashlib", "json", "pathlib", "numpy", "sim"},
@@ -925,42 +746,26 @@ CELL_LIBS = {
     PREVIEW: {"base64", "hashlib", "io", "json", "os", "re", "stat", "struct", "zipfile", "zlib", "http", "pathlib"},
     SHUTTLE_TEST: {"math", "dataclasses", "unittest", "sim"},
     SHUTTLE: {"math", "dataclasses"},
-    CAPSULE_CASE: {"unittest", "numpy", "sim"},
     MJB_PIPE_CASE: {"unittest", "three_pipe"},
     MJB_CHILD: {"hashlib", "os", "sys", "pathlib", "runner"},
     MJB_CASE: {"hashlib", "io", "unittest", "runner"},
-    AXIAL_AUDIT: {"hashlib", "json", "pathlib", "numpy"},
-    AXIAL_CASE: {"unittest", "numpy", "sim"},
-    AXIAL: {"numpy", "sim"},
     P04_TEST: {"unittest", "numpy", "perception"},
     P04_SCORE: {"hashlib", "json", "pathlib", "numpy", "perception"},
     BOUND_CASE: {"unittest", "numpy", "runner"},
     BOUND_STATION: {"json", "time", "os", "stat", "pathlib", "numpy", "cockpit", "runner", "sim"},
-    ROLL_BRANCH_TEST: {"unittest", "numpy", "sim"},
-    YAW_DRIFT: {"json", "numpy", "sim"},
-    YAW_CASE: {"numpy", "unittest", "sim"},
-    YAW_PLAN: {"numpy", "sim"},
     RECEIPT_CASE: {"unittest", "tempfile", "pathlib", "os", "threading", "three_witness"},
     RECEIPT_LOG: {"fcntl", "hashlib", "json", "os", "pathlib", "stat", "threading", "time"},
     FAN_TEST: {"numpy", "unittest", "sim"},
     FAN_SCORE: {"json", "numpy", "pathlib", "sim"},
-    H08_RUN_TEST: {"unittest", "numpy", "sim"},
-    IMPULSE_TEST: {"unittest", "numpy", "sim"},
     P03_TEST: {"unittest", "numpy", "perception"},
     P03_SCORE: {"hashlib", "json", "pathlib", "numpy", "perception"},
     P03_READ: {"numpy", "perception"},
-    H08_TEST: {"numpy", "unittest", "sim"},
-    H08: {"numpy"},
     PARALLAX_TEST: {"numpy", "unittest", "sim"},
     PARALLAX: {"numpy", "math"},
     BINDING_TEST: {"unittest", "numpy", "three_binding"},
     BINDING: {"hashlib", "json", "pathlib", "numpy", "three_replay"},
-    ROLL_TEST: {"numpy", "unittest", "sim"},
     OUTLINE_TEST: {"unittest", "numpy", "perception"},
     OUTLINE: {"math", "numpy", "perception"},
-    ROUND_AUDIT: {"hashlib", "json", "pathlib", "numpy"},
-    ROUND_MOTION_TEST: {"unittest", "numpy", "sim"},
-    ROUND_MOTION: {"numpy", "sim"},
     HANDOFF: {"ast", "os", "secrets", "signal", "stat", "subprocess", "sys", "pathlib", "runner"},
     PANEL_RUN: {"ast", "os", "secrets", "signal", "stat", "subprocess", "sys", "pathlib", "runner"},
     HANDOFF_TEST: {"unittest", "runner"},
@@ -974,14 +779,8 @@ CELL_LIBS = {
     THREE_VERIFY_TEST: {"unittest", "numpy", "three_replay"},
     P02_TEST: {"unittest", "numpy", "perception"},
     P02_READ: {"hashlib", "json", "pathlib", "numpy", "perception"},
-    H07_RECORD_TEST: {"unittest", "numpy", "sim"},
-    ROUND_PLAN_TEST: {"unittest", "numpy", "sim"},
     COVERAGE_TEST: {"unittest", "numpy", "perception"},
     COVERAGE: {"math", "numpy"},
-    H07_CASE: {"unittest", "numpy", "sim"},
-    H07: {"numpy", "sim"},
-    BEAD_TEST: {"numpy", "unittest", "sim"},
-    BEADS: {"numpy"},
     BRAKE_SCORE: {"numpy", "json", "hashlib", "pathlib", "sim"},
     BRAKE_TEST: {"numpy", "unittest", "sim"},
     BRAKE: {"math"},
@@ -993,10 +792,7 @@ CELL_LIBS = {
     P01_TEST: {"numpy", "unittest", "perception"},
     P01_SCORE: {"numpy", "hashlib", "json", "pathlib"},
     P01: {"numpy", "math", "perception"},
-    H06_PREFIX: {"numpy", "unittest", "sim"},
     PRIVATE_CASE: {"numpy", "unittest", "perception"},
-    H06_TEST: {"unittest", "numpy", "sim"},
-    H06: {"numpy"},
     ISOLATED_CASE: {"unittest", "pathlib"},
     ISOLATED_SCORE: {"numpy", "json", "hashlib", "pathlib"},
     THREE_TEST: {"json", "sys", "unittest", "pathlib", "nero_blind", "nero_three"},
@@ -1005,18 +801,12 @@ CELL_LIBS = {
     LANDING_TEST: {"json", "subprocess", "sys", "tempfile", "unittest", "pathlib", "numpy"},
     BLIND_TEST: {"json", "sys", "unittest", "pathlib", "nero_blind"},
     BLIND: {"hashlib", "json", "re"},
-    HINGE_TEST: {"unittest", "numpy", "sim"},
-    HINGE: {"numpy"},
-    WAIT_MORE_TEST: {"unittest", "sim"},
     STRIP_SCORE: {"json", "hashlib", "numpy", "pathlib", "sim"},
     OBS_TEST: {"unittest", "runner"},
     OBS_CELL: {"argparse", "io", "json", "os", "sys", "pathlib", "numpy", "runner"},
     OBSERVE: {"ast", "json", "os", "secrets", "signal", "stat", "subprocess", "sys", "pathlib", "runner"},
     STRIP_TEST: {"numpy", "unittest", "sim"},
     STRIP: {"numpy"},
-    WAIT_CASE: {"numpy", "unittest", "sim"},
-    H05_CASE: {"unittest", "numpy", "sim"},
-    H05: {"numpy", "sim"},
     V4_TEST: {"unittest", "runner"},
     V4: {"ast", "sys", "pathlib", "runner"},
     J02_STATION_TEST: {"unittest", "runner"},
@@ -1027,15 +817,9 @@ CELL_LIBS = {
     PAIR_CASE: {"numpy", "unittest", "sim"},
     PAIR_SCORE: {"numpy", "json", "hashlib", "pathlib"},
     PAIR_POLICY: {"numpy", "sim"},
-    H_ANALYSIS_TEST: {"numpy", "unittest", "sim"},
-    H_ANALYSIS: {"numpy", "json", "pathlib", "sim"},
-    STATIC_CASE: {"numpy", "unittest", "sim"},
-    FACE_CASE: {"numpy", "unittest", "sim"},
-    FACE_AUDIT: {"numpy", "pathlib", "hashlib"},
     DOCK_TEST: {"unittest", "numpy", "sim"},
     DOCK_SCORE: {"json", "pathlib", "hashlib", "numpy"},
     DOCK: {"math", "numpy", "sim"},
-    PRINT_SCORE: {"json", "pathlib", "numpy", "sim"},
     PRINT_PLAN: {"hashlib", "time", "perception", "sim"},
     J_GATE_TEST: {"json", "unittest", "cockpit"},
     J_GATE: {"hashlib", "json", "math", "re", "secrets", "threading", "time", "http", "cockpit"},
@@ -1081,13 +865,7 @@ CELL_LIBS = {
     INLET_SCORE: {"json", "pathlib", "hashlib", "numpy", "xml"},
     INLET_TEST: {"unittest", "numpy", "sim"},
     INLET: {"numpy"},
-    BAG_PROBE: {"json", "numpy", "sim"},
-    BAG_PROBE_TEST: {"unittest", "numpy", "sim"},
-    SOFT_RUN_TEST: {"unittest", "numpy", "sim"},
-    SOFT_SCORE: {"numpy", "json", "hashlib", "pathlib", "sim"},
     TRANSFER_VERIFY_TEST: {"unittest", "numpy", "transfer_replay"},
-    HANDOVER_RUN_TEST: {"unittest", "numpy", "sim"},
-    SOFT_TEST: {"numpy", "unittest", "sim"},
     INTERACTIVE_TEST: {"runner", "unittest", "threading", "json", "http", "re"},
     INTERACTIVE: {
         "runner",
@@ -1106,11 +884,8 @@ CELL_LIBS = {
     REALTIME_TEST: {"unittest", "numpy", "realtime_replay"},
     TRANSFER_TEST: {"unittest", "numpy", "sim"},
     RAIL_SCORE: {"json", "pathlib", "numpy", "sim"},
-    HANDOVER_TEST: {"unittest", "numpy", "sim"},
     RAIL_TEST: {"unittest", "xml", "numpy", "sim"},
     RAIL: {"json", "pathlib", "shutil", "sys", "xml", "sim"},
-    LAYERS_TEST: {"numpy", "unittest", "sim"},
-    LAYERS: {"numpy"},
     RECTIFY_SCORE: {"hashlib", "json", "pathlib", "PIL", "numpy"},
     RECTIFY_TEST: {"numpy", "unittest", "perception"},
     RECTIFY: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
@@ -1133,7 +908,6 @@ CELL_LIBS = {
     SCAN_SCORE: {"hashlib", "json", "pathlib"},
     SCAN: {"hashlib", "io", "json", "pathlib", "numpy", "PIL", "perception"},
     PICK_TEST: {"sim", "unittest", "numpy", "perception"},
-    JOIN_SCORE: {"numpy", "json", "pathlib", "sim"},
     TAIL: {"math"},
     TAIL_TEST: {"sim", "unittest"},
     JOIN_PLAN: {"numpy", "perception", "sim"},
@@ -1174,26 +948,16 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
-    MIX_VIEWS: {MIX_TRIAL, PANEL_VIEWS},
-    MIX_TRIAL: {MIX_FLOW, FEED_READ, PAPER, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, TRANSFER},
-    MIX_FLOW: {INLET, PRESS, JOIN_PLAN},
-    MIX_TEST: {MIX_FLOW},
     PANEL_VIEWS: {PRINT_RUN},
     PREVIEW_TEST: {PREVIEW},
     PREVIEW: set(),
     SHUTTLE_TEST: {SHUTTLE},
     SHUTTLE: set(),
-    CAPSULE_CASE: {CAPSULE_PROBE},
-    CAPSULE_PROBE: {ROLL_QUERY, IMPULSE},
     MJB_PIPE_CASE: {MJB_PIPE},
     MJB_CHILD: {BOUND_STATION, MJB_READ},
     MJB_PIPE: {BINDING, PAPER, PRESS, PRINT_RUN},
     MJB_CASE: {MJB_READ},
     MJB_READ: set(),
-    AXIAL_AUDIT: set(),
-    AXIAL_RUN: {CELL_FEED, SENSE, ARRIVAL, ARM, ROUND_MOTION, AXIAL, ROUND_RUN, TRANSFER, "perception/decoder.py"},
-    AXIAL_CASE: {AXIAL},
-    AXIAL: {ROUND_MOTION, YAW_PLAN},
     P04_TEST: {P04_CAPTURE, P04_SCORE},
     P04_SCORE: {P01_SCORE, P03_SCORE},
     P04_CAPTURE: {
@@ -1212,20 +976,11 @@ OFFLINE_IMPORTS = {
     },
     BOUND_CASE: {BOUND_STATION},
     BOUND_STATION: {J02, DUAL_CELL, J02_STATION, OPERATOR},
-    ROLL_BRANCH_TEST: {ROLL_BRANCH},
-    ROLL_BRANCH: {ROLL_QUERY},
-    YAW_DRIFT: {ROUND_AUDIT, ROUND_MOTION, YAW_PLAN},
-    YAW_CASE: {YAW_PLAN},
-    YAW_PLAN: {ROUND_PLAN, PRESS},
     RECEIPT_CASE: {RECEIPT_LOG},
     RECEIPT_LOG: set(),
     FAN_TEST: {FAN_SCORE},
     FAN_SCORE: {PARALLAX, SLOPE_SCORE},
     FAN_RUN: {DOCK, DOCK_RUN, PARALLAX, SLOPE, SLOPE_RUN, TAIL, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
-    H08_RUN_TEST: {H08_RUN},
-    H08_RUN: {H07_RUN, H06_STATIC, H08, TRIAL},
-    IMPULSE_TEST: {IMPULSE},
-    IMPULSE: {ROLL_QUERY},
     P03_TEST: {P03_READ, P03_CAPTURE, P03_SCORE},
     P03_SCORE: {P01_SCORE},
     P03_CAPTURE: {
@@ -1242,21 +997,13 @@ OFFLINE_IMPORTS = {
         TRIAL,
     },
     P03_READ: {OUTLINE, FEED_READ, "perception/decoder.py"},
-    H08_TEST: {H08},
-    H08: set(),
     PARALLAX_TEST: {PARALLAX},
     PARALLAX: set(),
     BINDING_TEST: {BINDING},
     BINDING: {THREE_VERIFY},
-    ROLL_TEST: {ROLL_QUERY},
-    ROLL_QUERY: {ARM},
     OUTLINE_TEST: {OUTLINE, OFFSET_MOUNT},
     OFFSET_MOUNT: {P02_MOUNT, COVERAGE, RACK, TRIAL},
     OUTLINE: {POSE, COVERAGE},
-    ROUND_AUDIT: set(),
-    ROUND_MOTION_TEST: {ROUND_MOTION},
-    ROUND_RUN: {CELL_FEED, SENSE, ARRIVAL, ARM, ROUND_MOTION, TRANSFER, "perception/decoder.py"},
-    ROUND_MOTION: {ROUND_PLAN, PRESS, JOIN_PLAN},
     HANDOFF: {COMPACT, DUAL_SUP, SUPERVISOR},
     PANEL_RUN: {HANDOFF, COMPACT, DUAL_SUP, SUPERVISOR},
     HANDOFF_TEST: {HANDOFF, FOREGROUND_TEST},
@@ -1273,16 +1020,8 @@ OFFLINE_IMPORTS = {
     P02_TEST: {P02_MOUNT, P02_READ},
     P02_MOUNT: {RACK, TRIAL, COVERAGE},
     P02_READ: {COVERAGE, FEED_READ, "perception/decoder.py"},
-    H07_RECORD_TEST: {H07_RUN},
-    H07_RUN: {H06_STATIC, H06_RUN, H07, TRIAL},
-    ROUND_PLAN_TEST: {ROUND_PLAN},
-    ROUND_PLAN: {SENSE, OUTFEED, PRESS},
     COVERAGE_TEST: {COVERAGE},
     COVERAGE: set(),
-    H07_CASE: {H07},
-    H07: {H06},
-    BEAD_TEST: {BEADS},
-    BEADS: set(),
     BRAKE_SCORE: {BRAKE, ISOLATED_SCORE},
     BRAKE_RUN: {BRAKE, ISOLATED_RUN},
     BRAKE_TEST: {BRAKE},
@@ -1296,13 +1035,8 @@ OFFLINE_IMPORTS = {
     P01_SCORE: set(),
     P01_CAPTURE: {PRIVATE_FIXTURE, FEED_READ, P01, INLET, INLET_RUN, ARRIVAL, JOIN_PLAN, JOIN_RUN},
     P01: {FEED_READ, "perception/decoder.py"},
-    H06_PREFIX: {H06_RUN},
-    H06_RUN: {H06_STATIC, TRIAL},
     PRIVATE_CASE: {PRIVATE_FIXTURE},
     PRIVATE_FIXTURE: {FEED_READ, RACK, TRANSFER, TRIAL, "perception/labels.py"},
-    H06_TEST: {H06, H06_STATIC},
-    H06_STATIC: {ARM, H05, H06, PRESS},
-    H06: set(),
     ISOLATED_CASE: set(),
     ISOLATED_SCORE: set(),
     ISOLATED_RUN: {PAIR_POLICY, DOCK_RUN, DOCK, TAIL, ARRIVAL, INLET_RUN, INLET, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
@@ -1312,22 +1046,6 @@ OFFLINE_IMPORTS = {
     LANDING_TEST: set(),
     BLIND_TEST: {BLIND},
     BLIND: set(),
-    HINGE_TEST: {HINGE},
-    HINGE: set(),
-    WAIT_MORE_TEST: {WAIT_MORE},
-    WAIT_MORE: {
-        OPERATOR,
-        PRINT_RUN,
-        PRINT_PLAN,
-        RACK,
-        JOIN_PLAN,
-        JOIN_RUN,
-        TRANSFER,
-        ARRIVAL,
-        INLET,
-        INLET_RUN,
-        WAIT_RUN,
-    },
     STRIP_SCORE: {STRIP},
     STRIP_RUN: {STRIP_BUILD, STRIP, ARRIVAL, JOIN_RUN, JOIN_PLAN},
     OBS_TEST: {OBSERVE, OBS_CELL, FOREGROUND_TEST},
@@ -1336,11 +1054,6 @@ OFFLINE_IMPORTS = {
     STRIP_BUILD: {DOCK, DOCK_RUN, TAIL, RACK, STRIP},
     STRIP_TEST: {STRIP},
     STRIP: set(),
-    H05_RUN: {ARM, TRIAL, H05},
-    WAIT_CASE: {WAIT_RUN},
-    WAIT_RUN: {OPERATOR, PRINT_RUN, PRINT_PLAN, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER, ARRIVAL, INLET, INLET_RUN},
-    H05_CASE: {H05},
-    H05: {H04},
     V4_TEST: {V4},
     V4: {FOREGROUND, SUPERVISOR},
     J02_STATION_TEST: {J02_STATION},
@@ -1354,19 +1067,10 @@ OFFLINE_IMPORTS = {
     PAIR_SCORE: set(),
     PAIR_RUN: {PAIR_POLICY, DOCK_RUN, DOCK, TAIL, ARRIVAL, INLET_RUN, INLET, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
     PAIR_POLICY: {TAIL, DOCK, INLET},
-    H04_CASE: {H04},
-    H04: {ARM, TRIAL, PRESS, OUTFEED, HANDOVER, HANDOVER_RUN},
-    H_ANALYSIS_TEST: {H_ANALYSIS},
-    H_ANALYSIS: {HANDOVER_RUN, OUTFEED, PRESS, TRIAL},
-    STATIC_CASE: {STATIC_QUERY},
-    STATIC_QUERY: {FACE_AUDIT},
-    FACE_CASE: {FACE_AUDIT},
-    FACE_AUDIT: set(),
     DOCK_TEST: {DOCK},
     DOCK_SCORE: set(),
     DOCK_RUN: {DOCK, TAIL, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER},
     DOCK: {TAIL},
-    PRINT_SCORE: {TRANSFER},
     PRINT_CASE: {PRINT_PLAN, PRINT_RUN},
     PRINT_RUN: {INLET, INLET_RUN, ARRIVAL, ARM, RACK, JOIN_PLAN, JOIN_RUN, TRANSFER, PAPER, FEED_READ, PRINT_PLAN},
     PRINT_PLAN: {JOIN_PLAN, FEED_READ, TOP_READ},
@@ -1381,7 +1085,6 @@ OFFLINE_IMPORTS = {
     SUPERVISOR_TEST: {SUPERVISOR},
     SESSION: {INTERACTIVE},
     SUPERVISOR: set(),
-    JOIN_SCORE: {TRANSFER},
     TAIL: set(),
     TAIL_TEST: {TAIL},
     JOIN_PLAN: {FEED_READ, TOP_READ, PRESS},
@@ -1402,19 +1105,8 @@ OFFLINE_IMPORTS = {
     INLET_RUN: {CELL_FEED, INLET, ARRIVAL, ARM, TRANSFER},
     INLET_TEST: {INLET},
     INLET: set(),
-    BAG_NATIVE: {ARM, SOFT_RUN, PB_LIVE},
-    BAG_NATIVE_TEST: {BAG_NATIVE},
-    BAG_PROBE: {SOFT, SOFT_SCORE, PRESS, OUTFEED, PB_LIVE},
-    BAG_PROBE_TEST: {BAG_PROBE},
-    SOFT_RUN_TEST: {SOFT_RUN, SOFT_SCORE},
-    SOFT_SCORE: {PB_LIVE},
-    SOFT_RUN: {ARM, SOFT, PRESS, TRIAL, CELL_FEED},
     TRANSFER_VERIFY_TEST: {TRANSFER_VERIFY},
     TRANSFER_VERIFY: {REINTEGRATE},
-    HANDOVER_RUN_TEST: {HANDOVER_RUN},
-    HANDOVER_RUN: {ARM, PRESS, OUTFEED, TRIAL, HANDOVER},
-    SOFT_TEST: {SOFT},
-    SOFT: {ARM, PRESS, OUTFEED, CELL_FEED},
     INTERACTIVE_TEST: {INTERACTIVE, STATION_TEST},
     INTERACTIVE: {PANEL, STATION},
     REALTIME_TEST: {REALTIME},
@@ -1422,13 +1114,8 @@ OFFLINE_IMPORTS = {
     TRANSFER_TEST: {TRANSFER},
     TRANSFER: {ARM, OUTFEED, PRESS, TRIAL},
     RAIL_SCORE: {D01_SCORE},
-    HANDOVER_TEST: {HANDOVER},
-    P03: {SENSE, ARRIVAL, ARM, PICK, LAYERS, TRIAL},
-    HANDOVER: {ARM, PRESS},
     RAIL_TEST: {RAIL, RAIL_SCORE},
     RAIL: {ARRIVAL},
-    LAYERS_TEST: {LAYERS},
-    LAYERS: set(),
     RECTIFY_SCORE: set(),
     RECTIFY_TEST: {RECTIFY},
     RECTIFY: {"perception/decoder.py"},
@@ -1456,7 +1143,6 @@ OFFLINE_IMPORTS = {
     SCAN_CAM: {ARM, PAPER},
     PAPER: {"perception/labels.py"},
     OUTFEED: {ARM, PICK, PRESS},
-    PICK_RUN: {TRIAL, ARM, PICK, ARRIVAL, SENSE, CELL_FEED},
     PICK_TEST: {PICK, POSE},
     PICK: {ARM, PRESS, SELECT},
     PB_TEST: {PB_LIVE},
@@ -1515,8 +1201,6 @@ SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
     PREVIEW: set(),
     PREVIEW_TEST: set(),
-    MIX_TRIAL: {"mujoco", "numpy"},
-    MIX_VIEWS: {"mujoco", "numpy", "PIL"},
     PANEL_VIEWS: {"numpy", "mujoco", "PIL"},
     PICK_AUDIT: {"numpy", "zxingcpp"},
     CLICK: set(),
@@ -2041,7 +1725,7 @@ class Visitor(ast.NodeVisitor):
         }:
             self.hit(node, "D2", "offline geometry audit only")
             return
-        if self.path in {MIX_VIEWS, PANEL_VIEWS} and top not in {
+        if self.path in {PANEL_VIEWS} and top not in {
             "hashlib",
             "io",
             "json",
@@ -2058,40 +1742,6 @@ class Visitor(ast.NodeVisitor):
             return
         if self.path in CELL_LIBS and top not in CELL_LIBS[self.path]:
             self.hit(node, "D2", "unexpected isolated experiment dependency")
-            return
-        if (
-            self.path == BAG_NATIVE
-            and top == "sim"
-            and ast.unparse(node)
-            not in {"from sim import nero, nero_soft_grip_trial", "from sim.pb_live import face_distance"}
-        ):
-            self.hit(node, "D2", "native contact witness must reuse the original trial and point to face distance")
-            return
-        if (
-            self.path == BAG_PROBE
-            and top == "sim"
-            and not (
-                isinstance(node, ast.ImportFrom)
-                and node.module == "sim"
-                and all(
-                    a.name in {"nero_soft_grip", "nero_soft_grip_score", "nero_press", "nero_outfeed"}
-                    for a in node.names
-                )
-            )
-            and ast.unparse(node) != "from sim.pb_live import face_distance"
-        ):
-            self.hit(node, "D2", "static bag audit only shares the point to face distance helper from pb_live")
-            return
-        if (
-            self.path == SOFT_SCORE
-            and top == "sim"
-            and (
-                not isinstance(node, ast.ImportFrom)
-                or node.module != "sim.pb_live"
-                or any(a.name not in {"crossed", "face_distance"} for a in node.names)
-            )
-        ):
-            self.hit(node, "D2", "only pure bag geometry is shared with the audit")
             return
         if (
             self.path == SOFT_AUDIT
@@ -2792,9 +2442,7 @@ def arm_checks(v, tree):
     """Only isolated single-arm planning and static FK checks may set private joint state."""
     private = {
         (ARM, "gravity"): {"self.scratch.qpos[:7] = q"},
-        (ROUND_PLAN, "gaps"): {"data.qpos[:] = joints"},
         (OUTFEED, "clearance"): {"data.qpos[:] = joints"},
-        (HANDOVER, "pose"): {"data.qpos[slots] = joints"},
         (PRESS, "pose"): {"self.data.qpos[:] = [*q, OPEN, -OPEN]"},
         (STREAM_MIX, "home"): {"data.qpos[model.jnt_qposadr[model.actuator_trnid[i, 0]]] = q"},
         (PRESS_TEST, "test_only_fingertips_meet_the_box"): {
@@ -2841,7 +2489,7 @@ def arm_checks(v, tree):
         writes = private.get((v.path, fn.name), set())
         if (
             writes
-            and v.path in {ARM_TEST, PRESS_TEST, HANDOVER, OUTFEED}
+            and v.path in {ARM_TEST, PRESS_TEST, OUTFEED}
             and not any(isinstance(op, ast.Call) and ast.unparse(op.func) == "m.MjData" for op in ast.walk(fn))
         ):
             v.hit(fn, "B2", "static poses must allocate private data in this function")
@@ -2870,50 +2518,6 @@ def arm_checks(v, tree):
                         }
                     ):
                         v.hit(op, "B1", "only the public request selects a second camera")
-        if v.path in {BAG_NATIVE, BAG_NATIVE_TEST}:
-            steps = [n for n in fn.body if isinstance(n, ast.For) and ast.unparse(n.iter) == "enumerate(targets[:250])"]
-            for op in ast.walk(fn):
-                if isinstance(op, ast.Call) and _attr(op.func) in {
-                    "command",
-                    "step",
-                    "mj_step",
-                    "mj_step1",
-                    "mj_step2",
-                    "belt",
-                    "program",
-                    "run",
-                    "capture",
-                    "trigger",
-                }:
-                    if (
-                        v.path == BAG_NATIVE_TEST
-                        or fn.name != "capture"
-                        or not (
-                            ast.unparse(op) == "nero_soft_grip_trial.program(3.0)"
-                            or len(steps) == 1
-                            and op in ast.walk(steps[0])
-                            and ast.unparse(op) in {"station.command(side, row[:7], row[7])", "station.step()"}
-                        )
-                    ):
-                        v.hit(op, "B2", "only the original first 250 press targets may drive the contact witness")
-                if isinstance(op, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
-                    targets = op.targets if isinstance(op, ast.Assign) else [op.target]
-                    if any(_attr(a) in {"ctrl", "geom_surfacevel"} for t in targets for a in ast.walk(t)):
-                        v.hit(op, "B4", "no raw overrides in the contact witness")
-        if v.path == SOFT_RUN:
-            for op in ast.walk(fn):
-                if isinstance(op, ast.Call) and _attr(op.func) in {"step", "command", "belt", "mj_step"}:
-                    if fn.name != "capture" or ast.unparse(op) not in {
-                        "station.step()",
-                        "station.command(side, row[:7], row[7])",
-                    }:
-                        v.hit(op, "B1", "only preplanned stock arm rows may drive the bag trial")
-                if (
-                    fn.name in {"knots", "program"}
-                    and isinstance(op, ast.Attribute)
-                    and op.attr in TRUTH | PRIVATE_FIELDS
-                ):
-                    v.hit(op, "B1", "no parcel state in bag programs")
         if v.path == TRANSFER and fn.name in {"plan", "program", "run"}:
             for call in ast.walk(fn):
                 if isinstance(call, ast.Call) and ast.unparse(call.func) in {"analyze", "measure", "np.load"}:
@@ -2930,72 +2534,6 @@ def arm_checks(v, tree):
                     v.hit(op, "B1", "dock distances must include all geometry")
                 if fn.name == "sample" and isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(op, "B1", "dock observer only receives distances")
-        if v.path in {H04, H04_CASE, H05_RUN}:
-            for op in ast.walk(fn):
-                if (
-                    isinstance(op, ast.Attribute)
-                    and op.attr in {"run", "mj_step", "mj_step1", "mj_step2", "step", "trigger", "command", "belt"}
-                    and not (v.path in {H04, H05_RUN} and fn.name == "run" and ast.unparse(op) == "station.step")
-                ):
-                    v.hit(op, "B2", "only handover station.step in run")
-                if isinstance(op, (ast.AugAssign, ast.AnnAssign)) and any(
-                    isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"}
-                    for a in ast.walk(op.target)
-                ):
-                    v.hit(op, "B4", "no indirect handover control")
-        if v.path in {WAIT_RUN, WAIT_MORE}:
-            for op in ast.walk(fn):
-                if isinstance(op, ast.Attribute) and (
-                    op.attr
-                    in {
-                        "Operator",
-                        "Station",
-                        "gateway",
-                        "command",
-                        "step",
-                        "mj_step",
-                        "belt",
-                        "select",
-                        "confirm",
-                        "run",
-                        "take",
-                        "allowed",
-                    }
-                    or (ast.unparse(op.value) == "operator" and op.attr not in {"Trace", "unchanged"})
-                ):
-                    v.hit(op, "B2", "passive waiting cannot issue requests or operate the station")
-                if (
-                    isinstance(op, ast.Call)
-                    and _attr(op.func) in {"advance", "expose", "build"}
-                    and (
-                        fn.name != "run"
-                        or ast.unparse(op)
-                        not in {
-                            "trial.build(1)" if v.path == WAIT_RUN else "trial.build(fixture)",
-                            "feed_transfer_trial.advance(station, gate)",
-                            "printed.expose(station.trigger, receipt, k)",
-                        }
-                    )
-                ):
-                    v.hit(op, "B2", "only the registered fixture and original exposure path")
-                targets = (
-                    op.targets
-                    if isinstance(op, ast.Assign)
-                    else [op.target]
-                    if isinstance(op, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr))
-                    else []
-                )
-                if any(
-                    (isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"})
-                    or (isinstance(a, ast.Name) and a.id == "command")
-                    for t in targets
-                    for a in ast.walk(t)
-                ):
-                    if fn.name != "run" or ast.unparse(op) not in {
-                        "command = np.r_[planner.home(planner.press.Arm()), 0.0]",
-                        "data.ctrl[:] = command",
-                    }:
-                        v.hit(op, "B4", "only the fixed home command may be applied")
         if v.path == OPERATOR:
             for op in ast.walk(fn):
                 if (
@@ -3148,119 +2686,6 @@ def arm_checks(v, tree):
                     }
                 ):
                     v.hit(op, "B2", "only recorded commands in the independent three-pair integration")
-        if v.path == ROUND_PLAN:
-            if fn.name == "gaps" and [ast.unparse(a) for a in fn.body[:3]] != [
-                "data = m.MjData(model)",
-                "data.qpos[:] = joints",
-                "m.mj_fwdPosition(model, data)",
-            ]:
-                v.hit(fn, "B2", "drum gaps require a fresh empty fixture state")
-            for op in ast.walk(fn):
-                if (
-                    isinstance(op, ast.Attribute)
-                    and op.attr in {"MjData", "mj_fwdPosition", "qpos"}
-                    and not (fn.name == "gaps" and any(op in ast.walk(stmt) for stmt in fn.body[:3]))
-                ):
-                    v.hit(op, "B2", "one private static pose only")
-                if (
-                    isinstance(op, ast.Call)
-                    and _attr(op.func) in {"fixture", "gaps"}
-                    and (
-                        fn.name != "evaluate"
-                        or ast.unparse(op)
-                        not in {
-                            "path.fixture(0.64)",
-                            "gaps(model, [0.0] * 9 + [*q, w, -w], center, pose[2], w, pose[1])",
-                        }
-                    )
-                ):
-                    v.hit(op, "B2", "stock empty fixture only")
-                if isinstance(op, ast.Attribute) and op.attr in {
-                    "step",
-                    "mj_step",
-                    "run",
-                    "trigger",
-                    "ctrl",
-                    "Renderer",
-                    "save",
-                    "write_text",
-                    "write_bytes",
-                }:
-                    v.hit(op, "B2", "static drum geometry only")
-        if v.path in {H06_RUN, H07_RUN, H08_RUN}:
-            allowed = set()
-            for op in ast.walk(fn):
-                if (
-                    v.path == H07_RUN
-                    and isinstance(op, (ast.Assign, ast.Return))
-                    and (fn.name, ast.unparse(op))
-                    in {
-                        ("__init__", "self.gate = control.Commands(phases, rows)"),
-                        ("next_command", "return self.gate.next_command(self.delivered, self.emergency)"),
-                    }
-                ):
-                    allowed.update(ast.walk(op))
-                if fn.name != "run":
-                    continue
-                if isinstance(op, (ast.Assign, ast.Expr)) and ast.unparse(op) in {
-                    "program = plant.Commands('normal')"
-                    if v.path == H06_RUN
-                    else "program = Delivery(case, *plant.plan())"
-                    if v.path == H07_RUN
-                    else "program = prior.Delivery('normal', phases, profile.plan(rows))",
-                    "packet = None",
-                    "index, command = program.next_command(packet)",
-                    "data.ctrl[:] = command",
-                    "m.mj_step(model, data)",
-                    "packet = reader.read(step, data.sensordata)",
-                    "log['sensordata'][step] = data.sensordata",
-                    "log['xpos'][step] = data.xpos[ids]",
-                    "log['xquat'][step] = data.xquat[ids]",
-                    "log[key][step] = getattr(data, key)",
-                    "log = {k: np.empty((count, *getattr(data, k).shape)) for k in "
-                    "('qpos', 'qvel', 'qacc_warmstart', 'actuator_force')}",
-                }:
-                    allowed.update(ast.walk(op))
-                if isinstance(op, ast.For) and ast.unparse(op.iter) == "enumerate(data.contact)":
-                    allowed.update(ast.walk(op.iter))
-                if isinstance(op, ast.Call) and ast.unparse(op.func) == "trace.update":
-                    for field in op.keywords:
-                        if ast.unparse(field) in {
-                            "final_qpos=data.qpos",
-                            "final_qvel=data.qvel",
-                            "final_qacc_warmstart=data.qacc_warmstart",
-                        }:
-                            allowed.update(ast.walk(field))
-            for op in ast.walk(fn):
-                if op in allowed:
-                    continue
-                if v.path == H08_RUN and isinstance(op, ast.Attribute) and op.attr in {"Delivery", "run"}:
-                    v.hit(op, "B1", "H08 is restricted to the registered normal delivery")
-                if isinstance(op, ast.Attribute) and op.attr in TRUTH | {
-                    "ctrl",
-                    "mj_step",
-                    "mj_step1",
-                    "mj_step2",
-                    "step",
-                    "trigger",
-                    "Commands",
-                    "next_command",
-                    "geom_surfacevel",
-                    "flg_surfacevel",
-                }:
-                    v.hit(op, "B1", "handover feedback only through the preceding sensor packet")
-                if (
-                    isinstance(op, ast.Name)
-                    and isinstance(op.ctx, ast.Store)
-                    and op.id in {"packet", "command", "program"}
-                ):
-                    v.hit(op, "B1", "no alternate feedback source")
-                if (
-                    isinstance(op, ast.Call)
-                    and _attr(op.func) == "getattr"
-                    and ast.unparse(op) != "getattr(model, key)"
-                ):
-                    v.hit(op, "B1", "only registered trace fields")
         if v.path in {P01_CAPTURE, P03_CAPTURE, P04_CAPTURE}:
             approved = set()
             for op in ast.walk(fn):
@@ -3402,52 +2827,6 @@ def arm_checks(v, tree):
                         for stmt in ast.walk(fn)
                     ):
                         v.hit(op, "B4", "only the registered narrow-camera near plane")
-        if v.path in {ROUND_RUN, AXIAL_RUN}:
-            allowed = set()
-            for op in ast.walk(fn):
-                if (
-                    fn.name == "run"
-                    and isinstance(op, (ast.Assign, ast.Expr, ast.keyword))
-                    and ast.unparse(op)
-                    in {
-                        "receiver = model.geom('receive_C').id",
-                        "data.ctrl[:] = command",
-                        "model.geom_surfacevel[receiver, 0] = speed",
-                        "receipt = feed_trial.advance(station, gate)",
-                        "station.step()",
-                        "frame = station.trigger('feed_top', 1280, 800)",
-                        "log[key].append(getattr(data, key).copy())",
-                        "final_qpos=data.qpos",
-                        "final_qvel=data.qvel",
-                        "final_ctrl=data.ctrl",
-                        "final_qacc_warmstart=data.qacc_warmstart",
-                    }
-                ):
-                    allowed.update(ast.walk(op))
-            for op in ast.walk(fn):
-                if op not in allowed and (
-                    isinstance(op, ast.Attribute)
-                    and op.attr
-                    in TRUTH
-                    | {
-                        "ctrl",
-                        "qacc_warmstart",
-                        "mj_step",
-                        "step",
-                        "trigger",
-                        "advance",
-                        "geom_surfacevel",
-                        "flg_surfacevel",
-                    }
-                    or isinstance(op, ast.Name)
-                    and (
-                        op.id == "receiver"
-                        and isinstance(op.ctx, ast.Store)
-                        or op.id == "getattr"
-                        and fn.name != "build"
-                    )
-                ):
-                    v.hit(op, "B1", "fixed receiver C and trace-only state")
         if v.path == BRAKE_RUN:
             allowed = set()
             for op in ast.walk(fn):
@@ -3547,33 +2926,6 @@ def arm_checks(v, tree):
                     or op.attr.startswith("mj_")
                 ):
                     v.hit(op, "B2", "touch zone comparison is compilation only")
-        if v.path in {ROLL_QUERY, ROLL_BRANCH}:
-            allowed = set()
-            if fn.name == ("position" if v.path == ROLL_QUERY else "query"):
-                for op in ast.walk(fn):
-                    if isinstance(op, (ast.Expr, ast.Assign)) and ast.unparse(op) in {
-                        "m.mj_fwdPosition(model, data)",
-                        "data = m.MjData(model)",
-                    }:
-                        allowed.update(ast.walk(op))
-            for op in ast.walk(fn):
-                if (
-                    isinstance(op, ast.Attribute)
-                    and op not in allowed
-                    and (
-                        op.attr.startswith("mj_")
-                        or op.attr in {"MjData", "Renderer", "step", "ctrl", "trigger", "run", "geom_surfacevel"}
-                    )
-                ):
-                    v.hit(op, "B2", "static garment position probe only")
-        if v.path == STATIC_QUERY:
-            for item in ast.walk(fn):
-                if (
-                    isinstance(item, ast.Attribute)
-                    and item.attr.startswith("mj_")
-                    and (item.attr != "mj_fwdPosition" or fn.name != "query")
-                ):
-                    v.hit(item, "B2", "only static position queries")
         if v.path in {JOIN_RUN, JOIN_TEST, PRINT_RUN, PRINT_CASE, DOCK_RUN}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
@@ -3648,7 +3000,7 @@ def arm_checks(v, tree):
                         "model.geom_surfacevel[receivers, 0] = speeds",
                     }:
                         v.hit(op, "B4", "unreviewed rack drive")
-        if v.path in {TRANSFER, HANDOVER_RUN, H04, H05_RUN}:
+        if v.path in {TRANSFER}:
             for op in ast.walk(fn):
                 if isinstance(op, ast.Assign):
                     for target in op.targets:
@@ -3656,8 +3008,6 @@ def arm_checks(v, tree):
                             isinstance(a, ast.Attribute) and a.attr in {"ctrl", "geom_surfacevel", "flg_surfacevel"}
                             for a in ast.walk(target)
                         ):
-                            if v.path in {HANDOVER_RUN, H04, H05_RUN} and ast.unparse(op) != "data.ctrl[:] = command":
-                                v.hit(op, "B4", "handover uses native controls only")
                             if fn.name != "run" or ast.unparse(op) not in {
                                 "data.ctrl[:] = command",
                                 "model.flg_surfacevel = 1",
@@ -3672,7 +3022,7 @@ def arm_checks(v, tree):
                     and fn.name in {"plan", "program"}
                 ):
                     v.hit(op, "B1", "trajectory planning must not observe the parcel")
-        if (v.path, fn.name) in {(P03, "ranges"), (INLET_RUN, "sample")}:
+        if (v.path, fn.name) in {(INLET_RUN, "sample")}:
             rays = [ast.unparse(op) for op in ast.walk(fn) if isinstance(op, ast.Call) and _attr(op.func) == "mj_ray"]
             if rays != ["m.mj_ray(model, data, start, ray, None, True, -1, None)"]:
                 v.hit(fn, "B1", "all groups and bodies must occlude the beam, with no identity output")
@@ -3814,15 +3164,11 @@ def arm_checks(v, tree):
                 if v.path in {
                     ARM_TEST,
                     PRESS_TEST,
-                    HANDOVER,
-                    HANDOVER_TEST,
                     OUTFEED,
                     OUTFEED_TEST,
-                    SOFT,
                     RACK_TEST,
                     JOIN_TEST,
                     PRINT_CASE,
-                    H04_CASE,
                 } and n.attr in {
                     "step",
                     "mj_step",
@@ -3835,7 +3181,7 @@ def arm_checks(v, tree):
                 ):
                     v.hit(n, "B1", "NERO commands cannot read parcel or simulator truth")
             if isinstance(n, ast.Call) and _attr(n.func) == "command":
-                if v.path in {TRIAL, PICK_RUN, P03} and ast.unparse(n) != "station.command(side, q, opening)":
+                if v.path in {TRIAL} and ast.unparse(n) != "station.command(side, q, opening)":
                     v.hit(n, "B1", "the recorder cannot feed commands back into the trial")
                 if v.path == STATION and (
                     fn.name != "step" or ast.unparse(n) != "self.station.command(side, q, opening)"
@@ -3926,30 +3272,14 @@ def check_source(path, src):
     if path in {PREVIEW, PREVIEW_TEST}:
         preview_checks(v, tree)
     if path in {
-        H06,
-        H06_STATIC,
-        H06_TEST,
-        H06_PREFIX,
-        H07_RECORD_TEST,
-        H08_RUN_TEST,
-        H07,
-        H07_CASE,
         PARALLAX,
         PARALLAX_TEST,
-        H08,
-        H08_TEST,
-        ROLL_BRANCH_TEST,
-        CAPSULE_CASE,
-        IMPULSE_TEST,
         THREE_VERIFY_TEST,
         BINDING,
         BINDING_TEST,
-        ROUND_PLAN_TEST,
         OUTLINE,
         OUTLINE_TEST,
         OFFSET_MOUNT,
-        ROUND_MOTION_TEST,
-        ROUND_MOTION,
         P02_MOUNT,
         P02_TEST,
         P02_READ,
@@ -3974,47 +3304,6 @@ def check_source(path, src):
         for op in ast.walk(tree):
             if isinstance(op, ast.Attribute) and op not in allowed and op.attr in {"project", "integrate"}:
                 v.hit(op, "D2", "only the sealed batch completion may request projection")
-    if path == AXIAL_RUN:
-        permitted = {"original.build()", "motion.observe(frame, k, receipt, distances[-26:])", "parallel.checked(pose)"}
-        for op in ast.walk(tree):
-            if (
-                isinstance(op, ast.Call)
-                and _attr(op.func) in {"build", "observe", "checked", "plan", "run"}
-                and ast.unparse(op) not in permitted
-            ):
-                v.hit(op, "B1", "only the original fixture and public checked plan")
-    if path == YAW_PLAN:
-        for item in ast.walk(tree):
-            if (
-                isinstance(item, ast.Attribute)
-                and ast.unparse(item.value) in {"drum", "drum.path"}
-                and ast.unparse(item)
-                not in {"drum.path", "drum.path.fixture", "drum.WEIGHT", "drum.footprint", "drum.gaps"}
-            ):
-                v.hit(item, "B1", "only static geometry and empty-arm clearance")
-    if path == YAW_DRIFT:
-        for item in ast.walk(tree):
-            if isinstance(item, ast.FunctionDef) and item.name == "observed":
-                for sub in ast.walk(item):
-                    if (
-                        isinstance(sub, ast.Subscript)
-                        and isinstance(sub.value, ast.Name)
-                        and sub.value.id == "trace"
-                        and ast.unparse(sub) != "trace['distances']"
-                    ):
-                        v.hit(sub, "B1", "only the public curtain may enter the yaw estimate")
-            if (
-                isinstance(item, ast.Call)
-                and ast.unparse(item.func).startswith(("yaw.", "motion."))
-                and ast.unparse(item)
-                not in {
-                    "yaw.compare(public)",
-                    "yaw.centering(public)",
-                    "yaw.clearance(public)",
-                    "motion.observe(frame, int(frame['geometry_step']), receipt, trace['distances'][-26:])",
-                }
-            ):
-                v.hit(item, "B1", "only public drum observations reach the planner")
     if path in {BINDING, BOUND_STATION, MJB_READ, MJB_PIPE, MJB_CHILD}:
         for op in ast.walk(tree):
             direct = isinstance(op, ast.Attribute) and op.attr == "signature" and not isinstance(op.ctx, ast.Load)
@@ -4110,19 +3399,6 @@ def check_source(path, src):
                 and _attr(item.func) in {"advance", "run", "seal", "umask"}
             ):
                 v.hit(item, "D2", "in-memory binding tests only")
-    if path == ROUND_MOTION:
-        for op in ast.walk(tree):
-            if (
-                isinstance(op, ast.Name)
-                and op.id == "drum"
-                and not any(
-                    isinstance(a, ast.Attribute)
-                    and a.value is op
-                    and a.attr in {"estimate", "footprint", "route", "WEIGHT"}
-                    for a in ast.walk(tree)
-                )
-            ):
-                v.hit(op, "B1", "only public drum geometry and route")
     if path in {P03_SCORE, P03_TEST, P04_SCORE, P04_TEST}:
         for item in ast.walk(tree):
             if (
@@ -4194,11 +3470,6 @@ def check_source(path, src):
                 v.hit(item, "D2", "only digest-bound public inputs and exclusive prediction output")
     if path in CELL_LIBS:
         if path in {
-            FACE_AUDIT,
-            FACE_CASE,
-            STATIC_CASE,
-            H_ANALYSIS,
-            H_ANALYSIS_TEST,
             DOCK_SCORE,
             PAIR_SCORE,
             ISOLATED_SCORE,
@@ -4206,8 +3477,6 @@ def check_source(path, src):
             FAN_TEST,
             SLOPE_SCORE,
             BRAKE_SCORE,
-            YAW_DRIFT,
-            AXIAL_AUDIT,
             P01_SCORE,
             P03_SCORE,
             P04_SCORE,
@@ -4229,34 +3498,6 @@ def check_source(path, src):
                     "integrate",
                 }:
                     v.hit(item, "D2", "offline analysis cannot write or drive")
-        if path in {JOIN_SCORE, PRINT_SCORE}:
-            helpers = {"tr.digest", "tr.nero_trial", "tr.nero_trial.rotations", "tr.back", "tr.pad"}
-            for node in ast.walk(tree):
-                if (
-                    isinstance(node, ast.ImportFrom)
-                    and node.module
-                    and node.module.split(".")[0] == "sim"
-                    and ast.unparse(node) != "from sim import nero_transfer as tr"
-                ):
-                    v.hit(node, "D2", "fixed transfer helpers only")
-                if isinstance(node, ast.Attribute):
-                    name = ast.unparse(node)
-                    if (name.startswith("tr.") and name not in helpers) or node.attr in {
-                        "save",
-                        "savez",
-                        "savez_compressed",
-                        "write_bytes",
-                        "write_text",
-                        "open",
-                        "unlink",
-                        "rename",
-                        "replace",
-                        "run",
-                        "step",
-                        "command",
-                        "trigger",
-                    }:
-                        v.hit(node, "D2", "transfer diagnostics may only read the sealed trial")
         if path in {J02, J02_TEST, J02_STATION, J02_STATION_TEST, OPERATOR_TEST}:
             for item in ast.walk(tree):
                 if isinstance(item, ast.Attribute) and item.attr in {
@@ -4359,20 +3600,6 @@ def check_source(path, src):
                     v.hit(node, "B1", "no station handles in the pick planner")
                 if isinstance(node, ast.Constant) and node.value in {"name", "seed", "kind", "layout", "case", "mass"}:
                     v.hit(node, "B1", "no private case information in pick decisions")
-        if path in {H05, H05_CASE}:
-            for item in ast.walk(tree):
-                if isinstance(item, ast.Attribute) and (
-                    item.attr in {"run", "step", "command", "trigger", "mj_step", "Station", "model", "data", "ctrl"}
-                    or (ast.unparse(item.value) == "h04" and item.attr != "plan")
-                ):
-                    v.hit(item, "D2", "H05 uses only precomputed H04 plans")
-                if (
-                    isinstance(item, ast.ImportFrom)
-                    and item.module == "sim"
-                    and ast.unparse(item)
-                    not in {"from sim import nero_handover_h04 as h04", "from sim import nero_handover_h05 as h05"}
-                ):
-                    v.hit(item, "D2", "only the registered handover plan")
         if path in {V4, V4_TEST}:
             for op in ast.walk(tree):
                 if isinstance(op, ast.Attribute) and op.attr in {
@@ -4534,28 +3761,6 @@ def check_source(path, src):
                     if ast.unparse(node.value) != "('select', 'confirm', 'clear')":
                         v.hit(node, "B1", "the review panel cannot issue skills")
         for n in ast.walk(tree):
-            if (
-                path in {BAG_PROBE, BAG_PROBE_TEST}
-                and isinstance(n, ast.Attribute)
-                and n.attr
-                in {
-                    "step",
-                    "trigger",
-                    "command",
-                    "belt",
-                    "Renderer",
-                    "run",
-                    "probe",
-                    "mj_step1",
-                    "mj_step2",
-                    "save",
-                    "savez",
-                    "savez_compressed",
-                    "write_bytes",
-                    "write_text",
-                }
-            ):
-                v.hit(n, "B2", "static bag diagnostics cannot drive, render or export a trial")
             if isinstance(n, ast.Attribute) and n.attr in TRUTH | {"ctrl", "mj_step", "mj_forward", "MjData"}:
                 v.hit(n, "B1", "offline cell modules cannot access runtime handles")
             if not isinstance(n, ast.Call):
@@ -4624,26 +3829,17 @@ def check_source(path, src):
                 SENSE,
                 PICK,
                 INLET,
-                LAYERS,
                 TOP_READ,
                 FEED_READ,
                 P01,
                 OUTLINE,
                 OFFSET_MOUNT,
                 OUTLINE_TEST,
-                ROUND_MOTION,
-                ROUND_MOTION_TEST,
                 PARALLAX,
                 PARALLAX_TEST,
-                H08,
-                H08_TEST,
                 P03_READ,
                 P03_TEST,
                 P04_TEST,
-                YAW_PLAN,
-                YAW_CASE,
-                AXIAL,
-                AXIAL_CASE,
                 SHUTTLE,
                 SHUTTLE_TEST,
                 COVERAGE,
@@ -4664,11 +3860,6 @@ def check_source(path, src):
                 STRIP_TEST,
                 SLOPE,
                 BRAKE,
-                BEADS,
-                HINGE,
-                HINGE_TEST,
-                H05,
-                H05_CASE,
                 PAIR_CASE,
             } and name in {
                 "load",
@@ -4795,41 +3986,8 @@ def check_source(path, src):
             ):
                 v.hit(node, "B2", "unexpected mesh output path")
     arm_private = arm_checks(v, tree) if path in ARM_LIBS or path in {SENSE, INLET} else set()
-    if path == MIX_FLOW:
-        private = {
-            "seed",
-            "layout",
-            "items",
-            "print_id",
-            "mass",
-            "ORDERS",
-            "CONTROLS",
-            "contacts",
-            "qpos",
-            "qvel",
-            "xpos",
-            "xquat",
-        }
+    if path in {PANEL_VIEWS}:
         for n in ast.walk(tree):
-            if (
-                isinstance(n, ast.Name)
-                and n.id in private
-                or isinstance(n, ast.Attribute)
-                and n.attr in private
-                or isinstance(n, ast.Constant)
-                and isinstance(n.value, str)
-                and n.value in private
-            ):
-                v.hit(n, "B1", "mixed controller cannot read fixture or contact history")
-    if path in {PANEL_VIEWS, MIX_VIEWS}:
-        for n in ast.walk(tree):
-            if (
-                path == MIX_VIEWS
-                and isinstance(n, ast.Attribute)
-                and n.attr
-                in {"step", "belt", "delivery", "trigger", "controls", "geom_surfacevel", "mj_applyFT", "mj_resetData"}
-            ):
-                v.hit(n, "B2", "mixed archive readback cannot run a station")
             if (
                 path == PANEL_VIEWS
                 and isinstance(n, ast.FunctionDef)
@@ -4845,10 +4003,7 @@ def check_source(path, src):
     pragmas, used, out = _pragmas(src), set(), set()
     # Only the three film vertices on the isolated actuator-free coupon at t=0.
     film_initial = None
-    coupons = {
-        IMPULSE: "60ef0ae52aab3d3c984837df49a38fcc12847b1644e4b7d9e66459d6b1423bfc",
-        CAPSULE_PROBE: "b3f6a2c325960c64130c875f19993bace1cb582c13099e2fde9e43d7ab3126b0",
-    }
+    coupons = {}
     if path in coupons and hashlib.sha256(src.encode()).hexdigest() == coupons[path]:
         for fn in tree.body:
             if isinstance(fn, ast.FunctionDef) and fn.name == "initial":
