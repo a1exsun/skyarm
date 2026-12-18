@@ -30,6 +30,20 @@ JOG = (1, 5, 20, 50)  # mm
 TURN = (5, 15, 45)  # degrees
 
 
+# Fallback IK seeds: the standby pose and a spread of base turns, shoulder lifts and elbow bends.
+SEEDS = [STANDBY] + [
+    np.array([j1, j2, 0, j4, 0, 0, 0]) for j1 in (-1.5, -0.75, 0, 0.75, 1.5) for j2 in (0.4, 1.2) for j4 in (0.8, 1.8)
+]
+
+
+def down(now):
+    """The tool pointing straight down with its fingers' closing line kept as level as it is now (arm frame)."""
+    close = now[:, 2] - now[2, 2] * np.array([0.0, 0.0, 1.0])
+    close = close / np.linalg.norm(close) if np.linalg.norm(close) > 1e-6 else np.array([0.0, 1.0, 0.0])
+    reach = np.array([0.0, 0.0, -1.0])
+    return np.column_stack((reach, np.cross(close, reach), close))
+
+
 def smooth(u):
     return u**3 * (10 - 15 * u + 6 * u * u)
 
@@ -42,7 +56,7 @@ class Desk:
     def __init__(self, seed):
         self.item = mixed.seeded(seed)
         self.seed = seed
-        self.model = m = model = mixed.build(self.item)
+        self.model = m = model = mixed.build(self.item, desk=True)
         self.cell = mixed.Cell(model)
         self.data = data = self.cell.data
         self.kin = press.Arm()
@@ -65,6 +79,7 @@ class Desk:
         self.arm = "left"
         self.speed = 0.0
         self.message = "ready"
+        self.history = []  # every command outcome and every contact stop, in order
         self.steps = self.commands = 0
         self.rows = {k: [] for k in ("step", "geom", "force", "frame", "dist")}
         self.blocks = []
@@ -123,9 +138,9 @@ class Desk:
     # --- planning --------------------------------------------------------------------------------------------------
 
     def _solve(self, side, goal, spin=0.0):
-        """Joint angles that put the fingertip at a world goal with the tool's current orientation turned by spin
-        degrees about the vertical. A turn must keep that orientation; a move keeps it if any solution does, and
-        otherwise bends the tool as little as it can while still reaching the point."""
+        """Joint knots that put the fingertip at a world goal. First a straight fingertip line from where the arm was
+        sent, keeping its orientation turned by spin degrees about the vertical; failing that, the goal itself from a
+        spread of seeds, where a move may tilt the tool towards pointing down and a turn may not."""
         pos, mat = self.base[side]
         mat = mat.reshape(3, 3)
         start, now, _, _ = self.kin.pose(self.aim[side])
@@ -133,29 +148,34 @@ class Desk:
         z = mat.T @ np.array([[math.cos(a), -math.sin(a), 0], [math.sin(a), math.cos(a), 0], [0, 0, 1]]) @ mat
         want = z @ now
         target = mat.T @ (goal - pos)
-        # Keep the tool's orientation exactly where the arm can; a move may then bend it to reach, a turn may not.
-        for strict in (True,) if spin else (True, False):
-            knots = [self.aim[side]]
-            for u in np.linspace(0.1, 1, 10):  # a straight fingertip line in small steps, on one branch
-                knots.append(self._ik(knots[-1], start + (target - start) * u, want, strict))
-                if knots[-1] is None:
-                    break
-            else:
-                return knots
-            q = self._ik(self.aim[side], target, want, strict)  # the straight line leaves reach: try the goal itself
+        knots = [self.aim[side]]
+        for u in np.linspace(0.1, 1, 10):
+            knots.append(self._ik(knots[-1], start + (target - start) * u, want, True))
+            if knots[-1] is None:
+                break
+        else:
+            return knots
+        turn = want if spin else down(now)
+        for seed in (self.aim[side], *SEEDS):
+            q = self._ik(seed, target, turn, bool(spin))
             if q is not None:
                 return [self.aim[side], q]
-        raise Refused(f"no joint solution {100 * u:.0f}% of the way")
+        raise Refused(f"outside {side} arm reach")
 
     def _ik(self, q, tip, turn, strict):
         """Damped least squares. A move solves the fingertip position and only leans towards the wanted orientation
         in the joints the position leaves free; a wrist turn solves position and orientation together."""
         low, high = self.kin.low, self.kin.high
+        best, since = np.inf, 0
         for _ in range(300):
             at, now, jac, _ = self.kin.pose(q)
             ep, er = tip - at, 0.5 * np.cross(now.T, turn.T).sum(axis=0)
+            err = np.linalg.norm(ep) + (np.linalg.norm(er) if strict else 0)
             if np.linalg.norm(ep) < 2e-4 and (not strict or np.linalg.norm(er) < 1e-3):
                 return q
+            best, since = (err, 0) if err < best - 1e-6 else (best, since + 1)
+            if since > 40:  # stuck against a limit or out of reach from this seed
+                return None
             free = np.ones(7, bool)
             for _ in range(7):  # a joint pinned at its limit and pushed further drops out of this iteration
                 if strict:
@@ -219,6 +239,22 @@ class Desk:
                 out[(int(g), int(g2))] = f"{s} arm with {m.geom(g2).name or m.body(m.geom_bodyid[g2]).name}"
         return out
 
+    def reach_grid(self, side, xs, ys, z):
+        """Which world points (x, y, z) this arm reaches from standby, by the same solver a click uses."""
+        aim, self.aim[side] = self.aim[side], STANDBY.copy()
+        try:
+            mask = np.zeros((len(xs), len(ys)), bool)
+            for i, x in enumerate(xs):
+                for j, y in enumerate(ys):
+                    try:
+                        self._solve(side, np.array([x, y, z]))
+                        mask[i, j] = True
+                    except Refused:
+                        pass
+            return mask
+        finally:
+            self.aim[side] = aim
+
     # --- commands --------------------------------------------------------------------------------------------------
 
     def command(self, op, value=None):
@@ -226,8 +262,10 @@ class Desk:
         self.commands += 1
         try:
             self.message = self._run(op, value)
+            self.history.append(self.message)
         except Refused as exc:
             self.message = f"refused: {exc}"
+            self.history.append(self.message)
         return self.message
 
     def _run(self, op, value):
@@ -313,6 +351,7 @@ class Desk:
             if new:
                 self._halt(s)
                 self.message = f"stopped: {next(iter(new.values()))}"
+                self.history.append(self.message)
 
     # --- evidence for the independent grader (evaluation/j02_landing.py) ------------------------------------------
 

@@ -9,6 +9,7 @@ keeps the settled scene up for review. Arms move only under Skydive commands, wh
   sim/.venv/bin/python -m sim.live_mix show [HOLD_S]    batches forever, each held HOLD_S seconds (default 60)
   sim/.venv/bin/python -m sim.live_mix mjb ARGS OUT     one batch's compiled model (JSON), for the viewer
   sim/.venv/bin/python -m sim.live_mix mjb-j02 ARGS OUT one J02 Skydive item's model (Item fields), for the viewer
+  sim/.venv/bin/python -m sim.live_mix mjb-desk ARGS OUT the same item at the desk, whose lanes sit within reach
 """
 
 import dataclasses
@@ -125,6 +126,8 @@ if __name__ == "__main__":
         save(json.loads(sys.argv[2]), sys.argv[3])
     elif sys.argv[1:2] == ["mjb-j02"]:
         save_j02(json.loads(sys.argv[2]), sys.argv[3])
+    elif sys.argv[1:2] == ["mjb-desk"]:
+        mujoco.mj_saveModel(mixed.build(json.loads(sys.argv[2]), desk=True), sys.argv[3], None)
     elif sys.argv[1:2] == ["show"]:
         show(float(sys.argv[2]) if len(sys.argv) > 2 else 60.0)
     else:

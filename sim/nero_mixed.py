@@ -21,6 +21,10 @@ import parcel_mix as pm  # noqa: E402
 TABLE = Path(__file__).resolve().parents[1] / "evaluation/nero_routes_v2.txt"
 START = -0.57  # infeed centre of the J02 cube; longer parcels start further upstream
 PLATE = 0.002  # m, top of the bag plate above the fixed belt
+# Desk receivers: 0.6 x 0.36 m pads from the belt end, none across the centre line, where each arm reaches only
+# half; B and A in the right arm's reach, C, D and Q in the left's (see sim/test_nero_desk.py, Reach).
+DESK_X, DESK_HALF = 0.41, (0.30, 0.18)
+DESK_LANES = {"A": -0.66, "B": -0.25, "C": 0.20, "D": 0.61, "Q": 1.02}
 DRIVEN = 17  # arm, gripper and rack actuators the operator commands; a bag plate comes after them
 
 
@@ -75,10 +79,17 @@ class Cell(prior.Cell):
             self.data.ctrl[DRIVEN] = speed
 
 
-def build(args):
-    """args: parcel_mix Item fields. The J02 station with this parcel on the infeed instead of the J02 cube."""
+def build(args, desk=False):
+    """args: parcel_mix Item fields. The J02 station with this parcel on the infeed instead of the J02 cube. The
+    desk station (sim/nero_desk.py) has no lane indexing, so its receivers sit where the arms can drop into them."""
     it = item(args)
     spec = idx.spec()
+    if desk:
+        for lane, y in DESK_LANES.items():
+            spec.geom(f"receive_{lane}").pos = [DESK_X, y, -0.02]
+            spec.geom(f"receive_{lane}").size = [DESK_HALF[0], DESK_HALF[1], 0.02]
+            spec.geom(f"reflect_{lane}").pos = [DESK_X, y + DESK_HALF[1] + 0.012, -0.01]
+            spec.geom(f"reflect_{lane}").size = [DESK_HALF[0], 0.002, 0.03]
     spec.delete(spec.body("feed_000"))
     c, s = abs(np.cos(it.yaw)), abs(np.sin(it.yaw))
     dx = it.size[0] * c + it.size[1] * s

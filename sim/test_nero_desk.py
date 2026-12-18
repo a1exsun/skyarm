@@ -15,6 +15,7 @@ from pathlib import Path
 import numpy as np
 
 from sim import nero_desk as nd
+from sim import nero_mixed as mixed
 
 GRADER = Path(__file__).resolve().parents[1] / "evaluation/j02_landing.py"
 BOX = 11  # a small box (seed 11)
@@ -87,7 +88,7 @@ class Atomic(unittest.TestCase):
     def test_unreachable_point_is_refused_and_nothing_moves(self):
         d = self.d
         q = d.q("left")
-        self.assertTrue(d.command("point", np.array([1.5, 0.0, 0.0])).startswith("refused: no joint solution"))
+        self.assertEqual(d.command("point", np.array([1.5, 0.0, 0.0])), "refused: outside left arm reach")
         run(d, 1)
         np.testing.assert_allclose(d.q("left"), q, atol=1e-3)
         self.assertIsNone(d.motion["left"])
@@ -131,6 +132,39 @@ class Atomic(unittest.TestCase):
 
 
 @unittest.skipUnless(os.environ.get("SKYARM_RUN_SIM"), "physics; set SKYARM_RUN_SIM=1")
+class Reach(unittest.TestCase):
+    """The working range Skydive sees: where parcels stop, where lanes are, and the outline drawn on the overview."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.d = nd.Desk(BOX)
+
+    def test_the_stop_zone_of_the_belt_is_within_some_arm(self):
+        xs, ys = np.arange(-0.25, 0.09, 0.05), np.arange(-0.30, 0.31, 0.05)
+        both = self.d.reach_grid("left", xs, ys, nd.HOVER) | self.d.reach_grid("right", xs, ys, nd.HOVER)
+        self.assertTrue(both.all(), np.argwhere(~both))
+
+    def test_every_lane_has_a_drop_square_within_one_arm_while_holding(self):
+        for lane, y in mixed.DESK_LANES.items():
+            x0, x1 = mixed.DESK_X - mixed.DESK_HALF[0], mixed.DESK_X + mixed.DESK_HALF[0]
+            xs, ys = np.arange(x0, x1 + 1e-9, 0.0625), np.arange(y - 0.18, y + 0.18 + 1e-9, 0.0625)
+            side = "left" if y > 0 else "right"
+            mask = self.d.reach_grid(side, xs, ys, 0.15)
+            squares = [mask[i : i + 5, j : j + 5].all() for i in range(len(xs) - 4) for j in range(len(ys) - 4)]
+            self.assertTrue(any(squares), f"lane {lane}: no 0.25 m square in {side} reach\n{mask.astype(int)}")
+
+    def test_the_overview_outline_matches_fresh_solves(self):
+        xs, ys = np.arange(-0.6, 0.61, 0.15), np.arange(-0.5, 0.51, 0.25)
+        mask = self.d.reach_grid("left", xs, ys, nd.HOVER)
+        fresh = nd.Desk(BOX)
+        for i, x in enumerate(xs):
+            for j, y in enumerate(ys):
+                said = fresh.command("point", np.array([x, y, 0.0]))
+                self.assertEqual(said != "refused: outside left arm reach", mask[i, j], (x, y, said))
+                fresh.motion["left"], fresh.aim["left"] = None, nd.STANDBY.copy()  # next point from standby again
+
+
+@unittest.skipUnless(os.environ.get("SKYARM_RUN_SIM"), "physics; set SKYARM_RUN_SIM=1")
 class Grade(unittest.TestCase):
     def test_a_box_pushed_onto_lane_c_grades_as_c(self):
         d = nd.Desk(BOX)
@@ -138,10 +172,25 @@ class Grade(unittest.TestCase):
         run(d, 2.8)
         d.command("belt", "stop")
         run(d, 1.2)
-        p = d.parcel()
+        p, half = d.parcel(), max(d.item["size"][:2]) / 2
+        # The belt centre line meets the gap between lanes B and C: the right arm first shoves the box towards C.
+        d.command("arm", "right")
         d.command("grip", "close")
         run(d, 1.2)
-        d.command("point", np.array([p[0] - max(d.item["size"][:2]) / 2 - 0.04, p[1], 0.03 - nd.HOVER]))
+        d.command("point", np.array([p[0], p[1] - half - 0.03, 0.03 - nd.HOVER]))
+        run(d, 4)
+        for _ in range(5):
+            d.command("jog", ("y", 20))
+            run(d, 2)
+        d.command("jog", ("z", 50))
+        run(d, 2)
+        d.command("home")
+        run(d, 5)
+        p = d.parcel()
+        d.command("arm", "left")
+        d.command("grip", "close")
+        run(d, 1.2)
+        d.command("point", np.array([p[0] - half - 0.04, p[1], 0.03 - nd.HOVER]))
         run(d, 7)
         for _ in range(8):
             d.command("jog", ("x", 50))
