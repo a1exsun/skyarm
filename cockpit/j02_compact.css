@@ -97,6 +97,9 @@ canvas {
 }
 #rules {
   grid-area: 2 / 1 / 4 / 2;
+  font:
+    14px / 17px ui-monospace,
+    monospace;
   padding: 0 10px 8px;
   background: #192a39;
   border-radius: 8px;

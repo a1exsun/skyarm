@@ -31,6 +31,7 @@ for (const style of [
   "32px auto 1fr",
   "repeat(5, minmax(0, 1fr))",
   "15px / 19px",
+  "14px / 17px",
   "min-height: 42px",
   "height: auto",
   "aspect-ratio: 8 / 5",
@@ -55,12 +56,26 @@ for (const [w, h] of [
   const left = usable * 0.44 - 20,
     middle = usable * 0.26 - 20,
     right = usable * 0.3 - 20;
-  const lines = rules
+  // The second blind set shows table v2 plus one history row of up to two codes, the tallest table this page gets.
+  const tallest = [
+    rules,
+    `${read("../evaluation/nero_routes_v2.txt")}\n同批此前公开读数（每件一行）\nSA00000000 · SA00000001`,
+  ];
+  const lines = Math.max(
+    ...tallest.map((t) =>
+      t
+        .trimEnd()
+        .split("\n")
+        .reduce((sum, row) => sum + Math.ceil(width(row) / left), 0),
+    ),
+  );
+  const unused = rules
     .trimEnd()
     .split("\n")
     .reduce((sum, row) => sum + Math.ceil(width(row) / left), 0);
+  assert.ok(unused <= lines);
   for (const code of codes) assert.ok(width(code) < left);
-  const rulesHeight = 32 + 19 * lines + 8;
+  const rulesHeight = 32 + 17 * lines + 8;
   const button = (middle - 4 * 6) / 5;
   assert.ok(button >= 48);
   const controls = 16 + 20 + 3 * 42 + 3 * 12 + 26 + 10 + 40 + 8 + 20;
