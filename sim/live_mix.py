@@ -43,7 +43,7 @@ def build(args):
     spec = idx.spec()
     spec.delete(spec.body("feed_000"))  # the J02 cube; the mixed parcels take its place on the flat belt
     for i, (a, p) in enumerate(zip(args["items"], args["pos"], strict=True)):
-        pm.scene.add_parcel(spec, pm.parcel(item(a), f"p{i}", tuple(p)))
+        pm.add_parcel(spec, item(a), f"p{i}", tuple(p))  # rigid body p{i}, or a bag as flex p{i}_bag
     return spec.compile()
 
 
@@ -71,7 +71,8 @@ def batch(rng):
         c, s = abs(np.cos(it.yaw)), abs(np.sin(it.yaw))
         dx = it.size[0] * c + it.size[1] * s
         items.append(dataclasses.asdict(it))
-        pos.append([front - dx / 2, 0.0, it.size[2] / 2 + 0.002])  # the J02 belt top is z = 0
+        lift = 0.004 if shape == "bag" else 0.002  # a bag's 3 mm node radius sits on the belt
+        pos.append([front - dx / 2, 0.0, it.size[2] / 2 + lift])  # the J02 belt top is z = 0
         front -= dx + GAP
     return dict(items=items, pos=pos)
 

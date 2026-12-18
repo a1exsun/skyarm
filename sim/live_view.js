@@ -45,6 +45,7 @@ window.addEventListener("resize", () => {
 const LANES = { A: 0xe4572e, B: 0x29a19c, C: 0x4472ca, D: 0xf2a541, Q: 0x8e5ad6 };
 const blobs = new Map();
 let bodies = [];
+let softs = [];
 let item = null;
 
 function color(g) {
@@ -92,7 +93,7 @@ async function material(g) {
 }
 
 async function load() {
-  const { head, geoms } = await (await fetch("/scene.json")).json();
+  const { head, geoms, soft } = await (await fetch("/scene.json")).json();
   if (!head) return;
   const next = [];
   for (const g of geoms) {
@@ -105,9 +106,27 @@ async function load() {
     mesh.quaternion.set(g.quat[1], g.quat[2], g.quat[3], g.quat[0]);
     next[g.b].add(mesh);
   }
-  for (const group of bodies) if (group) world.remove(group);
+  // Bag skins and the labels glued to them: no rigid body, vertices arrive with every frame.
+  const skins = [];
+  for (const p of soft) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute(
+      "position",
+      new THREE.BufferAttribute(new Float32Array(p.n * 3), 3).setUsage(THREE.DynamicDrawUsage),
+    );
+    geo.setIndex(p.faces);
+    if (p.uv) geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(p.uv), 2));
+    const mat = await material(p);
+    mat.side = THREE.DoubleSide;
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    skins.push(mesh);
+  }
+  for (const group of [...bodies, ...softs]) if (group) world.remove(group);
   bodies = next;
-  for (const group of bodies) if (group) world.add(group);
+  softs = skins;
+  for (const group of [...bodies, ...softs]) if (group) world.add(group);
   const bottom = new THREE.Box3().setFromObject(bodies[0] ?? world).min.z;
   floor.position.z = grid.position.z = Number.isFinite(bottom) ? bottom : 0;
   item = head.item;
@@ -156,6 +175,14 @@ function apply(f) {
       if (!group) return;
       group.position.fromArray(f.xpos, 3 * b);
       group.quaternion.set(f.xquat[4 * b + 1], f.xquat[4 * b + 2], f.xquat[4 * b + 3], f.xquat[4 * b]);
+    });
+    (f.soft ?? []).forEach((verts, i) => {
+      const geo = softs[i]?.geometry;
+      if (!geo || verts.length !== geo.attributes.position.array.length) return;
+      geo.attributes.position.array.set(verts);
+      geo.attributes.position.needsUpdate = true;
+      geo.computeVertexNormals();
+      geo.computeBoundingSphere();
     });
   }
   const ev = Object.entries(f.ev ?? {}).map(([k, v]) => `${k} ${typeof v === "string" ? v : JSON.stringify(v)}`);
