@@ -21,6 +21,9 @@ import parcel_mix as pm  # noqa: E402
 TABLE = Path(__file__).resolve().parents[1] / "evaluation/nero_routes_v2.txt"
 START = -0.57  # infeed centre of the J02 cube; longer parcels start further upstream
 PLATE = 0.002  # m, top of the bag plate above the fixed belt
+# The bag plate's friction. MuJoCo takes the larger of a pair, so a bag rides it at its own 0.35 to 0.55, enough to
+# start at belt speed within 0.1 s; at the belt's 0.9 a bag stopped at the belt end could not be pushed off it.
+PLATE_FRICTION = 0.3
 # Desk receivers: three flat pads level with the belt past its end, 10 mm apart with no wall between them, all inside
 # the overview (|y| < 0.58 m at the pad top). Each is 0.37 m wide, wider than the shorter side of any parcel, so a
 # parcel too wide for the fingers can still be pushed into one lane and lie on it alone. Q is straight ahead of the
@@ -79,12 +82,19 @@ def item(args):
 
 def plate(spec, front):
     """A moving belt plate under a bag: surface velocity does not move a flex. It rides 2 mm above the fixed belt,
-    below the 5 mm curtain beam, and collides only with the bag (bit 2), so it never rubs the belt or receivers."""
+    below the 5 mm curtain beam, and collides only with the bag (bit 2), so it never rubs the belt or receivers. Its
+    front edge stops at the belt end: past it, the plate would carry the bag over the receivers without ever setting it
+    down on one, so from there a bag is pushed off like any parcel the belt has brought to its end."""
+    belt = spec.geom("feed_belt")
+    travel = belt.pos[0] + belt.size[0] - (front + 0.03)
     body = spec.worldbody.add_body(name="feed_plate", pos=[front + 0.03 - 0.75, 0, PLATE - 0.005])
-    body.add_joint(name="feed_plate", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[1, 0, 0])
+    body.add_joint(
+        name="feed_plate", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[1, 0, 0], range=[-0.05, travel],
+        limited=mujoco.mjtLimited.mjLIMITED_TRUE,
+    )  # fmt: skip
     body.add_geom(
         name="feed_plate", type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.75, 0.36, 0.005], mass=40, contype=2,
-        conaffinity=2, friction=[pm.BELT_FRICTION, 0.005, 0.0001], rgba=[0.23, 0.29, 0.36, 1],
+        conaffinity=2, friction=[PLATE_FRICTION, 0.005, 0.0001], rgba=[0.23, 0.29, 0.36, 1],
     )  # fmt: skip
     act = spec.add_actuator(name="feed_plate", trntype=mujoco.mjtTrn.mjTRN_JOINT, target="feed_plate")
     act.set_to_velocity(kv=20000)

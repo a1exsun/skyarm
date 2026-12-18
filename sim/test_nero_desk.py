@@ -22,6 +22,7 @@ GRADER = Path(__file__).resolve().parents[1] / "evaluation/j02_landing.py"
 BOX = 11  # a small box (seed 11)
 NARROW = 30  # a 121 x 84 x 74 mm box lying across the belt: its 84 mm side fits the stock 100 mm opening
 WIDE = 5006  # a 347 x 270 x 34 mm envelope, yawed: no side fits the opening
+BAG = 5025  # a 361 x 277 x 108 mm soft bag, on the bag plate
 
 
 def run(d, seconds):
@@ -292,6 +293,17 @@ class Grade(unittest.TestCase):
             d.command("jog", ("y", -50))
             run(d, 2.5)
         self.assertLess(d.parcel()[1] - p[1], -0.07)
+
+    def test_the_bag_plate_carries_a_bag_to_the_belt_end_and_stops_there(self):
+        d = nd.Desk(BAG)
+        start = d.parcel()[0]
+        d.command("belt", "run")
+        run(d, 8)
+        plate = d.model.geom("feed_plate").id
+        front = d.data.geom_xpos[plate][0] + d.model.geom_size[plate][0]
+        belt = d.model.geom("feed_belt").id
+        self.assertLess(front, d.model.geom_pos[belt][0] + d.model.geom_size[belt][0] + 0.003)  # never over a lane
+        self.assertGreater(d.parcel()[0] - start, 0.3)  # the bag rode it
 
     def test_a_flat_parcel_too_wide_to_grip_is_pushed_into_lane_a(self):
         d = nd.Desk(WIDE)
