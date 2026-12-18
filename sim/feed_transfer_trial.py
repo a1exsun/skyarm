@@ -52,8 +52,8 @@ def sample(model, data):
 
 
 def advance(station, gate):
-    if station.model.opt.timestep != feed_transfer.DT or station.model.nflex:
-        raise ValueError("unsupported clock or flex")
+    if station.model.opt.timestep != feed_transfer.DT:  # a flex bag is fine: sample() rays reach it via nero.ray
+        raise ValueError("unsupported clock")
     station.belt(gate.speed)
     station.step()
     if gate.step % feed_transfer.EVERY == 0:

@@ -61,7 +61,7 @@ def associate(request, frame):
         or depth.dtype != np.float32
     ):
         raise ValueError("invalid exposure")
-    mask = top_read.top_face(depth, u, v)
+    mask = top_read._surface(depth, u, v, depth < 1.397)  # the parcel's footprint, as in top_read.inspect_frame
     read = decoder.decode(rgb, 0, "top")
     reasons = []
     if not mask.any() or not np.isfinite(depth).all() or np.any(depth <= 0) or abs(depth[v, u] - d) > 0.004:

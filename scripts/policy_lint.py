@@ -1067,7 +1067,7 @@ OFFLINE_IMPORTS = {
     J02_STATION: {J02, OPERATOR},
     OPERATOR_TEST: {OPERATOR, J02},
     J02_MIXED_TEST: {OPERATOR, J02, FEED_READ, TOP_READ},
-    MIXED_J02: {RACK, FEED_READ, "sim/parcel_mix.py"},
+    MIXED_J02: {RACK, JOIN_RUN, FEED_READ, "sim/parcel_mix.py"},
     "sim/test_parcel_mix.py": {INLET, INLET_RUN, "sim/parcel_mix.py"},
     STREAM_MIX: {STREAM, RACK, JOIN_PLAN, MIXED_J02, "sim/parcel_mix.py"},
     OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, MIXED_J02, TRANSFER},
@@ -2568,6 +2568,7 @@ def arm_checks(v, tree):
                 ):
                     if fn.name != "advance" or ast.unparse(op) not in {
                         "data.ctrl[:] = command",
+                        "data.ctrl[:len(command)] = command",
                         "model.geom_surfacevel[receivers, 0] = speeds",
                     }:
                         v.hit(op, "B4", "operator controls only in advance")
@@ -3175,13 +3176,19 @@ def arm_checks(v, tree):
                 exceptions.add(n.lineno)
 
             if isinstance(n, ast.Attribute):
-                if n is not rack_drive and n.attr in {
-                    "add_actuator",
-                    "add_equality",
-                    "add_exclude",
-                    "mj_applyFT",
-                    "mj_resetData",
-                }:
+                belt_motor = v.path == MIXED_J02 and fn.name == "plate" and n.attr == "add_actuator"  # bag plate
+                if (
+                    n is not rack_drive
+                    and not belt_motor
+                    and n.attr
+                    in {
+                        "add_actuator",
+                        "add_equality",
+                        "add_exclude",
+                        "mj_applyFT",
+                        "mj_resetData",
+                    }
+                ):
                     v.hit(n, "B2", "no auxiliary actuator, constraint, force or reset")
                 if v.path == CAMERA and n.attr in {"command", "step", "mj_step", "belt"} | TRUTH:
                     v.hit(n, "B2", "static camera fixtures cannot drive the plant")

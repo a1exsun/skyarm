@@ -12,7 +12,7 @@ from perception import feed_read, top_read
 
 RULES = (Path(__file__).resolve().parents[1] / "evaluation/nero_routes_v2.txt").read_bytes()
 GRASPABLE = 83  # tube S across the belt, label up, a listed v2 code
-TOO_WIDE = 0  # its first footprint is wider than the open stock gripper
+TOO_WIDE = 1  # a flat M mailer: its footprint is wider than the open stock gripper
 
 
 def run(seed, lane):

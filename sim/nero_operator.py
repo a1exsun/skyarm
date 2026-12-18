@@ -108,9 +108,9 @@ class Operator:
         self.fixture = fixture
         self.item = mixed.seeded(fixture)  # the fixture number seeds one mixed parcel; it never names a lane
         model = mixed.build(self.item)
-        self.station = prior.Cell(model)
+        self.station = mixed.Cell(model)
         self.receivers = np.array([model.geom("receive_" + s).id for s in idx.LANES])
-        self.gate = feed_transfer.Gate()
+        self.gate = feed_transfer.Gate(settle=600)  # an L tube across the belt rolls ~8 cm for 0.8 s after the stop
         self.rest = planner.home(planner.press.Arm())
         self.trace = Trace()
         self.receipts = []
@@ -203,7 +203,7 @@ class Operator:
         if k % 10:
             return True
         if not self.images:
-            if self.gate.zero is None or k - self.gate.zero < 380:
+            if self.gate.zero is None or k - self.gate.zero < self.gate.settle + 280:
                 return True
             if (
                 receipt["status"] != "stopped"
@@ -273,7 +273,7 @@ class Operator:
                     return self._fail("interlock", "no permission")
             if s.stop.is_set():
                 return False
-            data.ctrl[:] = command
+            data.ctrl[: len(command)] = command  # a bag plate, if any, follows the belt command instead
             model.geom_surfacevel[receivers, 0] = speeds
             log = self.trace.log
             for key, value in (

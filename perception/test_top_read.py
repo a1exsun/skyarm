@@ -67,8 +67,8 @@ class RoundTopTest(unittest.TestCase):
         y = (399.5 - np.arange(800))[:, None] * 1.34 / f
         lying = np.sqrt(np.clip(r * r - y * y, 0, None)) + r  # a 6 cm tube along x, seen from 1.4 m
         depth[:, 500:780] = np.where(abs(y) < r, 1.4 - lying, 1.4)[:, :1]
-        top_band = top.top_face(depth, 640, 400)
-        pose, reasons = top._pose(top._surface(depth, 640, 400, depth < 1.397), depth, f, top_band)
+        foot = top._surface(depth, 640, 400, depth < 1.397)
+        pose, reasons = top._pose(foot, depth, f, foot & (depth <= depth[foot].min() + 0.002))
         self.assertAlmostEqual(pose["height"], 2 * r, delta=0.002)
         self.assertAlmostEqual(pose["width"], 2 * r, delta=0.006)
         self.assertNotIn("incomplete", reasons)

@@ -37,16 +37,6 @@ def _surface(depth, u, v, valid=None):
     return selected
 
 
-def top_face(depth, u, v, footprint=None):
-    """The flat face under (u, v); on a round top, the highest 2 mm band of the parcel's footprint instead."""
-    mask = _surface(depth, u, v)
-    if not mask.any():
-        footprint = _surface(depth, u, v, depth < 1.397) if footprint is None else footprint
-        if footprint.any():
-            mask = footprint & (depth <= depth[footprint].min() + 0.002)
-    return mask
-
-
 def _pose(mask, depth, focal, top=None):
     """Footprint pose of mask; height and pixel scale from the top face (default: the mask itself)."""
     top = mask if top is None else top
@@ -106,12 +96,14 @@ def inspect_frame(rgb, depth, focal, click):
     ):
         raise ValueError("invalid calibrated observation")
     read = decoder.decode(rgb, 0, "top")
-    footprint = _surface(depth, *click, depth < 1.397)  # anything 3 mm above the belt, for curved parcels too
-    mask = top_face(depth, *click, footprint)
+    # The parcel is everything 3 mm above the belt around the click; its top is the highest 2 mm band of that, so
+    # the pose does not depend on where on the parcel the operator clicked (label, curved band or flat face).
+    footprint = _surface(depth, *click, depth < 1.397)
+    mask = footprint & (depth <= depth[footprint].min() + 0.002) if footprint.any() else footprint
     pose, reasons = _pose(footprint, depth, focal, mask)
     if not np.isfinite(depth).all() or np.any(depth <= 0):
         reasons.append("missing_depth")
-    inside = [supported(mask, code["corners"]) for code in read["codes"]]
+    inside = [supported(footprint, code["corners"]) for code in read["codes"]]
     if not all(inside):
         reasons.append("unassigned")
     if read["status"] != "ok":

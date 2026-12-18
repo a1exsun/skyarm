@@ -26,7 +26,7 @@ def profile(distances):
         raise ValueError("height")
     near = np.where(seen, d, np.inf).min(axis=0)[:, hit]
     lo, hi = near[0] - Y, Y - near[1]
-    if lo.min() < -0.335 or hi.max() > 0.335 or (hi < lo).any():
+    if lo.min() < -0.335 or hi.max() > 0.335 or (hi < lo - 1e-6).any():  # a ray grazing a corner has hi == lo
         raise ValueError("edge")
     x = X[hit]
     # Tightest sampled enclosing rectangle and integral of opposed chord lengths.
@@ -51,7 +51,8 @@ def rise(u):
 
 
 class Gate:
-    def __init__(self):
+    def __init__(self, settle=100):
+        self.settle = settle  # steps after the belt stops before the stop may count as stable
         self.step = 0
         self.status = "checking"
         self.target = self.center = self.velocity = self.bounds = None
@@ -105,7 +106,7 @@ class Gate:
             self.status = "braking"
             if self.zero is not None:
                 self.status = "settling"
-                if not self.reason and self.step - self.zero >= 100:
+                if not self.reason and self.step - self.zero >= self.settle:
                     if len(self.history) != 11 or np.ptp(self.history) > 0.005 or abs(self.center - self.target) > 0.02:
                         self.reason = "unstable"
                     else:

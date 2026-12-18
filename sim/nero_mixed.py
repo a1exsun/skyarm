@@ -13,12 +13,15 @@ import numpy as np
 
 from perception import feed_read
 from sim import nero_index as idx
+from sim import nero_integrated_trial as prior
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # parcel_mix keeps its flat sim/ imports
 import parcel_mix as pm  # noqa: E402
 
 TABLE = Path(__file__).resolve().parents[1] / "evaluation/nero_routes_v2.txt"
 START = -0.57  # infeed centre of the J02 cube; longer parcels start further upstream
+PLATE = 0.002  # m, top of the bag plate above the fixed belt
+DRIVEN = 17  # arm, gripper and rack actuators the operator commands; a bag plate comes after them
 
 
 def codes():
@@ -48,6 +51,30 @@ def item(args):
     return pm.Item(**args | tuples)
 
 
+def plate(spec, front):
+    """A moving belt plate under a bag: surface velocity does not move a flex. It rides 2 mm above the fixed belt,
+    below the 5 mm curtain beam, and collides only with the bag (bit 2), so it never rubs the belt or receivers."""
+    body = spec.worldbody.add_body(name="feed_plate", pos=[front + 0.03 - 0.75, 0, PLATE - 0.005])
+    body.add_joint(name="feed_plate", type=mujoco.mjtJoint.mjJNT_SLIDE, axis=[1, 0, 0])
+    body.add_geom(
+        name="feed_plate", type=mujoco.mjtGeom.mjGEOM_BOX, size=[0.75, 0.36, 0.005], mass=40, contype=2,
+        conaffinity=2, friction=[pm.BELT_FRICTION, 0.005, 0.0001], rgba=[0.23, 0.29, 0.36, 1],
+    )  # fmt: skip
+    act = spec.add_actuator(name="feed_plate", trntype=mujoco.mjtTrn.mjTRN_JOINT, target="feed_plate")
+    act.set_to_velocity(kv=20000)
+    for flex in spec.flexes:
+        flex.conaffinity |= 2
+
+
+class Cell(prior.Cell):
+    """The J02 cell whose belt command also drives the bag plate when there is one."""
+
+    def belt(self, speed):
+        super().belt(speed)
+        if self.model.nu > DRIVEN:
+            self.data.ctrl[DRIVEN] = speed
+
+
 def build(args):
     """args: parcel_mix Item fields. The J02 station with this parcel on the infeed instead of the J02 cube."""
     it = item(args)
@@ -55,8 +82,11 @@ def build(args):
     spec.delete(spec.body("feed_000"))
     c, s = abs(np.cos(it.yaw)), abs(np.sin(it.yaw))
     dx = it.size[0] * c + it.size[1] * s
-    pos = (START + 0.03 - dx / 2, 0.0, it.size[2] / 2 + 0.002)
-    pm.scene.add_parcel(spec, pm.parcel(it, "feed_000", pos))
+    lift = PLATE + 0.004 if it.shape == "bag" else 0.002  # a bag's 3 mm node radius rests on the plate
+    front = START + 0.03
+    pm.add_parcel(spec, it, "feed_000", (front - dx / 2, 0.0, it.size[2] / 2 + lift))
+    if it.shape == "bag":
+        plate(spec, front)
     for side in (-1, 1):  # side guides: a yawed tube walks sideways on the belt. They hang between the 5 mm and
         # 35 mm curtain beams, so every beam still sees every body.
         spec.worldbody.add_geom(
