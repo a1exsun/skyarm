@@ -132,9 +132,20 @@ class Desk:
         return pos + mat.reshape(3, 3) @ tip, (yaw + 90) % 180 - 90, math.degrees(math.acos(-np.clip(reach[2], -1, 1)))
 
     def gripper(self, side):
-        """Finger gap in mm and the gripper actuator force in N."""
-        gap = (self.data.qpos[self.fingers[side][0]] - self.data.qpos[self.fingers[side][1]]) * 1000
-        return float(gap), float(self.data.actuator_force[self.grippers[side]])
+        """Finger gap in mm and what each finger presses on anything outside its own arm, in N (contact normal force).
+        The stock servo's 10 N is shared by the two coupled fingers, so a squeeze reads about 5 N on each."""
+        m, d = self.model, self.data
+        gap = (d.qpos[self.fingers[side][0]] - d.qpos[self.fingers[side][1]]) * 1000
+        bodies = [m.body(f"{side}_gripper_link{i}").id for i in (1, 2)]
+        pressed, force = [0.0, 0.0], np.zeros(6)
+        for i, c in enumerate(d.contact[: d.ncon]):
+            ids = [m.geom_bodyid[g] if g >= 0 else -1 for g in c.geom]
+            for k, body in enumerate(bodies):
+                other = c.geom[1 - ids.index(body)] if body in ids else None
+                if other is not None and (other < 0 or self.kind[other][0] != side):  # -1: a bag's flex skin
+                    mujoco.mj_contactForce(m, d, i, force)
+                    pressed[k] += force[0]
+        return float(gap), pressed
 
     # --- planning --------------------------------------------------------------------------------------------------
 

@@ -19,6 +19,7 @@ from sim import nero_mixed as mixed
 
 GRADER = Path(__file__).resolve().parents[1] / "evaluation/j02_landing.py"
 BOX = 11  # a small box (seed 11)
+NARROW = 30  # a 121 x 84 x 74 mm box lying across the belt: its 84 mm side fits the stock 100 mm opening
 
 
 def run(d, seconds):
@@ -188,8 +189,71 @@ class Reach(unittest.TestCase):
                 fresh.motion["left"], fresh.aim["left"] = None, nd.STANDBY.copy()  # next point from standby again
 
 
+def pick(d):
+    """Bring the parcel down the belt, then pick it with the left arm tool down, as a panel operator would."""
+    d.command("belt", "run")
+    while d.parcel()[0] < -0.12:
+        d.step()
+    d.command("belt", "stop")
+    run(d, 1)
+    p = d.parcel()
+    d.command("point", np.array([p[0], p[1], 2 * p[2]]))  # the box top
+    run(d, 4)
+    while d.tool("left", d.aim["left"])[0][2] > p[2] + 0.005:
+        d.command("jog", ("z", -20 if d.tool("left", d.aim["left"])[0][2] > p[2] + 0.025 else -5))
+        run(d, 1.5)
+    d.command("grip", "close")
+    run(d, 1.5)
+    return p
+
+
+@unittest.skipUnless(os.environ.get("SKYARM_RUN_SIM"), "physics; set SKYARM_RUN_SIM=1")
+class Grip(unittest.TestCase):
+    def test_closing_on_nothing_reads_no_force(self):
+        d = nd.Desk(BOX)
+        d.command("grip", "close")
+        run(d, 1.5)
+        gap, press = d.gripper("left")
+        self.assertLess(gap, 5)
+        self.assertEqual(press, [0.0, 0.0])
+
+    def test_closing_on_a_box_reads_the_squeeze_and_lifts_it(self):
+        d = nd.Desk(NARROW)
+        p = pick(d)
+        gap, press = d.gripper("left")
+        self.assertAlmostEqual(gap, 1000 * min(d.item["size"][:2]), delta=3)  # the fingers stop on the box
+        for f in press:
+            self.assertGreater(f, 3)  # each finger takes about half the stock servo's 10 N
+        for _ in range(4):
+            d.command("jog", ("z", 20))
+            run(d, 1.5)
+        self.assertGreater(d.parcel()[2] - p[2], 0.05)  # 80 mm commanded, the first few taken up as the grip sets
+        self.assertGreater(min(d.gripper("left")[1]), 3)
+
+
 @unittest.skipUnless(os.environ.get("SKYARM_RUN_SIM"), "physics; set SKYARM_RUN_SIM=1")
 class Grade(unittest.TestCase):
+    def test_a_box_carried_onto_lane_q_grades_as_q(self):
+        d = nd.Desk(NARROW)
+        pick(d)
+        d.command("jog", ("z", 50))
+        run(d, 2)
+        y, _ = mixed.DESK_LANES["Q"]
+        d.command("point", np.array([0.25, y, 0.10]))  # 0.15 m over the lane, the box hanging below the fingers
+        run(d, 5)
+        d.command("jog", ("z", -50))
+        run(d, 2)
+        d.command("grip", "open")
+        run(d, 1.5)
+        d.command("home")
+        run(d, 8)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = d.seal(Path(tmp) / "trial")
+            out = subprocess.run([sys.executable, "-I", str(GRADER), str(folder), "Q"], capture_output=True, check=True)
+        result = json.loads(out.stdout)
+        self.assertEqual((result["actual"], result["correct"]), ("Q", True), result)
+        self.assertEqual(result["arm_arm_contact_steps"], 0)
+
     def test_a_box_pushed_onto_lane_q_grades_as_q(self):
         d = nd.Desk(BOX)
         d.command("belt", "run")

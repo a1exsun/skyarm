@@ -99,7 +99,7 @@ function show(s) {
       const [x, y, z] = a.tool_mm;
       p.textContent =
         `${side === s.arm ? "▶" : "　"}${NAMES[side]}${a.moving ? "（移动中）" : ""}  x ${x} y ${y} z ${z} mm · ` +
-        `偏航 ${a.yaw_deg}° 倾角 ${a.tilt_deg}° · 开口 ${a.gap_mm} mm · 夹持力 ${a.force_n} N`;
+        `偏航 ${a.yaw_deg}° 倾角 ${a.tilt_deg}° · 开口 ${a.gap_mm} mm · 两指压力 ${a.finger_n[0]} / ${a.finger_n[1]} N`;
       return p;
     }),
     Object.assign(document.createElement("p"), { textContent: `传送带：${s.belt === "run" ? "运行" : "停止"}` }),

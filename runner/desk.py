@@ -106,10 +106,10 @@ class Item:
         arms = {}
         for s in desk.SIDES:
             tip, yaw, tilt = d.tool(s)
-            gap, force = d.gripper(s)
+            gap, press = d.gripper(s)
             arms[s] = dict(
                 tool_mm=[round(1000 * v) for v in tip], yaw_deg=round(yaw), tilt_deg=round(tilt), gap_mm=round(gap),
-                force_n=round(force, 1), moving=d.motion[s] is not None,
+                finger_n=[round(f, 1) for f in press], moving=d.motion[s] is not None,
             )  # fmt: skip
         return dict(
             arm=d.arm, arms=arms, belt="run" if d.speed else "stop", message=d.message, history=d.history[-6:],

@@ -57,7 +57,7 @@ const state = {
         yaw_deg: -15,
         tilt_deg: 60,
         gap_mm: 100,
-        force_n: -10,
+        finger_n: [5, 5.1],
         moving: false,
       },
     ]),
