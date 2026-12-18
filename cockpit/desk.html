@@ -5,137 +5,248 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>NERO 操作台</title>
     <style>
+    * {
+      box-sizing: border-box;
+    }
+    html,
     body {
+      width: 100vw;
+      height: 100vh;
       margin: 0;
-      padding: 8px 12px;
+      overflow: hidden;
+    }
+    body {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) clamp(300px, 27vw, 520px);
+      grid-template-rows: auto minmax(0, 1fr);
+      gap: 8px;
+      padding: 8px;
       background: #10161c;
       color: #ecf2f5;
       font:
-        14px / 1.4 system-ui,
+        clamp(12px, 1.6vh, 18px) / 1.3 system-ui,
         sans-serif;
     }
-    h1,
-    h2 {
+    header {
+      grid-column: 1 / -1;
+      display: flex;
+      gap: 16px;
+      align-items: baseline;
+      min-width: 0;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.1em;
+      white-space: nowrap;
+    }
+    #message {
+      overflow: hidden;
+      font-size: 1.25em;
+      font-weight: 600;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    .ok {
+      color: #7ee787;
+    }
+    .bad {
+      color: #ff7b72;
+    }
+    main,
+    aside,
+    .strip {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+    main {
+      grid-template-rows: minmax(0, 1fr) clamp(130px, 24vh, 380px);
+    }
+    .strip {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    }
+    figure {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+      margin: 0;
+      overflow: hidden;
+    }
+    figure img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    figcaption {
+      position: absolute;
+      top: 4px;
+      left: 6px;
+      padding: 0 4px;
+      background: rgb(16 22 28 / 70%);
+      font-size: 0.85em;
+    }
+    #overview {
+      cursor: crosshair;
+    }
+    #rules {
+      overflow: hidden;
+      font-size: 0.85em;
+    }
+    #rules ul {
+      display: grid;
+      grid-template-columns: repeat(4, max-content);
+      gap: 0 18px;
       margin: 4px 0;
-      font-size: 15px;
+      padding: 0;
+      list-style: none;
+      font-family: ui-monospace, monospace;
+    }
+    #rules p {
+      margin: 2px 0;
+    }
+    aside {
+      grid-template-rows: auto auto minmax(0, 1fr);
+      align-content: start;
+    }
+    #history {
+      margin: 0;
+      padding-left: 1.2em;
+      font-size: 0.85em;
+    }
+    #history li {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+    }
+    #arms p {
+      margin: 0;
+      font-size: 0.9em;
+      font-variant-numeric: tabular-nums;
+    }
+    .controls {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: clamp(4px, 0.8vh, 10px);
+      align-content: start;
+      min-height: 0;
+      overflow: hidden;
     }
     .row {
       display: flex;
-      gap: 12px;
-      align-items: flex-start;
+      gap: 6px;
+      align-items: center;
     }
-    img {
-      display: block;
-      background: #000;
-    }
-    #overview {
-      width: 768px;
-      height: 480px;
-      cursor: crosshair;
-    }
-    #label {
-      width: 384px;
-      height: 240px;
+    .row > span {
+      width: 4.2em;
+      flex: none;
+      opacity: 0.8;
     }
     button {
-      min-width: 52px;
-      margin: 2px;
-      padding: 5px 8px;
+      flex: 1;
+      min-width: 0;
+      height: clamp(30px, 5vh, 52px);
+      padding: 0 4px;
+      border: 0;
+      border-radius: 6px;
+      background: #d9e2ea;
+      color: #10161c;
       font: inherit;
+      font-weight: 600;
     }
     button[aria-pressed="true"] {
       background: #ffd166;
     }
-    table {
-      border-collapse: collapse;
+    .arms button {
+      height: clamp(36px, 6.5vh, 64px);
+      font-size: 1.15em;
     }
-    td,
-    th {
-      padding: 1px 8px;
-      text-align: right;
-      font-variant-numeric: tabular-nums;
+    .grow {
+      flex: 1;
+      min-width: 0;
     }
-    #message {
-      color: #ffd166;
+    .pad {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 0.4fr) minmax(0, 1fr);
+      gap: 4px;
     }
-    pre {
-      margin: 0;
-      font-size: 12px;
+    #stop {
+      background: #d73a49;
+      color: #fff;
     }
     </style>
   </head>
   <body>
-    <h1>NERO 操作台 · 仿真 <output id="message">连接中</output></h1>
-    <div class="row">
-      <section>
-        <h2>俯视（点击图中一点：所选手臂移到该点表面上方 50 mm）</h2>
-        <img id="overview" src="/view/overview" alt="俯视相机" width="1280" height="800">
-      </section>
-      <section>
-        <h2>窄场</h2>
-        <img id="label" src="/view/label" alt="窄场相机" width="640" height="400">
-        <h2>手臂</h2>
-        <table>
-          <thead>
-            <tr>
-              <th></th>
-              <th>x mm</th>
-              <th>y mm</th>
-              <th>z mm</th>
-              <th>偏航°</th>
-              <th>倾角°</th>
-              <th>开口 mm</th>
-              <th>夹持力 N</th>
-            </tr>
-          </thead>
-          <tbody id="arms"></tbody>
-        </table>
-        <p>传送带：<output id="belt">-</output></p>
-      </section>
-    </div>
-    <div class="row">
-      <section>
-        <h2>操作</h2>
-        <div>
-          手臂 <button type="button" data-op="arm" data-value="left">左</button
-          ><button type="button" data-op="arm" data-value="right">右</button>
+    <header>
+      <h1>NERO 操作台 · 仿真</h1>
+      <output id="message">连接中</output>
+    </header>
+    <main>
+      <figure>
+        <img
+          id="overview"
+          src="/view/overview"
+          alt="俯视相机：浅色框为各道，蓝框为左臂可达范围，橙框为右臂可达范围"
+          width="1280"
+          height="800"
+        >
+        <figcaption>
+          俯视 · 点一点：所选手臂移到该点表面上方 50 mm · 蓝框 左臂可达 · 橙框 右臂可达 · 白框 各道
+        </figcaption>
+      </figure>
+      <div class="strip">
+        <figure>
+          <img id="label" src="/view/label" alt="带上快递的俯视特写" width="640" height="400">
+          <figcaption>快递特写</figcaption>
+        </figure>
+        <section id="rules" aria-label="路由规则"></section>
+      </div>
+    </main>
+    <aside>
+      <ol id="history" reversed></ol>
+      <div id="arms"></div>
+      <div class="controls">
+        <div class="row arms">
+          <button type="button" data-op="arm" data-value="left">左臂</button>
+          <button type="button" data-op="arm" data-value="right">右臂</button>
         </div>
-        <div>步长 mm <span id="steps"></span></div>
-        <div>
-          移动 <button type="button" data-jog="x,1">+X</button><button type="button" data-jog="x,-1">-X</button
-          ><button type="button" data-jog="y,1">+Y</button><button type="button" data-jog="y,-1">-Y</button
-          ><button type="button" data-jog="z,1">+Z</button><button type="button" data-jog="z,-1">-Z</button>
+        <div class="pad">
+          <span></span><button type="button" data-jog="y,1" aria-label="+Y">↑ +Y</button><span></span><span></span
+          ><button type="button" data-jog="z,1" aria-label="+Z">▲ +Z</button>
+          <button type="button" data-jog="x,-1" aria-label="-X">← -X</button><span></span
+          ><button type="button" data-jog="x,1" aria-label="+X">+X →</button><span></span><span></span>
+          <span></span><button type="button" data-jog="y,-1" aria-label="-Y">↓ -Y</button><span></span><span></span
+          ><button type="button" data-jog="z,-1" aria-label="-Z">▼ -Z</button>
         </div>
-        <div>旋转腕部 <span id="turns"></span></div>
-        <div>
-          夹爪 <button type="button" data-op="grip" data-value="open">张开</button
-          ><button type="button" data-op="grip" data-value="close">闭合</button>
+        <div class="row">
+          <span>步长 mm</span>
+          <div id="steps" class="row grow"></div>
+        </div>
+        <div class="row">
+          <span>腕部 ⟲</span>
+          <div id="turns-left" class="row grow"></div>
+        </div>
+        <div class="row">
+          <span>腕部 ⟳</span>
+          <div id="turns-right" class="row grow"></div>
+        </div>
+        <div class="row">
+          <span>夹爪</span>
+          <button type="button" data-op="grip" data-value="open">张开</button>
+          <button type="button" data-op="grip" data-value="close">闭合</button>
           <button type="button" data-op="home">回原位</button>
         </div>
-        <div>
-          传送带 <button type="button" data-op="belt" data-value="run">运行</button
-          ><button type="button" data-op="belt" data-value="stop">停止</button>
-          <button type="button" data-op="stop">安全停</button>
+        <div class="row">
+          <span>传送带</span>
+          <button type="button" data-op="belt" data-value="run">运行</button>
+          <button type="button" data-op="belt" data-value="stop">停止</button>
         </div>
-      </section>
-      <section>
-        <h2>各道位置（世界坐标 mm，与手臂坐标相同）</h2>
-        <table>
-          <thead>
-            <tr>
-              <th>道</th>
-              <th>x</th>
-              <th>y</th>
-            </tr>
-          </thead>
-          <tbody id="lanes"></tbody>
-        </table>
-      </section>
-      <section>
-        <h2>路由规则</h2>
-        <pre id="rules"></pre>
-      </section>
-    </div>
+        <button type="button" id="stop" data-op="stop">安全停（两臂停住，传送带停）</button>
+      </div>
+    </aside>
     <script type="module" src="/desk.js"></script>
   </body>
 </html>

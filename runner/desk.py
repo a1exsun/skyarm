@@ -21,18 +21,17 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from perception import top_read
-from sim import feed_transfer_trial, live
+from sim import feed_transfer, feed_transfer_trial, live
 from sim import nero_desk as desk
-from sim import nero_index as idx
 from sim import nero_mixed as mixed
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "runner/out/desk"
 PAGES = {"/": ("desk.html", "text/html"), "/desk.js": ("desk.js", "text/javascript")}
-VIEWS = {"overview": ("feed_top", 1280, 800), "label": ("scan_0_0", 640, 400)}
+VIEWS = {"overview": ("feed_top", 1280, 800), "label": (None, 640, 400)}  # label: a zoom over the parcel
 RENDER = 0.5  # s between camera updates
 IDLE = 5.0  # s of empty belt and idle arms that end an item
 CAP = 600.0  # s, longest item
@@ -40,11 +39,14 @@ FOCAL = top_read.FOCAL["feed_top"]
 
 
 def lanes():
-    """Each lane's receiver as world x and y ranges in mm, with the rack parked."""
-    out = {}
-    for lane, y in zip(idx.LANES, idx.OFFSETS, strict=True):
-        out[lane] = dict(x=[110, 1310], y=[round(1000 * (y - 0.27)), round(1000 * (y + 0.27))])
-    return out
+    """Each lane's receiver as world x and y ranges in mm."""
+    (x, (hx, hy)) = mixed.DESK_X, mixed.DESK_HALF
+    return {
+        lane: dict(
+            x=[round(1000 * (x - hx)), round(1000 * (x + hx))], y=[round(1000 * (y - hy)), round(1000 * (y + hy))]
+        )
+        for lane, y in mixed.DESK_LANES.items()
+    }
 
 
 def expected(code):
@@ -72,7 +74,7 @@ class Item:
         self.state = {}
         self.done = threading.Event()
         shown = self.desk.item | dict(code="SA00000000" if self.desk.item["code"] else None)
-        pub.start("j02", shown, self.desk.model.nq)
+        pub.start("desk", shown, self.desk.model.nq)
 
     def run(self):
         """1x clock. Commands land between steps; frames go to the viewer every 16 steps."""
@@ -108,7 +110,10 @@ class Item:
                 tool_mm=[round(1000 * v) for v in tip], yaw_deg=round(yaw), tilt_deg=round(tilt), gap_mm=round(gap),
                 force_n=round(force, 1), moving=d.motion[s] is not None,
             )  # fmt: skip
-        return dict(arm=d.arm, arms=arms, belt="run" if d.speed else "stop", message=d.message, t=round(d.data.time, 1))
+        return dict(
+            arm=d.arm, arms=arms, belt="run" if d.speed else "stop", message=d.message, history=d.history[-6:],
+            t=round(d.data.time, 1),
+        )  # fmt: skip
 
     def render(self):
         """Camera thread: its own data and renderer, posed from the latest copy, never stepped."""
@@ -123,8 +128,8 @@ class Item:
             depth = None
             for name, (camera, w, h) in VIEWS.items():
                 view = cams.setdefault(name, mujoco.Renderer(m, h, w))
-                view.update_scene(data, camera=camera)
-                views[name] = png(view.render())
+                view.update_scene(data, camera=camera or zoom(m, data))
+                views[name] = png(overlay(view.render()) if name == "overview" else view.render())
                 if name == "overview":
                     view.enable_depth_rendering()
                     depth = view.render()
@@ -164,6 +169,70 @@ class Item:
         result = json.loads(grade.stdout) if grade.returncode == 0 else dict(error=grade.stderr[-400:])
         (folder / "grade.json").write_text(json.dumps(result))
         return folder, result
+
+
+# Each arm's reach at hover height over the overview, filled once by a background solve (same solver as a click).
+REACH = {}
+GRID = (np.arange(-0.90, 0.901, 0.05), np.arange(-0.55, 0.551, 0.05))  # the overview's footprint at hover height
+
+
+def zoom(model, data):
+    """Top-down close view centred on what the infeed light curtain sees on the belt, else on the belt end."""
+    try:
+        _, bounds = feed_transfer.profile(feed_transfer_trial.sample(model, data))
+        x, y = (bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2
+    except ValueError:
+        x, y = -0.1, 0.0
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = (x, y, 0.0)
+    cam.distance, cam.elevation, cam.azimuth = 0.55, -90.0, 90.0
+    return cam
+
+
+COLOURS = {"left": (90, 200, 255, 150), "right": (255, 170, 60, 150), "lane": (255, 255, 255, 120)}
+
+
+def survey(seed):
+    """Background: the reach grid of both arms at hover height above the belt top."""
+    d = desk.Desk(seed)
+    for side in desk.SIDES:
+        REACH[side] = d.reach_grid(side, *GRID, desk.HOVER)
+
+
+def pixel(x, y, z):
+    d = 1.4 - z
+    return (639.5 + x * FOCAL / d, 399.5 - y * FOCAL / d)
+
+
+def overlay(rgb):
+    """Faint outlines on the overview: each arm's reach at hover height, and each lane's receiver."""
+    image = Image.fromarray(rgb).convert("RGBA")
+    layer = Image.new("RGBA", image.size)
+    pen = ImageDraw.Draw(layer)
+    xs, ys = GRID
+    half = 0.025
+    for side, mask in list(REACH.items()):
+        for i, x in enumerate(xs):
+            for j, y in enumerate(ys):
+                if not mask[i, j]:
+                    continue
+                for di, dj, a, b in (
+                    (-1, 0, (-1, -1), (-1, 1)),
+                    (1, 0, (1, -1), (1, 1)),
+                    (0, -1, (-1, -1), (1, -1)),
+                    (0, 1, (-1, 1), (1, 1)),
+                ):
+                    ii, jj = i + di, j + dj
+                    if not (0 <= ii < len(xs) and 0 <= jj < len(ys)) or mask[ii, jj]:
+                        continue  # no edge inside the reach, or at the survey's own border
+                    ends = [pixel(x + sx * half, y + sy * half, desk.HOVER) for sx, sy in (a, b)]
+                    pen.line(ends, fill=COLOURS[side], width=2)
+    for lane, r in lanes().items():
+        (x0, x1), (y0, y1) = (np.array(r["x"]) / 1000, np.array(r["y"]) / 1000)
+        corners = [pixel(x, y, 0.0) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+        pen.polygon(corners, outline=COLOURS["lane"], width=2)
+        pen.text(pixel((x0 + x1) / 2, (y0 + y1) / 2, 0.0), lane, fill=COLOURS["lane"])
+    return np.asarray(Image.alpha_composite(image, layer).convert("RGB"))
 
 
 def png(rgb):
@@ -239,6 +308,7 @@ def main(items, seed, port):
     server = ThreadingHTTPServer(("127.0.0.1", port), handler(current))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"panel http://127.0.0.1:{port}/", flush=True)
+    threading.Thread(target=survey, args=(seed,), daemon=True).start()
     for n in range(items):
         item = Item(seed + n, pub)
         current[0] = item
