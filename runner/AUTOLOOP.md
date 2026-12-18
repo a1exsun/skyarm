@@ -1,0 +1,42 @@
+# 无人值守 Skydive 测试循环（第二台 Mac）
+
+`runner/autoloop.py` 在 第二台 Mac 上一次启动后自己跑：开一批操作台，用语音给 Skydive 下固定指令，Skydive 停下就说固定的“继续”，一批结束后汇总判分，再开下一批。
+
+## 启动
+
+只在 Orca 在 第二台 Mac 上开的终端里运行，因为 Orca 有辅助功能权限，`runner/skyctl.swift` 要靠它读写 Skydive 自己的菜单。不改任何系统权限。从本机执行：
+
+```sh
+orca terminal create --environment "$SKYARM_ORCA_ENV" --worktree path:"$REMOTE_CHECKOUT" --title skyarm-autoloop --keep-open \
+  --command 'cd ~/Projects/SkyArm && mkdir -p runner/out/autoloop && sim/.venv/bin/python -m runner.autoloop --items 6 2>&1 | tee -a runner/out/autoloop/console.log'
+```
+
+ssh 断开后它照样运行。启动时如果 8790 上已有操作台在跑，它先接管看护，等那一批结束后再开自己的批次。
+
+## 怎么给 Skydive 输入
+
+| 试过的路 | 结果 |
+|---|---|
+| 合成按键（HID、会话层、注解层、直接投给 Skydive 进程、IOHIDPostEvent） | 全部无效。Skydive 自己在注解会话层装了键盘事件 tap，启动器窗口从不成为键窗口，键盘输入只经它的 tap 进入，合成键被丢掉 |
+| Edit ▸ Paste 菜单（辅助功能） | 能把指令原文贴进启动器，但没有回车就提交不了，文末换行只会变成换行 |
+| 合成鼠标点击 | 有效（例如能点关闭按钮），但启动器没有发送按钮 |
+| Session ▸ Start Voice，然后 `say -v Tingting` 从扬声器播放指令 | 有效，2026-12-19 02:14:58 起第一次无人启动成功，Skydive 随即在操作台上下指令 |
+
+所以输入走语音。指令文件仍是 `runner/skydive_mixed_prompt.txt`（SHA-256 c4666054…），但 Skydive 收到的是语音识别后的文字，可能和原文有出入。播放前把音量调到 60 并取消静音，播完恢复原状。夜里 第二台 Mac 会出声。
+
+## 看护规则
+
+- 每批先 `git merge --ff-only live`。如果 `runner/autoloop.py` 自己变了，就用新版本重启自己。操作台每批重新启动，所以 sim 的修复会在下一批生效，不会打断正在跑的一批。
+- 每批用新种子（从 5000 起，每批加件数），启动 `runner.desk`，停掉旧的 Skydive 会话，开语音，播放完整指令。
+- 有件在带上、操作台没有新指令时：如果 Skydive 显示麦克风按钮（它结束了这一轮、在等输入），20 秒后说“继续”；否则 90 秒后说“继续”。连续两次“继续”都没有带来指令，就停掉 Skydive，重新播放完整指令。没有提示，没有其他内容，每次都记日志。
+- Skydive 的状态文字里出现额度用尽的字样时，等 30 分钟再试，绝不购买额度。
+- 操作台退出后停掉 Skydive，读每件的 grade.json 和 history.json，写汇总。
+
+## 输出（runner/out/autoloop/）
+
+- `autoloop.log`：事件，包括 launch、batch、start、nudge、restart、stop、update，以及 Skydive 状态文字的变化。
+- `batches.jsonl`：每批一行，包括正确件数、错道、没进任何道、没被碰过的件数、指令数、按原因分的拒绝和接触停、每件峰值夹持力、继续和重启次数、档案目录名。
+- `summary.json`：滚动总计。`summary.txt` 和终端每批一行。
+- `desk-NNNN.log`：每批操作台的输出。
+
+`runner/test_autoloop.py` 用假数据测试空闲判定和汇总。
