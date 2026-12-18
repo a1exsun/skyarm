@@ -4,11 +4,12 @@
 
 Serves the panel on http://127.0.0.1:PORT/ (loopback only) and streams the station to sim/live.py's port. Each item
 is a fresh station with one mixed parcel upstream on the feed belt. The item ends once the feed belt has been
-empty and both arms idle for 5 s, or after 10 minutes; its trace is sealed under runner/out/desk/ and graded by
+empty and both arms idle for 60 s, or after 10 minutes; its trace is sealed under runner/out/desk/ and graded by
 evaluation/j02_landing.py against the lane the public rules give for its label. Nothing here moves an arm except a
 panel command.
 """
 
+import hashlib
 import io
 import json
 import queue
@@ -39,7 +40,7 @@ VIEWS = {
     "right_wrist": ("right_wrist", 640, 400),
 }
 RENDER = 0.5  # s between camera updates
-IDLE = 5.0  # s of empty belt and idle arms that end an item
+IDLE = 60.0  # s of empty belt and idle arms that end an item: Skydive may still be pushing a parcel between lanes
 CAP = 600.0  # s, longest item
 FOCAL = top_read.FOCAL["feed_top"]
 
@@ -214,11 +215,27 @@ SMALL = ImageFont.load_default(size=24)
 COLOURS = {"left": (90, 200, 255, 150), "right": (255, 170, 60, 150), "lane": (255, 255, 255, 120)}
 
 
+def reach_cache():
+    """Where the reach grid is kept, keyed by the grid and the station and solver sources."""
+    key = hashlib.sha256(repr(GRID).encode())
+    for name in ("sim/nero_desk.py", "sim/nero_mixed.py", "sim/nero_press.py", "sim/nero.py"):
+        key.update((ROOT / name).read_bytes())
+    return OUT / f"reach-{key.hexdigest()[:16]}.npz"
+
+
 def survey(seed):
-    """Background: the reach grid of both arms at hover height above the belt top."""
+    """Background: the reach grid of both arms at hover height above the belt top. A solve takes minutes, so it is kept
+    on disk; any change to the station or solver solves afresh."""
+    cache = reach_cache()
+    if cache.exists():
+        with np.load(cache) as kept:
+            REACH.update({side: kept[side] for side in desk.SIDES})
+        return
     d = desk.Desk(seed)
     for side in desk.SIDES:
         REACH[side] = d.reach_grid(side, *GRID, desk.HOVER)
+    OUT.mkdir(parents=True, exist_ok=True)
+    np.savez(cache, **REACH)
 
 
 def pixel(x, y, z):

@@ -1,7 +1,10 @@
 """The desk overview frames the three lanes, its overlays point the way the world does, and the desk rules route
 three ways. No physics steps; the wrist check compiles the desk model and poses it once."""
 
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -16,6 +19,14 @@ class Frame(unittest.TestCase):
                 for y in r["y"]:
                     u, v = desk.pixel(x / 1000, y / 1000, 0.0)
                     self.assertTrue(0 <= u < 1280 and 0 <= v < 800, (lane, x, y, u, v))
+
+    def test_a_kept_reach_grid_is_used_without_solving(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(desk, "OUT", Path(tmp)):
+            masks = {side: np.eye(*(len(g) for g in desk.GRID), dtype=bool) for side in ("left", "right")}
+            np.savez(desk.reach_cache(), **masks)
+            with mock.patch.object(desk.desk, "Desk", side_effect=AssertionError("solved")):
+                desk.survey(0)
+        np.testing.assert_array_equal(desk.REACH["right"], masks["right"])
 
     def test_a_click_back_projects_to_the_point_it_shows(self):
         for point in ([0.4, 0.22, 0.0], [-0.2, -0.3, 0.05], [0.6, -0.44, 0.0]):
