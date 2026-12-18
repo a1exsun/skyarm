@@ -333,6 +333,8 @@ PANEL_TEST = "cockpit/test_nero_panel.py"
 PRESS = "sim/nero_press.py"
 PRESS_TEST = "sim/test_nero_press.py"
 FILM = "render/j02_film.py"
+REPLAY_FILM = "render/blind_j02.py"
+REPLAY_SCENE = "render/blind_scene.py"
 RAW = "render/nero_raw.py"
 NERO_SCENE = "render/nero_scene.py"
 RAW_TEST = "render/test_nero_raw.py"
@@ -650,6 +652,8 @@ ROLES = [
     (PRESS_TEST, "plant"),
     (NERO_SCENE, "audit"),
     (FILM, "audit"),
+    (REPLAY_FILM, "audit"),  # read: sealed J02 blind archives, landing grade and frame composition only
+    (REPLAY_SCENE, "audit"),  # read: Blender replay of sealed blind-set traces, no physics
     (RAW, "audit"),
     (RAW_TEST, "audit"),
     (REINTEGRATE, "audit"),
@@ -787,6 +791,9 @@ MESH_IMPORTS.update({FILM: {RAW}, RAW: set(), RAW_TEST: {RAW}})
 FILE_ENVS[RAW] = FILE_ENVS[RAW_TEST] = FILE_ENVS[MESH]
 MESH_IMPORTS[NERO_SCENE] = {RAW, MESH, MESH_SCENE, "render/scene.py"}
 FILE_ENVS[NERO_SCENE] = FILE_ENVS[MESH_SCENE]
+MESH_IMPORTS[REPLAY_SCENE] = {RAW, MESH, NERO_SCENE, "render/scene.py"}
+FILE_ENVS[REPLAY_SCENE] = ("blender", {"bpy", "numpy"})
+FILE_ENVS[REPLAY_FILM] = ("sim", {"numpy", "PIL", "zxingcpp"})
 FEED = "sim/mixed_feed.py"
 FEED_TEST = "sim/test_mixed_feed.py"
 MIXED = "validation/mixed.py"
@@ -1797,6 +1804,12 @@ class Visitor(ast.NodeVisitor):
         f = node.func
         name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
         if self.path in (SIM_LIMITS.keys() | MESH_IMPORTS.keys()) and name == "load" and ast.unparse(f) != "json.load":
+            if (
+                self.path == REPLAY_SCENE
+                and self.funcs == ["paper"]
+                and ast.unparse(node) == "bpy.data.images.load(str(file))"
+            ):
+                return self.generic_visit(node)  # the print was hash-checked against the trial's registration
             if self.path == NERO_SCENE and ast.unparse(f) == "bpy.data.images.load":
                 if (
                     self.funcs != ["printed_paper"]
@@ -1922,7 +1935,7 @@ class Visitor(ast.NodeVisitor):
                 self.path == FILM
                 and self.funcs == ["batch_frames"]
                 and ast.unparse(node) == "Image.open(io.BytesIO(raw))"
-                or self.path in {MESH_SCENE, NERO_SCENE}
+                or self.path in {MESH_SCENE, NERO_SCENE, REPLAY_SCENE}
                 and self.funcs == ["main"]
                 and ast.unparse(node) == "(out / 'index.json').open('x', encoding='utf-8')"
             ):
@@ -2172,7 +2185,7 @@ class Visitor(ast.NodeVisitor):
             elif self.role == "policy" and top not in POLICY_THIRD_PARTY:
                 self.hit(node, "D2", f"policy-role module imports {top}")
             return
-        if self.path == FILM and target == RAW and ast.unparse(node) == "import nero_raw as nr":
+        if self.path in (FILM, REPLAY_FILM) and target == RAW and ast.unparse(node) == "import nero_raw as nr":
             return
         if env_of(target)[0] != self.env:
             self.hit(node, "D2", f"{dotted} belongs to the {env_of(target)[0]} environment, not {self.env}")
