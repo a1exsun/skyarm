@@ -4,7 +4,7 @@
 
 Serves the panel on http://127.0.0.1:PORT/ (loopback only) and streams the station to sim/live.py's port. Each item
 is a fresh station with one mixed parcel upstream on the feed belt. The item ends once the feed belt has been
-empty and both arms idle for 60 s, or after 10 minutes; its trace is sealed under runner/out/desk/ and graded by
+empty and both arms idle for 60 s, or after 15 minutes; its trace is sealed under runner/out/desk/ and graded by
 evaluation/j02_landing.py against the lane the public rules give for its label. Nothing here moves an arm except a
 panel command.
 """
@@ -41,7 +41,7 @@ VIEWS = {
 }
 RENDER = 0.5  # s between camera updates
 IDLE = 60.0  # s of empty belt and idle arms that end an item: Skydive may still be pushing a parcel between lanes
-CAP = 600.0  # s, longest item
+CAP = 900.0  # s, longest item
 FOCAL = top_read.FOCAL["feed_top"]
 
 
@@ -139,7 +139,7 @@ class Item:
                 view.update_scene(data, camera=camera or zoom(m, data))
                 rgb = view.render()
                 if name == "overview":
-                    rgb = overlay(rgb, tips(m, data))
+                    rgb = overlay(rgb, tips(m, data), fingers(m, data))
                 elif camera:
                     rgb = wrist(rgb, m, data, camera, tips(m, data)[camera.split("_")[0]])
                 views[name] = png(rgb)
@@ -252,6 +252,18 @@ def tips(model, data):
     return out
 
 
+def fingers(model, data):
+    """Each arm's two fingertips, in world metres: the tool point moved half the finger gap each way along the
+    fingers' closing line (link7 z)."""
+    out = {}
+    for side, tip in tips(model, data).items():
+        link = model.body(f"{side}_link7").id
+        close = data.xmat[link].reshape(3, 3)[:, 2]
+        q1, q2 = (data.qpos[model.jnt_qposadr[model.joint(f"{side}_gripper_joint{i}").id]] for i in (1, 2))
+        out[side] = (tip + close * (q1 - q2) / 2, tip - close * (q1 - q2) / 2)
+    return out
+
+
 def arrow(pen, start, vector, text, colour, font):
     end = (start[0] + vector[0], start[1] + vector[1])
     pen.line([start, end], fill=colour, width=4)
@@ -301,12 +313,19 @@ def wrist(rgb, model, data, camera, tip):
     return np.asarray(image)
 
 
-def overlay(rgb, tools=None):
-    """On the overview: each arm's reach at hover height, each lane's receiver, each arm's tool point, and the world
-    axes as the image shows them (+Z points up, out of the image towards the camera)."""
+def overlay(rgb, tools=None, pads=None):
+    """On the overview: each arm's reach at hover height, each lane's receiver, each arm's tool point and its two
+    fingertips joined by the closing line, and the world axes as the image shows them (+Z points up, out of the
+    image towards the camera)."""
     image = Image.fromarray(rgb).convert("RGBA")
     layer = Image.new("RGBA", image.size)
     pen = ImageDraw.Draw(layer)
+    for side, ends in (pads or {}).items():
+        a, b = (pixel(*p) for p in ends)
+        colour = COLOURS[side][:3] + (255,)
+        pen.line([a, b], fill=colour, width=3)
+        for u, v in (a, b):
+            pen.ellipse([u - 6, v - 6, u + 6, v + 6], fill=colour, outline=(0, 0, 0, 255), width=2)
     for side, tip in (tools or {}).items():
         marker(pen, pixel(*tip), "L" if side == "left" else "R", COLOURS[side][:3] + (255,), FONT)
     white = (255, 255, 255, 255)

@@ -41,6 +41,18 @@ class Frame(unittest.TestCase):
         self.assertGreater(image[v, u + 8].sum(), 200)  # the marker's cross arm, in the left arm's blue
         self.assertGreater(image[750, 120].sum(), 600)  # the +X arrow of the axes legend, white
 
+    def test_the_fingertips_sit_either_side_of_the_tool_point_across_the_open_gap(self):
+        d = desk.desk.Desk(30)  # posed at standby and forwarded, never stepped
+        tools, pads = desk.tips(d.model, d.data), desk.fingers(d.model, d.data)
+        for side, (a, b) in pads.items():
+            np.testing.assert_allclose((a + b) / 2, tools[side], atol=1e-9)
+            self.assertAlmostEqual(np.linalg.norm(a - b), d.gripper(side)[0] / 1000, delta=1e-6)
+            yaw = np.degrees(np.arctan2(*(a - b)[1::-1]))
+            self.assertAlmostEqual((yaw + 90) % 180 - 90, d.tool(side)[1], delta=0.5)  # the yaw readout's line
+        image = desk.overlay(np.zeros((800, 1280, 3), np.uint8), tools, pads)
+        u, v = (round(c) for c in desk.pixel(*pads["right"][0]))
+        self.assertGreater(image[v, u].sum(), 300)  # a fingertip dot in the right arm's orange
+
     def test_wrist_arrows_show_world_x_right_and_y_up_at_standby(self):
         d = desk.desk.Desk(30)  # posed at standby and forwarded, never stepped
         for side, tip in desk.tips(d.model, d.data).items():
