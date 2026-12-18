@@ -19,7 +19,7 @@ world.add(grid);
 
 const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 100);
 camera.up.set(0, 0, 1);
-camera.position.set(-1.2, -1.9, 1.9);
+camera.position.set(-0.9, -1.45, 2.35);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(-0.85, 0, 0.75);
 controls.update();
