@@ -401,6 +401,10 @@ REQUIRED = {
         "test_physbench.Strict.test_full_final_segment_keeps_off_period_checkpoint",
     ),
     "cockpit": (
+        "test_probe.Server.test_log_is_append_only_in_seq_order",
+        "test_probe.Server.test_stream_replays_the_run_and_cannot_be_written",
+        "test_probe.Prompt.test_frozen_and_without_answers",
+        "test_probe.Observer.test_stream_reaches_the_observer_page",
         "test_j02_gateway.Intent.test_assets",
         "test_j02_gateway.Intent.test_estop",
         "test_j02_gateway.Intent.test_final_stop_changed",
@@ -459,6 +463,8 @@ REQUIRED = {
         "test_station.Interlocks.test_continuous_tail_requires_every_outlet_stopped_for_half_a_second",
     ),
     "runner": (
+        "test_probe_score.Score.test_moving_lag_sign_and_wrap",
+        "test_probe_score.Score.test_report_from_a_run_folder",
         "test_j02_preview.PreviewTest.test_offline_support_needs_both_pins_and_exact_run",
         "test_j02_preview.PreviewTest.test_point_rejection_only",
         "test_j02_preview.PreviewTest.test_panel_diagnostics_are_not_commands",
