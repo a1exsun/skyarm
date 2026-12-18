@@ -753,6 +753,7 @@ ROLES = [
     ("sim/check_label_faces.py", "plant"),
     ("sim/check_reach.py", "plant"),
     ("sim/experiments.py", "plant"),
+    ("sim/parcel_mix.py", "plant"),  # varied parcel generator and scripted physical validation, reads truth to grade
     ("sim/fetch_assets.py", "plant"),
     ("sim/ik.py", "plant"),
     ("sim/test_mixed_feed.py", "policy"),  # experiment fixtures only

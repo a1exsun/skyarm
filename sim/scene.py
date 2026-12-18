@@ -89,6 +89,7 @@ class Label:
     png: str  # path to RGB image; row 0 is the printed top
     size: tuple[float, float]  # (width along u, height along v) in metres
     offset: tuple[float, float] = (0.0, 0.0)  # (u, v) of label centre from face centre
+    cover: float = 0.0  # fraction of the label height hidden under an opaque tape strip (visual only)
 
 
 @dataclasses.dataclass
@@ -101,6 +102,8 @@ class Parcel:
     labels: list[Label] = dataclasses.field(default_factory=list)
     rgba: tuple[float, float, float, float] = (0.72, 0.56, 0.36, 1.0)
     friction: float = 0.6
+    shape: str = "box"  # box, flat (envelope or soft mailer), tube (cylinder lying along x), bag (core with lumps)
+    lumps: tuple = ()  # bag only: (x, y, z, rx, ry, rz) ellipsoids in the body frame
 
 
 FACE_FRAMES = {  # face -> (u, v); n = u x v
@@ -133,16 +136,17 @@ def add_parcel(spec: mujoco.MjSpec, p: Parcel) -> None:
     hx, hy, hz = (s / 2 for s in p.size)
     body = spec.worldbody.add_body(name=p.name, pos=list(p.pos), quat=_yaw_quat(p.yaw))
     body.add_freejoint(name=p.name)
-    body.add_geom(
-        name=p.name,
-        type=mujoco.mjtGeom.mjGEOM_BOX,
-        size=[hx, hy, hz],
-        mass=p.mass,
-        rgba=list(p.rgba),
-        friction=[p.friction, 0.005, 0.0001],
-        **FIRM,
-        condim=4,
-    )
+    if p.shape not in ("box", "flat", "tube", "bag"):
+        raise ValueError(f"unknown parcel shape {p.shape}")
+    contact = dict(rgba=list(p.rgba), friction=[p.friction, 0.005, 0.0001], **FIRM, condim=4)
+    if p.shape == "tube":  # size = (length, diameter, diameter); labels sit on the tangent planes of the bounding box
+        body.add_geom(name=p.name, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[hz, hx], zaxis=[1, 0, 0], mass=p.mass,
+                      **contact)  # fmt: skip
+    else:
+        body.add_geom(name=p.name, type=mujoco.mjtGeom.mjGEOM_BOX, size=[hx, hy, hz], mass=p.mass, **contact)
+    for i, (x, y, z, rx, ry, rz) in enumerate(p.lumps):
+        body.add_geom(name=f"{p.name}_lump{i}", type=mujoco.mjtGeom.mjGEOM_ELLIPSOID, pos=[x, y, z],
+                      size=[rx, ry, rz], mass=p.mass * 0.05, **contact)  # fmt: skip
     half = np.array([hx, hy, hz])
     for i, lab in enumerate(p.labels):
         tex = f"{p.name}_label{i}"
@@ -164,6 +168,13 @@ def add_parcel(spec: mujoco.MjSpec, p: Parcel) -> None:
             mass=0,
             group=1,
         )
+        if lab.cover > 0:  # tape across the lower part of the print, 0.5 mm above the paper
+            h = lab.size[1] * lab.cover
+            body.add_geom(
+                name=f"{tex}_tape", type=mujoco.mjtGeom.mjGEOM_BOX, size=[lab.size[0] / 2 + 0.004, h / 2, 0.0003],
+                pos=(centre + n * 0.0009 - R[:, 1] * (lab.size[1] - h) / 2).tolist(), quat=_quat(R),
+                rgba=[0.62, 0.47, 0.25, 1], contype=0, conaffinity=0, mass=0, group=1,
+            )  # fmt: skip
 
 
 def _box(parent, name, size, pos, rgba=(0.5, 0.5, 0.5, 1), **kw):

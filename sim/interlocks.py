@@ -58,6 +58,11 @@ class Meter:
                 return self.fail("short_pulse")
             lo, hi = x0 - self.upstream, travel - self.upstream
             heights = [h for x, h in self.samples if lo + 0.01 <= x <= hi - 0.01]
+            # A yawed item or a tube shows belt under the centre-line gauge at its ends. Only a dip between two
+            # covered samples (a gap inside the pulse) or a short covered run is invalid.
+            on = [i for i, h in enumerate(heights) if h >= 0.005]
+            if on and len(on) == on[-1] - on[0] + 1 and len(on) >= 0.4 * len(heights):
+                heights = heights[on[0] : on[-1] + 1]
             if not heights or min(heights) < 0.005 or max(heights) > 0.215:
                 return self.fail("height_invalid")
             # The upstream head should see daylight for at least 50 mm after the tail.
@@ -67,13 +72,16 @@ class Meter:
             self.measurement = length, max(heights)
         if blocked:
             return self.fail("premature_entry")
+        # A yawed item squares itself against the stop plate; its corner reaches the beam up to half its measured
+        # length before the face that the stop eye sees.
+        slack = 0.0 if self.measurement is None else self.measurement[0] / 2
         if at_stop:
-            if abs(downstream - d0 - self.span) > 0.045:
+            if not -0.045 - slack <= downstream - d0 - self.span <= 0.045 + slack:
                 return self.fail("stop_mismatch")
             self.arrival = downstream
             result, self.measurement = self.measurement, None
             return False, False, result
-        if downstream - d0 > self.span + 0.06:
+        if downstream - d0 > self.span + 0.06 + slack:
             return self.fail("missing_stop")
         # Move the trailing edge across the zone boundary before braking.
         return travel - self.tail < self.transfer + 0.003, True, None
