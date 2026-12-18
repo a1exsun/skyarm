@@ -5,14 +5,13 @@
 #
 # Usage: scripts/check.sh [--rev REV] [static | full | SECTION...]
 #   static (default) py web sh swift text boundaries policy html research commits negatives. Linters and pure unit tests only: never
-#                    starts a simulation, replay, Blender, demo.py or a server. This is the entry for the Mac.
-#   full             static, then mvp (demo.py regression) and tests + render (every module's own suite, with physics and
+#                    starts a simulation, replay, Blender or a server. This is the entry for the Mac.
+#   full             static, then tests + render (every module's own suite, with physics and
 #                    rendering). The entry for a later full re-verification; run it alone, at low priority.
 #                    A suite whose runtime is missing is reported UNTESTED and the gate ends "incomplete", exit 3.
 #   --rev REV        check the committed snapshot REV, exported to .cache/snapshot/<sha>, not the working tree,
 #                    which also holds other people's uncommitted work; this separates the two results.
 #   COMMITLINT_FROM  first commit to lint (default 55b6d55, the MVP tip; its own pre-convention commits are skipped)
-#   SKYARM_TRACE_SHA demo trace.json pin for this platform (default: the macOS arm64 pin; elsewhere UNTESTED)
 #   BLENDER          Blender executable for render/test_render.py (unset: UNTESTED)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -40,7 +39,6 @@ HTMLVALIDATE=(npx --yes html-validate@11.29.0)
 SHELLCHECK=(uvx --from shellcheck-py==0.12.0.1 shellcheck)
 SHFMT=(uvx --from shfmt-py==4.3.0 shfmt -i 2 -ci)
 COMMITLINT=(npx --yes -p @commitlint/cli@21.3.0 -p @commitlint/config-conventional@21.3.0 commitlint)
-MAC_TRACE_SHA=2fe6063b522e412b73d482e4cb143da9032144385c5f23f28c70faeb7fec26ea # demo trace.json, README
 if command -v python3 >/dev/null 2>&1; then PY=python3; else PY=python; fi
 UNTESTED=$TMPDIR/untested.$$
 : >"$UNTESTED"
@@ -72,7 +70,7 @@ py() {
 
 web() {
   # Explicit lists, so every nested page, script or stylesheet (cockpit/ included) is covered by pattern.
-  # results/ is pinned evidence; its replay checks (html, mvp) are never applied to other pages.
+  # results/ is pinned evidence; its replay check (html) is never applied to other pages.
   on_files "${BIOME[@]}" ci --error-on-warnings -- '*.html' '*.css' '*.js' '*.mjs' '*.cjs' ':!results/'
   on_files "${HTMLVALIDATE[@]}" -- '*.html' ':!results/'
   # No first-party language may fall outside a check.
@@ -165,49 +163,6 @@ html() {
   shasum -a 256 -c --quiet scripts/evidence.sha256
   "$PY" -I scripts/check_html.py results/index.html --metrics results/metrics.json
   "$PY" -I scripts/test_check_html.py
-}
-
-mvp() {
-  local run version
-  run=$(mktemp -d "$TMPDIR/mvp.XXXXXXXX")
-  grep -Fxq 'zxing-cpp==2.3.0' requirements.txt
-  for version in 2.3.0 3.2.2; do
-    echo "MVP zxing-cpp $version in $run/$version"
-    mvp_version "$run/$version" "$version"
-  done
-  cmp "$run/2.3.0/1/out/baseline/trace.json" "$run/3.2.2/1/out/baseline/trace.json"
-  rm -rf "$run"
-}
-
-mvp_version() {
-  local run=$1 version=$2 vp i
-  uv venv -q "$run/env" --python 3.12
-  vp=$(vpy "$run/env")
-  sed "s/^zxing-cpp==2[.]3[.]0$/zxing-cpp==$version/" requirements.txt >"$run/requirements.txt"
-  uv pip install -q --only-binary :all: --python "$vp" -r "$run/requirements.txt"
-  "$vp" -I -c 'import importlib.metadata as m, sys, zxingcpp
-if m.version("zxing-cpp") != sys.argv[1]: raise SystemExit("wrong zxing-cpp version")' "$version"
-  "$vp" -I -m unittest -q
-  for i in 1 2; do
-    mkdir -p "$run/$i"
-    (cd "$run/$i" && "$vp" -s -E "$OLDPWD/demo.py" >/dev/null)
-  done
-  cmp "$run/1/out/baseline/index.html" "$run/2/out/baseline/index.html"
-  cmp "$run/1/out/baseline/trace.json" "$run/2/out/baseline/trace.json"
-  shasum -a 256 "$run/1/out/baseline/trace.json"
-  local pin=${SKYARM_TRACE_SHA:-}
-  if [ -z "$pin" ] && [ "$(uname -s)-$(uname -m)" = Darwin-arm64 ]; then pin=$MAC_TRACE_SHA; fi
-  if [ -n "$pin" ]; then
-    echo "$pin  $run/1/out/baseline/trace.json" | shasum -a 256 -c --quiet
-  else
-    untested "demo trace.json hash: PNG bytes differ by platform; set SKYARM_TRACE_SHA to this platform's baseline"
-  fi
-  "$PY" -I scripts/check_html.py "$run/1/out/baseline/index.html" --trace "$run/1/out/baseline/trace.json"
-  "$vp" -s -E -c 'import benchmark, sys, vision
-d, r = benchmark.evaluate(vision.baseline)
-open(sys.argv[1], "w").write(benchmark.replay(d, {"baseline": r, "qwen": r}))' "$run/replay.html" >/dev/null
-  "$PY" -I scripts/check_html.py "$run/replay.html"
-  "${HTMLVALIDATE[@]}" "$run/1/out/baseline/index.html" "$run/replay.html"
 }
 
 # Every module's own suite, in the sim environment, from the repo root so both flat and package imports resolve.
@@ -327,7 +282,7 @@ negatives() {
 }
 
 static=(py web sh swift text boundaries policy html research commits negatives)
-all=("${static[@]}" mvp tests render)
+all=("${static[@]}" tests render)
 case "${1:-static}" in
   static) set -- "${static[@]}" ;;
   full) set -- "${all[@]}" ;;

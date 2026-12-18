@@ -1,8 +1,8 @@
-"""Read-only integrity check of generated replay pages (demo.py, benchmark.py replay, archived results/index.html).
+"""Read-only integrity check of replay pages (the archived results/index.html; demo.py and benchmark.py are deleted).
 
 A page passes when it has one inline script, no leftover template placeholder, no network reference, every step's
 three views resolve to a complete PNG (chunk CRCs and IEND), and its embedded data matches the given trace or the
-archived metrics. Determinism (same input, same bytes) is checked by scripts/check.sh running demo.py twice.
+archived metrics.
 
 Usage: python3 -I scripts/check_html.py PAGE [--trace trace.json] [--metrics metrics.json]
 """

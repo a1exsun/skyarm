@@ -773,9 +773,6 @@ ROLES = [
     ("scripts/", "audit"),
     ("research/", "audit"),
 ]
-# Root MVP: discrete simulation without a physics engine. Any other root-level file is policy.
-ROOT_MVP = {"benchmark.py", "demo.py", "expected.py", "probe.py", "qwen_policy.py", "station.py", "vision.py"}
-ROOT_MVP |= {"test_benchmark.py", "test_station.py"}
 POLICY_THIRD_PARTY = {"numpy", "zxingcpp", "PIL"}  # pixels in, codes out; no simulator handle
 SIM_ENV = ("sim", "perception", "telemetry", "cockpit", "evaluation", "runner", "validation")  # all run with sim/.venv
 # Exact-path environments inside render/: Blender's bundled Python, and one MuJoCo reference renderer.
@@ -865,6 +862,7 @@ ARM_LIBS = {
     H05_RUN: {"numpy", "mujoco", "json", "io", "hashlib", "pathlib", "sim"},
     WAIT_RUN: {"json", "time", "pathlib", "numpy", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
+    STREAM_MIX: {"dataclasses", "json", "random", "sys", "time", "pathlib", "mujoco", "numpy", "sim"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     H04_CASE: {"unittest", "numpy", "sim"},
     H04: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
@@ -1359,6 +1357,7 @@ OFFLINE_IMPORTS = {
     J02_STATION_TEST: {J02_STATION},
     J02_STATION: {J02, OPERATOR},
     OPERATOR_TEST: {OPERATOR, J02},
+    STREAM_MIX: {STREAM, RACK, JOIN_PLAN, "sim/parcel_mix.py"},
     OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, PRINT_RUN, TRANSFER},
     J02_TEST: {J02, J_GATE_TEST},
     J02: {J_GATE},
@@ -1580,22 +1579,9 @@ LAG_S = 0.5  # 0001 section 8: an instantaneous lag beyond this invalidates the 
 
 def role(path):
     path = posixpath.normpath(path.replace("\\", "/"))  # "sim/../cockpit/x.py" must not borrow sim/'s role
-    if path in ROOT_MVP:
-        return "plant"
     return next(
         (r for prefix, r in ROLES if path == prefix or path.startswith(prefix) and prefix.endswith("/")), "policy"
     )
-
-
-def _requirements(path, seen=()):
-    names = set()
-    for line in (ROOT / path).read_text(encoding="utf-8").splitlines():
-        line = line.split("#")[0].strip()
-        if line.startswith("-r"):
-            names |= _requirements(line[2:].strip(), seen)
-        elif line:
-            names.add(re.split(r"[=<>!~\[; ]", line)[0])
-    return names
 
 
 def _declared(names):
@@ -1622,7 +1608,7 @@ def env_of(path):
     if top in ("scripts", "research"):
         return "tools", set()  # python3 -I, stdlib only
     if top == "":
-        return "root", _declared(_requirements("requirements.txt") | _requirements("requirements-mlx.txt"))
+        return "root", set()  # the root MVP and its requirements files are deleted; a root file declares nothing
     return "unknown:" + top, set()
 
 

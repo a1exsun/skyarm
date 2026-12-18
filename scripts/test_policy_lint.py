@@ -1705,7 +1705,6 @@ class Dependencies(unittest.TestCase):
 
     def test_d3_undeclared_third_party(self):
         self.assertEqual([r for r, _ in rules("station.py", "import mujoco\n")], ["D3"])
-        self.assertEqual(rules("station.py", "import qrcode\nfrom PIL import Image\n"), [])
         self.assertEqual(rules("sim/ik.py", "import mink\nfrom PIL import Image\n"), [])
 
 
