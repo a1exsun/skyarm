@@ -91,7 +91,6 @@ class Frame(unittest.TestCase):
         self.assertEqual(set(table.values()), {"A", "B"})
         code = next(iter(table))
         self.assertEqual(desk.expected(code), table[code])
-        self.assertEqual(desk.expected(code, {code}), "Q")  # a repeat
         self.assertEqual(desk.expected(None), "Q")  # blank
         self.assertEqual(desk.expected("SA00000001"), "Q")  # unlisted
 

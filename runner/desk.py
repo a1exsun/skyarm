@@ -57,11 +57,11 @@ def lanes():
     }
 
 
-def expected(code, seen=()):
-    """The lane the desk rules give this label: A or B by the table; blank, unlisted or already seen this run is Q.
-    For grading only, after the item."""
+def expected(code):
+    """The lane the desk rules give this label: A or B by the table; blank or unlisted is Q. A repeat of an earlier
+    code keeps its table lane (2026-12-19 coordinator, stage 1). For grading only, after the item."""
     table = dict(row.split() for row in mixed.DESK_TABLE.read_text().splitlines() if row.startswith("SA"))
-    return "Q" if code in seen else table.get(code, "Q")
+    return table.get(code, "Q")
 
 
 def back_project(depth, u, v):
@@ -171,13 +171,13 @@ class Item:
         self.ops.put((op, value))
         return "sent"
 
-    def seal(self, seen):
+    def seal(self):
         folder = OUT / f"{time.strftime('%Y%m%d-%H%M%S')}-seed{self.desk.seed}"
         self.desk.seal(folder)
         # every command outcome in order, for runner/autoloop.py
         (folder / "history.json").write_text(json.dumps(self.desk.history, ensure_ascii=False))
         (folder / "commands.json").write_text(json.dumps(self.desk.log, ensure_ascii=False))
-        want = expected(self.desk.item["code"], seen)
+        want = expected(self.desk.item["code"])
         grade = subprocess.run(
             [sys.executable, "-I", str(ROOT / "evaluation/j02_landing.py"), str(folder), want],
             capture_output=True,
@@ -441,14 +441,12 @@ def main(items, seed, port):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"panel http://127.0.0.1:{port}/", flush=True)
     threading.Thread(target=survey, args=(seed,), daemon=True).start()
-    seen = set()  # codes on earlier parcels of this run: a repeat goes to Q
     for n in range(items):
         item = Item(seed + n, pub)
         current[0] = item
         threading.Thread(target=item.render, daemon=True).start()
         item.run()
-        folder, result = item.seal(seen)
-        seen.add(item.desk.item["code"])
+        folder, result = item.seal()
         want, got = result.get("expected"), result.get("actual")
         pub.result(
             source="unverified", expected=want, landed=got, correct=result.get("correct"), anomaly=want == "Q",
