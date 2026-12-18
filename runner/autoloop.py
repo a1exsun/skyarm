@@ -33,7 +33,7 @@ NUDGE = "继续"
 STATE = "http://127.0.0.1:8790/state.json"
 POLL = 2.0  # s between desk polls
 LOOK = 10.0  # s between reads of Skydive's own status
-WAIT = 20.0  # s of silence after which a Skydive that shows it is waiting for input gets nudged
+WAIT = 45.0  # s of silence after which a Skydive that shows it is waiting for input gets nudged
 GRIP = 0.5  # N; a peak gripper force above this counts as holding something
 FIRST_SEED = 5000
 # Skydive pauses at usage checkpoints, e.g. "Paused · 50% of weekly limit left" with a Continue button. Continuing
@@ -286,6 +286,7 @@ def main(items, idle, limit):
     if fetch() is not False:  # a desk someone else started: keep Skydive going on it, then begin our own batches
         log("adopt", note="a desk already answers on 8790; watching it until it exits")
         monitor(lambda: fetch() is not False, Watch(idle), Counter())
+        stop()  # its session must not act on our first parcel
     record = OUT / "batches.jsonl"
     done = [json.loads(x) for x in record.read_text().splitlines()] if record.exists() else []
     while not limit or len(done) < limit:
