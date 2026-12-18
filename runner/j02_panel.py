@@ -17,7 +17,7 @@ from runner import j02_layout as layout
 from runner import j02_supervisor as original
 from runner import nero_supervisor as base
 
-PARENT = "b45fa8c7af915776b60ccf6fc4fd70eda6f2d0e2f0f6f8fcfb15e5df4de08ec5"
+PARENT = "aa1e5bf0315a7d5b053f3b3485fbd3ed5852aa09b31b4522553bd8726756de78"
 SELF = "runner/j02_panel.py"
 HOST = "cockpit/native/out/Host-Panel"
 BACKDROP = "cockpit/native/out/Backdrop-Panel"
@@ -93,7 +93,7 @@ def parse(args):
         len(args) % 2 == 1
         and len(opts) * 2 == len(args) - 1
         and set(opts) <= {"--fixture", "--rules", "--prior"}
-        and fixture in {str(i) for i in range(128)}
+        and fixture in {str(i) for i in range(256)}
         and rules in TABLES
         and (prior is None or (row and len(row) <= 64 and all(map(code, row)))),
         "invalid options",

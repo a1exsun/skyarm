@@ -27,9 +27,11 @@ class Printed(unittest.TestCase):
         for seed, face in ((10, "+z"), (33, "+y"), (0, "-y")):
             up, y, yaw = trial.envelope(seed)
             self.assertEqual(up, face)
-            self.assertLessEqual(abs(y), 0.05)
+            self.assertLessEqual(abs(y), 0.025)
             self.assertLessEqual(yaw, 15)
+        self.assertTrue(trial.inside(10) and trial.inside(0))
         self.assertGreater(trial.envelope(590)[2], 30)  # round one review reject
+        self.assertFalse(trial.inside(590))
 
     def test_paper(self):
         for i in range(4):

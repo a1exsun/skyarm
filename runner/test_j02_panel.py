@@ -57,7 +57,7 @@ class Panel(unittest.TestCase):
         )
         self.assertEqual(panel.plan("new", 3, "v2", [["SA11111111"]])["prior_reads"], [["SA11111111"]])
         for args in (
-            ["--interact", "--fixture", "128"],
+            ["--interact", "--fixture", "256"],
             ["--interact", "--fixture", "B"],
             ["--fixture", "1"],
             ["--interact", "--lane", "A"],
