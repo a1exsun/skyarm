@@ -41,7 +41,8 @@ class Frame(unittest.TestCase):
             self.assertLess(min(wide - along, tall - across), 0.2, seed)  # and not much more on one side
             np.testing.assert_allclose(cam.lookat[:2], d.parcel()[:2], atol=0.03)
 
-    def test_the_close_view_keeps_a_parcel_crossing_the_belt_end_in_frame(self):
+    @mock.patch.object(desk.desk.Desk, "at_end", return_value=False)  # past the end-of-belt eye
+    def test_the_close_view_keeps_a_parcel_crossing_the_belt_end_in_frame(self, _):
         d = desk.desk.Desk(5006)
         d.command("belt", "run")
         while d.parcel()[0] < 0.12:  # the envelope's centre just past the belt end, most of it on the pads

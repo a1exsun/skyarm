@@ -100,6 +100,15 @@ class Atomic(unittest.TestCase):
         self.assertGreater(x1 - x0, 0.1)
         self.assertAlmostEqual(d.parcel()[0], x1, delta=0.002)
 
+    def test_the_belt_stops_by_itself_when_a_parcel_reaches_its_end(self):
+        d = self.d
+        d.command("belt", "run")
+        run(d, 10)
+        self.assertEqual((d.speed, d.history[-1]), (0.0, "belt stopped: a parcel reached the belt end"))
+        x = d.parcel()[0]
+        self.assertTrue(-0.25 < x < nd.EYE_X, x)  # resting in front of both arms, on the belt
+        self.assertEqual(d.command("belt", "run"), "refused: a parcel is at the belt end")
+
     def test_unreachable_point_is_refused_and_nothing_moves(self):
         d = self.d
         q = d.q("left")
@@ -291,7 +300,8 @@ class Grade(unittest.TestCase):
         self.assertEqual((result["actual"], result["correct"]), ("Q", True), result)
         self.assertEqual(result["arm_arm_contact_steps"], 0)
 
-    def test_closed_fingers_pressing_on_a_parcel_drag_it_along_the_pads(self):
+    @mock.patch.object(nd.Desk, "at_end", return_value=False)  # the belt carries it onto the pads, the quick way
+    def test_closed_fingers_pressing_on_a_parcel_drag_it_along_the_pads(self, _):
         d = nd.Desk(WIDE)
         d.command("belt", "run")
         run(d, 9)  # off the belt end onto the pads
@@ -346,7 +356,8 @@ class Grade(unittest.TestCase):
             out = subprocess.run([sys.executable, "-I", str(GRADER), str(folder), "Q"], capture_output=True, check=True)
         self.assertEqual(json.loads(out.stdout)["actual"], "Q")
 
-    def test_a_flat_parcel_too_wide_to_grip_is_pushed_into_lane_a(self):
+    @mock.patch.object(nd.Desk, "at_end", return_value=False)  # the belt carries it onto the pads, the quick way
+    def test_a_flat_parcel_too_wide_to_grip_is_pushed_into_lane_a(self, _):
         d = nd.Desk(WIDE)
         a, b, h = d.item["size"]
         reach, low = np.hypot(a, b) / 2 + 0.03, h / 2 - nd.HOVER  # fingers behind it at half its height

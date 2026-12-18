@@ -14,6 +14,7 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+from sim import feed_transfer, nero
 from sim import nero_mixed as mixed
 from sim import nero_press as press
 
@@ -32,6 +33,11 @@ SPEED = 0.5  # rad/s, fastest joint during a move
 GRIP = 1.0  # s for the fingers to open or close fully
 MOVE = 1.2  # s, shortest move: a held parcel slips under harder starts
 SURFACES = ("feed_belt", "feed_plate", "receive_")  # fingertips may touch these, the rest of an arm may not
+# End-of-belt photo-eye: two of the curtain's beams (5 and 35 mm up) across the belt 40 mm before its end, where the
+# bag plate leaves a bag's front. A running
+# belt stops when either is blocked, as an infeed section does: Skydive sees the page a few seconds late, and at 0.2 m/s
+# a parcel it meant to stop in front of the arms rode off the end onto the Q pad (5026, 5030).
+EYE_X = 0.05
 JOG = (1, 5, 20, 50)  # mm
 TURN = (5, 15, 45)  # degrees
 
@@ -306,6 +312,8 @@ class Desk:
         if op == "belt":
             if value not in ("run", "stop"):
                 raise Refused("unknown belt command")
+            if value == "run" and self.at_end():
+                raise Refused("a parcel is at the belt end")
             self.speed = BELT if value == "run" else 0.0
             return f"belt {value}"
         if op == "grip":
@@ -383,6 +391,10 @@ class Desk:
                 plays[s][1] += 1
                 if plays[s][1] == len(track):
                     plays[s] = None
+        if self.speed and self.steps % 10 == 0 and self.at_end():
+            self.speed = 0.0
+            self.message = "belt stopped: a parcel reached the belt end"
+            self.history.append(self.message)
         self.cell.belt(self.speed)
         self.cell.step()
         self._record()
@@ -394,6 +406,12 @@ class Desk:
                 self._halt(s)
                 self.message = f"stopped: {next(iter(new.values()))}"
                 self.history.append(self.message)
+
+    def at_end(self):
+        """Whether the end-of-belt eye sees anything."""
+        beams = [nero.ray(self.model, self.data, np.array([EYE_X, -feed_transfer.Y, z]), np.array([0.0, 1.0, 0.0]))
+                 for z in feed_transfer.Z[:2]]  # fmt: skip
+        return any(0 <= r <= 2 * feed_transfer.Y for r in beams)
 
     # --- evidence for the independent grader (evaluation/j02_landing.py) ------------------------------------------
 
