@@ -143,6 +143,7 @@ J02_TEST = "cockpit/test_j02_gateway.py"
 OPERATOR = "sim/nero_operator.py"
 STREAM = "sim/live.py"
 STREAM_MIX = "sim/live_mix.py"
+MIXED_J02 = "sim/nero_mixed.py"
 STREAM_VIEW = "sim/live_view.py"
 OPERATOR_TEST = "sim/test_nero_operator.py"
 J02_STATION = "runner/j02_station.py"
@@ -381,6 +382,7 @@ ROLES = [
     (J02_TEST, "policy"),
     (OPERATOR, "plant"),
     (STREAM, "audit"),  # read-only state stream of a running station
+    (MIXED_J02, "plant"),  # one parcel_mix item on the J02 station infeed, plus raised side guides
     (STREAM_MIX, "audit"),  # still mixed parcels on the stream for review, HUD reads the drawn items
     (STREAM_VIEW, "audit"),  # local viewer: writes qpos into its own never-stepped MjData
     (OPERATOR_TEST, "audit"),
@@ -691,6 +693,7 @@ ARM_LIBS = {
     STRIP_RUN: {"json", "io", "pathlib", "hashlib", "numpy", "mujoco", "sim"},
     STRIP_BUILD: {"numpy", "mujoco", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
+    MIXED_J02: {"dataclasses", "sys", "pathlib", "mujoco", "numpy", "perception", "sim", "parcel_mix"},
     STREAM_MIX: {"dataclasses", "json", "random", "sys", "time", "pathlib", "mujoco", "numpy", "sim", "parcel_mix"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     DOCK_RUN: {"json", "math", "sys", "pathlib", "mujoco", "numpy", "sim"},
@@ -1059,6 +1062,7 @@ OFFLINE_IMPORTS = {
     J02_STATION_TEST: {J02_STATION},
     J02_STATION: {J02, OPERATOR},
     OPERATOR_TEST: {OPERATOR, J02},
+    MIXED_J02: {RACK, FEED_READ, "sim/parcel_mix.py"},
     STREAM_MIX: {STREAM, RACK, JOIN_PLAN, "sim/parcel_mix.py"},
     OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, PRINT_RUN, TRANSFER},
     J02_TEST: {J02, J_GATE_TEST},

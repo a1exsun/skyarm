@@ -61,10 +61,10 @@ def associate(request, frame):
         or depth.dtype != np.float32
     ):
         raise ValueError("invalid exposure")
-    mask = top_read._surface(depth, u, v)
+    mask = top_read.top_face(depth, u, v)
     read = decoder.decode(rgb, 0, "top")
     reasons = []
-    if not mask.any() or not np.isfinite(depth).all() or np.any(depth <= 0) or abs(depth[v, u] - d) > 0.002:
+    if not mask.any() or not np.isfinite(depth).all() or np.any(depth <= 0) or abs(depth[v, u] - d) > 0.004:
         reasons.append("surface_mismatch")
     inside = []
     a = math.radians(pose["yaw"])

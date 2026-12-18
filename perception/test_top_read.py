@@ -58,3 +58,17 @@ class SurfaceTest(unittest.TestCase):
         self.assertAlmostEqual(result["pose"]["x"], -0.30, delta=0.002)
         for change in (dict(velocity=None), dict(bounds=None), dict(target=0.0), dict(speed=0.001)):
             self.assertFalse(top.review(self.frame, [398, 400], receipt | change, 100)["matched"])
+
+
+class RoundTopTest(unittest.TestCase):
+    def test_tube_width_is_its_diameter(self):
+        f, r = top.FOCAL["feed_top"], 0.03
+        depth = np.full((800, 1280), 1.4, np.float32)
+        y = (399.5 - np.arange(800))[:, None] * 1.34 / f
+        lying = np.sqrt(np.clip(r * r - y * y, 0, None)) + r  # a 6 cm tube along x, seen from 1.4 m
+        depth[:, 500:780] = np.where(abs(y) < r, 1.4 - lying, 1.4)[:, :1]
+        top_band = top.top_face(depth, 640, 400)
+        pose, reasons = top._pose(top._surface(depth, 640, 400, depth < 1.397), depth, f, top_band)
+        self.assertAlmostEqual(pose["height"], 2 * r, delta=0.002)
+        self.assertAlmostEqual(pose["width"], 2 * r, delta=0.006)
+        self.assertNotIn("incomplete", reasons)

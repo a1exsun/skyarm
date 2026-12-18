@@ -17,10 +17,12 @@ def shadow(x=-0.6, length=0.06, width=0.06, layers=2, y=0.0):
 
 class Transfer(unittest.TestCase):
     def test_stops(self):
-        for dims, target in [((0.06, 0.06, 2), 0), ((0.35, 0.25, 4), -0.3), ((0.4, 0.29, 3), -0.3)]:
+        # Any size stops with its front edge near x = 0.03; a one-layer flat mailer stops too.
+        for dims in [(0.06, 0.06, 2), (0.35, 0.25, 4), (0.4, 0.29, 3), (0.30, 0.20, 1), (0.08, 0.05, 2)]:
+            target = min(0.0, 0.03 - dims[0] / 2)
             g = ft.Gate()
             x = -0.68
-            for k in range(3000):
+            for k in range(9000):
                 v = g.speed
                 if k % 10 == 0:
                     g.update(shadow(x, *dims))
@@ -38,7 +40,6 @@ class Transfer(unittest.TestCase):
         for d in (
             blind,
             invalid,
-            shadow(layers=1),
             shadow(layers=5),
             shadow(y=0.31),
             shadow(-0.02),
@@ -61,17 +62,16 @@ class Transfer(unittest.TestCase):
         self.assertEqual(g.reason, "switch")
         self.assertEqual(g.speed, 0)
 
-    def test_inconsistent_layers(self):
+    def test_round_section(self):
         d = shadow()
-        d[1, 0, d[1, 0] >= 0] += 0.006
+        d[1, :, d[1, 0] >= 0] += 0.006  # a tube or bag narrows above its base: the footprint is the widest layer
         gate = ft.Gate()
-        self.assertEqual(gate.update(d)["status"], "section")
-        self.assertEqual(gate.update(shadow())["status"], "section")
-        self.assertEqual(gate.speed, 0)
+        self.assertEqual(gate.update(d)["status"], "tracking")
+        self.assertEqual(gate.bounds[2:], ft.profile(shadow())[1][2:])
 
     def test_no_motion(self):
         gate = ft.Gate()
-        for k in range(0, 3300, 10):
+        for k in range(0, 9300, 10):
             gate.step = k
             gate.update(shadow())
         self.assertEqual(gate.status, "timeout")

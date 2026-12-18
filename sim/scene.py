@@ -140,8 +140,10 @@ def add_parcel(spec: mujoco.MjSpec, p: Parcel) -> None:
         raise ValueError(f"unknown parcel shape {p.shape}")
     contact = dict(rgba=list(p.rgba), friction=[p.friction, 0.005, 0.0001], **FIRM, condim=4)
     if p.shape == "tube":  # size = (length, diameter, diameter); labels sit on the tangent planes of the bounding box
+        # Rolling resistance of a card tube (2 mm), or it rolls on forever once the belt stops.
+        rolling = contact | dict(friction=[p.friction, 0.005, 0.002], condim=6)
         body.add_geom(name=p.name, type=mujoco.mjtGeom.mjGEOM_CYLINDER, size=[hz, hx], zaxis=[1, 0, 0], mass=p.mass,
-                      **contact)  # fmt: skip
+                      **rolling)  # fmt: skip
     else:
         body.add_geom(name=p.name, type=mujoco.mjtGeom.mjGEOM_BOX, size=[hx, hy, hz], mass=p.mass, **contact)
     for i, (x, y, z, rx, ry, rz) in enumerate(p.lumps):

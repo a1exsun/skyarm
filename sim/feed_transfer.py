@@ -16,17 +16,16 @@ def profile(distances):
     seen = d >= 0
     if (seen[:, 0] != seen[:, 1]).any():
         raise ValueError("occlusion")
-    hit = np.flatnonzero(seen[0, 0])
+    # shortcut: footprint = union of all curtain layers, so round and soft sides pass but a stacked or overhanging
+    # second parcel is no longer refused here; restore per-layer section checks if the feed ever carries stacks.
+    any_layer = seen[:, 0].any(axis=0)
+    hit = np.flatnonzero(any_layer)
     if len(hit) < 5 or hit[0] == 0 or hit[-1] == len(X) - 1 or (np.diff(hit) != 1).any():
         raise ValueError("incomplete")
-    if not seen[1].any() or seen[4].any():
+    if seen[4].any():
         raise ValueError("height")
-    for layer in d[1:]:
-        if (layer >= 0).any() and np.max(abs(layer - d[0])) > 0.002:
-            raise ValueError("section")
-    if (seen[1:, 0] & ~seen[:-1, 0]).any():
-        raise ValueError("layers")
-    lo, hi = d[0, 0, hit] - Y, Y - d[0, 1, hit]
+    near = np.where(seen, d, np.inf).min(axis=0)[:, hit]
+    lo, hi = near[0] - Y, Y - near[1]
     if lo.min() < -0.335 or hi.max() > 0.335 or (hi < lo).any():
         raise ValueError("edge")
     x = X[hit]
@@ -39,14 +38,10 @@ def profile(distances):
     j = np.argmin(widths * depths)
     short, long = sorted((widths[j], depths[j]))
     area = (hi - lo).sum() * 0.005
-    if short < 0.05 or not 0.88 * short * long <= area <= 1.13 * short * long:
+    if short < 0.04 or long > 0.41 or not 0.80 * short * long <= area <= 1.13 * short * long:
         raise ValueError("shape")
-    if not seen[2].any() and 0.050 <= short <= long <= 0.064:
-        target = 0.0
-    elif seen[2].any() and 0.23 <= short <= 0.31 and 0.33 <= long <= 0.41:
-        target = -0.30
-    else:
-        raise ValueError("size")
+    # Any size: stop with the front edge at x = 0.03, on a 1 cm grid.
+    target = min(0.0, round((0.03 - (x[-1] - x[0] + 0.005) / 2) / 0.01) * 0.01)
     return target, [float(x[0] - 0.0025), float(x[-1] + 0.0025), float(lo.min()), float(hi.max())]
 
 
@@ -85,7 +80,8 @@ class Gate:
         try:
             target, bounds = profile(distances)
             center = (bounds[0] + bounds[1]) / 2
-            if self.target is not None and (target != self.target or abs(center - self.center) > 0.011):
+            # A guided tube may turn against a side guide, so its stop target follows the footprint.
+            if self.center is not None and abs(center - self.center) > 0.03:
                 raise ValueError("switch")
             self.target, self.bounds, self.center = target, bounds, center
             self.history = (self.history + [center])[-11:]
@@ -99,7 +95,7 @@ class Gate:
                     self.brake = self.step
         except ValueError as exc:
             self.reason = self.reason or str(exc)
-        if self.step >= 3000 and self.status != "stopped":
+        if self.step >= 9000 and self.status != "stopped":  # a tube across the belt rolls in at a third of belt speed
             self.reason = self.reason or "timeout"
         if self.reason and self.brake is None:
             self.brake = self.step

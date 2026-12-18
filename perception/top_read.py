@@ -10,11 +10,12 @@ from perception.belt_pose import _box
 FOCAL = {name: 400 / math.tan(math.radians(fovy / 2)) for name, fovy in (("feed_top", 45), ("read_top", 11.5))}
 
 
-def _surface(depth, u, v):
+def _surface(depth, u, v, valid=None):
+    """Connected region around the click: the flat face it lands on, or any region given by valid."""
     selected = np.zeros_like(depth, dtype=bool)
     if not 3 <= u < 1277 or not 3 <= v < 797 or not 0.95 <= depth[v, u] < 1.397:
         return selected
-    valid = abs(depth - depth[v, u]) <= 0.002
+    valid = abs(depth - depth[v, u]) <= 0.002 if valid is None else valid.copy()
     if not valid[v - 3 : v + 4, u - 3 : u + 4].all():
         return selected
     # Visit each horizontal run just once, with four-neighbour connectivity.
@@ -36,11 +37,23 @@ def _surface(depth, u, v):
     return selected
 
 
-def _pose(mask, depth, focal):
+def top_face(depth, u, v, footprint=None):
+    """The flat face under (u, v); on a round top, the highest 2 mm band of the parcel's footprint instead."""
+    mask = _surface(depth, u, v)
+    if not mask.any():
+        footprint = _surface(depth, u, v, depth < 1.397) if footprint is None else footprint
+        if footprint.any():
+            mask = footprint & (depth <= depth[footprint].min() + 0.002)
+    return mask
+
+
+def _pose(mask, depth, focal, top=None):
+    """Footprint pose of mask; height and pixel scale from the top face (default: the mask itself)."""
+    top = mask if top is None else top
     r, c = np.nonzero(mask)
-    if len(r) < 100:
+    if len(r) < 100 or not top.any():
         return None, ["no_surface"]
-    d = float(np.median(depth[mask]))
+    d = float(np.median(depth[top]))
     pitch = d / focal
     x, y = (c - 639.5) * pitch, (399.5 - r) * pitch
     cx, cy, length, w, yaw = _box(x, y)
@@ -51,7 +64,7 @@ def _pose(mask, depth, focal):
     area = ((abs(gx * cos + gy * sin) <= length / 2 + 1e-9) & (abs(gy * cos - gx * sin) <= w / 2 + 1e-9)).sum()
     fill = len(r) / max(1, int(area))
     reasons = []
-    if fill < 0.98:
+    if fill < 0.85:  # bags bulge at the edges; a stack or a neighbour still breaks the rectangle
         reasons.append("incomplete")
     if min(r.min(), c.min(), 799 - r.max(), 1279 - c.max()) < 3 or max(abs(y)) > 0.35 or x.max() > 0.08:
         reasons.append("boundary")
@@ -93,8 +106,9 @@ def inspect_frame(rgb, depth, focal, click):
     ):
         raise ValueError("invalid calibrated observation")
     read = decoder.decode(rgb, 0, "top")
-    mask = _surface(depth, *click)
-    pose, reasons = _pose(mask, depth, focal)
+    footprint = _surface(depth, *click, depth < 1.397)  # anything 3 mm above the belt, for curved parcels too
+    mask = top_face(depth, *click, footprint)
+    pose, reasons = _pose(footprint, depth, focal, mask)
     if not np.isfinite(depth).all() or np.any(depth <= 0):
         reasons.append("missing_depth")
     inside = [supported(mask, code["corners"]) for code in read["codes"]]
@@ -136,7 +150,7 @@ def review(frame, click, receipt, step):
                 for key in ("speed", "velocity", "center", "target")
             )
             and receipt["speed"] == 0
-            and receipt["target"] in (0.0, -0.30)
+            and -0.40 <= receipt["target"] <= 0.0
             and bounds.shape == (4,)
             and bounds.dtype.kind in "fi"
             and np.isfinite(bounds).all()
