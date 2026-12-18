@@ -36,7 +36,11 @@ LOOK = 10.0  # s between reads of Skydive's own status
 WAIT = 20.0  # s of silence after which a Skydive that shows it is waiting for input gets nudged
 GRIP = 0.5  # N; a peak gripper force above this counts as holding something
 FIRST_SEED = 5000
-LIMIT = re.compile(r"limit|credit|额度|上限", re.I)  # Skydive says the plan's quota ran out: wait, never buy
+# Skydive pauses at usage checkpoints, e.g. "Paused · 50% of weekly limit left" with a Continue button. Continuing
+# spends the plan's included quota, so the loop presses Continue only while some quota is left. Any other text about
+# limits, usage or credits means wait; the loop never presses anything near it.
+PAUSED = re.compile(r"Paused · ([1-9]\d*)% of \w+ limit left")
+LIMIT = re.compile(r"limit|credit|usage|额度|上限|用量", re.I)
 
 
 def log(event, **fields):
@@ -193,6 +197,15 @@ def waiting(shown):
     return any(s.startswith("Mute microphone") for s in shown or [])
 
 
+def usage(shown):
+    """What Skydive's usage texts ask for: "continue" at a checkpoint with quota left, "wait" for anything else about
+    limits or credits, or None."""
+    texts = [s for s in shown or [] if s != "Usage"]  # "Usage" alone is the label of the usage line
+    if any(PAUSED.search(s) for s in texts) and not any(re.search(r"credit|额度", s, re.I) for s in texts):
+        return "continue"
+    return "wait" if any(LIMIT.search(s) for s in texts) else None
+
+
 def fetch():
     """The desk's state; None while it serves no parcel; False when no desk answers."""
     try:
@@ -236,9 +249,12 @@ def monitor(alive, watch, counts):
             if status.get("shown") != shown:
                 shown = status.get("shown")
                 log("skydive", shown=shown, error=status.get("error"))
-                if any(LIMIT.search(s) for s in shown or []):
-                    log("quota", note="Skydive reports a usage limit; waiting 30 min, never buying credits")
-                    time.sleep(1800)
+            ask = usage(status.get("shown"))
+            if ask == "continue":
+                log("continue", **skyctl("press", "Continue"))
+            elif ask == "wait":
+                log("quota", note="Skydive shows a limit or credits text; waiting 30 min, pressing nothing")
+                time.sleep(1800)
         time.sleep(POLL)
 
 

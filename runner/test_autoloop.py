@@ -67,6 +67,14 @@ class Idle(unittest.TestCase):
         self.assertFalse(autoloop.waiting(["Stop Skydive", "仿真分拣快递", "Listening"]))
         self.assertFalse(autoloop.waiting(None))
 
+    def test_a_usage_checkpoint_with_quota_left_is_continued_and_anything_else_waits(self):
+        self.assertEqual(autoloop.usage(["Usage", "Paused · 50% of weekly limit left", "Continue"]), "continue")
+        self.assertEqual(autoloop.usage(["Paused · 0% of weekly limit left", "Continue"]), "wait")
+        self.assertEqual(autoloop.usage(["Weekly limit reached", "Buy credits"]), "wait")
+        self.assertEqual(autoloop.usage(["Paused · 5% of weekly limit left", "Add credits"]), "wait")
+        self.assertIsNone(autoloop.usage(["Usage", "Listening", "仿真分拣快递"]))
+        self.assertIsNone(autoloop.usage(None))
+
     def test_peak_gripper_force_is_kept_per_item_and_arm(self):
         w = autoloop.Watch(90)
         w.feed(state(force=2.5), 0)
