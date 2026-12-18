@@ -140,7 +140,7 @@ def draw(rng, shape, size_class):
 
 
 def label_png(text):
-    path = OUT / "labels" / f"label_{hashlib.sha256(text.encode()).hexdigest()[:16]}.png"
+    path = OUT / "labels" / f"label_{hashlib.sha256(str(text).encode()).hexdigest()[:16]}.png"  # None: blank label
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         labels.make_label(path, text, "qr")
