@@ -45,7 +45,7 @@ def sample(model, data):
             ray = np.array([0.0, -sign, 0.0])
             for k, x in enumerate(feed_transfer.X):
                 start = np.array([x, sign * feed_transfer.Y, z])
-                r = m.mj_ray(model, data, start, ray, None, True, -1, None)
+                r = nero.ray(model, data, start, ray)
                 if 0 <= r <= 2 * feed_transfer.Y:
                     d[i, j, k] = r
     return d

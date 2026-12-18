@@ -127,13 +127,7 @@ def curtain(model, data, y):
     """Across each lane at z=8 mm. Return distances only, including a physical end reflector."""
     direction = np.array([0.0, 1.0, 0.0])
     return np.array(
-        [
-            [
-                m.mj_ray(model, data, np.array([x, y + offset - 0.275, 0.008]), direction, None, True, -1, None)
-                for x in X
-            ]
-            for offset in OFFSETS
-        ]
+        [[nero.ray(model, data, np.array([x, y + offset - 0.275, 0.008]), direction) for x in X] for offset in OFFSETS]
     )
 
 

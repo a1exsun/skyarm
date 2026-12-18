@@ -604,7 +604,7 @@ ROLES = [
     ("sim/check_reach.py", "plant"),
     ("sim/experiments.py", "plant"),
     ("sim/parcel_mix.py", "plant"),  # parcel physics and label checks without arms, grades on truth
-    ("sim/test_parcel_mix.py", "plant"),  # static generator checks
+    ("sim/test_parcel_mix.py", "plant"),  # generator checks and the J02 curtain on soft bags
     ("sim/fetch_assets.py", "plant"),
     ("sim/ik.py", "plant"),
     ("sim/test_mixed_feed.py", "policy"),  # experiment fixtures only
@@ -694,6 +694,7 @@ ARM_LIBS = {
     STRIP_BUILD: {"numpy", "mujoco", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
     MIXED_J02: {"dataclasses", "sys", "pathlib", "mujoco", "numpy", "perception", "sim", "parcel_mix"},
+    "sim/test_parcel_mix.py": {"unittest", "mujoco", "numpy", "sim", "parcel_mix"},
     STREAM_MIX: {"dataclasses", "json", "random", "sys", "time", "pathlib", "mujoco", "numpy", "sim", "parcel_mix"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     DOCK_RUN: {"json", "math", "sys", "pathlib", "mujoco", "numpy", "sim"},
@@ -1063,6 +1064,7 @@ OFFLINE_IMPORTS = {
     J02_STATION: {J02, OPERATOR},
     OPERATOR_TEST: {OPERATOR, J02},
     MIXED_J02: {RACK, FEED_READ, "sim/parcel_mix.py"},
+    "sim/test_parcel_mix.py": {INLET, INLET_RUN, "sim/parcel_mix.py"},
     STREAM_MIX: {STREAM, RACK, JOIN_PLAN, "sim/parcel_mix.py"},
     OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, PRINT_RUN, TRANSFER},
     J02_TEST: {J02, J_GATE_TEST},
@@ -3027,9 +3029,25 @@ def arm_checks(v, tree):
                 ):
                     v.hit(op, "B1", "trajectory planning must not observe the parcel")
         if (v.path, fn.name) in {(INLET_RUN, "sample")}:
-            rays = [ast.unparse(op) for op in ast.walk(fn) if isinstance(op, ast.Call) and _attr(op.func) == "mj_ray"]
-            if rays != ["m.mj_ray(model, data, start, ray, None, True, -1, None)"]:
+            rays = [
+                ast.unparse(op)
+                for op in ast.walk(fn)
+                if isinstance(op, ast.Call) and _attr(op.func) in {"mj_ray", "mj_rayFlex", "ray"}
+            ]
+            if rays != ["nero.ray(model, data, start, ray)"]:
                 v.hit(fn, "B1", "all groups and bodies must occlude the beam, with no identity output")
+        if (v.path, fn.name) == (ARM, "ray"):
+            # Every geom group and body, then every flex skin, and only a distance comes back.
+            rays = [
+                ast.unparse(op)
+                for op in ast.walk(fn)
+                if isinstance(op, ast.Call) and _attr(op.func) in {"mj_ray", "mj_rayFlex"}
+            ]
+            if rays != [
+                "m.mj_ray(model, data, point, direction, None, True, -1, None)",
+                "m.mj_rayFlex(model, data, 0, False, False, False, True, flex, point, direction, None)",
+            ]:
+                v.hit(fn, "B1", "all groups, bodies and flex skins must occlude the beam, with no identity output")
             for op in ast.walk(fn):
                 if isinstance(op, ast.Attribute) and op.attr in TRUTH | PRIVATE_FIELDS:
                     v.hit(op, "B1", "layered distances cannot use private state")

@@ -103,6 +103,20 @@ def reach(side, tip, mounts=MOUNTS):
     return np.array([pan, math.pi / 2 - rise, 0, elbow, 0, 0, math.pi / 2 + rise - elbow])
 
 
+def ray(model, data, point, direction):
+    """Distance along a beam to the first surface, geom or flex skin, or -1. Every group and body occludes it.
+
+    mj_ray does not see a flex. A soft bag is a flex, so each one is ray-tested against its skin: the boundary faces
+    with the node spheres and edge capsules of its radius, which is what the cameras show to within about 2 mm.
+    """
+    near = m.mj_ray(model, data, point, direction, None, True, -1, None)
+    for flex in range(model.nflex):
+        t = m.mj_rayFlex(model, data, 0, False, False, False, True, flex, point, direction, None)
+        if t >= 0 and (near < 0 or t < near):
+            near = t
+    return near
+
+
 class Station:
     """Steps one plant. Callers see joint encoders and camera frames, never the parcel state."""
 
