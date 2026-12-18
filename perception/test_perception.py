@@ -76,6 +76,14 @@ class Perception(unittest.TestCase):
             self.assertLess(ry, by - 50, face)
             self.assertAlmostEqual(rx, bx, delta=10, msg=face)
 
+    def test_a_headline_label_prints_its_number_across_the_top_and_still_decodes(self):
+        path = labels.make_label(self.tmp / "headline.png", "SA57877663", "qr", headline=True)
+        self.assertEqual([r.text for r in zxingcpp.read_barcodes(Image.open(path))], ["SA57877663"])
+        top = np.asarray(Image.open(path).convert("L"))[20:100, 8:-8] < 128
+        cols = np.flatnonzero(top.any(axis=0))
+        self.assertGreater(cols[-1] - cols[0], 0.8 * labels.PX)  # the number spans most of the label
+        self.assertGreater(np.ptp(np.flatnonzero(top.any(axis=1))), 40)  # and stands over 40 of its 512 px
+
     def test_decoder_reads_only_pixels(self):
         tree = ast.parse((HERE / "decoder.py").read_text())
         mods = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}

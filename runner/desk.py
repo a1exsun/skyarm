@@ -198,15 +198,18 @@ def zoom(model, data):
     d = feed_transfer_trial.sample(model, data)
     seen = d >= 0
     hit = seen[:, 0].any(axis=0)
-    x, y = -0.1, 0.0
+    x, y, span = -0.1, 0.0, 1.0
     if hit.any():
         near = np.where(seen, d, np.inf).min(axis=0)[:, hit]
         lo, hi = near[0] - feed_transfer.Y, feed_transfer.Y - near[1]
         x = (feed_transfer.X[hit].min() + feed_transfer.X[hit].max()) / 2
         y = (lo.min() + hi.max()) / 2
+        span = max(np.ptp(feed_transfer.X[hit]), hi.max() - lo.min()) + 0.08  # beam spacing and a margin
     cam = mujoco.MjvCamera()
     cam.lookat[:] = (x, y, 0.0)
-    cam.distance, cam.elevation, cam.azimuth = 0.55, -90.0, 90.0
+    # close enough that the parcel fills the shorter side of the image, so its printed number can be read
+    cam.distance = float(np.clip(span / (2 * np.tan(np.radians(model.vis.global_.fovy / 2))), 0.2, 0.55))
+    cam.elevation, cam.azimuth = -90.0, 90.0
     return cam
 
 

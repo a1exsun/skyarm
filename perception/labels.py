@@ -45,8 +45,10 @@ def _symbol(text, fmt, width):
     return img
 
 
-def make_label(path, text=None, fmt="qr", smudge=0.0, rng=None, corner_marks=False):
+def make_label(path, text=None, fmt="qr", smudge=0.0, rng=None, corner_marks=False, headline=False):
     """Write a PNG label. text=None gives a blank label. smudge is the fraction of symbol area to blot (0..1).
+    headline prints the number large across the top, as a carrier label prints its tracking number, in place of the
+    small "SKYARM SYNTHETIC" header.
 
     corner_marks adds red/green/blue squares at the print top-left/top-right/bottom-left for orientation tests.
     """
@@ -54,7 +56,10 @@ def make_label(path, text=None, fmt="qr", smudge=0.0, rng=None, corner_marks=Fal
     draw = ImageDraw.Draw(img)
     draw.rectangle((2, 2, PX - 3, PX - 3), outline="black", width=4)
     font = ImageFont.load_default(size=30)
-    draw.text((24, 16), "SKYARM SYNTHETIC", fill="black", font=font)
+    if headline and text is not None:
+        draw.text((PX // 2, 60), text, fill="black", font=ImageFont.load_default(size=78), anchor="mm")
+    else:
+        draw.text((24, 16), "SKYARM SYNTHETIC", fill="black", font=font)
     if text is not None:
         sym = _symbol(text, fmt, PX - 48 if fmt == "code128" else PX * 3 // 5)
         x0, y0 = (PX - sym.width) // 2, (PX - sym.height) // 2 + 10

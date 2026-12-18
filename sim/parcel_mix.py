@@ -140,10 +140,11 @@ def draw(rng, shape, size_class):
 
 
 def label_png(text):
-    path = OUT / "labels" / f"label_{hashlib.sha256(str(text).encode()).hexdigest()[:16]}.png"  # None: blank label
+    # None: blank label. "big": the number printed large across the top, readable in the desk's camera views
+    path = OUT / "labels" / f"label_{hashlib.sha256(str(text).encode()).hexdigest()[:16]}_big.png"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        labels.make_label(path, text, "qr")
+        labels.make_label(path, text, "qr", headline=True)
     return str(path)
 
 

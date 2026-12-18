@@ -28,6 +28,16 @@ class Frame(unittest.TestCase):
                 desk.survey(0)
         np.testing.assert_array_equal(desk.REACH["right"], masks["right"])
 
+    def test_the_close_view_frames_the_parcel_on_the_belt(self):
+        for seed in (11, 5006):  # a small box, a large envelope
+            d = desk.desk.Desk(seed)
+            cam = desk.zoom(d.model, d.data)
+            a, b = d.item["size"][:2]
+            seen = 2 * cam.distance * np.tan(np.radians(d.model.vis.global_.fovy / 2))
+            self.assertGreaterEqual(seen, min(np.hypot(a, b), 1.0), seed)  # the whole parcel in the short side
+            self.assertLess(seen, np.hypot(a, b) + 0.2, seed)  # and not much more
+            np.testing.assert_allclose(cam.lookat[:2], d.parcel()[:2], atol=0.03)
+
     def test_a_click_back_projects_to_the_point_it_shows(self):
         for point in ([0.4, 0.22, 0.0], [-0.2, -0.3, 0.05], [0.6, -0.44, 0.0]):
             u, v = (round(c) for c in desk.pixel(*point))
