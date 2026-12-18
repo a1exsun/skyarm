@@ -145,9 +145,9 @@ class Reach(unittest.TestCase):
         self.assertTrue(both.all(), np.argwhere(~both))
 
     def test_every_lane_has_a_drop_square_within_one_arm_while_holding(self):
-        for lane, y in mixed.DESK_LANES.items():
-            x0, x1 = mixed.DESK_X - mixed.DESK_HALF[0], mixed.DESK_X + mixed.DESK_HALF[0]
-            xs, ys = np.arange(x0, x1 + 1e-9, 0.0625), np.arange(y - 0.18, y + 0.18 + 1e-9, 0.0625)
+        for lane, (y, half) in mixed.DESK_LANES.items():
+            x0, x1 = mixed.DESK_X - mixed.DESK_LONG, mixed.DESK_X + mixed.DESK_LONG
+            xs, ys = np.arange(x0, x1 + 1e-9, 0.0625), np.linspace(y - half, y + half, 5 if half < 0.15 else 6)
             side = "left" if y > 0 else "right"
             mask = self.d.reach_grid(side, xs, ys, 0.15)
             squares = [mask[i : i + 5, j : j + 5].all() for i in range(len(xs) - 4) for j in range(len(ys) - 4)]
@@ -166,28 +166,27 @@ class Reach(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("SKYARM_RUN_SIM"), "physics; set SKYARM_RUN_SIM=1")
 class Grade(unittest.TestCase):
-    def test_a_box_pushed_onto_lane_c_grades_as_c(self):
+    def test_a_box_pushed_onto_lane_q_grades_as_q(self):
         d = nd.Desk(BOX)
         d.command("belt", "run")
         run(d, 2.8)
         d.command("belt", "stop")
         run(d, 1.2)
         p, half = d.parcel(), max(d.item["size"][:2]) / 2
-        # The belt centre line meets the gap between lanes B and C: the right arm first shoves the box towards C.
-        d.command("arm", "right")
+        # The belt centre line meets the gap between lanes B and Q: a shove from the left arm, then a push.
         d.command("grip", "close")
         run(d, 1.2)
-        d.command("point", np.array([p[0], p[1] - half - 0.03, 0.03 - nd.HOVER]))
+        d.command("point", np.array([p[0], p[1] + half + 0.03, 0.03 - nd.HOVER]))
         run(d, 4)
         for _ in range(5):
-            d.command("jog", ("y", 20))
+            d.command("jog", ("y", -20))
             run(d, 2)
         d.command("jog", ("z", 50))
         run(d, 2)
         d.command("home")
         run(d, 5)
         p = d.parcel()
-        d.command("arm", "left")
+        d.command("arm", "right")
         d.command("grip", "close")
         run(d, 1.2)
         d.command("point", np.array([p[0] - half - 0.04, p[1], 0.03 - nd.HOVER]))
@@ -201,9 +200,9 @@ class Grade(unittest.TestCase):
         run(d, 12)
         with tempfile.TemporaryDirectory() as tmp:
             folder = d.seal(Path(tmp) / "trial")
-            out = subprocess.run([sys.executable, "-I", str(GRADER), str(folder), "C"], capture_output=True, check=True)
+            out = subprocess.run([sys.executable, "-I", str(GRADER), str(folder), "Q"], capture_output=True, check=True)
         result = json.loads(out.stdout)
-        self.assertEqual((result["actual"], result["correct"]), ("C", True))
+        self.assertEqual((result["actual"], result["correct"]), ("Q", True), result)
         self.assertEqual(result["arm_arm_contact_steps"], 0)
 
 
