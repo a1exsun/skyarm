@@ -5,14 +5,16 @@ The check covers only the parcel: geometry, mass and inertia, friction, the soft
 conveying on a physically moving belt plate, and whether fixed scan cameras see and decode the label. Whether a
 parcel can be grasped is left to Skydive trials.
 
-Usage (from sim/):  .venv/bin/python parcel_mix.py validate [--per N] [--fast]   # mixed continuous lines, 1x clock
-                    .venv/bin/python parcel_mix.py review                         # out/parcel_mix/review.png
-                    .venv/bin/python parcel_mix.py overview                       # out/parcel_mix/overview.png
+Usage from the repository root (the root on PYTHONPATH for the perception package, sim/ for the flat sim modules):
+    PYTHONPATH=. sim/.venv/bin/python sim/parcel_mix.py validate [--per N] [--fast]   # mixed lines, 1x clock
+    PYTHONPATH=. sim/.venv/bin/python sim/parcel_mix.py review                         # out/parcel_mix/review.png
+    PYTHONPATH=. sim/.venv/bin/python sim/parcel_mix.py overview                       # out/parcel_mix/overview.png
 """
 
 import dataclasses
 import hashlib
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -24,10 +26,9 @@ import numpy as np
 import scene
 from PIL import Image, ImageDraw
 
+from perception import decoder, labels
+
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "perception"))
-import decoder  # noqa: E402
-import labels  # noqa: E402
 
 OUT = HERE / "out" / "parcel_mix"
 SHAPES = ("box", "flat", "tube", "bag")
@@ -192,42 +193,49 @@ def _label_mesh(item, half, radius=None, n=12):
     return np.array(verts), np.array(tex), faces
 
 
-def _add_label(spec, body, item, name, half, radius=None, conform=None, at=None, rot=None):
-    """Label and tape as visual-only meshes on `body`; (p - at) @ rot maps parcel-frame points into the body frame.
-    conform, if given, moves the flat label points onto a curved outline."""
-    n = 12
-    at = np.zeros(3) if at is None else at
-    rot = np.eye(3) if rot is None else rot
+def _label_parts(item, half, radius=None, conform=None, n=12):
+    """[(suffix, vertices in the parcel frame, texcoords or None, faces)] for the label and, if taped, the tape: opaque,
+    over the lower rows of the print, 0.4 mm above the paper and 4 mm past each side. conform, if given, moves the
+    flat label points onto a curved outline."""
     verts, tex, faces = _label_mesh(item, half, radius, n)
     if conform is not None:
         verts = conform(verts)
-    spec.add_texture(name=name, type=mujoco.mjtTexture.mjTEXTURE_2D, file=label_png(item.code))
-    mat = spec.add_material(name=name, specular=0.1)
-    mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = name
-    mesh = spec.add_mesh(name=name)
-    mesh.uservert = ((verts - at) @ rot).ravel()
-    mesh.usertexcoord = tex.ravel()
-    mesh.userface = faces
-    mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
-    visual = dict(contype=0, conaffinity=0, density=0, mass=0, group=1)
-    body.add_geom(name=name, type=mujoco.mjtGeom.mjGEOM_MESH, meshname=name, material=name, **visual)
+    parts = [("", verts, tex, faces)]
     k = int(round(item.cover * n))
-    if k:  # opaque tape over the lower rows of the print, 0.4 mm above the paper, 4 mm past each side
+    if k:
         R = scene.face_frame(item.face)
         grid = verts.reshape(n + 1, n + 1, 3)[n - k :] + R[:, 2] * 0.0004
         grid[:, 0] -= R[:, 0] * 0.004
         grid[:, -1] += R[:, 0] * 0.004
-        tape = spec.add_mesh(name=name + "_tape")
-        tape.uservert = ((grid.reshape(-1, 3) - at) @ rot).ravel()
-        tape.userface = [
-            f
-            for j in range(k)
-            for i in range(n)
-            for f in (j * 13 + i, j * 13 + i + 13, j * 13 + i + 14, j * 13 + i, j * 13 + i + 14, j * 13 + i + 1)
-        ]
-        tape.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
-        body.add_geom(name=name + "_tape", type=mujoco.mjtGeom.mjGEOM_MESH, meshname=name + "_tape",
-                      rgba=[0.62, 0.47, 0.25, 1], **visual)  # fmt: skip
+        w = n + 1
+        quads = [(j * w + i, j * w + i + w, j * w + i + w + 1, j * w + i, j * w + i + w + 1, j * w + i + 1)
+                 for j in range(k) for i in range(n)]  # fmt: skip
+        parts.append(("_tape", grid.reshape(-1, 3), None, [f for q in quads for f in q]))
+    return parts
+
+
+def _label_material(spec, item, name):
+    spec.add_texture(name=name, type=mujoco.mjtTexture.mjTEXTURE_2D, file=label_png(item.code))
+    mat = spec.add_material(name=name, specular=0.1)
+    mat.textures[mujoco.mjtTextureRole.mjTEXROLE_RGB] = name
+
+
+TAPE = [0.62, 0.47, 0.25, 1]
+
+
+def _add_label(spec, body, item, name, half, radius=None):
+    """Label and tape as visual-only meshes fixed to a rigid parcel body."""
+    _label_material(spec, item, name)
+    visual = dict(contype=0, conaffinity=0, density=0, mass=0, group=1)
+    for suffix, verts, tex, faces in _label_parts(item, half, radius):
+        mesh = spec.add_mesh(name=name + suffix)
+        mesh.uservert = verts.ravel()
+        if tex is not None:
+            mesh.usertexcoord = tex.ravel()
+        mesh.userface = faces
+        mesh.inertia = mujoco.mjtMeshInertia.mjMESH_INERTIA_SHELL
+        look = dict(material=name) if tex is not None else dict(rgba=TAPE)
+        body.add_geom(name=name + suffix, type=mujoco.mjtGeom.mjGEOM_MESH, meshname=name + suffix, **look, **visual)
 
 
 def _pillow(local, half, rng=None):
@@ -264,13 +272,36 @@ def _bag(item, pos):
     R = _Rz(item.yaw)
     for body, q in zip(nodes, shaped, strict=True):
         body.pos = np.asarray(pos) + R @ q
-    verts_flat = _label_mesh(item, half)[0]
-    centre = verts_flat.mean(0)
-    node = int(np.argmin(np.linalg.norm(shaped - _pillow(centre[None], half)[0], axis=1)))
     n = scene.face_frame(item.face)[:, 2]
     # Label points lie on the outline, 3 mm (node radius) plus wrinkle depth outside it.
     conform = lambda v: _pillow(v - n * 0.0004, half) + n * 0.0055  # noqa: E731
-    _add_label(child, nodes[node], item, "label", half, conform=conform, at=shaped[node], rot=R.T)
+    parts = _label_parts(item, half, conform=conform)
+    # A skin glued to the bag: each label point follows its three nearest nodes (inverse distance weights), so the
+    # label creases and slumps with the skin instead of riding on one node.
+    _label_material(child, item, "label")
+    for suffix, verts, tex, faces in parts:
+        d = np.linalg.norm(verts[:, None] - shaped[None], axis=2)
+        pick = np.argsort(d, axis=1)[:, :3]
+        weight = 1 / (np.take_along_axis(d, pick, 1) + 1e-3)
+        weight /= weight.sum(1, keepdims=True)
+        bones = sorted(set(pick.ravel()))  # every bone carries at least one vertex
+        skin = child.add_skin(name="label" + suffix)
+        skin.vert = (np.asarray(pos) + verts @ R.T).ravel()
+        if tex is not None:
+            skin.texcoord = tex.ravel()
+            skin.material = "label"
+        else:
+            skin.rgba = TAPE
+        skin.face = faces
+        skin.bodyname = [nodes[b].name for b in bones]
+        skin.bindpos = np.concatenate([nodes[b].pos for b in bones])
+        skin.bindquat = [1, 0, 0, 0] * len(bones)
+        skin.vertid = [np.nonzero((pick == b).any(1))[0].tolist() for b in bones]
+        skin.vertweight = [weight[pick == b].tolist() for b in bones]
+        if not suffix:
+            centre_node = int(pick[len(pick) // 2, 0])
+    # The grader projects this site to tell this label's reads from a neighbour's.
+    nodes[centre_node].add_site(name="label", pos=[0, 0, 0])
     return child
 
 
@@ -516,17 +547,21 @@ def _capture(model, data, renderer, out, tag, i):
     nearer to item i's projected label than to any other label in view (the grader's truth, never a controller's).
     Keep the frames that saw a code and the top one."""
     reads = {}
-    labels_ = [g for g in range(model.ngeom) if model.geom(g).name.endswith("_label")]
+    # label centres: rigid label geoms and the site on a bag's label skin, keyed by their name "p<i>_label"
+    labels_ = [
+        (model.geom(g).name, data.geom_xpos[g]) for g in range(model.ngeom) if model.geom(g).name.endswith("_label")
+    ]
+    labels_ += [
+        (model.site(k).name, data.site_xpos[k]) for k in range(model.nsite) if model.site(k).name.endswith("_label")
+    ]
     for cam, (*_, size) in CAMERAS.items():
         rgb = _render(model, data, renderer, cam, size)
         read = decoder.decode(rgb, tag, cam)
         own = []
         for code in read["codes"]:
             centre = np.mean(code["corners"], 0)
-            near = min(
-                labels_, key=lambda g: np.linalg.norm(_project(model, data, cam, size, data.geom_xpos[g]) - centre)
-            )
-            if model.geom(near).name == f"p{i}_label":
+            near = min(labels_, key=lambda lab: np.linalg.norm(_project(model, data, cam, size, lab[1]) - centre))
+            if near[0] == f"p{i}_label":
                 own.append(code)
         read["codes"], read["texts"] = own, sorted({c["text"] for c in own})
         reads[cam] = dict(status=read["status"], texts=read["texts"], corners=[c["corners"] for c in read["codes"]])
@@ -550,9 +585,10 @@ def batches(per, seed=20261218):
 def validate(per, realtime):
     lines = batches(per)
     cmd = [sys.executable, __file__, "line", str(per)] + ([] if realtime else ["--fast"])
+    env = os.environ | {"PYTHONPATH": str(HERE.parent)}
     with ThreadPoolExecutor(len(lines)) as pool:
-        done = list(pool.map(lambda k: subprocess.run([*cmd, str(k)], capture_output=True, text=True, cwd=HERE),
-                             range(len(lines))))  # fmt: skip
+        run = lambda k: subprocess.run([*cmd, str(k)], capture_output=True, text=True, cwd=HERE.parent, env=env)  # noqa: E731
+        done = list(pool.map(run, range(len(lines))))
     reps = []
     for k, d in enumerate(done):
         if d.returncode:
