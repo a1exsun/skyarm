@@ -48,6 +48,14 @@ class Panel(unittest.TestCase):
         self.assertEqual(panel.compact.parse(["--check"]), "check")
         self.assertEqual(panel.compact.parse(["--interact"]), "interact")
 
+    def test_fixture_is_public_index_only(self):
+        self.assertEqual(panel.parse(["--interact"]), ("interact", 0))
+        self.assertEqual(panel.parse(["--interact", "--fixture", "2"]), ("interact", 2))
+        self.assertEqual(panel.plan("new", 3)["fixture"], 3)
+        for args in (["--interact", "--fixture", "4"], ["--interact", "--fixture", "B"], ["--fixture", "1"]):
+            with self.assertRaises(ValueError):
+                panel.parse(args)
+
     def test_separate_registration(self):
         old = panel.compact.plan(panel.PARENT)
         new = panel.plan("new")

@@ -154,6 +154,8 @@ def wait_evidence(supervisor):
 
 
 class Supervisor(fg.Foreground):
+    fixture = 0
+
     def wait_for(self, name, seconds, probe, *children):
         return super().wait_for(name, 285 if name == "closed" else seconds, probe, *children)
 
@@ -250,7 +252,7 @@ class Supervisor(fg.Foreground):
             report["session"] == timing["session"] == folder.name
             and timing["mode"] == self.mode
             and timing["score"] is False
-            and report["fixture"] == 0
+            and report["fixture"] == self.fixture
             and report["source"] == timing["source"] == "unverified"
             and report["steps"] == timing["steps"],
             "wrong trial",
@@ -280,7 +282,7 @@ def session(driver, manifest, policy):
                 policy_sha256=policy,
                 files=manifest,
                 source="unverified",
-                case="j02-public-0",
+                case=f"j02-public-{driver.fixture}",
                 mode=driver.mode,
                 preregistration_sha256=driver.preregistration_pin,
                 score=False,

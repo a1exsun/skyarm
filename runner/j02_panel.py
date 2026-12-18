@@ -17,7 +17,7 @@ from runner import j02_layout as layout
 from runner import j02_supervisor as original
 from runner import nero_supervisor as base
 
-PARENT = "e10228a3d5a9ea1687c157e13631a845bdd4d74a381de90d7893dccbc894f3fb"
+PARENT = "7792ae3996dbbd15c760e3eef9ba7e6e8b79ec29a0d380788f9ce81e6940ce9d"
 SELF = "runner/j02_panel.py"
 HOST = "cockpit/native/out/Host-Panel"
 BACKDROP = "cockpit/native/out/Backdrop-Panel"
@@ -61,8 +61,17 @@ def assemble():
     return result, policy
 
 
-def plan(inputs):
-    return compact.plan(inputs) | dict(handoff_parent=PARENT, focus_policy="official-panel-104-before-input-v1")
+def plan(inputs, fixture=0):
+    return compact.plan(inputs) | dict(
+        handoff_parent=PARENT, focus_policy="official-panel-104-before-input-v1", fixture=fixture
+    )
+
+
+def parse(args):
+    """--interact alone keeps public fixture 0. --fixture picks another public development fixture, never a lane."""
+    if args[2:] and args[1:2] == ["--fixture"] and len(args) == 3 and args[2] in ("0", "1", "2", "3"):
+        return compact.parse(args[:1]), int(args[2])
+    return compact.parse(args), 0
 
 
 def native_log(raw):
@@ -148,13 +157,13 @@ class Supervisor(original.Supervisor):
 
 
 def main():
-    mode = compact.parse(sys.argv[1:])
+    mode, fixture = parse(sys.argv[1:])
     files, policy = assemble()
     hashes = layout.manifest(files)
     inputs = base.digest(hashes)
     if mode == "check":
         print("J02-panel", len(files), inputs)
-        print("interact", base.digest(plan(inputs)))
+        print("interact", base.digest(plan(inputs, fixture)))
         return 0
     for fd in (0, 1):
         base.check(stat.S_ISFIFO(os.fstat(fd).st_mode), "dedicated pipes required")
@@ -166,14 +175,17 @@ def main():
     print(folder, file=sys.stderr, flush=True)
     driver = Supervisor(folder)
     driver.mode = mode
+    driver.fixture = fixture
     driver.cell_pin = hashes[original.CELL]
-    preregistration = base.canonical(plan(inputs))
+    preregistration = base.canonical(plan(inputs, fixture))
     driver.preregistration_pin = base.sha(preregistration)
     base.seal(folder / "preregistration.json", preregistration)
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(sig, driver.cancel)
     files["mode.json"] = base.canonical(mode)
     hashes["mode.json"] = base.sha(files["mode.json"])
+    files["fixture.json"] = base.canonical(fixture)
+    hashes["fixture.json"] = base.sha(files["fixture.json"])
     for name, raw in files.items():
         base.seal(driver.snapshot / name, raw, 0o500 if name in (HOST, BACKDROP) else 0o400)
         base.read(driver.snapshot / name, hashes[name])

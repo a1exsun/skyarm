@@ -70,7 +70,7 @@ def listen(server, closing, trial):
 def launch(trial, mode, assets, fd):
     station = trial.gateway
     configure(station, mode)
-    trial.timing.update(mode=mode, fixture=0)
+    trial.timing.update(mode=mode, fixture=trial.op.fixture)
     closing = threading.Event()
     thread = None
     server = None
@@ -138,7 +138,9 @@ def main():
         raise ValueError("invalid mode")
     rules = (ROOT / "evaluation/nero_routes.txt").read_bytes()
     assets = {route: (ROOT / "cockpit" / (route[1:] or "j02.html")).read_bytes() for route in j02_gateway.PINS}
-    original = j02_station.build(0, rules, [])
+    path = ROOT / "fixture.json"
+    fixture = json.loads(path.read_bytes()) if path.exists() else 0
+    original = j02_station.build(fixture, rules, [])
     trial = (OnlineObservation if mode == "observe" else Online)(original.op)
     return launch(trial, mode, assets, fd)
 
