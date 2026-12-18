@@ -707,6 +707,7 @@ ARM_LIBS = {
     DESK: {"io", "json", "math", "pathlib", "mujoco", "numpy", "sim"},
     DESK_TEST: {"json", "os", "subprocess", "sys", "tempfile", "unittest", "pathlib", "numpy", "sim"},
     DESK_PANEL: {
+        "hashlib",
         "io",
         "json",
         "queue",

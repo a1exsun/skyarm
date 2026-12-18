@@ -228,7 +228,7 @@ def survey(seed):
     on disk; any change to the station or solver solves afresh."""
     cache = reach_cache()
     if cache.exists():
-        with np.load(cache) as kept:
+        with np.load(cache, allow_pickle=False) as kept:
             REACH.update({side: kept[side] for side in desk.SIDES})
         return
     d = desk.Desk(seed)
