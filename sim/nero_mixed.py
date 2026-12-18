@@ -29,6 +29,13 @@ DESK_TABLE = TABLE.parent / "nero_routes_desk.txt"
 # Desk arm bases 0.45 m either side of the belt centre line, posts just clear of the 0.36 m belt edge: from 0.64 m a
 # stock NERO (0.58 m upper arm plus forearm) could not point its tool straight down over the belt centre.
 DESK_MOUNT = 0.45
+# A camera on each stock gripper's link7, beside the gripper body, looking along the fingers (link7 +x) with the
+# fingers' closing line (link7 z) across the image, as the open-source cockpits mount theirs. The right one is
+# mounted mirrored, so at the ready pose both show world +X to the right and +Y up, like the overview.
+WRIST = {
+    "left": dict(pos=[0.1, 0.045, -0.0235], xyaxes=[0, 0, 1, 0.26, 0.966, 0], fovy=70),
+    "right": dict(pos=[0.1, -0.045, -0.0235], xyaxes=[0, 0, -1, 0.26, -0.966, 0], fovy=70),
+}
 DRIVEN = 17  # arm, gripper and rack actuators the operator commands; a bag plate comes after them
 
 
@@ -103,6 +110,9 @@ def build(args, desk=False):
         for post in ("post0", "post1"):
             x, y, z = spec.geom(post).pos
             spec.geom(post).pos = [x, np.sign(y) * DESK_MOUNT, z]
+        for side in ("left", "right"):
+            spec.body(f"{side}_link7").add_camera(name=f"{side}_wrist", **WRIST[side])
+        spec.visual.map.znear = 0.0002  # of the 22 m model extent: 4.5 mm, so a wrist camera sees its own fingers
     spec.delete(spec.body("feed_000"))
     c, s = abs(np.cos(it.yaw)), abs(np.sin(it.yaw))
     dx = it.size[0] * c + it.size[1] * s
