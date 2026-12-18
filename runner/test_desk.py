@@ -3,7 +3,6 @@ three ways. No physics steps; the wrist check compiles the desk model and poses 
 
 import unittest
 
-import mujoco
 import numpy as np
 
 from runner import desk
@@ -32,12 +31,9 @@ class Frame(unittest.TestCase):
         self.assertGreater(image[750, 120].sum(), 600)  # the +X arrow of the axes legend, white
 
     def test_wrist_arrows_show_world_x_right_and_y_up_at_standby(self):
-        d = desk.desk.Desk(30)
-        data = mujoco.MjData(d.model)
-        data.qpos[:] = d.data.qpos  # policy: allow B2 private -- a posed copy, never stepped
-        mujoco.mj_forward(d.model, data)
-        for side, tip in desk.tips(d.model, data).items():
-            image = desk.wrist(np.zeros((400, 640, 3), np.uint8), d.model, data, f"{side}_wrist", tip)
+        d = desk.desk.Desk(30)  # posed at standby and forwarded, never stepped
+        for side, tip in desk.tips(d.model, d.data).items():
+            image = desk.wrist(np.zeros((400, 640, 3), np.uint8), d.model, d.data, f"{side}_wrist", tip)
             white = (image == 255).all(axis=2)
             self.assertTrue(white[88:93, 550:570].any(), side)  # +X: right of the legend's origin at (530, 90)
             self.assertTrue(white[60:80, 528:533].any(), side)  # +Y: above it
