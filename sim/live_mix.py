@@ -78,7 +78,7 @@ def batch(rng):
 
 def describe(args):
     """HUD lines, one per parcel: what the owner checks by eye. Codes stay out."""
-    ev = dict(station=STATION, source="still, arms hold home")
+    ev = dict(station=STATION, source="still, arms hold standby")
     for i, a in enumerate(args["items"]):
         it = item(a)
         dims = " x ".join(f"{100 * v:.0f}" for v in it.size)
