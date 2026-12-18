@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -20,6 +21,7 @@ from sim import nero_mixed as mixed
 GRADER = Path(__file__).resolve().parents[1] / "evaluation/j02_landing.py"
 BOX = 11  # a small box (seed 11)
 NARROW = 30  # a 121 x 84 x 74 mm box lying across the belt: its 84 mm side fits the stock 100 mm opening
+WIDE = 5006  # a 347 x 270 x 34 mm envelope, yawed: no side fits the opening
 
 
 def run(d, seconds):
@@ -137,6 +139,14 @@ class Atomic(unittest.TestCase):
             d.command("home")
             run(d, 4)
         self.assertEqual(d._forbidden(d.data), {})
+
+    def test_an_arm_stopped_just_past_a_joint_limit_can_still_go_home(self):
+        d = self.d
+        past = nd.STANDBY.copy()
+        past[1] = d.kin.low[1] - 0.004  # a contact pressed joint 2 past its limit when the stop came
+        with mock.patch.object(d, "q", return_value=past):
+            d.command("stop")
+        self.assertEqual(d.command("home"), "left arm moving")
 
     def test_stop_holds_both_arms_and_the_belt(self):
         d = self.d
@@ -256,45 +266,52 @@ class Grade(unittest.TestCase):
         self.assertEqual((result["actual"], result["correct"]), ("Q", True), result)
         self.assertEqual(result["arm_arm_contact_steps"], 0)
 
-    def test_a_box_pushed_onto_lane_q_grades_as_q(self):
-        d = nd.Desk(BOX)
+    def test_a_flat_parcel_too_wide_to_grip_is_pushed_into_lane_a(self):
+        d = nd.Desk(WIDE)
+        a, b, h = d.item["size"]
+        reach, low = np.hypot(a, b) / 2 + 0.03, h / 2 - nd.HOVER  # fingers behind it at half its height
         d.command("belt", "run")
-        run(d, 2.8)
+        while d.parcel()[0] < -0.15:
+            d.step()
         d.command("belt", "stop")
-        run(d, 1.2)
-        p, half = d.parcel(), max(d.item["size"][:2]) / 2
-        # Too wide for the stock fingers: the right arm shoves it across the belt, the left pushes it off the end.
-        d.command("arm", "right")
-        d.command("grip", "close")
-        run(d, 1.2)
-        d.command("point", np.array([p[0], p[1] - half - 0.03, 0.03 - nd.HOVER]))
-        run(d, 4)
-        for _ in range(4):
-            d.command("jog", ("y", 50))
-            run(d, 2.5)
-        d.command("jog", ("z", 50))
-        run(d, 2)
-        d.command("home")
-        run(d, 5)
+        run(d, 1)
         p = d.parcel()
-        d.command("arm", "left")
+        # The left arm shoves it towards -y on the belt; the belt carries it onto the pads; then each arm in turn
+        # shoves it further towards -y as far as it reaches, closed fingers behind its +y side.
         d.command("grip", "close")
-        run(d, 1.2)
-        d.command("point", np.array([p[0] - half - 0.04, p[1], 0.03 - nd.HOVER]))
-        run(d, 6)
-        for _ in range(9):
-            d.command("jog", ("x", 50))
+        d.command("point", np.array([p[0], p[1] + reach, low]))
+        run(d, 5)
+        for _ in range(5):
+            d.command("jog", ("y", -50))
             run(d, 2.5)
-        d.command("jog", ("z", 50))
-        run(d, 2)
         d.command("home")
-        run(d, 8)
+        run(d, 6)
+        d.command("belt", "run")
+        run(d, 5)  # the belt carries it off its end onto the pads
+        d.command("belt", "stop")
+        run(d, 2)
+        self.assertGreater(d.parcel()[0], 0.25)
+        for side in nd.SIDES:
+            d.command("arm", side)
+            d.command("grip", "close")
+            p = d.parcel()
+            self.assertEqual(d.command("point", np.array([p[0], p[1] + reach, low])), f"{side} arm moving")
+            run(d, 5)
+            for _ in range(8):
+                if d.parcel()[1] < -0.40 or d.command("jog", ("y", -50)).startswith("refused"):
+                    break
+                run(d, 2.5)
+            d.command("jog", ("z", 50))
+            run(d, 2)
+            d.command("home")
+            run(d, 6)
         with tempfile.TemporaryDirectory() as tmp:
             folder = d.seal(Path(tmp) / "trial")
-            out = subprocess.run([sys.executable, "-I", str(GRADER), str(folder), "Q"], capture_output=True, check=True)
+            out = subprocess.run([sys.executable, "-I", str(GRADER), str(folder), "A"], capture_output=True, check=True)
         result = json.loads(out.stdout)
-        self.assertEqual((result["actual"], result["correct"]), ("Q", True), result)
+        self.assertEqual((result["actual"], result["correct"]), ("A", True), result)
         self.assertEqual(result["arm_arm_contact_steps"], 0)
+        self.assertEqual(result["arm_structure_contact_steps"], {})
 
 
 if __name__ == "__main__":

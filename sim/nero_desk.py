@@ -65,6 +65,7 @@ class Desk:
         self.fingers = {s: [model.jnt_qposadr[model.joint(f"{s}_gripper_joint{i}").id] for i in (1, 2)] for s in SIDES}
         self.acts = {s: [model.actuator(f"{s}_joint{i}").id for i in range(1, 8)] for s in SIDES}
         self.grippers = {s: model.actuator(f"{s}_gripper").id for s in SIDES}
+        self.kin.gain = model.actuator_gainprm[self.acts["left"], 0]  # the desk's own servos (nero_mixed.STIFF)
         self.private = mujoco.MjData(model)
         self.kind = self._classify()
         self.home_pose()
@@ -350,7 +351,9 @@ class Desk:
 
     def _halt(self, side):
         self.motion[side] = self.fingering[side] = None
-        self.aim[side] = self.q(side)
+        # held where it stands, within its limits: a contact can push a joint just past one, and a hold beyond it
+        # would refuse every later move, home included, as "joint limit"
+        self.aim[side] = np.clip(self.q(side), self.kin.low, self.kin.high)
         self._hold(side, self.aim[side])
 
     def step(self):

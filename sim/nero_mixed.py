@@ -21,10 +21,12 @@ import parcel_mix as pm  # noqa: E402
 TABLE = Path(__file__).resolve().parents[1] / "evaluation/nero_routes_v2.txt"
 START = -0.57  # infeed centre of the J02 cube; longer parcels start further upstream
 PLATE = 0.002  # m, top of the bag plate above the fixed belt
-# Desk receivers, three lanes from the belt end, all inside the 1.4 m overview and none across the centre line,
-# where each arm reaches only half: A and B in the right arm's reach, Q in the left's (sim/test_nero_desk.py, Reach).
+# Desk receivers: three flat pads level with the belt past its end, 10 mm apart with no wall between them, all inside
+# the overview (|y| < 0.58 m at the pad top). Each is 0.37 m wide, wider than the shorter side of any parcel, so a
+# parcel too wide for the fingers can still be pushed into one lane and lie on it alone. Q is straight ahead of the
+# belt, A on the right arm's side and B on the left's (sim/test_nero_desk.py, Reach and Grade).
 DESK_X, DESK_LONG = 0.41, 0.30  # pad centre x and half length: x 0.11 to 0.71
-DESK_LANES = {"A": (-0.44, 0.13), "B": (-0.17, 0.13), "Q": (0.22, 0.18)}  # centre y and half width
+DESK_LANES = {"A": (-0.385, 0.185), "Q": (0.0, 0.185), "B": (0.385, 0.185)}  # centre y and half width
 DESK_TABLE = TABLE.parent / "nero_routes_desk.txt"
 # Desk arm bases 0.45 m either side of the belt centre line, posts just clear of the 0.36 m belt edge: from 0.64 m a
 # stock NERO (0.58 m upper arm plus forearm) could not point its tool straight down over the belt centre.
@@ -37,6 +39,10 @@ WRIST = {
     "right": dict(pos=[0.1, -0.045, -0.0235], xyaxes=[0, 0, -1, 0.26, -0.966, 0], fovy=70),
 }
 DRIVEN = 17  # arm, gripper and rack actuators the operator commands; a bag plate comes after them
+# The vendor MJCF's joint servos (kp 80 / 40 N m/rad) let 40 N at the fingertip push the tool up by centimetres, so a
+# finger pushing a parcel climbs onto it. The desk holds joints ten times stiffer, damped in proportion, as a real
+# position-controlled arm does; masses, limits, torque limits and the gripper stay the vendor's.
+STIFF = 10.0
 
 
 def codes():
@@ -96,14 +102,13 @@ def build(args, desk=False):
     it = item(args)
     spec = idx.spec()
     if desk:
-        for lane in "CD":  # the desk sorts into three lanes only
-            spec.delete(spec.geom(f"receive_{lane}"))
+        for lane in "ABCDQ":  # the desk sorts into three lanes only, and has no lane curtain to reflect
             spec.delete(spec.geom(f"reflect_{lane}"))
+            if lane in "CD":
+                spec.delete(spec.geom(f"receive_{lane}"))
         for lane, (y, half) in DESK_LANES.items():
             spec.geom(f"receive_{lane}").pos = [DESK_X, y, -0.02]
             spec.geom(f"receive_{lane}").size = [DESK_LONG, half, 0.02]
-            spec.geom(f"reflect_{lane}").pos = [DESK_X, y + half + 0.012, -0.01]
-            spec.geom(f"reflect_{lane}").size = [DESK_LONG, 0.002, 0.03]
         for frame in spec.frames:  # the two arm mounts, then their posts
             if abs(frame.pos[1]) > 0.3:
                 frame.pos = [frame.pos[0], np.sign(frame.pos[1]) * DESK_MOUNT, frame.pos[2]]
@@ -112,6 +117,11 @@ def build(args, desk=False):
             spec.geom(post).pos = [x, np.sign(y) * DESK_MOUNT, z]
         for side in ("left", "right"):
             spec.body(f"{side}_link7").add_camera(name=f"{side}_wrist", **WRIST[side])
+            for i in range(1, 8):
+                servo = spec.actuator(f"{side}_joint{i}")
+                servo.gainprm[0] *= STIFF
+                servo.biasprm[1] *= STIFF
+                servo.biasprm[2] *= np.sqrt(STIFF)
         spec.visual.map.znear = 0.0002  # of the 22 m model extent: 4.5 mm, so a wrist camera sees its own fingers
     spec.delete(spec.body("feed_000"))
     c, s = abs(np.cos(it.yaw)), abs(np.sin(it.yaw))
