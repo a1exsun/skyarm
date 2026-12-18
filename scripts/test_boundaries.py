@@ -16,7 +16,6 @@ class CellSources(unittest.TestCase):
 
         # Read the source declaration as data. Do not import the station or open a port.
         for entry, variable, roots in (
-            (policy.STATION, "SOURCES", (policy.STATION, policy.CLIENT)),
             (policy.INTERACTIVE, "FILES", (policy.INTERACTIVE,)),
             (policy.SUPERVISOR, "SOURCES", (policy.SESSION,)),
         ):
@@ -140,7 +139,6 @@ class CellSources(unittest.TestCase):
             ("runner/nero_interactive.py", 'source="unverified"', 'source="human"'),
             ("runner/nero_interactive.py", "and page.root:", "and False:"),
             ("cockpit/nero.js", "if (terminal || o.waiting) return false", "if (false) return false"),
-            ("runner/nero_client.py", "127.0.0.1", "example.org"),
             ("sim/nero.py", "nero_arm.xml", "nero.xml"),
             ("sim/nero.py", 'prefix=side + "_"', 'prefix=""'),
             ("sim/nero.py", "arm.option", "spec.option"),

@@ -374,14 +374,7 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.MJB_READ, "m.MjModel.from_binary_path(path)"))
         self.assertTrue(rules(pl.MJB_PIPE_CASE, "pipe.transfer(raw,pin)"))
 
-    def test_public_intent(self):
-        for src in (
-            "dict(source='human')",
-            "{'click': True}",
-            "from cockpit import j02_gateway",
-            "from sim import nero_operator",
-        ):
-            self.assertTrue(rules(pl.SCRIPT_INTENT, src), src)
+    def test_shuttle_static(self):
         self.assertTrue(rules(pl.SHUTTLE, "import mujoco"))
 
     def test_h08_normal_only(self):
@@ -466,7 +459,7 @@ class CellIsolation(unittest.TestCase):
         self.assertTrue(rules(pl.OFFSET_MOUNT, "m.mj_step(model, data)"))
 
     def test_no_private_client_inputs(self):
-        for path in (pl.CLIENT, pl.LIVE, pl.PICK_AUDIT):
+        for path in (pl.LIVE, pl.PICK_AUDIT):
             for code in ("from sim import nero", "from runner import nero_station", "import mujoco"):
                 self.assertTrue(rules(path, code), (path, code))
         self.assertTrue(rules(pl.STATION, "from validation import pick"))

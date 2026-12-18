@@ -1,38 +1,21 @@
-"""Local NERO development cell. One a02 arrival, one script intent, no automatic retry."""
+"""Local NERO development cell base: one a02 arrival, no automatic retry. Page sessions drive it (nero_interactive)."""
 
-import argparse
 import hashlib
 import io
 import json
-import os
 import queue
-import subprocess
-import sys
 import threading
 import time
 from pathlib import Path
 
 import numpy as np
 
+from cockpit import nero_live, nero_panel
+from perception import belt_pose, belt_select
+from sim import feed_sense, feed_trial, nero, nero_pick
+
 HERE = Path(__file__).resolve().parent
 PIN = "32289339462acb2070eae4227c99016918e6e8381837a7f8bca6a171ada60e6a"
-SOURCES = {
-    HERE.parent / group / name
-    for group, names in {
-        "runner": "nero_station.py nero_client.py",
-        "cockpit": "nero_live.py nero_panel.py nero.html nero.js nero.css",
-        "perception": "belt_pose.py belt_select.py",
-        "sim": (
-            "feed_trial.py feed_cell.py feed_sense.py mixed_feed.py nero.py nero_pick.py nero_press.py nero_trial.py"
-        ),
-    }.items()
-    for name in names.split()
-}
-BEFORE = {path: path.read_bytes() for path in SOURCES} if __name__ == "__main__" else {}
-
-from cockpit import nero_live, nero_panel  # noqa: E402
-from perception import belt_pose, belt_select  # noqa: E402
-from sim import feed_sense, feed_trial, nero, nero_pick  # noqa: E402
 
 
 def digest(raw):
@@ -142,7 +125,7 @@ def publish_args(frame, receipt, captured):
 
 class Cell:
     source = "script"
-    snapshot = BEFORE
+    snapshot = {}
 
     def make_panel(self):
         return ObservedPanel(source="script", submit=self.box.submit)
@@ -344,68 +327,8 @@ class Cell:
             return "unreachable"
         return self.move(key, solution, review)
 
-    def supervise(self, client):
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            if self.box.stop.is_set():
-                return "interrupted"
-            if client.poll() is not None:
-                return "script_exit"
-            try:
-                issued, cmd = self.box.pending.get_nowait()
-            except queue.Empty:
-                for _ in range(self.gate.every):
-                    if self.box.stop.is_set():
-                        return "interrupted"
-                    self.step("review")
-                continue
-            self.report.update(
-                request=cmd, received=issued, dequeue_step=self.gate.step, dequeue_ns=time.monotonic_ns()
-            )
-            reason = "execution"
-            try:
-                reason = "stale" if time.monotonic() - issued > 2 else self.execute(cmd)
-            except InterruptedError as exc:
-                reason = str(exc)
-            except TimeoutError:
-                reason = "timeout"
-            finally:
-                status = "done" if reason in ("completed", "reviewed") else "failed"
-                self.report["delivered"] = self.panel.finish(cmd["id"], status, reason)
-            return "clock_lag" if self.pace.tripped else reason
-        return "timeout"
-
     def serve(self):
-        with nero_panel.gateway(self.panel) as httpd, (self.folder / "client.jsonl").open("xb") as log:
-            thread = threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True)
-            thread.start()
-            try:
-                port = httpd.server_port
-                print(f"script http://127.0.0.1:{port}/", flush=True)
-                if changed(BEFORE):
-                    return "source_changed"
-                with subprocess.Popen(
-                    [sys.executable, "-IB", HERE / "nero_client.py", str(port)],
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
-                    cwd=self.folder,
-                ) as client:
-                    try:
-                        try:
-                            result = self.supervise(client)
-                        except InterruptedError:
-                            result = "interrupted"
-                        if self.box.emergency:
-                            self.panel.finish(self.box.emergency["id"], "done", "completed")
-                        self.report["client_exit"] = client.wait(timeout=3)
-                        return result
-                    finally:
-                        if client.poll() is None:
-                            client.kill()
-            finally:
-                httpd.shutdown()
-                thread.join()
+        raise RuntimeError("a page session must drive this cell")
 
     def archive_trace(self):
         data = self.station.data
@@ -436,66 +359,3 @@ class Cell:
             files={p.name: feed_trial.digest(p) for p in self.folder.iterdir() if p.is_file()},
         )
         record(self.folder / "report.json", self.report)
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=("cube", "offset", "edge", "pair", "large"), required=True)
-    case = parser.parse_args().case
-    os.umask(0o077)
-    root = feed_trial.OUT / "a02"
-    raw = (root / "plan.json").read_bytes()
-    plan = json.loads(raw)
-    scene = (root / case / "scene.xml").read_bytes()
-    if digest(raw) != PIN or digest(scene) != plan["scenes"][case] or plan["stock"] != nero.MANIFEST:
-        raise ValueError("a02 registration changed")
-    folder = HERE / "out" / f"nero-{time.time_ns()}"
-    folder.mkdir(parents=True)
-    print(folder, flush=True)
-    if changed(BEFORE):
-        raise ValueError("source changed during import")
-    with io.BytesIO() as buf:
-        np.savez_compressed(
-            buf, **{str(p.relative_to(HERE.parent)): np.frombuffer(raw, dtype=np.uint8) for p, raw in BEFORE.items()}
-        )
-        save(folder / "sources.npz", buf.getvalue())
-    save(folder / "scene.xml", scene)
-    record(
-        folder / "intent.json",
-        dict(
-            source="script",
-            case=case,
-            drive=plan["drives"][case],
-            plan=PIN,
-            stock=nero.MANIFEST,
-            xml=digest(scene),
-            code={str(p): digest(body) for p, body in BEFORE.items()},
-            python=sys.version,
-            numpy=np.__version__,
-            mujoco=sys.modules["mujoco"].__version__,
-            clock="monotonic_1x",
-            think_s=6,
-            review_only=True,
-            dt=0.002,
-        ),
-    )
-    cell = Cell(folder, scene.decode(), plan["drives"][case])
-    cell.report["status"] = "interrupted"
-    try:
-        cell.arrive()
-        cell.report["status"] = cell.serve()
-    except TimeoutError:
-        cell.report["status"] = "clock_lag" if cell.pace.tripped else "timeout"
-    finally:
-        cell.archive_trace()
-    print(cell.report["status"], flush=True)
-    return int(
-        cell.report["status"] != "reviewed"
-        or cell.report["client_exit"] != 0
-        or not cell.report["delivered"]
-        or not cell.report["source_consistent"]
-    )
-
-
-if __name__ == "__main__":
-    sys.exit(main())

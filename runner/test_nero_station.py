@@ -1,13 +1,64 @@
 """Synthetic exposed images, actual loopback, no dynamics or browser."""
 
+import http.client
+import json
 import math
+import re
+import secrets
 import threading
 import unittest
 
 import numpy as np
 
 from cockpit import nero_panel
-from runner import nero_client, nero_station
+from runner import nero_station
+
+CLICK = [639, 399]  # first pixel nearest the centre of the raised 44 x 44 patch in exposure()
+
+
+class Client:
+    """Loopback page requests only. The selection is fixed by the test, never computed from the images."""
+
+    def __init__(self, port):
+        self.port = port
+        self.headers = {}
+        self.session = re.search(rb'name="nero-session" content="([0-9a-f]{32})"', self.get("/"))[1].decode()
+        self.headers = {
+            "X-Nero-Session": self.session,
+            "Origin": f"http://127.0.0.1:{port}",
+            "Content-Type": "application/json",
+        }
+
+    def get(self, path, body=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=2)
+        try:
+            c.request("GET" if body is None else "POST", path, body, self.headers)
+            r = c.getresponse()
+            if r.status != 200:
+                raise ValueError(f"HTTP {r.status}")
+            return r.read()
+        finally:
+            c.close()
+
+    def state(self):
+        state = json.loads(self.get("/state"))
+        if state["session"] != self.session:
+            raise ValueError("wrong session")
+        return state
+
+    def send(self, state, action, click=None):
+        cmd = dict(
+            session=self.session,
+            frame=state["frame"],
+            ack=state["ack"],
+            action=action,
+            point=click,
+            id=secrets.token_hex(16),
+        )
+        reply = json.loads(self.get("/review", json.dumps(cmd)))
+        if reply.get("id") != cmd["id"] or reply.get("action") != action:
+            raise ValueError("unpaired reply")
+        return reply
 
 
 def exposure(n, now, status="stopped"):
@@ -61,7 +112,7 @@ class Timing(unittest.TestCase):
             pace.wait(126)
 
     def test_source_change(self):
-        p = nero_station.HERE / "nero_client.py"
+        p = nero_station.HERE / "nero_station.py"
         self.assertEqual(nero_station.changed({p: p.read_bytes()}), [])
         self.assertEqual(nero_station.changed({p: b"other"}), [str(p)])
 
@@ -78,11 +129,12 @@ class Station(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(worker.join)
         self.addCleanup(self.server.shutdown)
-        self.client = nero_client.Client(self.server.server_port)
+        self.client = Client(self.server.server_port)
 
     def select(self):
         state = self.client.state()
-        click = nero_client.point(self.client.get("/1/depth"))
+        self.assertTrue(self.client.get("/1/depth"))
+        click = CLICK
         self.assertEqual(self.client.send(state, "select", click)["reason"], "selection")
         self.assertTrue(self.client.state()["selection"]["single"]["matched"])
         self.assertEqual(self.client.send(state, "confirm")["reason"], "stale")
