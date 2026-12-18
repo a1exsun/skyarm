@@ -136,11 +136,16 @@ def main():
     mode = json.loads((ROOT / "mode.json").read_bytes())
     if mode not in ("observe", "interact"):
         raise ValueError("invalid mode")
-    rules = (ROOT / "evaluation/nero_routes.txt").read_bytes()
+    chosen = ROOT / "rules.json"
+    table = json.loads(chosen.read_bytes()) if chosen.exists() else "evaluation/nero_routes.txt"
+    if table not in ("evaluation/nero_routes.txt", "evaluation/nero_routes_v2.txt"):
+        raise ValueError("unknown rules table")
+    rules = (ROOT / table).read_bytes()
+    history = ROOT / "prior.json"
     assets = {route: (ROOT / "cockpit" / (route[1:] or "j02.html")).read_bytes() for route in j02_gateway.PINS}
     path = ROOT / "fixture.json"
     fixture = json.loads(path.read_bytes()) if path.exists() else 0
-    original = j02_station.build(fixture, rules, [])
+    original = j02_station.build(fixture, rules, json.loads(history.read_bytes()) if history.exists() else [])
     trial = (OnlineObservation if mode == "observe" else Online)(original.op)
     return launch(trial, mode, assets, fd)
 

@@ -18,11 +18,11 @@ SELF = "runner/j02_layout.py"
 STYLE = "cockpit/j02_compact.css"
 CSS = "cockpit/j01.css"
 GATEWAY = "cockpit/j02_gateway.py"
-OLD = "e8b1f6ee1f64fdc0d81d18577f04a8ef165939b71f04b2abb709fcf83f18a66c"
+OLD = "92fefb6a22acd53a349005cc0406da9e1b24bcc95a221aadf1adc6ee7bf1d118"
 OLD_CSS = "da998af7fc5f407afcf62860857057b4b298b7ba780871d42b9c6ade1c5748fb"
-OLD_GATE = "330008440e75a6df117b437971aa9e26e016e6cedefa164471bf6cd329e1ce17"
+OLD_GATE = "b54fa5182fe586fbc31caa6076c40f93d360c5dee425a22cb2f2ca9e2348c348"
 NEW_CSS = "a552ddbe8bef70e88753be360f601dbee7500c869f419a73f016a1ffce3135b9"
-NEW_GATE = "f5f798b00eb8d7836502dec9fa89afcd7201b4e43c3bb31df108a05fb5f08dee"
+NEW_GATE = "4ae733917a8076969847bd80443277d111cdd53c0c666f69fcca5937c2028fe1"
 EXPRESSION = b'j01_gateway.PINS["/j01.css"]'
 
 

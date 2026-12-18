@@ -17,7 +17,7 @@ from runner import j02_layout as layout
 from runner import j02_supervisor as original
 from runner import nero_supervisor as base
 
-PARENT = "e5a6948feb8bb3140b6a959041a12e66698ebe88777074dcc952d7c7a7217bbd"
+PARENT = "b45fa8c7af915776b60ccf6fc4fd70eda6f2d0e2f0f6f8fcfb15e5df4de08ec5"
 SELF = "runner/j02_panel.py"
 HOST = "cockpit/native/out/Host-Panel"
 BACKDROP = "cockpit/native/out/Backdrop-Panel"
@@ -25,9 +25,10 @@ FIXED = {
     HOST: "24030786f61feb36e87f5ee63609484d70a7c4040fc59f53206c02017db6fc0c",
     BACKDROP: "40b352c728fd1169bccae06432d075362de5bdfb4311789f4a8aec517241ad3f",
 }
+TABLE_V2 = "evaluation/nero_routes_v2.txt"
 SOURCES = {SELF, "cockpit/native/panel/HostPanel.swift", "cockpit/native/panel/Backdrop.swift"}
 # Station-side paper sources for every development fixture. The page never serves them.
-PRINTS = {f"perception/prints/{i}.png" for i in (0, *range(2, 11))}
+PRINTS = {f"perception/prints/{i}.png" for i in (0, *range(2, 26))} | {TABLE_V2}
 RETIRED = {
     compact.HOST,
     compact.BACKDROP,
@@ -59,21 +60,45 @@ def assemble():
     result = {key: raw for key, raw in files.items() if key not in RETIRED}
     for name, pin in (FIXED | {key: pins[key] for key in SOURCES | PRINTS}).items():
         result[name] = base.read(base.ROOT / name, pin)
-    base.check(len(result) == 71, "invalid panel assembly")
+    base.check(len(result) == 61 + len(PRINTS), "invalid panel assembly")
     return result, policy
 
 
-def plan(inputs, fixture=0):
+TABLES = {"v1": "evaluation/nero_routes.txt", "v2": "evaluation/nero_routes_v2.txt"}
+
+
+def plan(inputs, fixture=0, rules="v1", prior=()):
     return compact.plan(inputs) | dict(
-        handoff_parent=PARENT, focus_policy="official-panel-104-before-input-v1", fixture=fixture
+        handoff_parent=PARENT,
+        focus_policy="official-panel-104-before-input-v1",
+        fixture=fixture,
+        rules=TABLES[rules],
+        prior_reads=list(prior),
     )
 
 
+def code(text):
+    return len(text) == 10 and text.startswith("SA") and text[2:].isascii() and text[2:].isdigit()
+
+
 def parse(args):
-    """--interact alone keeps public fixture 0. --fixture picks another public development fixture, never a lane."""
-    if len(args) == 3 and args[1] == "--fixture" and args[2] in {str(i) for i in range(77)}:
-        return compact.parse(args[:1]), int(args[2])
-    return compact.parse(args), 0
+    """Options pick a development fixture, the rules table and one row of earlier public reads, never a lane.
+
+    --interact alone keeps public fixture 0, rules v1 and an empty history.
+    """
+    opts = dict(zip(args[1::2], args[2::2], strict=False))
+    fixture, rules, prior = opts.get("--fixture", "0"), opts.get("--rules", "v1"), opts.get("--prior")
+    row = sorted(set(prior.split(","))) if prior else []
+    base.check(
+        len(args) % 2 == 1
+        and len(opts) * 2 == len(args) - 1
+        and set(opts) <= {"--fixture", "--rules", "--prior"}
+        and fixture in {str(i) for i in range(128)}
+        and rules in TABLES
+        and (prior is None or (row and len(row) <= 64 and all(map(code, row)))),
+        "invalid options",
+    )
+    return compact.parse(args[:1]), int(fixture), rules, [row] if row else []
 
 
 def native_log(raw):
@@ -159,13 +184,13 @@ class Supervisor(original.Supervisor):
 
 
 def main():
-    mode, fixture = parse(sys.argv[1:])
+    mode, fixture, rules, prior = parse(sys.argv[1:])
     files, policy = assemble()
     hashes = layout.manifest(files)
     inputs = base.digest(hashes)
     if mode == "check":
         print("J02-panel", len(files), inputs)
-        print("interact", base.digest(plan(inputs, fixture)))
+        print("interact", base.digest(plan(inputs, fixture, rules, prior)))
         return 0
     for fd in (0, 1):
         base.check(stat.S_ISFIFO(os.fstat(fd).st_mode), "dedicated pipes required")
@@ -179,7 +204,7 @@ def main():
     driver.mode = mode
     driver.fixture = fixture
     driver.cell_pin = hashes[original.CELL]
-    preregistration = base.canonical(plan(inputs, fixture))
+    preregistration = base.canonical(plan(inputs, fixture, rules, prior))
     driver.preregistration_pin = base.sha(preregistration)
     base.seal(folder / "preregistration.json", preregistration)
     for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -188,6 +213,10 @@ def main():
     hashes["mode.json"] = base.sha(files["mode.json"])
     files["fixture.json"] = base.canonical(fixture)
     hashes["fixture.json"] = base.sha(files["fixture.json"])
+    files["rules.json"] = base.canonical(TABLES[rules])
+    hashes["rules.json"] = base.sha(files["rules.json"])
+    files["prior.json"] = base.canonical(prior)
+    hashes["prior.json"] = base.sha(files["prior.json"])
     for name, raw in files.items():
         base.seal(driver.snapshot / name, raw, 0o500 if name in (HOST, BACKDROP) else 0o400)
         base.read(driver.snapshot / name, hashes[name])

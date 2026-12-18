@@ -48,11 +48,23 @@ class Panel(unittest.TestCase):
         self.assertEqual(panel.compact.parse(["--check"]), "check")
         self.assertEqual(panel.compact.parse(["--interact"]), "interact")
 
-    def test_fixture_is_index_only(self):
-        self.assertEqual(panel.parse(["--interact"]), ("interact", 0))
-        self.assertEqual(panel.parse(["--interact", "--fixture", "45"]), ("interact", 45))
-        self.assertEqual(panel.plan("new", 3)["fixture"], 3)
-        for args in (["--interact", "--fixture", "77"], ["--interact", "--fixture", "B"], ["--fixture", "1"]):
+    def test_options_pick_inputs_never_a_lane(self):
+        self.assertEqual(panel.parse(["--interact"]), ("interact", 0, "v1", []))
+        self.assertEqual(panel.parse(["--interact", "--fixture", "45"]), ("interact", 45, "v1", []))
+        self.assertEqual(
+            panel.parse(["--interact", "--fixture", "80", "--rules", "v2", "--prior", "SA22222222,SA11111111"]),
+            ("interact", 80, "v2", [["SA11111111", "SA22222222"]]),
+        )
+        self.assertEqual(panel.plan("new", 3, "v2", [["SA11111111"]])["prior_reads"], [["SA11111111"]])
+        for args in (
+            ["--interact", "--fixture", "128"],
+            ["--interact", "--fixture", "B"],
+            ["--fixture", "1"],
+            ["--interact", "--lane", "A"],
+            ["--interact", "--rules", "v3"],
+            ["--interact", "--prior", "SA1"],
+            ["--interact", "--fixture", "1", "--fixture"],
+        ):
             with self.assertRaises(ValueError):
                 panel.parse(args)
 

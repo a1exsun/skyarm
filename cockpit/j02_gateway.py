@@ -11,6 +11,8 @@ PINS = {
     "/j01.css": j01_gateway.PINS["/j01.css"],
 }
 RULES_SHA256 = j01_gateway.RULES_SHA256
+# evaluation/nero_routes_v2.txt: fresh codes for the second blind set
+RULES_V2 = "9ee975be8eb96ac90878ee524cec40b5bcd27504f7497945e8d113bff510db5b"
 digest = j01_gateway.digest
 SECOND = j01_gateway.SECOND
 
@@ -245,7 +247,7 @@ class Transport(j01_gateway.Transport):
 
 
 def gateway(station, assets):
-    j01_gateway.check(type(station) is Station and station.rules_sha256 == RULES_SHA256)
+    j01_gateway.check(type(station) is Station and station.rules_sha256 in (RULES_SHA256, RULES_V2))
     j01_gateway.check(
         set(assets) == set(PINS) and all(type(v) is bytes and digest(v) == PINS[k] for k, v in assets.items())
     )

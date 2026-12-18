@@ -149,7 +149,104 @@ FIXTURES = (
     ),
     (10, "+z", (3,)),
     (33, "+y", (3,)),
+    # Candidates 77 to 125 for the second blind set, drawn with random.Random("9c8f9e265b51ce1c") inside envelope().
+    # The label sits on the face that points up. Prints 11 to 18 carry the v2 table codes, 19 to 22, 24 and 25
+    # unlisted codes, 23 a blank label with corner marks.
+    (386953, "-z", (11,)),  # normal
+    (754926, "+y", (12,)),  # normal
+    (427814, "+z", (13,)),  # normal
+    (376124, "+y", (14,)),  # normal
+    (376427, "+z", (15,)),  # normal
+    (787843, "+y", (16,)),  # normal
+    (828092, "-y", (17,)),  # normal
+    (718429, "-x", (18,)),  # normal
+    (470096, "+x", (11,)),  # normal
+    (968377, "-y", (12,)),  # normal
+    (854848, "-x", (13,)),  # normal
+    (40217, "-x", (14,)),  # normal
+    (770006, "+x", (15,)),  # normal
+    (883593, "+x", (16,)),  # normal
+    (567653, "+z", (17,)),  # normal
+    (226663, "-z", (18,)),  # normal
+    (429537, "-x", (11,)),  # normal
+    (512711, "-z", (12,)),  # normal
+    (573821, "-z", (13,)),  # normal
+    (800195, "+x", (14,)),  # normal
+    (201734, "+y", (15,)),  # normal
+    (297823, "+y", (16,)),  # normal
+    (809397, "+z", (17,)),  # normal
+    (490818, "-x", (18,)),  # normal
+    (816900, "-z", (11,)),  # normal
+    (630324, "-y", (12,)),  # normal
+    (319419, "-z", (13,)),  # normal
+    (448069, "+z", (14,)),  # normal
+    (322242, "-x", (15,)),  # normal
+    (391547, "+y", (16,)),  # normal
+    (489404, "+x", (17,)),  # normal
+    (622040, "+y", (18,)),  # normal
+    (433163, "-y", (14,)),  # duplicate
+    (82011, "+z", (15,)),  # duplicate
+    (391106, "-y", (13,)),  # duplicate
+    (647818, "-y", (12,)),  # duplicate
+    (695870, "-y", (19,)),  # unlisted
+    (601453, "-z", (20,)),  # unlisted
+    (869642, "+x", (21,)),  # unlisted
+    (147834, "+z", (22,)),  # unlisted
+    (242462, "-z", (24,)),  # unlisted
+    (868526, "+z", (25,)),  # unlisted
+    (
+        429067,
+        "+x",
+        (
+            13,
+            16,
+        ),
+    ),  # conflict
+    (
+        326157,
+        "-y",
+        (
+            15,
+            18,
+        ),
+    ),  # conflict
+    (
+        425484,
+        "+y",
+        (
+            13,
+            18,
+        ),
+    ),  # conflict
+    (
+        500307,
+        "-z",
+        (
+            15,
+            17,
+        ),
+    ),  # conflict
+    (706149, "+x", (23,)),  # blank
+    (715905, "+z", (23,)),  # blank
+    (346287, "+y", (23,)),  # blank
 )
+
+
+def envelope(seed):
+    """Return the parcel face that points up, the lateral offset in metres and the yaw from the nearest axis in degrees.
+
+    Unseen J02 fixtures keep the label on the face that points up, |y| <= 0.05 m and yaw within 15 degrees of an axis.
+    Round one drew the label face independently of the pose, so most labels faced sideways or down.
+    """
+    body = ET.fromstring(feed_transfer_trial.scene(seed, ("probe",))).find("worldbody").find("body")
+    rot = np.zeros(9)
+    m.mju_quat2Mat(rot, np.fromstring(body.get("quat"), sep=" "))
+    up = rot.reshape(3, 3)[2]  # world z expressed in the body frame
+    axis = int(np.argmax(abs(up)))
+    face = ("+" if up[axis] > 0 else "-") + "xyz"[axis]
+    across = rot.reshape(3, 3)[:, [i for i in range(3) if i != axis][0]]
+    yaw = np.degrees(np.arctan2(across[1], across[0]))
+    return face, float(np.fromstring(body.get("pos"), sep=" ")[1]), float(abs((yaw + 45) % 90 - 45))
 
 
 def build(fixture):

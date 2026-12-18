@@ -7,13 +7,18 @@ import time
 from cockpit import j02_gateway
 
 RULES = "94a48df244d9a583f89ebb591eb19089c01b0a897c902d0133b83f11d7041e41"
+RULES_V2 = "9ee975be8eb96ac90878ee524cec40b5bcd27504f7497945e8d113bff510db5b"
 SECOND = 1_000_000_000
 DT = 2_000_000
 MAX_STEPS = 115_000
 
 
 def inputs(raw, prior_reads):
-    if type(raw) is not bytes or j02_gateway.digest(raw) != RULES or j02_gateway.RULES_SHA256 != RULES:
+    if (
+        type(raw) is not bytes
+        or j02_gateway.digest(raw) not in (RULES, RULES_V2)
+        or (j02_gateway.RULES_SHA256, j02_gateway.RULES_V2) != (RULES, RULES_V2)
+    ):
         raise ValueError("unregistered public rules")
     return raw.decode("utf-8"), history(prior_reads)
 
@@ -42,7 +47,7 @@ def build(fixture, rules, prior_reads):
         raise ValueError("invalid development fixture")
     from sim.nero_operator import Operator
 
-    return Trial(Operator(fixture, text, RULES, history))
+    return Trial(Operator(fixture, text, j02_gateway.digest(rules), history))
 
 
 class Trial:
@@ -182,7 +187,7 @@ class Trial:
         if (
             report["session"] != self.gateway.session
             or report["source"] != "unverified"
-            or report["rules_sha256"] != RULES
+            or report["rules_sha256"] != self.gateway.rules_sha256
             or report["steps"] != self.op.step
             or report["terminal"] != self.gateway.terminal
             or report["public_reads"] != sorted(self.gateway.public_reads)

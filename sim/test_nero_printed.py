@@ -23,6 +23,14 @@ def blank(step, shot):
 
 
 class Printed(unittest.TestCase):
+    def test_envelope_matches_public_poses(self):
+        for seed, face in ((10, "+z"), (33, "+y"), (0, "-y")):
+            up, y, yaw = trial.envelope(seed)
+            self.assertEqual(up, face)
+            self.assertLessEqual(abs(y), 0.05)
+            self.assertLessEqual(yaw, 15)
+        self.assertGreater(trial.envelope(590)[2], 30)  # round one review reject
+
     def test_paper(self):
         for i in range(4):
             _, model = trial.build(i)

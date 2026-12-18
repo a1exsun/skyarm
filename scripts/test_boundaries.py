@@ -49,7 +49,7 @@ class CellSources(unittest.TestCase):
             ("cockpit/j02_gateway.py", "self.index_step != self.step", "False"),
             ("cockpit/j02_gateway.py", "self.step != self.next_capture + 3000", "False"),
             ("sim/nero_operator.py", "if not permit(", "if False and not permit("),
-            ("runner/j02_station.py", "j02_gateway.digest(raw) != RULES", "False"),
+            ("runner/j02_station.py", "j02_gateway.digest(raw) not in (RULES, RULES_V2)", "False"),
             ("render/nero_raw.py", "read(file, PAPERS[index])", "pass"),
             ("cockpit/j02.js", "shown.intent_open === true", "true"),
             ("cockpit/j02.js", "t.actual_lane !== requestedLane", "false"),
