@@ -276,10 +276,10 @@ negatives() {
   printf 'let a=1\n' >"$tmp/bad_format.swift"
   expect_fail xcrun swift-format lint --strict "$tmp/bad_format.swift"
   expect_fail "${COMMITLINT[@]}" <<<"Fixed stuff"
-  # The three SHAs exempt in commitlint.config.mjs pass; a new or edited header over 100 characters still fails.
+  # The four SHAs exempt in commitlint.config.mjs pass; a new or edited header over 100 characters still fails.
   local repo=${SKYARM_REPO:-$PWD} sha
   for sha in c11f97bbd753fc3b66632ca68ef9ee7780d00e94 f40b3a51c74df083e2682c8afb8fdad1f768b9eb \
-    bc5c39598eef97347795ccb73205e665762e7390; do
+    bc5c39598eef97347795ccb73205e665762e7390 e9614e0ec77f583297432fcf24971134f3c12094; do
     (cd "$repo" && "${COMMITLINT[@]}" --config "$OLDPWD/commitlint.config.mjs" --from "$sha^" --to "$sha") >/dev/null 2>&1 ||
       { echo "exempt commit $sha rejected" >&2 && fail=1; }
   done
