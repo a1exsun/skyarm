@@ -75,6 +75,12 @@ class Idle(unittest.TestCase):
         self.assertIsNone(autoloop.usage(["Usage", "Listening", "仿真分拣快递"]))
         self.assertIsNone(autoloop.usage(None))
 
+    def test_a_contact_stop_without_a_command_is_not_activity(self):
+        w = autoloop.Watch(90)
+        w.feed(state(commands=3), 0)
+        self.assertIsNone(w.feed(state(commands=3, message="stopped: arms held, belt off"), 50))
+        self.assertEqual(w.feed(state(commands=3, message="stopped: arms held, belt off"), 90), "nudge")
+
     def test_peak_gripper_force_is_kept_per_item_and_arm(self):
         w = autoloop.Watch(90)
         w.feed(state(force=2.5), 0)
