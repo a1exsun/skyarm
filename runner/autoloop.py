@@ -92,7 +92,10 @@ class Watch:
 
 def summarise(records):
     """One batch from its items: each record holds grade (grade.json), history (history.json) and forces (peak N)."""
+    # ab_*: parcels coded A or B; q_*: parcels whose rules give Q. A correct Q shows nothing was read, so the two are
+    # kept apart.
     s = dict(items=len(records), correct=0, wrong_lane=0, no_lane=0, grader_errors=0, untouched=0, commands=0)
+    s |= dict(ab_items=0, ab_correct=0, q_items=0, q_correct=0)
     refusals, stops, peaks = Counter(), Counter(), []
     for r in records:
         grade = r["grade"]
@@ -107,6 +110,9 @@ def summarise(records):
             continue
         s["commands"] += grade.get("commands", 0)
         s["untouched"] += grade.get("commands", 0) == 0
+        kind = "q" if grade.get("expected") == "Q" else "ab"
+        s[f"{kind}_items"] += 1
+        s[f"{kind}_correct"] += bool(grade.get("correct"))
         if grade.get("correct"):
             s["correct"] += 1
         elif grade.get("actual") is None:
@@ -133,7 +139,9 @@ def total(batches):
 
 def line(n, seed, s):
     return (
-        f"batch {n} seed {seed}: {s['correct']}/{s['items']} correct, {s['wrong_lane']} wrong lane, "
+        f"batch {n} seed {seed}: {s['correct']}/{s['items']} correct (A/B-coded {s.get('ab_correct', 0)}/"
+        f"{s.get('ab_items', 0)}, Q-coded {s.get('q_correct', 0)}/{s.get('q_items', 0)}), "
+        f"{s['wrong_lane']} wrong lane, "
         f"{s['no_lane']} in no lane, {s['untouched']} untouched, {s['commands']} commands, "
         f"refusals {sum(s['refusals'].values())}, gripped {s['gripped']}, nudges {s.get('nudges', 0)}, "
         f"restarts {s.get('restarts', 0)}"

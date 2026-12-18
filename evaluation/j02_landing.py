@@ -2,7 +2,10 @@
 
 usage: j02_landing.py TRIAL_FOLDER EXPECTED_LANE
 Physical lane = the only receive_* geom carrying the parcel (positive vertical contact force) over the last 500
-steps, with no gripper contact there. Arm-arm and arm-structure contact steps are counted from the same trace.
+steps, with no gripper contact there. A desk trial whose report lists its lanes (world x0, x1, y0, y1 in m) grades by
+the lane under the parcel's final centre of mass instead, as a chute would, once receivers carry it through those 500
+steps with no gripper contact: a parcel wider than a lane may rest on two pads. Arm-arm and arm-structure contact
+steps are counted from the same trace.
 """
 
 import json
@@ -50,6 +53,10 @@ positive = (load > 0).sum(0)
 tail = load[-500:]
 carriers = [order[j] for j in range(5) if (tail[:, j] > 0).all()]
 actual = carriers[0] if len(carriers) == 1 and not gripped[-500:].any() and (tail > 0).sum(1).max() == 1 else None
+if "lanes" in report:
+    under = [k for k, (x0, x1, y0, y1) in report["lanes"].items() if x0 <= final[0] <= x1 and y0 <= final[1] <= y1]
+    rests = (tail.sum(1) > 0).all() and not gripped[-500:].any()
+    actual = under[0] if rests and len(under) == 1 else None
 out = dict(
     trial=os.path.basename(os.path.normpath(trial)),
     fixture=report["fixture"],

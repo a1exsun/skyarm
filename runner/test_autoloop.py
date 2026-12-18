@@ -118,6 +118,10 @@ class Summary(unittest.TestCase):
             {k: s[k] for k in ("items", "correct", "wrong_lane", "no_lane", "grader_errors", "untouched", "commands")},
             dict(items=5, correct=1, wrong_lane=1, no_lane=2, grader_errors=1, untouched=1, commands=25),
         )
+        self.assertEqual(
+            {k: s[k] for k in ("ab_items", "ab_correct", "q_items", "q_correct")},
+            dict(ab_items=2, ab_correct=1, q_items=2, q_correct=0),
+        )
         self.assertEqual(s["refusals"], {"outside left arm reach": 2, "gripper already closed": 1})
         self.assertEqual(s["stops"], {"left_link6 touched feed_belt": 1})
         self.assertEqual(s["peak_force_n"], [3.0, 0.1, 0.0, 0.0, 0.0])
@@ -134,7 +138,7 @@ class Summary(unittest.TestCase):
     def test_one_line_per_batch(self):
         s = autoloop.summarise(self.records) | dict(nudges=2)
         text = autoloop.line(1, 5000, s)
-        self.assertIn("batch 1 seed 5000: 1/5 correct, 1 wrong lane, 2 in no lane", text)
+        self.assertIn("batch 1 seed 5000: 1/5 correct (A/B-coded 1/2, Q-coded 0/2), 1 wrong lane, 2 in no lane", text)
         self.assertIn("refusals 3, gripped 1, nudges 2, restarts 0", text)
 
 

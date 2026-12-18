@@ -433,6 +433,10 @@ class Desk:
             (folder / name).write_bytes(blob)
             blocks.append([start, end, name])
         np.savez(folder / "final.npz", parcel=self.parcel())
-        report = dict(fixture=self.seed, steps=self.steps, blocks=blocks, geoms=self.names, commands=self.commands)
+        x, hx = mixed.DESK_X, mixed.DESK_LONG
+        lanes = {k: [x - hx, x + hx, y - hy, y + hy] for k, (y, hy) in mixed.DESK_LANES.items()}  # graded by the COM
+        report = dict(
+            fixture=self.seed, steps=self.steps, blocks=blocks, geoms=self.names, commands=self.commands, lanes=lanes
+        )
         (folder / "report.json").write_text(json.dumps(report))
         return folder
