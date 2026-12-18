@@ -42,6 +42,15 @@ class Atomic(unittest.TestCase):
         np.testing.assert_allclose(d.tool("left")[0] - before, [0, 0, -0.02], atol=0.002)
         self.assertEqual(d.command("jog", ("x", 7)), "refused: unknown jog")
 
+    def test_a_jog_sent_while_moving_follows_on(self):
+        d = self.d
+        before = d.tool("left")[0]
+        d.command("jog", ("z", -20))
+        run(d, 0.3)
+        self.assertEqual(d.command("jog", ("x", 20)), "left arm moving")
+        run(d, 4)
+        np.testing.assert_allclose(d.tool("left")[0] - before, [0.02, 0, -0.02], atol=0.002)
+
     def test_turn_changes_only_the_heading(self):
         d = self.d
         tip, yaw, _ = d.tool("right")

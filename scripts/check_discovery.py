@@ -72,6 +72,7 @@ REQUIRED = {
         "test_feed_transfer.Transfer.test_round_section",
         "test_nero_desk.Atomic.test_jog_moves_the_tool_by_the_step",
         "test_nero_desk.Atomic.test_turn_changes_only_the_heading",
+        "test_nero_desk.Atomic.test_a_jog_sent_while_moving_follows_on",
         "test_nero_desk.Atomic.test_point_moves_above_the_surface",
         "test_nero_desk.Atomic.test_gripper_closes_and_opens",
         "test_nero_desk.Atomic.test_home_returns_to_standby",

@@ -310,8 +310,6 @@ class Desk:
             u = smooth(np.arange(1, round(GRIP / press.DT) + 1) * press.DT / GRIP)
             self.fingering[side] = [now + (goal - now) * u, 0]  # a smooth squeeze, not a snap
             return f"{side} gripper {value}"
-        if self.motion[side] is not None:
-            raise Refused(f"{side} arm still moving")
         tip = self.tool(side, self.aim[side])[0]  # from where the arm was sent, so jogs add up without sag
         if op == "home":
             goal_q = [self.aim[side], STANDBY]
@@ -339,9 +337,14 @@ class Desk:
                 raise Refused(f"outside {side} arm reach, the {other} arm reaches it") from None
         else:
             raise Refused("unknown command")
-        self.motion[side] = [self._path(side, goal_q), 0]
-        self.aim[side] = self.motion[side][0][-1]
-        self.touching[side] = set(self._forbidden(self.data, side))
+        path = self._path(side, goal_q)
+        if self.motion[side] is None:
+            self.touching[side] = set(self._forbidden(self.data, side))
+        else:  # sent while the arm still moves: it follows on from where the last move ends, as a controller queues
+            track, i = self.motion[side]
+            path = np.vstack([track[i:], path])
+        self.motion[side] = [path, 0]
+        self.aim[side] = path[-1]
         return f"{side} arm moving"
 
     # --- execution -------------------------------------------------------------------------------------------------
