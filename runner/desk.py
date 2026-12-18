@@ -41,7 +41,8 @@ VIEWS = {
 }
 RENDER = 0.5  # s between camera updates
 IDLE = 60.0  # s of empty belt and idle arms that end an item: Skydive may still be pushing a parcel between lanes
-CAP = 900.0  # s, longest item
+CAP = 900.0  # s, longest item, on the simulation clock or the wall clock, whichever runs ahead: a soft bag
+# simulates at about a fifth of real time
 FOCAL = top_read.FOCAL["feed_top"]
 
 
@@ -104,7 +105,7 @@ class Item:
             if k % 50 == 0:
                 busy = d.speed or any(d.motion.values()) or (feed_transfer_trial.sample(d.model, d.data) >= 0).any()
                 quiet = 0.0 if busy else quiet + 0.1
-                if quiet >= IDLE or d.data.time >= CAP:
+                if quiet >= IDLE or max(d.data.time, time.monotonic() - start) >= CAP:
                     self.done.set()
             time.sleep(max(0.0, start + d.data.time - time.monotonic()))
 
