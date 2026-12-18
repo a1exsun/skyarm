@@ -469,7 +469,7 @@ def allowed(headers):
 
 STUDIO = {
     "studio.html": "ee3c9c48fa2c4b778134ab04ca26918db1b89170f4ada8208b0f84792d787c71",
-    "studio.js": "d3610d98d8c1bb4e7d406675aa2ed3ece26342a06e42947c1f2b29fa1d6fa699",
+    "studio.js": "6d7f7aa2b6aeb5f73bef32da0e1d93a21809e4acbe468af9d550d24449ea1b9e",
     "studio.css": "43fdaa689d38486e15150d0887c7c2a71db217bfcc86c190d18859cb5891f9c4",
 }
 VIEW_INDEX = "5ba3cd68597a19e5078780dfeb0edb008defd99d88c494bb52f227da7cf9313b"

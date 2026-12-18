@@ -158,6 +158,7 @@ function scene3d(scene, buffer) {
   // The wide and centre sensors share one optical centre in the archived model.
   const field = new T.Group();
   world.add(field);
+  const housings = [];
   const frusta = scene.cameras.map((_, i) => {
     const rig = new T.Group();
     const x = i < 4 ? 0 : -0.3,
@@ -194,8 +195,11 @@ function scene3d(scene, buffer) {
         }),
       ),
     );
-    box(rig, [0, 0, 0.026], [0.11, 0.085, 0.055], 0x4ce6c4).castShadow = false;
-    const lens = solid(rig, new T.CylinderGeometry(0.028, 0.028, 0.034, 24), [0, 0, -0.012], 0x112336);
+    const housing = new T.Group();
+    rig.add(housing);
+    housings.push(housing);
+    box(housing, [0, 0, 0.026], [0.11, 0.085, 0.055], 0x4ce6c4).castShadow = false;
+    const lens = solid(housing, new T.CylinderGeometry(0.028, 0.028, 0.034, 24), [0, 0, -0.012], 0x112336);
     lens.rotation.x = Math.PI / 2;
     lens.castShadow = false;
     rig.visible = i === 1;
@@ -216,8 +220,10 @@ function scene3d(scene, buffer) {
     const w = stage.clientWidth,
       h = stage.clientHeight;
     const factor = Math.max(1, (1.36 * h) / w);
+    for (const item of housings) item.visible = el < 1.32;
     if (mode === "follow") target.copy(bodies[2].position);
-    else target.set(0.12, 0.025, mode === "top" ? 0 : field.visible ? 0.51 : 0.36);
+    else if (mode === "top") target.set(0.22, 0.3, 0);
+    else target.set(0.12, 0.025, field.visible ? 0.51 : 0.36);
     const rr = r * factor;
     cam.position.set(rr * Math.cos(az) * Math.cos(el), rr * Math.sin(az) * Math.cos(el), rr * Math.sin(el)).add(target);
     cam.lookAt(target);
@@ -236,7 +242,7 @@ function scene3d(scene, buffer) {
       mode = btn.dataset.view;
       for (const b of $("angles").children) b.setAttribute("aria-pressed", String(b === btn));
       [az, el, r] =
-        mode === "wide" ? [-2.68, 0.56, 3.04] : mode === "top" ? [-Math.PI / 2, 1.57, 3.4] : [-2.8, 0.32, 0.63];
+        mode === "wide" ? [-2.68, 0.56, 3.04] : mode === "top" ? [-Math.PI, 1.57, 3.85] : [-2.8, 0.32, 0.63];
       paint();
     };
   canvas.onpointerdown = (e) => {
@@ -308,7 +314,7 @@ async function start() {
     frame,
     loaded,
     raf,
-    request = -1;
+    loading = false;
   const cameras = titles.map((label, i) => {
     const b = document.createElement("button"),
       c = document.createElement("canvas"),
@@ -382,9 +388,10 @@ async function start() {
     if (frame === row) return;
     frame = row;
     const [tick, key, values] = frame;
-    request = key;
+    loading = true;
     function present(img) {
-      if (frame !== row || key !== request) return;
+      if (frame !== row) return;
+      loading = false;
       if (!img) {
         pause();
         fail(Error("missing mosaic"));
@@ -416,6 +423,11 @@ async function start() {
   }
   function loop(now) {
     if (!playing) return;
+    // Finish a coherent camera/pose pair before advancing, even at 4x on a slower decoder.
+    if (loading) {
+      raf = requestAnimationFrame(loop);
+      return;
+    }
     cursor = Math.min(24110, base + (Math.max(0, now - startTime) * Number($("speed").value)) / 2);
     render(cursor);
     if (cursor >= 24110) pause();
@@ -442,7 +454,11 @@ async function start() {
     seek(Number(e.target.value));
     pause();
   };
-  for (const btn of document.querySelectorAll("[data-t]")) btn.onclick = () => seek(Number(btn.dataset.t));
+  for (const btn of document.querySelectorAll("[data-t]"))
+    btn.onclick = () => {
+      seek(Number(btn.dataset.t));
+      if (!playing) pause();
+    };
   for (const btn of document.querySelectorAll("[data-shot]"))
     btn.onclick = () => {
       if (index > 1) index = 1;
