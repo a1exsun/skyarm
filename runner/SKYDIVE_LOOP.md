@@ -41,3 +41,17 @@ sim/mix_trial.py 是混流物理对照，出口由 mix_flow.decode 本地决定�
 - 件 4：窄场无码。Skydive 选点核对后按了仿真安全停。指令 v1 的“也不要点仿真安全停之外的其他东西”有歧义，可能诱导此选择。
 
 工具故障不计 Skydive 试次：j02-panel-interact-6d503d2e894fe3481fe33fb89448a75c、985221a2709aa6b2387219c8f1bc1b55、75196dfd696e33151ad5a541cac62540 在工位启动时缺工装纸源，a8b49d1 已修，前两档的控制器被我误停，缺 controller.json 和 release.json，背景由其关闭按钮关掉。j02-panel-interact-208308155368f484dac4dc33850f1c05 的指令未提交成功，我随后点启动器输入框造成专窗二次失焦，fail_repeat_loss 中断。
+
+## 小批 2（指令 v2，4 件，含 2 件异常）
+
+指令 v2 的 SHA-256 为 543b952ee1897d44fe3b88f43214d459218faab881999bdd4f8221bbe7bfd3d5。相对 v1 只改操作说明：回执几秒内没有新行时再点同一按钮，仿真安全停只在画面明显异常时用，读码为空或多个单号时也按同一份公开规则选出口。不含单号、出口或坐标。新随机件序为工装 2、1、3、0。
+
+| 件 | 工装 | 档案 runner/out/ | Skydive 用时 | 命令 | 请求 | 实到 | 结果 |
+|---|---|---|---:|---|---|---|---|
+| 1 | 2 冲突码 | j02-panel-interact-634d6412780f79d3b8901dea3e92c007 | 56 s | select、confirm、route Q、execute | Q | Q，正载 4923 步 | 正确隔离 |
+| 2 | 1 | j02-panel-interact-d474190be2062449d684e175d7b9e9a6 | 57 s | select、confirm、route A、execute | A | A，正载 4920 步 | 正确 |
+| 3 | 3 空白码 | j02-panel-interact-500a4db0dbc6af174584205072b0a023 | 204 s | 无 | 无 | 未动 | 失败：intent_expired，只有标题一次点击 |
+| 4 | 0 | j02-panel-interact-227541e444c56082e09bb1c2516b33ff | 58 s | select、confirm、route B、execute | B | B，正载 4918 步 | 正确 |
+
+- 首扫率 3/3（有选点的件均一次选点、一次核对通过），空白件未选点。恢复率不适用，本批没有需重点的按钮。自由决策 6 次（3 次选点，Q、A、B 三次选道），命令 12 条，0 拒绝，0 误投。正常件 2/2，异常件隔离 1/2。四档 release 均为 confirmed，控制器记录齐全。
+- 件 3 失败原因：v2 仍要求“找到面单上的小二维码并点其中心”，空白面单没有二维码，Skydive 没有选点。
