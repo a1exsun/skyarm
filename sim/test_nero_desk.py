@@ -320,6 +320,32 @@ class Grade(unittest.TestCase):
         self.assertLess(front, d.model.geom_pos[belt][0] + d.model.geom_size[belt][0] + 0.003)  # never over a lane
         self.assertGreater(d.parcel()[0] - start, 0.3)  # the bag rode it
 
+    def test_a_closed_gripper_pushes_a_bag_off_the_belt_end_whole(self):
+        d = nd.Desk(BAG)
+        nodes = [b for b in range(d.model.nbody) if d.model.body(b).name.startswith("feed_000_")]
+        self.assertLessEqual(len(nodes), 100)  # 361 x 277 x 108 mm: cheap enough to run near real time
+        d.command("belt", "run")
+        run(d, 8)
+        d.command("belt", "stop")
+        run(d, 1)
+        p, h = d.parcel(), d.item["size"][2]
+        d.command("grip", "close")
+        d.command("point", np.array([d.data.xpos[nodes][:, 0].min() - 0.03, p[1] + 0.1, h / 2 - nd.HOVER]))
+        run(d, 5)
+        for _ in range(10):
+            d.command("jog", ("x", 50))
+            run(d, 2.5)
+        d.command("jog", ("z", 50))
+        run(d, 2)
+        d.command("home")
+        run(d, 9)
+        z = d.data.xpos[nodes][:, 2]
+        self.assertGreater(z.max() - z.min(), 0.8 * h)  # still a bag, not smeared flat
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = d.seal(Path(tmp) / "trial")
+            out = subprocess.run([sys.executable, "-I", str(GRADER), str(folder), "Q"], capture_output=True, check=True)
+        self.assertEqual(json.loads(out.stdout)["actual"], "Q")
+
     def test_a_flat_parcel_too_wide_to_grip_is_pushed_into_lane_a(self):
         d = nd.Desk(WIDE)
         a, b, h = d.item["size"]

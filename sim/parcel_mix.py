@@ -280,13 +280,13 @@ def _pillow(local, half, rng=None):
     return out
 
 
-def _bag(item, pos):
+def _bag(item, pos, pitch=0.04):
     """Soft bag as a child MjSpec: a 3D flex grid of point-mass nodes (item.mass shared equally) moved into the
     _pillow outline, held by soft equality constraints on every edge (time constant item.soft), so the outline is
-    its rest shape and it slumps a little further under its own weight. The label is a skin on the nodes of its own
-    face, shaped to the same outline."""
+    its rest shape and it slumps a little further under its own weight. Nodes lie about pitch m apart. The label is
+    a skin on the nodes of its own face, shaped to the same outline."""
     half = np.array(item.size) / 2
-    count = [max(3, int(round(s / 0.04)) + 1) for s in item.size]
+    count = [max(3, int(round(s / pitch)) + 1) for s in item.size]
     spacing = [s / (c - 1) for s, c in zip(item.size, count, strict=True)]
     child = mujoco.MjSpec.from_string(
         f'<mujoco><worldbody><flexcomp name="bag" type="grid" dim="3" count="{" ".join(map(str, count))}" '
@@ -357,14 +357,14 @@ def _bag(item, pos):
     return child
 
 
-def add_parcel(spec, item, name, pos):
+def add_parcel(spec, item, name, pos, pitch=0.04):
     """Put one parcel with its label into any MjSpec (the NERO station or the check below) at world pos, yaw
     item.yaw. Rigid shapes become body `name` with a free joint; a bag becomes flex `{name}_bag` with node bodies
-    `{name}_bag_<k>`. Every label geom is `{name}_label`."""
+    `{name}_bag_<k>`, its nodes about pitch m apart. Every label geom is `{name}_label`."""
     half = np.array(item.size) / 2
     if item.shape == "bag":
         frame = spec.worldbody.add_frame()
-        spec.attach(_bag(item, pos), frame=frame, prefix=f"{name}_")
+        spec.attach(_bag(item, pos, pitch), frame=frame, prefix=f"{name}_")
         return
     body = spec.worldbody.add_body(name=name, pos=list(pos), quat=_quat(_Rz(item.yaw)))
     body.add_freejoint(name=name)

@@ -44,6 +44,12 @@ WRIST = {
     "left": dict(pos=[0.1, 0.045, -0.0235], xyaxes=[0, 0, 1, 0.26, 0.966, 0], fovy=70),
     "right": dict(pos=[0.1, -0.045, -0.0235], xyaxes=[0, 0, -1, 0.26, -0.966, 0], fovy=70),
 }
+# Desk bags: nodes 0.07 m apart instead of 0.04 m (an L bag has 90 nodes, not 320) and edges 0.4 times the drawn
+# constraint time constant (0.019 to 0.023 s). The fine bag ran at a fifth of real time on the second Mac, and its edges were so
+# weak against the plate's friction that a finger pushing it sank in and smeared it; this one runs about six times
+# faster and a closed gripper pushes it off the belt end whole, still deforming under the finger
+# (sim/test_nero_desk.py, Bag).
+BAG_PITCH, BAG_STIFFER = 0.07, 0.4
 DRIVEN = 17  # arm, gripper and rack actuators the operator commands; a bag plate comes after them
 # The vendor MJCF's joint servos (kp 80 / 40 N m/rad) let 40 N at the fingertip push the tool up by centimetres, so a
 # finger pushing a parcel climbs onto it. The desk holds joints ten times stiffer, damped in proportion, as a real
@@ -115,6 +121,8 @@ def build(args, desk=False):
     """args: parcel_mix Item fields. The J02 station with this parcel on the infeed instead of the J02 cube. The
     desk station (sim/nero_desk.py) has no lane indexing, so its receivers sit where the arms can drop into them."""
     it = item(args)
+    if desk and it.shape == "bag":
+        it = dataclasses.replace(it, soft=it.soft * BAG_STIFFER)
     spec = idx.spec()
     if desk:
         for lane in "ABCDQ":  # the desk sorts into three lanes only, and has no lane curtain to reflect
@@ -144,7 +152,7 @@ def build(args, desk=False):
     dx = it.size[0] * c + it.size[1] * s
     lift = PLATE + 0.004 if it.shape == "bag" else 0.002  # a bag's 3 mm node radius rests on the plate
     front = START + 0.03
-    pm.add_parcel(spec, it, "feed_000", (front - dx / 2, 0.0, it.size[2] / 2 + lift))
+    pm.add_parcel(spec, it, "feed_000", (front - dx / 2, 0.0, it.size[2] / 2 + lift), BAG_PITCH if desk else 0.04)
     if it.shape == "bag":
         plate(spec, front)
     for side in (-1, 1):  # side guides: a yawed tube walks sideways on the belt. They hang between the 5 mm and
