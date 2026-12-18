@@ -41,6 +41,10 @@ FIRST_SEED = 5000
 # limits, usage or credits means wait; the loop never presses anything near it.
 PAUSED = re.compile(r"Paused · ([1-9]\d*)% of \w+ limit left")
 LIMIT = re.compile(r"limit|credit|usage|额度|上限|用量", re.I)
+# An informational banner ("Weekly limit · 40% left", closed by "Dismiss usage notice") only reports quota; with some
+# left and no word about pausing, reaching or buying, the loop carries on with its voice nudges and presses nothing.
+NOTICE = re.compile(r"\w+ limit · ([1-9]\d*)% left")
+BLOCKING = re.compile(r"paused|reached|credit|purchase|upgrade|buy|额度|购买|升级", re.I)
 
 
 def log(event, **fields):
@@ -204,6 +208,8 @@ def usage(shown):
     texts = [s for s in shown or [] if s != "Usage"]  # "Usage" alone is the label of the usage line
     if any(PAUSED.search(s) for s in texts) and not any(re.search(r"credit|额度", s, re.I) for s in texts):
         return "continue"
+    if not any(BLOCKING.search(s) for s in texts):
+        texts = [s for s in texts if s != "Dismiss usage notice" and not NOTICE.fullmatch(s)]
     return "wait" if any(LIMIT.search(s) for s in texts) else None
 
 

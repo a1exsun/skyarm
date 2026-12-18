@@ -75,6 +75,14 @@ class Idle(unittest.TestCase):
         self.assertIsNone(autoloop.usage(["Usage", "Listening", "仿真分拣快递"]))
         self.assertIsNone(autoloop.usage(None))
 
+    def test_an_informational_quota_banner_does_not_stop_the_nudges(self):
+        banner = ["Mute microphone · ⌘D", "Listening", "Dismiss usage notice", "Weekly limit · 40% left", "Usage"]
+        self.assertIsNone(autoloop.usage(banner))
+        self.assertEqual(autoloop.usage(["Dismiss usage notice", "Weekly limit · 0% left", "Usage"]), "wait")
+        self.assertEqual(autoloop.usage(["Weekly limit · 40% left", "Weekly limit reached"]), "wait")
+        self.assertEqual(autoloop.usage(["Weekly limit · 40% left", "Buy credits"]), "wait")
+        self.assertEqual(autoloop.usage(["Weekly limit · 40% left", "Upgrade plan"]), "wait")
+
     def test_a_contact_stop_without_a_command_is_not_activity(self):
         w = autoloop.Watch(90)
         w.feed(state(commands=3), 0)
