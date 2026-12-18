@@ -49,6 +49,11 @@ def controls(seed):
 
 
 def layout(seed):
+    if seed in (58, 59):
+        items = controls(52 if seed == 58 else 55)
+        for item in items:
+            item["pos"][0] -= 0.0025
+        return items
     if seed in CONTROLS:
         return controls(seed)
     rng = np.random.default_rng(seed)
@@ -268,5 +273,5 @@ def run(seed):
 
 
 if __name__ == "__main__":
-    for case in (*ORDERS, 45, *CONTROLS):
+    for case in (*ORDERS, 45, *CONTROLS, 58, 59):
         run(case)
