@@ -1,5 +1,5 @@
 """The desk overview frames the three lanes, its overlays point the way the world does, and the desk rules route
-three ways. No physics steps; the wrist check compiles the desk model and poses it once."""
+three ways. The wrist check compiles the desk model and poses it once; the close view check runs the belt."""
 
 import tempfile
 import unittest
@@ -37,6 +37,15 @@ class Frame(unittest.TestCase):
             self.assertGreaterEqual(seen, min(np.hypot(a, b), 1.0), seed)  # the whole parcel in the short side
             self.assertLess(seen, np.hypot(a, b) + 0.2, seed)  # and not much more
             np.testing.assert_allclose(cam.lookat[:2], d.parcel()[:2], atol=0.03)
+
+    def test_the_close_view_keeps_a_parcel_crossing_the_belt_end_in_frame(self):
+        d = desk.desk.Desk(5006)
+        d.command("belt", "run")
+        while d.parcel()[0] < 0.12:  # the envelope's centre just past the belt end, most of it on the pads
+            d.step()
+        cam = desk.zoom(d.model, d.data)
+        half = cam.distance * np.tan(np.radians(d.model.vis.global_.fovy / 2))
+        self.assertLess(abs(cam.lookat[0] - d.parcel()[0]), half / 2)
 
     def test_a_click_back_projects_to_the_point_it_shows(self):
         for point in ([0.4, 0.22, 0.0], [-0.2, -0.3, 0.05], [0.6, -0.44, 0.0]):

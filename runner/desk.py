@@ -193,18 +193,20 @@ GRID = (np.arange(-0.90, 0.901, 0.05), np.arange(-0.55, 0.551, 0.05))  # the ove
 
 
 def zoom(model, data):
-    """Top-down close view centred on whatever the infeed light curtain beams hit, else on the belt end. Any hit
-    counts, so a parcel half past the last beam or held over the belt still stays in view."""
+    """Top-down close view centred on whatever the infeed light curtain beams hit, else on the lane pads past the
+    belt end. Any hit counts, so a parcel held over the belt still stays in view; one that reaches the last beam may
+    stick out past the belt end, so the view takes in the first 0.25 m of the pads as well."""
     d = feed_transfer_trial.sample(model, data)
     seen = d >= 0
     hit = seen[:, 0].any(axis=0)
-    x, y, span = -0.1, 0.0, 1.0
+    x, y, span = 0.41, 0.0, 1.0  # nothing on the belt: the pads, centred on Q
     if hit.any():
         near = np.where(seen, d, np.inf).min(axis=0)[:, hit]
         lo, hi = near[0] - feed_transfer.Y, feed_transfer.Y - near[1]
-        x = (feed_transfer.X[hit].min() + feed_transfer.X[hit].max()) / 2
-        y = (lo.min() + hi.max()) / 2
-        span = max(np.ptp(feed_transfer.X[hit]), hi.max() - lo.min()) + 0.08  # beam spacing and a margin
+        x0, x1 = feed_transfer.X[hit].min(), feed_transfer.X[hit].max()
+        x1 = x1 + 0.25 if hit[-1] else x1
+        x, y = (x0 + x1) / 2, (lo.min() + hi.max()) / 2
+        span = max(x1 - x0, hi.max() - lo.min()) + 0.08  # beam spacing and a margin
     cam = mujoco.MjvCamera()
     cam.lookat[:] = (x, y, 0.0)
     # close enough that the parcel fills the shorter side of the image, so its printed number can be read

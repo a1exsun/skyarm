@@ -548,6 +548,7 @@ REQUIRED = {
         "test_desk.Frame.test_a_click_back_projects_to_the_point_it_shows",
         "test_desk.Frame.test_a_kept_reach_grid_is_used_without_solving",
         "test_desk.Frame.test_the_close_view_frames_the_parcel_on_the_belt",
+        "test_desk.Frame.test_the_close_view_keeps_a_parcel_crossing_the_belt_end_in_frame",
         "test_desk.Frame.test_the_fingertips_sit_either_side_of_the_tool_point_across_the_open_gap",
         "test_desk.Frame.test_each_tool_point_is_marked_where_the_overview_shows_it",
         "test_desk.Frame.test_wrist_arrows_show_world_x_right_and_y_up_at_standby",
