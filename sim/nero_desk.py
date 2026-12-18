@@ -312,7 +312,16 @@ class Desk:
                 raise Refused("unknown turn")
             goal_q = self._solve(side, tip, value)
         elif op == "point":
-            goal_q = self._solve(side, np.asarray(value, float) + [0, 0, HOVER])
+            goal = np.asarray(value, float) + [0, 0, HOVER]
+            try:
+                goal_q = self._solve(side, goal)
+            except Refused:
+                other = SIDES[1 - SIDES.index(side)]
+                try:
+                    self._solve(other, goal)
+                except Refused:
+                    raise Refused("outside both arms' reach") from None
+                raise Refused(f"outside {side} arm reach, the {other} arm reaches it") from None
         else:
             raise Refused("unknown command")
         self.motion[side] = [self._path(side, goal_q), 0]

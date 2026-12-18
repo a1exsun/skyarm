@@ -80,6 +80,7 @@ REQUIRED = {
         "test_nero_desk.Atomic.test_path_into_the_other_arm_is_refused",
         "test_nero_desk.Atomic.test_crossing_arms_stop_on_contact_and_can_back_away",
         "test_nero_desk.Atomic.test_stop_holds_both_arms_and_the_belt",
+        "test_nero_desk.Atomic.test_a_point_only_the_other_arm_reaches_names_that_arm",
         "test_nero_desk.Atomic.test_standby_is_a_tool_down_ready_pose_over_the_belt",
         "test_nero_desk.Grade.test_a_box_pushed_onto_lane_q_grades_as_q",
         "test_nero_desk.Reach.test_both_arms_point_straight_down_over_the_belt_centre",

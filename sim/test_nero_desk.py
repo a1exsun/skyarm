@@ -88,10 +88,20 @@ class Atomic(unittest.TestCase):
     def test_unreachable_point_is_refused_and_nothing_moves(self):
         d = self.d
         q = d.q("left")
-        self.assertEqual(d.command("point", np.array([1.5, 0.0, 0.0])), "refused: outside left arm reach")
+        self.assertEqual(d.command("point", np.array([1.5, 0.0, 0.0])), "refused: outside both arms' reach")
         run(d, 1)
         np.testing.assert_allclose(d.q("left"), q, atol=1e-3)
         self.assertIsNone(d.motion["left"])
+
+    def test_a_point_only_the_other_arm_reaches_names_that_arm(self):
+        d = self.d
+        q = d.q("left")
+        said = d.command("point", np.array([-0.2, -0.3, 0.0]))
+        self.assertEqual(said, "refused: outside left arm reach, the right arm reaches it")
+        self.assertIsNone(d.motion["left"])
+        d.command("arm", "right")
+        self.assertEqual(d.command("point", np.array([-0.2, -0.3, 0.0])), "right arm moving")
+        np.testing.assert_allclose(d.q("left"), q, atol=1e-6)
 
     def test_standby_is_a_tool_down_ready_pose_over_the_belt(self):
         for side, y in (("left", 0.15), ("right", -0.15)):
