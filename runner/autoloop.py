@@ -46,6 +46,13 @@ LIMIT = re.compile(r"limit|credit|usage|额度|上限|用量", re.I)
 # left and no word about pausing, reaching or buying, the loop carries on with its voice nudges and presses nothing.
 NOTICE = re.compile(r"\w+ limit · ([1-9]\d*)% left")
 BLOCKING = re.compile(r"paused|reached|credit|purchase|upgrade|buy|额度|购买|升级", re.I)
+# Any text about credits, "Using credits" included, may mean paid use beyond the plan: the loop stops Skydive and the
+# desk and ends for good (coordinator, 2026-12-19 07:28, after "Using credits" showed at 05:17).
+CREDIT = re.compile(r"credit", re.I)
+
+
+class Halt(Exception):
+    """Skydive showed a credits text; the loop must end."""
 
 
 def log(event, **fields):
@@ -212,9 +219,11 @@ def waiting(shown):
 
 
 def usage(shown):
-    """What Skydive's usage texts ask for: "continue" at a checkpoint with quota left, "wait" for anything else about
-    limits or credits, or None."""
+    """What Skydive's usage texts ask for: "halt" for any text about credits, "continue" at a checkpoint with quota
+    left, "wait" for anything else about limits, or None."""
     texts = [s for s in shown or [] if s != "Usage"]  # "Usage" alone is the label of the usage line
+    if any(CREDIT.search(s) for s in texts):
+        return "halt"
     if any(PAUSED.search(s) for s in texts) and not any(re.search(r"credit|额度", s, re.I) for s in texts):
         return "continue"
     if not any(BLOCKING.search(s) for s in texts):
@@ -268,6 +277,9 @@ def monitor(alive, watch, counts):
                 shown = status.get("shown")
                 log("skydive", shown=shown, error=status.get("error"))
             ask = usage(status.get("shown"))
+            if ask == "halt":
+                log("halt", note="Skydive shows a credits text; stopping Skydive and the desk, ending the loop")
+                raise Halt
             if ask == "continue":
                 log("continue", **skyctl("press", "Continue"))
             elif ask == "wait":
@@ -301,7 +313,11 @@ def main(items, idle, limit):
     log("launch", pid=os.getpid(), items=items, idle=idle, prompt_sha256=sha(PROMPT))
     if fetch() is not False:  # a desk someone else started: keep Skydive going on it, then begin our own batches
         log("adopt", note="a desk already answers on 8790; watching it until it exits")
-        monitor(lambda: fetch() is not False, Watch(idle), Counter())
+        try:
+            monitor(lambda: fetch() is not False, Watch(idle), Counter())
+        except Halt:
+            stop()  # a desk we did not start moves nothing without Skydive
+            raise SystemExit("halted: Skydive showed a credits text") from None
         stop()  # its session must not act on our first parcel
     record = OUT / "batches.jsonl"
     done = [json.loads(x) for x in record.read_text().splitlines()] if record.exists() else []
@@ -324,7 +340,13 @@ def main(items, idle, limit):
             time.sleep(1)
         start(PROMPT.read_text(encoding="utf-8"))
         watch, counts = Watch(idle), Counter()
-        monitor(lambda d=desk: d.poll() is None, watch, counts)
+        try:
+            monitor(lambda d=desk: d.poll() is None, watch, counts)
+        except Halt:
+            stop()
+            desk.terminate()
+            desk.wait()
+            raise SystemExit("halted: Skydive showed a credits text") from None
         stop()
         records = collect(seed, items, since, watch.forces)
         summary = summarise(records) | dict(counts) | dict(n=n, seed=seed, head=git_head(), desk_exit=desk.returncode)
