@@ -17,7 +17,7 @@ from runner import j02_layout as layout
 from runner import j02_supervisor as original
 from runner import nero_supervisor as base
 
-PARENT = "eaf76cfd953db6ae0bef838ca258fd5979c83f592c68d1bf4650d69d630df836"
+PARENT = "d067f06115809c4ff430ce66ed5e3c4fbf9dcd6dcf453e3915cce6226ec7fc3d"
 SELF = "runner/j02_panel.py"
 HOST = "cockpit/native/out/Host-Panel"
 BACKDROP = "cockpit/native/out/Backdrop-Panel"
@@ -26,8 +26,8 @@ FIXED = {
     BACKDROP: "40b352c728fd1169bccae06432d075362de5bdfb4311789f4a8aec517241ad3f",
 }
 SOURCES = {SELF, "cockpit/native/panel/HostPanel.swift", "cockpit/native/panel/Backdrop.swift"}
-# Station-side paper sources for public fixtures 1 to 3. The page never serves them.
-PRINTS = {f"perception/prints/{i}.png" for i in (0, 2, 3)}
+# Station-side paper sources for every development fixture. The page never serves them.
+PRINTS = {f"perception/prints/{i}.png" for i in (0, *range(2, 11))}
 RETIRED = {
     compact.HOST,
     compact.BACKDROP,
@@ -59,7 +59,7 @@ def assemble():
     result = {key: raw for key, raw in files.items() if key not in RETIRED}
     for name, pin in (FIXED | {key: pins[key] for key in SOURCES | PRINTS}).items():
         result[name] = base.read(base.ROOT / name, pin)
-    base.check(len(result) == 64, "invalid panel assembly")
+    base.check(len(result) == 71, "invalid panel assembly")
     return result, policy
 
 
@@ -71,7 +71,7 @@ def plan(inputs, fixture=0):
 
 def parse(args):
     """--interact alone keeps public fixture 0. --fixture picks another public development fixture, never a lane."""
-    if args[2:] and args[1:2] == ["--fixture"] and len(args) == 3 and args[2] in ("0", "1", "2", "3"):
+    if len(args) == 3 and args[1] == "--fixture" and args[2] in {str(i) for i in range(46)}:
         return compact.parse(args[:1]), int(args[2])
     return compact.parse(args), 0
 

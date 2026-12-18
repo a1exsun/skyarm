@@ -38,7 +38,7 @@ def history(prior_reads):
 def build(fixture, rules, prior_reads):
     """Private launcher boundary. Give only trial.gateway to the pinned page transport."""
     text, history = inputs(rules, prior_reads)
-    if type(fixture) is not int or fixture not in range(4):
+    if type(fixture) is not int or fixture not in range(64):
         raise ValueError("invalid development fixture")
     from sim.nero_operator import Operator
 
