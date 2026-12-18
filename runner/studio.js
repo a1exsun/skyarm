@@ -42,14 +42,38 @@ function setup(scene, end) {
   const q = (selector) => document.querySelector(selector);
   for (const a of $("cases").children) if (a.pathname === (path || "/single")) a.setAttribute("aria-current", "page");
   for (const key of [".summary", ".originals", "footer"]) q(key).hidden = false;
+  $("compare").onchange = (e) => {
+    location.pathname = e.target.value;
+  };
   if (single) return;
   const { seed, items, checks, sent, lane, loads } = scene;
   const boxes = Object.values(items);
-  const stopped = seed === 43 ? "间距不足" : seed === 44 ? "追撞后仍在滚动" : "提前制动 · 未接触";
-  q(".summary b").textContent = "NERO / 四件同带";
-  q(".code").textContent = sent ? checks[0].associated[0] : seed === 43 ? "首缝 3 mm" : "横筒 Ø60 × 420 mm";
+  const extra = seed >= 51;
+  if (extra) {
+    $("compare").value = path;
+    $("compare").classList.add("active");
+    $("compare").scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  const reasons = {
+    unpaired: "对射不一致",
+    oversize: "超出单爪范围",
+    profile: "截面变化",
+    moving: "到位未确认",
+    thin: "厚度不足",
+    spacing: "间距不足",
+    "early brake": "提前制动 · 未接触",
+  };
+  const stopped = seed === 44 ? "追撞后仍在运动" : reasons[scene.outcome];
+  q(".summary b").textContent = boxes.length === 1 ? "NERO / 单件对照" : "NERO / 四件同带";
+  q(".code").textContent = sent
+    ? checks[0].associated[0]
+    : boxes.length === 1
+      ? productNames[boxes[0].key]
+      : seed === 43 || extra
+        ? "投影间隙 3 mm"
+        : "横筒 Ø60 × 420 mm";
   q(".result").textContent = sent
-    ? `首件到 ${lane} 道 · 送出 ${scene.distance.toFixed(0)} mm · 余 3 件`
+    ? `首件到 ${lane} 道 · 送出 ${scene.distance.toFixed(0)} mm${boxes.length > 1 ? " · 余 3 件" : ""}`
     : `${stopped} · 未抓取`;
   q(".result").classList.toggle("refused", !sent);
   q(".legend").textContent = "选下方包裹跟随";
@@ -63,11 +87,15 @@ function setup(scene, end) {
     b.textContent = label;
     container.append(b);
   }
-  for (const key of sent ? ["feed", "index", "close", "transfer", "release", "convey"] : ["feed", "brake"]) {
+  for (const key of !end
+    ? []
+    : sent
+      ? ["feed", "index", "close", "transfer", "release", "convey"]
+      : ["feed", "brake"]) {
     if (seed === 44 && key === "brake") jump($("chapters"), "追撞", "t", 1221);
     jump($("chapters"), key === "index" ? "换道" : phases[key], "t", scene.phases[key][0]);
   }
-  if (!sent) jump($("chapters"), "末帧", "t", end);
+  if (!sent && end) jump($("chapters"), "末帧", "t", end);
   const strip = q(".originals");
   strip.replaceChildren();
   const steps = Object.keys(scene.shots);
@@ -77,22 +105,25 @@ function setup(scene, end) {
     ? "点击初拍或复拍查看原图。其他镜头与时刻按同场位姿重建。"
     : "未触发读码。七路画面均由同场位姿重建。";
   strip.append(note);
+  const edge = "初态薄封前缘与光束相切，双侧读数不一致。仅记录初态，未驱动进料带。";
+  const cases = {
+    43: "薄封与大箱间距 3 mm，光幕判定间距不足。",
+    44: "第 1,221 步后盒追撞横筒，累计接触 11 步。停带后横筒仍在运动，末 0.1 秒平均进料方向速度 119.2 mm/s。",
+    45: "与 04 同初态，提前 1.58 秒制动，筒盒最小间距 133.2 mm，邮筒未到抓取区。",
+    52: edge,
+    55: edge,
+    53: "400 × 290 × 140 mm 大箱超出单爪夹取范围，本策略没有执行双臂对夹。",
+    54: "纵向邮筒各高度的光幕测量宽度不同，平面夹取策略拒抓。",
+    56: "薄封在大箱后。末次光幕把两件合并成约 640 mm 的连续截面，中心偏离目标。",
+    57: "薄封与大箱并排，光幕截面变化，广角图也未能确认归属。",
+    58: "薄封向上游平移 2.5 mm 后可以进站，未触发 35 mm 高度光束。",
+    59: "薄封在前，整体平移 2.5 mm。末次光幕合并两件，测得约 640 mm 连续截面。",
+  };
   const summary = sent
-    ? "首件抬升 " +
-      boxes[0].rise.toFixed(1) +
-      " mm，接收带初触后有 " +
-      loads[lane].lost +
-      " 步失载，末段独立承重 " +
-      loads[lane].solo +
-      " 步。未验证下游交付。"
-    : seed === 43
-      ? "薄封与大箱相距 3 mm，光幕判定间距不足，四件留在带上。"
-      : seed === 44
-        ? "第 1,221 步后盒追撞横筒，累计接触 11 步。带停后横筒仍在运动，末 0.1 秒平均轴向进料速度 " +
-          scene.tailSpeed.toFixed(1) +
-          " mm/s。"
-        : "与 04 同初态，提前 1.58 秒制动，筒盒最小间距 133.2 mm，邮筒未到抓取区。";
-  q("footer").textContent = `本机传感器策略开发试验 · 未使用 Skydive。${summary} 薄封为刚体，邮筒无标签。`;
+    ? `长盒抬升 ${boxes[0].rise.toFixed(1)} mm，接收带初触后有 ${loads[lane].lost} 步失载，末段独立承重 ${loads[lane].solo} 步。未验证下游交付。`
+    : cases[seed];
+  q("footer").textContent =
+    `传感器策略开发试验 · 未使用 Skydive。${summary}${boxes.length === 4 ? " 薄封为刚体，邮筒无标签。" : ""}`;
   $("queue").hidden = false;
   for (const [i, item] of boxes.entries()) {
     const button = document.createElement("button"),
@@ -508,6 +539,10 @@ async function start() {
     $("angles").hidden = true;
     $("field").hidden = true;
     $("fallback").hidden = false;
+    for (const btn of $("queue").children) {
+      btn.disabled = true;
+      btn.title = "当前固定视角";
+    }
     document.querySelector(".legend").hidden = true;
     $("tip").textContent = "固定视角 · 启用 WebGL 2 可旋转";
   }
@@ -618,6 +653,7 @@ async function start() {
       $("phase").textContent =
         phases[Object.keys(scene.phases).find((k) => scene.phases[k][0] <= tick && scene.phases[k][1] > tick)] ??
         (tick === end ? "未抓取" : "静置观察");
+      if (scene.clearance?.contact_steps.includes(tick)) $("phase").textContent = "筒盒接触";
       if (draw) draw(values);
       if (loaded?.t !== key) {
         loaded = { t: key, img };
@@ -655,7 +691,13 @@ async function start() {
     startTime = performance.now();
     render(t);
   }
-  $("play").disabled = false;
+  $("play").disabled = end === 0;
+  if (!end) {
+    $("play").textContent = "仅初态";
+    $("seek").disabled = true;
+    $("speed").disabled = true;
+  }
+
   $("play").onclick = () => {
     if (playing) {
       pause();
@@ -674,7 +716,7 @@ async function start() {
   for (const btn of document.querySelectorAll("[data-t]"))
     btn.onclick = () => {
       seek(Number(btn.dataset.t));
-      if (!playing) pause();
+      pause();
     };
   for (const btn of document.querySelectorAll("[data-shot]"))
     btn.onclick = () => {

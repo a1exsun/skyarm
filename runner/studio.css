@@ -155,6 +155,9 @@ select {
   font: inherit;
   cursor: pointer;
 }
+button:disabled {
+  cursor: default;
+}
 button:hover,
 select:hover {
   border-color: #93d9da;
@@ -536,4 +539,17 @@ dialog::backdrop {
   .summary .result {
     width: 100%;
   }
+}
+#compare {
+  align-self: center;
+  font-size: 13px;
+  padding: 5px 10px;
+  color: #c8d4e2;
+}
+#compare.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#queue:has(button:only-child) {
+  grid-template-columns: minmax(220px, 310px);
 }

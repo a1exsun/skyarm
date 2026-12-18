@@ -468,9 +468,9 @@ def allowed(headers):
 
 
 STUDIO = {
-    "studio.html": "09dba1a942d61edcfda9b32d2bb46b684a55717d1d23f4aa14a037e6a66850f9",
-    "studio.js": "b16cffafb82a6de2312e0b43f082b7a15d9a6f0e6b8e8d3ae7a3ca3b325c4f52",
-    "studio.css": "05b5f57857c0dad5667e9c9177fd541fcf974fb064a9c1106efad0378f48fcee",
+    "studio.html": "dfa8a60ca8500a90a0719c6dcfdcec2fd1caf3690d4e863b177fb809074da7e5",
+    "studio.js": "bad54fcabf2f47bb79cbe1ce5f201bc9295a7233ef09fc5e6de7718ef7ef8b96",
+    "studio.css": "cdab353b1428808eac10c5a0e20e9d6dec6ce69d220aaeabaef50d1956db2cf6",
 }
 VIEW_INDEX = "5ba3cd68597a19e5078780dfeb0edb008defd99d88c494bb52f227da7cf9313b"
 MIME = {
@@ -485,11 +485,20 @@ MIME = {
 
 
 MIX_INDEX = {
-    45: "96896d059bd5364d7c670a13790375ad442758cf3ca5a0d5b54d3698f54eb89b",
-    41: "754cb8dc90bc394fdd70e60c02d162ee0568bd472fdab4087103d845e807449c",
-    42: "c553d29c6d7d62d96b8a8119b03cf656dd277a50928e87b362e799274d087801",
-    43: "770e326b9af54ff6772541191132c88d770b4faddb54d90d78892575eff6abab",
-    44: "04da0c6386582702af8a81b553d0eefae0d00fae36d8706b8f281f472f09a969",
+    41: "efe6d1f5a2c971d64c3138a19d8d7c0b7108bd6a8c4bf871067107b5e979fff5",
+    42: "1b41d3cbc5d56da46627dc11a7aab96045c43a4bbfcb725f7d38d5af27ef4ef8",
+    43: "fd1e83913a109945bf1347909cb9ba252fbddb6a1b9a92a4ea013bc0563f22cc",
+    44: "76f40bb547fccc702c8ae72a3547e44aea3b5dd0dc6285b1e218d5d41858192f",
+    45: "b81ecdce5ce6cad059784e29e85ad306993cd14ce04e24d59c9d58be2f02307f",
+    51: "17263ed2a80f10561c97212c58ebb11f91d38bdaa79dbd22511964f5b547dd0e",
+    52: "9a02109453229b7f28672eaca11ecc772cbe3bbe875aa76789f436335deed605",
+    53: "4276d3115ccfd5e1e9434efaa9ab170fa216f8c9600a79da1d9fb4ecbf61d48a",
+    54: "37a688a5ff0b553cf4cbbe58fcfd21d17e6b2932fab520186ac153c060374ad3",
+    55: "ec52267c34618abb03ebf15d25fadfc2389f7dd8347bf2cefaa36c7ec4d5d66c",
+    56: "4ba165d636a46261121fed9a209eb07a1450f0d72fcd498fe56839b05f72f2bd",
+    57: "70160e1e768a8549ea33f19a286724fb98784082505bbd1c34b8af9446f04d34",
+    58: "4a6c06c1d72b0e0225c8097bf7f891a7ed24bab993270731b0d7e1ec7fbe183e",
+    59: "3b947572b9ceaa0e4d1249d39f625b3ebd929ef0a8243ca448840c54ca207a4d",
 }
 PAPERS = {
     "paper0.png": "1f47bc1afd84ea544742d11c9cd3b7334c3d453d793528b7824e908e9b37f6c9",
@@ -500,12 +509,16 @@ PAPERS = {
 
 
 def mixed_assets(routes, seed, index_pin):
-    prefix = ("out", "mix-views-v1", str(seed))
+    prefix = ("out", "mix-views-v2", str(seed))
     index = json.loads(read((*prefix, "index.json"), index_pin))
     require(isinstance(index, dict) and "scene.json" in index and len(index) < 600)
     blob = read((*prefix, "scene.json"), index["scene.json"])
     scene = json.loads(blob)
-    require(scene["seed"] == seed and len(scene["cameras"]) == 7 and len(scene["items"]) == 4)
+    require(
+        scene["seed"] == seed
+        and len(scene["cameras"]) == 7
+        and len(scene["items"]) == (1 if seed in (51, 52, 53, 54, 58) else 4)
+    )
     expected = (
         {"scene.json"}
         | {f"cam{row[1]}.jpg" for row in scene["frames"]}
@@ -538,7 +551,7 @@ def assets():
             routes[path] = read((*prefix, name), pin), MIME[name.rsplit(".", 1)[1]]
     routes["/single"] = routes["/"]
     for name, pin in PAPERS.items():
-        routes["/" + name] = read(("out", "mix-views-v1", name), pin), MIME["png"]
+        routes["/" + name] = read(("out", "mix-views-v2", name), pin), MIME["png"]
     for seed, index_pin in MIX_INDEX.items():
         mixed_assets(routes, seed, index_pin)
     return routes
