@@ -29,7 +29,7 @@ class Integrated(unittest.TestCase):
             sample(3000, x=0.01),
             sample(3000, yaw=18),
             sample(3000, height=float("nan")),
-            sample(3000, period=180),
+            sample(3000, period=45),
             sample(3000, width=0.09),
             sample(3000) | dict(matched=False),
             sample(3000) | dict(click=[0, 0]),
@@ -63,7 +63,7 @@ class Integrated(unittest.TestCase):
         self.assertEqual(b - a, 5000)
         np.testing.assert_array_equal(np.vstack((control[:a], control[b:])), path)
         self.assertAlmostEqual(path[:, 33].sum() * 0.002, 0.3)
-        self.assertAlmostEqual(path[:, 31].max(), 0.046)
+        self.assertAlmostEqual(path[:, 31].max(), 0.061 / 2 + 0.016)  # the measured span plus 16 mm a side
         # Recover the selected center and the closing axis independently in the right base.
         tip, axes, _, _ = planner.press.Arm().pose(path[phases["near"][1] - 1, 8:15])
         np.testing.assert_allclose(tip - 0.005 * axes[:, 0], [-0.628, 0.003, -0.108], atol=1e-6)

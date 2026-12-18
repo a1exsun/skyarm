@@ -70,6 +70,8 @@ REQUIRED = {
         "test_nero_index.Index.test_drive",
         "test_feed_transfer.Transfer.test_no_motion",
         "test_feed_transfer.Transfer.test_round_section",
+        "test_nero_mixed.MixedChain.test_delivers_a_graspable_tube_to_the_chosen_lane",
+        "test_nero_mixed.MixedChain.test_reports_a_parcel_too_wide_for_the_gripper",
         "test_feed_transfer.Transfer.test_interrupted",
         "test_feed_transfer.Transfer.test_reject",
         "test_feed_transfer.Transfer.test_stops",

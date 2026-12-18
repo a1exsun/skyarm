@@ -146,6 +146,7 @@ STREAM_MIX = "sim/live_mix.py"
 MIXED_J02 = "sim/nero_mixed.py"
 STREAM_VIEW = "sim/live_view.py"
 OPERATOR_TEST = "sim/test_nero_operator.py"
+J02_MIXED_TEST = "sim/test_nero_mixed.py"
 J02_STATION = "runner/j02_station.py"
 J02_STATION_TEST = "runner/test_j02_station.py"
 V4 = "runner/nero_v4.py"
@@ -386,6 +387,7 @@ ROLES = [
     (STREAM_MIX, "audit"),  # still mixed parcels on the stream for review, HUD reads the drawn items
     (STREAM_VIEW, "audit"),  # local viewer: writes qpos into its own never-stepped MjData
     (OPERATOR_TEST, "audit"),
+    (J02_MIXED_TEST, "audit"),  # physics chain with panel commands injected in the test only
     (J02_STATION, "plant"),
     (J02_STATION_TEST, "audit"),
     (V4, "audit"),
@@ -816,6 +818,7 @@ CELL_LIBS = {
     J02_STATION_TEST: {"unittest", "runner"},
     J02_STATION: {"threading", "time", "json", "cockpit", "sim"},
     OPERATOR_TEST: {"unittest", "numpy", "sim", "cockpit"},
+    J02_MIXED_TEST: {"os", "unittest", "pathlib", "sim", "cockpit", "perception"},
     J02_TEST: {"unittest", "cockpit"},
     J02: {"json", "http", "cockpit"},
     PAIR_CASE: {"numpy", "unittest", "sim"},
@@ -1063,10 +1066,11 @@ OFFLINE_IMPORTS = {
     J02_STATION_TEST: {J02_STATION},
     J02_STATION: {J02, OPERATOR},
     OPERATOR_TEST: {OPERATOR, J02},
+    J02_MIXED_TEST: {OPERATOR, J02, FEED_READ, TOP_READ},
     MIXED_J02: {RACK, FEED_READ, "sim/parcel_mix.py"},
     "sim/test_parcel_mix.py": {INLET, INLET_RUN, "sim/parcel_mix.py"},
     STREAM_MIX: {STREAM, RACK, JOIN_PLAN, "sim/parcel_mix.py"},
-    OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, PRINT_RUN, TRANSFER},
+    OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, MIXED_J02, TRANSFER},
     J02_TEST: {J02, J_GATE_TEST},
     J02: {J_GATE},
     PAIR_CASE: {PAIR_POLICY},
@@ -3547,7 +3551,7 @@ def check_source(path, src):
                 if isinstance(item, ast.Attribute):
                     if (
                         (ast.unparse(item.value) == "nero_panel" and item.attr not in {"poll_sample", "valid_click"})
-                        or (ast.unparse(item.value) == "planner" and item.attr != "plan")
+                        or (ast.unparse(item.value) == "planner" and item.attr not in {"plan", "grip"})
                         or item.attr
                         in {
                             "serve_forever",

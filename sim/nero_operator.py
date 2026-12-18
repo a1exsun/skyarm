@@ -12,11 +12,12 @@ from sim import feed_transfer, feed_transfer_trial, feed_trial
 from sim import nero_index as idx
 from sim import nero_integrated as planner
 from sim import nero_integrated_trial as prior
+from sim import nero_mixed as mixed
 from sim import nero_printed as printed
-from sim import nero_printed_trial as trial
 from sim import nero_transfer as tr
 
 OUT = Path(__file__).resolve().parent / "out/nero_operator"
+UNREACHABLE = ("ungraspable", "no joint solution", "outside the reach envelope")  # reported, never retried
 FIELDS = "t ns feed speed goal carry qpos qvel ctrl qacc_warmstart xpos xquat actuator_force sensordata niter warnings"
 CONTACT = "step index geom flex elem vert dist pos frame force friction solref solimp"
 
@@ -31,7 +32,7 @@ def unchanged(first, current):
         and (current >= 0).any()
         and np.array_equal(first == -1, current == -1)
         and np.all((current == -1) | ((current >= 0) & (current <= 2 * feed_transfer.Y)))
-        and np.all(abs(first - current) <= 1e-9)
+        and np.all(abs(first - current) <= j02_gateway.CREEP)
     )
 
 
@@ -51,7 +52,7 @@ def same_pair(old, new):
             or a["camera"] != b["camera"]
             or a["focal"] != b["focal"]
             or not np.array_equal(a["rgb"], b["rgb"])
-            or not np.array_equal(a["depth"], b["depth"])
+            or not np.allclose(a["depth"], b["depth"], rtol=0, atol=10 * j02_gateway.CREEP)
         ):
             return False
     return True
@@ -99,13 +100,14 @@ class Trace:
 
 class Operator:
     def __init__(self, fixture, rules, rules_sha256, prior_reads):
-        if type(fixture) is not int or not 0 <= fixture < len(trial.FIXTURES):
+        if type(fixture) is not int or not 0 <= fixture < 256:
             raise ValueError("unknown fixture")
         self.gateway = j02_gateway.Station(
             rules, rules_sha256, prior_reads=prior_reads, review=self.review, execute=True, refresh=False
         )
         self.fixture = fixture
-        self.initial, model = trial.build(fixture)
+        self.item = mixed.seeded(fixture)  # the fixture number seeds one mixed parcel; it never names a lane
+        model = mixed.build(self.item)
         self.station = prior.Cell(model)
         self.receivers = np.array([model.geom("receive_" + s).id for s in idx.LANES])
         self.gate = feed_transfer.Gate()
@@ -217,7 +219,8 @@ class Operator:
             if not self._capture(receipt):
                 return self._fail("review_rejected", "gateway rejected exposure")
         except ValueError as exc:
-            return self._fail("review_rejected", str(exc))
+            # A parcel the stock gripper cannot span or hold is reported, never moved: Skydive decides next.
+            return self._fail("unreachable" if str(exc).startswith(UNREACHABLE) else "review_rejected", str(exc))
         return True
 
     def _targets(self, enc):
@@ -302,7 +305,7 @@ class Operator:
                 self.trace.flush(self.step)
             return active and not s.stop.is_set()
         except ValueError as exc:
-            return self._fail("interlock", str(exc))
+            return self._fail("unreachable" if str(exc).startswith(UNREACHABLE) else "interlock", str(exc))
         except Exception:
             self.halt()
             raise
@@ -321,7 +324,7 @@ class Operator:
         model, data = self.station.model, self.station.data
         tr.write(folder, "events.json", json.dumps(s.events, allow_nan=False).encode())
         tr.write(folder, "receipts.json", json.dumps(self.receipts, allow_nan=False).encode())
-        tr.write(folder, "initial.xml", self.initial.encode())
+        tr.write(folder, "item.json", json.dumps(self.item, allow_nan=False).encode())
         tr.write(folder, "rack.xml", idx.scene().encode())
         tr.save(
             folder,
@@ -360,7 +363,7 @@ class Operator:
                 Path(module.__file__)
                 for module in (
                     j02_gateway,
-                    trial,
+                    mixed,
                     printed,
                     prior,
                     planner,
@@ -371,7 +374,6 @@ class Operator:
                     tr,
                     printed.feed_read,
                     printed.top_read,
-                    trial.nero_print,
                 )
             ),
         ]
@@ -390,7 +392,7 @@ class Operator:
             receivers=self.receivers.tolist(),
             rules_sha256=s.rules_sha256,
             public_reads=sorted(s.public_reads),
-            mujoco=trial.m.__version__,
+            mujoco=mixed.mujoco.__version__,
             geoms=[model.geom(i).name or model.body(b).name for i, b in enumerate(model.geom_bodyid)],
             sha256={p.name: tr.digest(p) for p in [*sources, *folder.iterdir()]},
         )

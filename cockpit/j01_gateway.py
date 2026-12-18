@@ -93,7 +93,7 @@ def belt(r):
         r["status"] == "stopped"
         and r["speed"] == 0
         and abs(r["velocity"]) <= 0.01
-        and r["target"] in (0, -0.3)
+        and -0.40 <= r["target"] <= 0  # mixed parcels stop with the front edge at x = 0.03
         and abs(r["center"] - r["target"]) <= 0.02
         and abs(r["center"] - (b[0] + b[1]) / 2) < 1e-7
     )

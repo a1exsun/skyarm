@@ -38,6 +38,11 @@ def draw(rng):
     return dataclasses.replace(item, code=code)
 
 
+def seeded(seed):
+    """The item a J02 fixture number stands for: a fresh draw from its own seed, as plain fields."""
+    return dataclasses.asdict(draw(np.random.default_rng(seed)))
+
+
 def item(args):
     tuples = dict(size=tuple(args["size"]), offset=tuple(args["offset"]), lumps=tuple(map(tuple, args["lumps"])))
     return pm.Item(**args | tuples)

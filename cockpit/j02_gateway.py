@@ -17,6 +17,9 @@ digest = j01_gateway.digest
 SECOND = j01_gateway.SECOND
 
 
+CREEP = 1e-5  # metres a resting soft or round parcel may creep in the solver; any real disturbance is millimetres
+
+
 def same_stop(first, current):
     if type(first) is not dict or type(current) is not dict or first.keys() != current.keys() or "bounds" not in first:
         return False
@@ -28,7 +31,7 @@ def same_stop(first, current):
         ):
             return False
     return all(first[k] == current[k] for k in first if k != "bounds") and all(
-        abs(a - b) <= 1e-9 for a, b in zip(first["bounds"], current["bounds"], strict=True)
+        abs(a - b) <= CREEP for a, b in zip(first["bounds"], current["bounds"], strict=True)
     )
 
 

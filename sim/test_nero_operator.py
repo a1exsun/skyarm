@@ -42,15 +42,15 @@ class Desk:
 class OperatorTests(unittest.TestCase):
     def test_cumulative(self):
         origin = np.full((5, 2, 299), 0.3)
-        small = origin + 0.6e-9
-        drift = small + 0.6e-9
+        small = origin + 0.6e-5
+        drift = small + 0.6e-5
         self.assertTrue(op.unchanged(origin, small))
         self.assertTrue(op.unchanged(small, drift))
         self.assertFalse(op.unchanged(origin, drift))
         self.assertFalse(op.unchanged(origin, origin[:, :, :298]))
         self.assertFalse(op.unchanged(origin, None))
         self.assertFalse(op.unchanged(-np.ones_like(origin), -np.ones_like(origin)))
-        for v in (-1.0, np.nan, np.inf, -0.2, 0.719, 0.3 + 1.01e-9):
+        for v in (-1.0, np.nan, np.inf, -0.2, 0.719, 0.3 + 1.01e-5):
             reading = origin.copy()
             reading[0, 1, 0] = v
             self.assertFalse(op.unchanged(origin, reading))
@@ -66,9 +66,9 @@ class OperatorTests(unittest.TestCase):
                 other[change][key][0, 0] += 1
                 self.assertFalse(op.same_pair(reference, other))
         other = pair(110, 3)
-        other["receipt"]["bounds"][0] += 0.7e-9
+        other["receipt"]["bounds"][0] += 0.7e-5
         self.assertTrue(op.same_pair(reference, other))
-        other["receipt"]["bounds"][0] += 0.7e-9
+        other["receipt"]["bounds"][0] += 0.7e-5
         self.assertFalse(op.same_pair(reference, other))
         other = pair(110, 3)
         other["result"]["pose"]["yaw"] += 0.01

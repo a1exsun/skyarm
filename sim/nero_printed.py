@@ -119,6 +119,7 @@ def select(observation, point, lane):
         or not review(observation, wide["shot"], point)
     ):
         raise ValueError("invalid pair or point")
+    planner.grip([r["wide"]["pose"][k] for k in ("x", "y", "height", "width", "length", "yaw")])
     return dict(
         point=list(point),
         lane=lane,
