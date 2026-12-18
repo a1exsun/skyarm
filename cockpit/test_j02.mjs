@@ -326,7 +326,20 @@ assert.equal(commands.length, 1);
 await start();
 await click("rgb");
 await click("confirm");
-await click("B");
+// The execute key opens as soon as the route reply lands, before any refresh.
+let hold;
+const gate = new Promise((r) => (hold = r));
+const fetchState = globalThis.fetch;
+globalThis.fetch = async (path, opt) => {
+  if (path === "/state") await gate;
+  return fetchState(path, opt);
+};
+const routed = click("B");
+await tick();
+assert.equal(get("execute").disabled, false);
+hold();
+globalThis.fetch = fetchState;
+await routed;
 state.enabled = ["estop"];
 state.intent_open = false;
 await poll();

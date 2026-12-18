@@ -7,7 +7,7 @@ from cockpit import j01_gateway
 
 PINS = {
     "/": "b1716b6ffded6f4d8e0e0be912274895d6292117cfa96f6343f3b383d3bebdc1",
-    "/j02.js": "3e1c3104aa8f3e3d72091d1b445ae42eb081b6af398c9009ea459f1c6825dc22",
+    "/j02.js": "88a643a81898dbdcae062683228698091111ea86a3c2b6e710558b672bfce43f",
     "/j01.css": j01_gateway.PINS["/j01.css"],
 }
 RULES_SHA256 = j01_gateway.RULES_SHA256

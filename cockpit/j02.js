@@ -500,6 +500,7 @@ async function submit(id, e) {
     if (pending === key) {
       pending = null;
       revision++;
+      controls(); // enable a queueable execute now; the refresh below can lag behind the simulation
       await poll();
     }
   }
