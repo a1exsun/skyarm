@@ -56,6 +56,17 @@ class Idle(unittest.TestCase):
         w.feed(state(item=5001), 200)
         self.assertEqual(w.feed(state(item=5001), 290), "restart")
 
+    def test_a_skydive_waiting_for_input_is_nudged_sooner(self):
+        w = autoloop.Watch(90)
+        w.feed(state(), 0)
+        self.assertIsNone(w.feed(state(), 19, waiting=True))
+        self.assertEqual(w.feed(state(), 20, waiting=True), "nudge")
+
+    def test_waiting_is_read_from_the_microphone_button(self):
+        self.assertTrue(autoloop.waiting(["Mute microphone · ⌘D", "Listening"]))
+        self.assertFalse(autoloop.waiting(["Stop Skydive", "仿真分拣快递", "Listening"]))
+        self.assertFalse(autoloop.waiting(None))
+
     def test_peak_gripper_force_is_kept_per_item_and_arm(self):
         w = autoloop.Watch(90)
         w.feed(state(force=2.5), 0)

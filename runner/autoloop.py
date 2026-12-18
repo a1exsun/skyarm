@@ -32,7 +32,8 @@ PROMPT = ROOT / "runner/skydive_mixed_prompt.txt"
 NUDGE = "继续"
 STATE = "http://127.0.0.1:8790/state.json"
 POLL = 2.0  # s between desk polls
-LOOK = 30.0  # s between reads of Skydive's own status
+LOOK = 10.0  # s between reads of Skydive's own status
+WAIT = 20.0  # s of silence after which a Skydive that shows it is waiting for input gets nudged
 GRIP = 0.5  # N; a peak gripper force above this counts as holding something
 FIRST_SEED = 5000
 LIMIT = re.compile(r"limit|credit|额度|上限", re.I)  # Skydive says the plan's quota ran out: wait, never buy
@@ -46,7 +47,8 @@ def log(event, **fields):
 
 class Watch:
     """Idle detection over desk states. feed() answers "nudge", "restart" or None, and keeps each item's peak
-    gripper force per arm."""
+    gripper force per arm. Silence counts after `idle` seconds, or after WAIT when Skydive shows it has ended its
+    turn and waits for input."""
 
     def __init__(self, idle):
         self.idle = idle
@@ -55,7 +57,7 @@ class Watch:
         self.nudges = 0
         self.forces = {}  # item seed -> {arm: peak N}
 
-    def feed(self, state, now):
+    def feed(self, state, now, waiting=False):
         if state is None:  # no parcel up (between items, or the desk is gone): nothing to wait for
             self.since = None
             return None
@@ -71,7 +73,7 @@ class Watch:
             return None
         if self.since is None:
             self.since = now
-        if now - self.since < self.idle:
+        if now - self.since < (WAIT if waiting else self.idle):
             return None
         self.since = now
         self.nudges += 1
@@ -186,6 +188,11 @@ def stop():
     log("stop", **skyctl("menu", "Stop Skydive"))
 
 
+def waiting(shown):
+    """Skydive shows its microphone button, not a running task, while it waits for the next instruction."""
+    return any(s.startswith("Mute microphone") for s in shown or [])
+
+
 def fetch():
     """The desk's state; None while it serves no parcel; False when no desk answers."""
     try:
@@ -214,7 +221,7 @@ def monitor(alive, watch, counts):
     looked, shown = 0.0, None
     while alive():
         state = fetch()
-        act = watch.feed(state or None, time.monotonic())
+        act = watch.feed(state or None, time.monotonic(), waiting(shown))
         if act:
             counts[act + "s"] += 1
             log(act, item=(state or {}).get("item"), idle_s=watch.idle)
