@@ -1,0 +1,262 @@
+"""J02 operator desk: the panel Skydive clicks, one simulated parcel at a time, live to the owner's viewer.
+
+  sim/.venv/bin/python -m runner.desk [--items N] [--seed S] [--port 8790]
+
+Serves the panel on http://127.0.0.1:PORT/ (loopback only) and streams the station to sim/live.py's port. Each item
+is a fresh station with one mixed parcel upstream on the feed belt. The item ends once the feed belt has been
+empty and both arms idle for 5 s, or after 10 minutes; its trace is sealed under runner/out/desk/ and graded by
+evaluation/j02_landing.py against the lane the public rules give for its label. Nothing here moves an arm except a
+panel command.
+"""
+
+import io
+import json
+import queue
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import mujoco
+import numpy as np
+from PIL import Image
+
+from perception import top_read
+from sim import feed_transfer_trial, live
+from sim import nero_desk as desk
+from sim import nero_index as idx
+from sim import nero_mixed as mixed
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "runner/out/desk"
+PAGES = {"/": ("desk.html", "text/html"), "/desk.js": ("desk.js", "text/javascript")}
+VIEWS = {"overview": ("feed_top", 1280, 800), "label": ("scan_0_0", 640, 400)}
+RENDER = 0.5  # s between camera updates
+IDLE = 5.0  # s of empty belt and idle arms that end an item
+CAP = 600.0  # s, longest item
+FOCAL = top_read.FOCAL["feed_top"]
+
+
+def lanes():
+    """Each lane's receiver as world x and y ranges in mm, with the rack parked."""
+    out = {}
+    for lane, y in zip(idx.LANES, idx.OFFSETS, strict=True):
+        out[lane] = dict(x=[110, 1310], y=[round(1000 * (y - 0.27)), round(1000 * (y + 0.27))])
+    return out
+
+
+def expected(code):
+    """The lane the public rules table gives this label; blank or unlisted is Q. For grading only, after the item."""
+    table = dict(row.split() for row in mixed.TABLE.read_text().splitlines() if row.startswith("SA"))
+    return table.get(code, "Q")
+
+
+def back_project(depth, u, v):
+    """World point on the surface seen at overview pixel (u, v)."""
+    d = float(depth[v, u])
+    return np.array([(u - 639.5) * d / FOCAL, (399.5 - v) * d / FOCAL, 1.4 - d])
+
+
+class Item:
+    """One parcel at the desk: the simulation thread owns the physics, the others read copies under the lock."""
+
+    def __init__(self, seed, pub):
+        self.desk = desk.Desk(seed)
+        self.pub = pub
+        self.lock = threading.Lock()
+        self.ops = queue.Queue()
+        self.pose = self.desk.data.qpos.copy()
+        self.views, self.depths, self.shot = {}, {}, 0
+        self.state = {}
+        self.done = threading.Event()
+        shown = self.desk.item | dict(code="SA00000000" if self.desk.item["code"] else None)
+        pub.start("j02", shown, self.desk.model.nq)
+
+    def run(self):
+        """1x clock. Commands land between steps; frames go to the viewer every 16 steps."""
+        d = self.desk
+        start = time.monotonic()
+        quiet = 0.0
+        k = 0
+        while not self.done.is_set():
+            while not self.ops.empty():
+                op, value = self.ops.get()
+                d.command(op, value)
+            d.step()
+            k += 1
+            if k % live.EVERY == 0:
+                self.pub.frame(d.data, dict(panel="desk", arm=d.arm, belt="run" if d.speed else "stop", last=d.message))
+                with self.lock:
+                    self.pose = d.data.qpos.copy()
+                    self.state = self.read()
+            if k % 50 == 0:
+                busy = d.speed or any(d.motion.values()) or (feed_transfer_trial.sample(d.model, d.data) >= 0).any()
+                quiet = 0.0 if busy else quiet + 0.1
+                if quiet >= IDLE or d.data.time >= CAP:
+                    self.done.set()
+            time.sleep(max(0.0, start + d.data.time - time.monotonic()))
+
+    def read(self):
+        d = self.desk
+        arms = {}
+        for s in desk.SIDES:
+            tip, yaw, tilt = d.tool(s)
+            gap, force = d.gripper(s)
+            arms[s] = dict(
+                tool_mm=[round(1000 * v) for v in tip], yaw_deg=round(yaw), tilt_deg=round(tilt), gap_mm=round(gap),
+                force_n=round(force, 1), moving=d.motion[s] is not None,
+            )  # fmt: skip
+        return dict(arm=d.arm, arms=arms, belt="run" if d.speed else "stop", message=d.message, t=round(d.data.time, 1))
+
+    def render(self):
+        """Camera thread: its own data and renderer, posed from the latest copy, never stepped."""
+        m = self.desk.model
+        data = mujoco.MjData(m)
+        cams = {}
+        while not self.done.is_set():
+            with self.lock:
+                data.qpos[:] = self.pose  # policy: allow B2 private -- camera copy, posed and never stepped
+            mujoco.mj_forward(m, data)
+            views = {}
+            depth = None
+            for name, (camera, w, h) in VIEWS.items():
+                view = cams.setdefault(name, mujoco.Renderer(m, h, w))
+                view.update_scene(data, camera=camera)
+                views[name] = png(view.render())
+                if name == "overview":
+                    view.enable_depth_rendering()
+                    depth = view.render()
+                    view.disable_depth_rendering()
+            with self.lock:
+                self.shot += 1
+                self.views, self.depths[self.shot] = views, depth
+                self.depths.pop(self.shot - 10, None)  # a click may name any of the last ten overview shots
+            time.sleep(RENDER)
+        for view in cams.values():
+            view.close()
+
+    def click(self, body):
+        """One panel command. A point is an overview pixel of a given shot, back-projected here."""
+        op, value = body.get("op"), body.get("value")
+        if op == "point":
+            with self.lock:
+                depth = self.depths.get(body.get("shot"))
+            u, v = value if isinstance(value, list) and len(value) == 2 else (-1, -1)
+            if depth is None or not (isinstance(u, int) and isinstance(v, int) and 0 <= u < 1280 and 0 <= v < 800):
+                return "refused: that overview is too old or the pixel is outside it, click again"
+            value = back_project(depth, int(u), int(v))
+        elif op == "jog" and isinstance(value, list):
+            value = tuple(value)
+        self.ops.put((op, value))
+        return "sent"
+
+    def seal(self):
+        folder = OUT / f"{time.strftime('%Y%m%d-%H%M%S')}-seed{self.desk.seed}"
+        self.desk.seal(folder)
+        want = expected(self.desk.item["code"])
+        grade = subprocess.run(
+            [sys.executable, "-I", str(ROOT / "evaluation/j02_landing.py"), str(folder), want],
+            capture_output=True,
+            text=True,
+        )
+        result = json.loads(grade.stdout) if grade.returncode == 0 else dict(error=grade.stderr[-400:])
+        (folder / "grade.json").write_text(json.dumps(result))
+        return folder, result
+
+
+def png(rgb):
+    buf = io.BytesIO()
+    Image.fromarray(rgb).save(buf, format="PNG", compress_level=1)
+    return buf.getvalue()
+
+
+def handler(current):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, body, kind):
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            item = current[0]
+            path = self.path.split("?")[0]
+            if path in PAGES:
+                name, kind = PAGES[path]
+                return self.send((ROOT / "cockpit" / name).read_bytes(), kind)
+            if path == "/state.json" and item:
+                with item.lock:
+                    state = item.state | dict(shot=item.shot, item=item.desk.seed)
+                state |= dict(
+                    rules=mixed.TABLE.read_text(encoding="utf-8"), lanes=lanes(), steps=desk.JOG, turns=desk.TURN
+                )
+                return self.send(json.dumps(state, ensure_ascii=False).encode(), "application/json")
+            if path.startswith("/view/") and item:
+                with item.lock:
+                    image = item.views.get(path[6:])
+                if image:
+                    return self.send(image, "image/png")
+            self.send_error(404)
+
+        def do_POST(self):
+            item = current[0]
+            size = int(self.headers.get("Content-Length") or 0)
+            if self.path != "/op" or not item or not 0 < size <= 512:
+                return self.send_error(400)
+            try:
+                body = json.loads(self.rfile.read(size))
+            except ValueError:
+                return self.send_error(400)
+            reply = item.click(body) if isinstance(body, dict) else "refused"
+            self.send(json.dumps(dict(reply=reply)).encode(), "application/json")
+
+    return Handler
+
+
+class Unstreamed:
+    """Stands in when the stream port is taken (another station already streams); the desk runs without a viewer."""
+
+    def start(self, *args):
+        pass
+
+    frame = result = start
+
+
+def main(items, seed, port):
+    try:
+        pub = live.Publisher()
+    except OSError:
+        print(f"stream port {live.PORT} is taken; running without the live view", flush=True)
+        pub = Unstreamed()
+    current = [None]
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler(current))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"panel http://127.0.0.1:{port}/", flush=True)
+    for n in range(items):
+        item = Item(seed + n, pub)
+        current[0] = item
+        threading.Thread(target=item.render, daemon=True).start()
+        item.run()
+        folder, result = item.seal()
+        want, got = result.get("expected"), result.get("actual")
+        pub.result(
+            source="unverified", expected=want, landed=got, correct=result.get("correct"), anomaly=want == "Q",
+            isolated=got == "Q", misdelivered=got is not None and got != want, trial=folder.name,
+        )  # fmt: skip
+        print(folder.name, json.dumps(result), flush=True)
+        time.sleep(RENDER * 2)  # the camera thread sees done and closes its renderers
+    server.shutdown()
+
+
+if __name__ == "__main__":
+    args = dict(zip(sys.argv[1::2], sys.argv[2::2], strict=True))
+    if set(args) - {"--items", "--seed", "--port"}:
+        raise SystemExit(__doc__)
+    main(int(args.get("--items", 6)), int(args.get("--seed", 1000)), int(args.get("--port", 8790)))

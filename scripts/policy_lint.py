@@ -144,6 +144,9 @@ OPERATOR = "sim/nero_operator.py"
 STREAM = "sim/live.py"
 STREAM_MIX = "sim/live_mix.py"
 MIXED_J02 = "sim/nero_mixed.py"
+DESK = "sim/nero_desk.py"
+DESK_TEST = "sim/test_nero_desk.py"
+DESK_PANEL = "runner/desk.py"
 STREAM_VIEW = "sim/live_view.py"
 OPERATOR_TEST = "sim/test_nero_operator.py"
 J02_MIXED_TEST = "sim/test_nero_mixed.py"
@@ -383,6 +386,9 @@ ROLES = [
     (J02_TEST, "policy"),
     (OPERATOR, "plant"),
     (STREAM, "audit"),  # read-only state stream of a running station
+    (DESK, "plant"),  # two stock arms moved only by atomic panel commands, with IK, limits and clearance
+    (DESK_TEST, "audit"),  # each atomic command, refusals, contact stops and one graded landing
+    (DESK_PANEL, "audit"),  # panel server, cameras, live stream and sealing; reads state, never steers
     (MIXED_J02, "plant"),  # one parcel_mix item on the J02 station infeed, plus raised side guides
     (STREAM_MIX, "audit"),  # still mixed parcels on the stream for review, HUD reads the drawn items
     (STREAM_VIEW, "audit"),  # local viewer: writes qpos into its own never-stepped MjData
@@ -696,6 +702,24 @@ ARM_LIBS = {
     STRIP_BUILD: {"numpy", "mujoco", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
     MIXED_J02: {"dataclasses", "sys", "pathlib", "mujoco", "numpy", "perception", "sim", "parcel_mix"},
+    DESK: {"io", "json", "math", "pathlib", "mujoco", "numpy", "sim"},
+    DESK_TEST: {"json", "os", "subprocess", "sys", "tempfile", "unittest", "pathlib", "numpy", "sim"},
+    DESK_PANEL: {
+        "io",
+        "json",
+        "queue",
+        "subprocess",
+        "sys",
+        "threading",
+        "time",
+        "http",
+        "pathlib",
+        "mujoco",
+        "numpy",
+        "PIL",
+        "perception",
+        "sim",
+    },
     "sim/test_parcel_mix.py": {"unittest", "mujoco", "numpy", "sim", "parcel_mix"},
     STREAM_MIX: {"dataclasses", "json", "random", "sys", "time", "pathlib", "mujoco", "numpy", "sim", "parcel_mix"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
@@ -1068,6 +1092,9 @@ OFFLINE_IMPORTS = {
     OPERATOR_TEST: {OPERATOR, J02},
     J02_MIXED_TEST: {OPERATOR, J02, FEED_READ, TOP_READ},
     MIXED_J02: {RACK, JOIN_RUN, FEED_READ, "sim/parcel_mix.py"},
+    DESK: {MIXED_J02, PRESS},
+    DESK_TEST: {DESK},
+    DESK_PANEL: {DESK, STREAM, MIXED_J02, RACK, TOP_READ, "sim/feed_transfer_trial.py"},
     "sim/test_parcel_mix.py": {INLET, INLET_RUN, "sim/parcel_mix.py"},
     STREAM_MIX: {STREAM, RACK, JOIN_PLAN, MIXED_J02, "sim/parcel_mix.py"},
     OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, MIXED_J02, TRANSFER},
@@ -1243,6 +1270,7 @@ SIM_LIMITS = {
     REPLAY_TEST: {"numpy"},
     MIXED: {"numpy"},
     MIXED_TEST: {"numpy"},
+    DESK_PANEL: {"numpy", "mujoco", "PIL"},  # camera images for the panel
 }
 ISOLATED = ("evaluation/", "render/", "runner/", "validation/")  # never feed private data back to the operator
 PACKAGES = {*SIM_ENV, "render", "scripts", "research"}
@@ -2454,6 +2482,9 @@ def arm_checks(v, tree):
         (ARM, "gravity"): {"self.scratch.qpos[:7] = q"},
         (OUTFEED, "clearance"): {"data.qpos[:] = joints"},
         (PRESS, "pose"): {"self.data.qpos[:] = [*q, OPEN, -OPEN]"},
+        (DESK, "home_pose"): {"self.data.qpos[adr] = q"},
+        (DESK, "_clear"): {"d.qpos[:] = self.data.qpos", "d.qpos[self.joints[side]] = q"},
+        (DESK_PANEL, "render"): {"data.qpos[:] = self.pose"},
         (STREAM_MIX, "home"): {"data.qpos[model.jnt_qposadr[model.actuator_trnid[i, 0]]] = q"},
         (PRESS_TEST, "test_only_fingertips_meet_the_box"): {
             "data.qpos[slots] = arms",

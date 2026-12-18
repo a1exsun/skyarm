@@ -1,0 +1,162 @@
+"""Physics checks of the J02 desk's atomic commands, its refusals and stops, and the grade of a real landing.
+
+Commands here are typed by the test, as a panel click would send them. Nothing here is a station entry point.
+SKYARM_RUN_SIM=1 sim/.venv/bin/python -m unittest sim.test_nero_desk
+"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from sim import nero_desk as nd
+
+GRADER = Path(__file__).resolve().parents[1] / "evaluation/j02_landing.py"
+BOX = 11  # a small box (seed 11)
+
+
+def run(d, seconds):
+    for _ in range(round(seconds / 0.002)):
+        d.step()
+
+
+@unittest.skipUnless(os.environ.get("SKYARM_RUN_SIM"), "physics; set SKYARM_RUN_SIM=1")
+class Atomic(unittest.TestCase):
+    def setUp(self):
+        self.d = nd.Desk(BOX)
+
+    def test_jog_moves_the_tool_by_the_step(self):
+        d = self.d
+        before = d.tool("left")[0]
+        self.assertEqual(d.command("jog", ("z", -20)), "left arm moving")
+        run(d, 2)
+        np.testing.assert_allclose(d.tool("left")[0] - before, [0, 0, -0.02], atol=0.002)
+        self.assertEqual(d.command("jog", ("x", 7)), "refused: unknown jog")
+
+    def test_turn_changes_only_the_heading(self):
+        d = self.d
+        tip, yaw, _ = d.tool("right")
+        d.command("arm", "right")
+        d.command("turn", 15)
+        run(d, 2)
+        tip2, yaw2, _ = d.tool("right")
+        self.assertAlmostEqual(yaw2 - yaw, 15, delta=1)
+        np.testing.assert_allclose(tip2, tip, atol=0.003)
+
+    def test_point_moves_above_the_surface(self):
+        d = self.d
+        d.command("point", np.array([-0.1, 0.05, 0.0]))
+        run(d, 3)
+        np.testing.assert_allclose(d.tool("left")[0], [-0.1, 0.05, nd.HOVER], atol=0.003)
+
+    def test_gripper_closes_and_opens(self):
+        d = self.d
+        d.command("grip", "close")
+        run(d, 1.5)
+        self.assertLess(d.gripper("left")[0], 5)
+        d.command("grip", "open")
+        run(d, 1.5)
+        self.assertGreater(d.gripper("left")[0], 95)
+
+    def test_home_returns_to_standby(self):
+        d = self.d
+        start = d.tool("left")[0]
+        d.command("jog", ("y", -50))
+        run(d, 2)
+        d.command("home")
+        run(d, 3)
+        np.testing.assert_allclose(d.tool("left")[0], start, atol=0.003)
+
+    def test_belt_runs_and_stops(self):
+        d = self.d
+        x0 = d.parcel()[0]
+        d.command("belt", "run")
+        run(d, 1.5)
+        d.command("belt", "stop")
+        run(d, 1)
+        x1 = d.parcel()[0]
+        run(d, 1)
+        self.assertGreater(x1 - x0, 0.1)
+        self.assertAlmostEqual(d.parcel()[0], x1, delta=0.002)
+
+    def test_unreachable_point_is_refused_and_nothing_moves(self):
+        d = self.d
+        q = d.q("left")
+        self.assertTrue(d.command("point", np.array([1.5, 0.0, 0.0])).startswith("refused: no joint solution"))
+        run(d, 1)
+        np.testing.assert_allclose(d.q("left"), q, atol=1e-3)
+        self.assertIsNone(d.motion["left"])
+
+    def test_path_into_the_other_arm_is_refused(self):
+        d = self.d
+        d.command("arm", "right")
+        d.command("point", np.array([0.0, 0.0, 0.10 - nd.HOVER]))
+        run(d, 3)
+        d.command("arm", "left")
+        q = d.q("left")
+        self.assertTrue(d.command("point", np.array([0.0, 0.0, 0.10 - nd.HOVER])).startswith("refused: would hit"))
+        run(d, 1)
+        np.testing.assert_allclose(d.q("left"), q, atol=1e-3)
+
+    def test_crossing_arms_stop_on_contact_and_can_back_away(self):
+        d = self.d
+        d.command("arm", "right")
+        d.command("point", np.array([0.0, 0.05, 0.12 - nd.HOVER]))
+        d.command("arm", "left")
+        d.command("point", np.array([0.0, -0.05, 0.12 - nd.HOVER]))
+        run(d, 4)
+        self.assertTrue(d.message.startswith("stopped:"), d.message)
+        self.assertEqual(d.motion, {"left": None, "right": None})
+        for side in nd.SIDES:
+            d.command("arm", side)
+            d.command("home")
+            run(d, 4)
+        self.assertEqual(d._forbidden(d.data), {})
+
+    def test_stop_holds_both_arms_and_the_belt(self):
+        d = self.d
+        d.command("belt", "run")
+        d.command("jog", ("y", -50))
+        run(d, 0.3)
+        self.assertEqual(d.command("stop"), "stopped: arms held, belt off")
+        q, x = d.q("left"), d.parcel()[0]
+        run(d, 1)
+        np.testing.assert_allclose(d.q("left"), q, atol=0.01)
+        self.assertAlmostEqual(d.parcel()[0], x, delta=0.01)
+
+
+@unittest.skipUnless(os.environ.get("SKYARM_RUN_SIM"), "physics; set SKYARM_RUN_SIM=1")
+class Grade(unittest.TestCase):
+    def test_a_box_pushed_onto_lane_c_grades_as_c(self):
+        d = nd.Desk(BOX)
+        d.command("belt", "run")
+        run(d, 2.8)
+        d.command("belt", "stop")
+        run(d, 1.2)
+        p = d.parcel()
+        d.command("grip", "close")
+        run(d, 1.2)
+        d.command("point", np.array([p[0] - max(d.item["size"][:2]) / 2 - 0.04, p[1], 0.03 - nd.HOVER]))
+        run(d, 7)
+        for _ in range(8):
+            d.command("jog", ("x", 50))
+            run(d, 3)
+        d.command("jog", ("z", 50))
+        run(d, 3)
+        d.command("home")
+        run(d, 12)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = d.seal(Path(tmp) / "trial")
+            out = subprocess.run([sys.executable, "-I", str(GRADER), str(folder), "C"], capture_output=True, check=True)
+        result = json.loads(out.stdout)
+        self.assertEqual((result["actual"], result["correct"]), ("C", True))
+        self.assertEqual(result["arm_arm_contact_steps"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

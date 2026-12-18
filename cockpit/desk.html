@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN" translate="no">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>NERO 操作台</title>
+    <style>
+    body {
+      margin: 0;
+      padding: 8px 12px;
+      background: #10161c;
+      color: #ecf2f5;
+      font:
+        14px / 1.4 system-ui,
+        sans-serif;
+    }
+    h1,
+    h2 {
+      margin: 4px 0;
+      font-size: 15px;
+    }
+    .row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    img {
+      display: block;
+      background: #000;
+    }
+    #overview {
+      width: 768px;
+      height: 480px;
+      cursor: crosshair;
+    }
+    #label {
+      width: 384px;
+      height: 240px;
+    }
+    button {
+      min-width: 52px;
+      margin: 2px;
+      padding: 5px 8px;
+      font: inherit;
+    }
+    button[aria-pressed="true"] {
+      background: #ffd166;
+    }
+    table {
+      border-collapse: collapse;
+    }
+    td,
+    th {
+      padding: 1px 8px;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+    #message {
+      color: #ffd166;
+    }
+    pre {
+      margin: 0;
+      font-size: 12px;
+    }
+    </style>
+  </head>
+  <body>
+    <h1>NERO 操作台 · 仿真 <output id="message">连接中</output></h1>
+    <div class="row">
+      <section>
+        <h2>俯视（点击图中一点：所选手臂移到该点表面上方 50 mm）</h2>
+        <img id="overview" src="/view/overview" alt="俯视相机" width="1280" height="800">
+      </section>
+      <section>
+        <h2>窄场</h2>
+        <img id="label" src="/view/label" alt="窄场相机" width="640" height="400">
+        <h2>手臂</h2>
+        <table>
+          <thead>
+            <tr>
+              <th></th>
+              <th>x mm</th>
+              <th>y mm</th>
+              <th>z mm</th>
+              <th>偏航°</th>
+              <th>倾角°</th>
+              <th>开口 mm</th>
+              <th>夹持力 N</th>
+            </tr>
+          </thead>
+          <tbody id="arms"></tbody>
+        </table>
+        <p>传送带：<output id="belt">-</output></p>
+      </section>
+    </div>
+    <div class="row">
+      <section>
+        <h2>操作</h2>
+        <div>
+          手臂 <button type="button" data-op="arm" data-value="left">左</button
+          ><button type="button" data-op="arm" data-value="right">右</button>
+        </div>
+        <div>步长 mm <span id="steps"></span></div>
+        <div>
+          移动 <button type="button" data-jog="x,1">+X</button><button type="button" data-jog="x,-1">-X</button
+          ><button type="button" data-jog="y,1">+Y</button><button type="button" data-jog="y,-1">-Y</button
+          ><button type="button" data-jog="z,1">+Z</button><button type="button" data-jog="z,-1">-Z</button>
+        </div>
+        <div>旋转腕部 <span id="turns"></span></div>
+        <div>
+          夹爪 <button type="button" data-op="grip" data-value="open">张开</button
+          ><button type="button" data-op="grip" data-value="close">闭合</button>
+          <button type="button" data-op="home">回原位</button>
+        </div>
+        <div>
+          传送带 <button type="button" data-op="belt" data-value="run">运行</button
+          ><button type="button" data-op="belt" data-value="stop">停止</button>
+          <button type="button" data-op="stop">安全停</button>
+        </div>
+      </section>
+      <section>
+        <h2>各道位置（世界坐标 mm，与手臂坐标相同）</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>道</th>
+              <th>x</th>
+              <th>y</th>
+            </tr>
+          </thead>
+          <tbody id="lanes"></tbody>
+        </table>
+      </section>
+      <section>
+        <h2>路由规则</h2>
+        <pre id="rules"></pre>
+      </section>
+    </div>
+    <script type="module" src="/desk.js"></script>
+  </body>
+</html>
