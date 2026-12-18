@@ -19,7 +19,38 @@ ORDERS = {41: "LEBT", 42: "LBET", 43: "EBTL", 44: "TLBE"}
 COLORS = {"L": [0.84, 0.48, 0.22, 1], "T": [0.22, 0.54, 0.65, 1], "E": [0.91, 0.77, 0.46, 1], "B": [0.6, 0.37, 0.22, 1]}
 
 
+CONTROLS = {51: "L", 52: "E", 53: "B", 54: "T", 55: "EBLT", 56: "BELT", 57: "BELT"}
+
+
+def controls(seed):
+    frozen = {item["key"]: item for item in layout(41)}
+    items = []
+    front = -0.43
+    for i, key in enumerate(CONTROLS[seed]):
+        item = frozen[key]
+        length, width, _ = item["mm"]
+        mat = np.zeros(9)
+        m.mju_quat2Mat(mat, np.array(item["quat"]))
+        if key == "T":
+            a = abs(mat.reshape(3, 3)[:2, 2])
+            rx, ry = (length * a + width * np.sqrt(1 - a * a)) / 2000
+        else:
+            rx, ry = abs(mat.reshape(3, 3)[:2, :2]) @ np.array([length, width]) / 2000
+        gap = 0 if i == 0 else 0.003 if i == 1 else 0.12
+        x = front - rx - gap
+        y = item["pos"][1]
+        if seed == 57 and i < 2:
+            y = (ry + 0.0015) * (1 if i else -1)
+            if i:
+                x = items[0]["pos"][0]
+        front = min(front, x - rx)
+        items.append(dict(item, name=f"feed_{i:03d}", pos=[x, y, item["pos"][2]], gap=gap))
+    return items
+
+
 def layout(seed):
+    if seed in CONTROLS:
+        return controls(seed)
     rng = np.random.default_rng(seed)
     front = -0.43
     items = []
@@ -101,7 +132,7 @@ def build(seed):
         2,
         7,
         30,
-        reference.nq + 21,
+        reference.nq + 7 * (len(layout(seed)) - 1),
         0.002,
     ):
         raise ValueError("assembly")
@@ -237,5 +268,5 @@ def run(seed):
 
 
 if __name__ == "__main__":
-    for case in (*ORDERS, 45):
+    for case in (*ORDERS, 45, *CONTROLS):
         run(case)
