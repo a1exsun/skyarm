@@ -114,7 +114,8 @@ def build(seed):
 
 def run(seed):
     folder = OUT / str(seed) / "run"
-    model = build(seed)
+    source = 44 if seed == 45 else seed
+    model = build(source)
     folder.mkdir(parents=True)
     station = prior.Cell(model)
     data = station.data
@@ -178,11 +179,15 @@ def run(seed):
             sample = feed_transfer_trial.sample(model, data)
             samples.append(sample)
             if brake is None:
-                bounds, target, _ = mix_flow.leading(sample)
-                if sum(bounds[:2]) / 2 >= target - 0.036:
+                bounds, target, reason = mix_flow.leading(sample, 0.155 if seed == 45 else 0.055)
+                if (seed == 45 and reason == "spacing") or sum(bounds[:2]) / 2 >= target - 0.036:
                     brake = k + 1
                     phases["feed"] = [0, brake]
                     phases["brake"] = [brake, brake + 200]
+                continue
+            if seed == 45:
+                if k >= 3000:
+                    raise ValueError("early brake")
                 continue
             if k - brake < 550:
                 continue
@@ -219,7 +224,7 @@ def run(seed):
     tr.save(folder, "trace.npz", trace)
     record = dict(
         seed=seed,
-        items=layout(seed),
+        items=layout(source),
         steps=len(trace["ctrl"]),
         outcome=outcome,
         lane=lane,
@@ -232,5 +237,5 @@ def run(seed):
 
 
 if __name__ == "__main__":
-    for case in ORDERS:
+    for case in (*ORDERS, 45):
         run(case)

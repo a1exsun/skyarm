@@ -33,6 +33,11 @@ class Mixed(unittest.TestCase):
         with self.assertRaises(ValueError):
             flow.decode(dict(self.view, pose=dict(self.view["pose"], width=0.12)))
 
+    def test_early(self):
+        self.scan[:2, :, 210:253] = 0.25
+        self.assertEqual(flow.leading(self.scan)[2], "")
+        self.assertEqual(flow.leading(self.scan, 0.155)[2], "spacing")
+
     def test_profile(self):
         self.scan[1, :, 275] = 0.305
         self.assertEqual(flow.leading(self.scan)[2], "profile")

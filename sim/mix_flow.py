@@ -9,7 +9,7 @@ from sim.nero_integrated import home, smooth
 ROUTES = {"SA28371564": "B", "SA18572643": "A"}
 
 
-def leading(rays):
+def leading(rays, gap_limit=0.055):
     if (
         rays.shape != (5, 2, len(inlet.X))
         or not np.isfinite(rays).all()
@@ -30,7 +30,7 @@ def leading(rays):
     lo, hi = inlet.X[a] - 0.0025, inlet.X[b] + 0.0025
     bounds = [float(v) for v in (lo, hi, left - inlet.Y, inlet.Y - right)]
     fault = ""
-    if len(ends) > 1 and (a - ends[-2] - 1) * 0.005 < 0.055:
+    if len(ends) > 1 and (a - ends[-2] - 1) * 0.005 < gap_limit:
         fault = "spacing"
     elif not occupied[1, 0, sl].any():
         fault = "thin"
