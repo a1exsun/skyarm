@@ -1,4 +1,4 @@
-"""Contact audit and seven optical views from the four sealed development traces. No dynamics."""
+"""Contact audit and seven optical views from the sealed development traces. No dynamics."""
 
 import hashlib
 import io
@@ -12,9 +12,19 @@ from PIL import Image
 from sim import mix_trial, panel_views
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "runner/out/mix-views-v1"
+OUT = ROOT / "runner/out/mix-views-v2"
 WIDTH, HEIGHT = 640, 400
 PINS = {
+    51: "8797d77cecad59fe1981c0f713bdcb41fae52f04837ba46135c18f4c64e8f5c6",
+    52: "dab0f13cd28c39d8a4aadf47d793fcae1324ca8816c372ec4caf6350569a53b9",
+    53: "2e949df02d50042499405d6e5264105ad6ace67ae1ac46fafab7ab0fc71a2910",
+    54: "26bc8fc5ffc13171dfce7e95904a92b002bd10239bcebc5cca2fd8bcb1a7c8e3",
+    55: "f4273b1d2eaab5b3dc534f5f0265be7cf514b68b9d02ce5082638cc9624275c5",
+    56: "51379f1478dfc8ef11308fc811c650a6611ffb73d82e7de3f5e3ee071f333ae7",
+    57: "5a6aad98df5280177daa2c35827e3f260e22d260cce3added4bf3fc8e8f95418",
+    58: "15ec36f2fc01792fda663c8573e403602df14cb81f3c6e4d39e87a16fbf09e7f",
+    59: "ebbcdae4ce10996c4e51b865b0b4fc9d9466551857ae5b74e8dbc929df616198",
+
     45: "d0be61734eabbec748adfd2bcd633f08e0f966f4c1f0671b606a1c4a2c1fb6df",
     41: "909a2a8bd9b6f27973de23568a774bf30fddcfb8688df620557d3da111ea741a",
     42: "e36e34894e3af985d901bb2ace703290106f7504a72db86afd850135f58a7992",
@@ -27,6 +37,14 @@ def audit(model, record, q, hits):
     steps = record["steps"]
     if q.shape != (steps, model.nq) or not np.isfinite(q).all() or not np.isfinite(hits).all():
         raise ValueError("invalid trace")
+    if not hits.size:
+        if steps!=1:raise ValueError("missing contacts")
+        hits=hits.reshape(0,6)
+    t, g1, g2 = hits[:, :3].astype(int).T
+    if np.any(t<0) or np.any(t>=steps) or np.any(np.diff(t)<0):
+        raise ValueError("contact step")
+    parcels=[model.geom(row["name"]).id for row in record["items"]]
+    receivers={model.geom("receive_"+s).id:s for s in "ABCDQ"}
     paths = []
     items = {}
     for item in record["items"]:
@@ -35,13 +53,19 @@ def audit(model, record, q, hits):
         start = model.jnt_qposadr[body.jntadr[0]]
         path = q[:, start : start + 3] * 1000
         paths.append(path)
-        items[name] = dict(
+        gid=model.geom(name).id
+        mask=(g1==gid)|(g2==gid)
+        partner=np.where(g1==gid,g2,g1)
+        touched=np.unique(t[mask & np.isin(partner,parcels)]).tolist()
+        others=set(partner[mask])
+        surfaces=sorted(receivers[k] for k in others if k in receivers)
+        arms=sorted({model.body(int(model.geom(int(k)).bodyid[0])).name for k in others if k not in receivers and k not in parcels and k!=model.geom("feed_belt").id})
+        items[name] = dict(touched=touched,surfaces=surfaces,arms=arms,
             item, body=int(body.id), rise=float(path[:, 2].max() - path[0, 2]), travel=float(path[-1, 0] - path[0, 0])
         )
     lead = paths[0]
     obj = model.geom("feed_000").id
     # Contact wrench sign is positive on the second geometry.
-    t, g1, g2 = hits[:, :3].astype(int).T
     on = (g1 == obj) | (g2 == obj)
     other = np.where(g1 == obj, g2, g1)
     loads = {}
@@ -71,7 +95,7 @@ def audit(model, record, q, hits):
         distance=distance,
         sent=sent,
         finalX=float(lead[-1, 0]),
-        tailSpeed=float((lead[-1, 0] - lead[-51, 0]) / 0.1),
+        tailSpeed=float((lead[-1, 0] - lead[-51, 0]) / 0.1) if steps>50 else None,
     )
 
 
@@ -144,7 +168,7 @@ def export(seed):
         qs = f["qpos"]
         result = audit(model, report, qs, f["contacts"])
         if seed in (44, 45):
-            print(tube_clearance(model, qs, f["contacts"]), flush=True)
+            result["clearance"]=tube_clearance(model, qs, f["contacts"])
     print(seed, {k: v for k, v in result.items() if k != "items"}, flush=True)
     names = [model.camera(i).name for i in range(model.ncam)]
     if names != ["feed_top", *(f"scan_{i}_{j}" for i in range(2) for j in range(3))]:
@@ -184,12 +208,14 @@ def export(seed):
     side.distance, side.azimuth, side.elevation = 3.25, 64, -32
     end = len(qs) - 1
     seq = []
+    exact=set(shots)|{end}|{a for a,b in report["phases"].values() if a<=end}
+    if seed==44:exact.add(result["clearance"]["at"])
     last = 0
     with mj.Renderer(model, HEIGHT, WIDTH) as view:
         tile = Image.new("RGB", (4 * WIDTH, 2 * HEIGHT))
-        for t in sorted(set(range(0, end, 20)) | set(shots) | {end}):
+        for t in sorted(set(range(0, end, 20)) | exact):
             panel_views.pose(model, data, qs[t])
-            if t % 40 == 0 or t in shots or t == end:
+            if t % 40 == 0 or t in exact:
                 for i, camera in enumerate([*names, side]):
                     view.update_scene(data, camera=camera)
                     tile.paste(Image.fromarray(view.render()), ((i % 4) * WIDTH, (i // 4) * HEIGHT))
@@ -218,5 +244,10 @@ def export(seed):
 
 
 if __name__ == "__main__":
+    OUT.mkdir(exist_ok=False)
+    for i,pin in enumerate(mix_trial.nero_print.HASHES):
+        paper=ROOT/"perception/prints"/f"{i}.png"
+        with (OUT/f"paper{i}.png").open("xb") as stream:
+            stream.write(panel_views.checked(paper,pin))
     for case in PINS:
         export(case)
