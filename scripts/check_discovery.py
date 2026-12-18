@@ -602,6 +602,7 @@ REQUIRED = {
         "test_j02_compact.Handoff.test_no_default_or_override",
         "test_j02_preview.PreviewTest.test_version",
         "test_j02_preview.PreviewTest.test_origin",
+        "test_j02_preview.PreviewTest.test_studio_manifest",
         "test_j02_preview.PreviewTest.test_input_is_not_landing",
         "test_j02_preview.PreviewTest.test_rgb_archive",
         "test_j02_preview.PreviewTest.test_missing_digest",

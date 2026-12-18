@@ -467,6 +467,39 @@ def allowed(headers):
     )
 
 
+STUDIO = {
+    "studio.html": "7d7dcf3c6ba5834ceb12f58af4a08af212b022c8634b06d664d4b0fae4f37f58",
+    "studio.js": "3a2c11d2a5f4977c44f1f20bd5bf4c42bb5e56be391f9464a60080b21f5622ff",
+    "studio.css": "e6a1a286aff3cdd9f3de876c3a2c7338c7ed3e50385f0305b4217a73e87e3614",
+}
+VIEW_INDEX = "5ba3cd68597a19e5078780dfeb0edb008defd99d88c494bb52f227da7cf9313b"
+MIME = {
+    "html": "text/html",
+    "js": "text/javascript",
+    "css": "text/css",
+    "json": "application/json",
+    "bin": "application/octet-stream",
+    "jpg": "image/jpeg",
+}
+
+
+def assets():
+    """Validate the entire single-run bundle before binding the loopback listener."""
+    directory = ("out", "panel-views-v1")
+    index = json.loads(read((*directory, "index.json"), VIEW_INDEX))
+    keys = {*range(0, 24111, 40), 2050, 24110}
+    require(
+        isinstance(index, dict)
+        and set(index) == {"scene.json", "three.js", "links.bin"} | {f"cam{i}.jpg" for i in keys}
+    )
+    routes = {}
+    for prefix, pins in (((), STUDIO), (directory, index)):
+        for name, pin in pins.items():
+            path = "/" if name == "studio.html" else "/" + name
+            routes[path] = read((*prefix, name), pin), MIME[name.rsplit(".", 1)[1]]
+    return routes
+
+
 class Handler(BaseHTTPRequestHandler):
     def setup(self):
         super().setup()
@@ -483,19 +516,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not allowed(self.headers) or self.requestline != f"GET {self.path} HTTP/1.1":
             return self.send_error(403)
-        if self.path == "/":
+        if self.path == "/archive":
             body, mime = self.server.page, "text/html"
         elif self.path == "/data":
-            body, mime = self.server.data, "application/json"
+            body, mime = payload(), "application/json"
+        elif self.path in self.server.assets:
+            body, mime = self.server.assets[self.path]
         else:
             return self.send_error(404)
         self.send_response_only(200)
-        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Type", mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
         self.send_header("Content-Length", str(len(body)))
+        scripts = "'unsafe-inline'" if self.path == "/archive" else "'self'"
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
-            "connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+            f"default-src 'none'; script-src {scripts}; style-src 'self' 'unsafe-inline'; "
+            "connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
         )
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -507,17 +543,11 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     page = read(("j02_preview.html",), "ab191e50844760e9dee163c8c33f51701ede804c8fc2bba11224c55f5cb18567")
-    data = payload()
+    require(project(REVIEWED).get("offlineSupport") == "B")
+    bundle = assets()
     with HTTPServer(("127.0.0.1", 18762), Handler) as server:
-        server.page, server.data = page, data
-        server.timeout = 1
-        while True:
-            for _ in range(12):
-                server.handle_request()
-            try:
-                server.data = payload()
-            except Exception:
-                server.data = b"[]"
+        server.page, server.assets = page, bundle
+        server.serve_forever()
 
 
 if __name__ == "__main__":

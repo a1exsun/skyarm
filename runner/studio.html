@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SkyArm · 双臂分拣回放</title>
+    <link rel="stylesheet" href="/studio.css">
+    <script defer src="/three.js"></script>
+    <script defer src="/studio.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <path d="M16 2 29 9.5 16 17 3 9.5Z" fill="currentColor" />
+            <path d="M3 15.5 16 23 29 15.5M3 22 16 29.5 29 22" stroke="currentColor" stroke-width="3" />
+          </svg
+          >SkyArm
+        </div>
+        <span class="crumb">/</span>
+        <h1>双臂分拣回放</h1>
+        <span class="spacer"></span><span class="tag">本机仿真</span><a href="/archive">运行档案 ↗</a>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="summary">
+        <b>NERO <span>/</span> J02</b><span class="code">SA28371564</span><span id="phase">加载中</span
+        ><span class="spacer"></span><span class="result">实到 <b>B</b> 道</span>
+      </div>
+      <div id="error" role="alert" hidden></div>
+      <div class="deck">
+        <section id="space">
+          <div class="bar">
+            <h2>3D 工位</h2>
+            <span class="spacer"></span>
+            <div id="angles">
+              <button type="button" data-view="wide" aria-pressed="true">全景</button>
+              <button type="button" data-view="top">俯视</button>
+              <button type="button" data-view="follow">跟随包裹</button>
+            </div>
+          </div>
+          <div id="stage">
+            <canvas id="model">双臂与五道接收带三维场景</canvas>
+            <canvas id="fallback" hidden width="800" height="500">固定视角三维场景</canvas>
+            <div class="tip" id="tip">拖动旋转 · 滚轮缩放</div>
+            <div class="legend"><i></i> 包裹</div>
+          </div>
+        </section>
+        <section id="lens">
+          <div class="bar">
+            <h2 id="name">中心窄场</h2>
+            <span id="type"></span><span class="spacer"></span><button type="button" id="expand">放大 ⛶</button>
+          </div>
+          <button type="button" id="photo" aria-label="放大当前画面">
+            <canvas id="mainCam" width="1280" height="800"></canvas>
+          </button>
+          <div id="meta"><span id="lensId"></span><span id="stamp"></span></div>
+        </section>
+      </div>
+      <div class="transport">
+        <button type="button" id="play" disabled>▶ 播放</button>
+        <output id="time">00.00</output>
+        <input type="range" id="seek" aria-label="仿真时间" min="0" max="24110" step="1" value="0">
+        <span class="duration">48.22 s</span>
+        <select id="speed" aria-label="速度">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
+        <div id="chapters">
+          <button type="button" data-t="0">进料</button><button type="button" data-t="13560">复核</button
+          ><button type="button" data-t="15800">抓取</button><button type="button" data-t="18760">落道</button
+          ><button type="button" data-t="22600">送出</button>
+        </div>
+      </div>
+      <div class="rail">
+        <h2>全部相机 <em>07</em></h2>
+        <span>点击切换主画面</span><span class="spacer"></span><span id="sync"></span>
+      </div>
+      <div id="cameras"></div>
+      <div class="originals">
+        <b>原始采集</b>
+        <button type="button" data-shot="0">初拍 4.10 s</button><button type="button" data-shot="1">复拍 21.12 s</button
+        ><button type="button" data-shot="2">抓前 27.12 s</button>
+        <span>仅广角与中心窄场留有原图，其余画面按记录位姿重建。</span>
+      </div>
+      <footer>
+        公开样件 · 右臂抓放，左臂待机。离线复核实到 B 道并前移 300 mm。整档时钟未通过，输入来源未认证，未核实下游交付。<a
+          href="/archive"
+          >查看原图、回执与异常记录 ↗</a
+        >
+      </footer>
+    </main>
+    <dialog id="dialog" aria-labelledby="detail">
+      <div class="bar">
+        <h2 id="detail">相机详情</h2>
+        <span class="spacer"></span><button type="button" id="close">关闭 ×</button>
+      </div>
+      <canvas id="zoom" width="1280" height="800"></canvas>
+    </dialog>
+  </body>
+</html>

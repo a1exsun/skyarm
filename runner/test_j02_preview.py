@@ -41,6 +41,12 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual(preview.timeline([event], 1000000000), [[0.25, "选道 · B → 拒绝 · ACK 3"]])
         self.assertEqual(preview.lane("hidden"), "—")
 
+    def test_studio_manifest(self):
+        for manifest in [b"{}", b'{"../private":"x"}', b'["scene.json"]']:
+            with patch.object(preview, "read", return_value=manifest) as read, self.assertRaises(ValueError):
+                preview.assets()
+            read.assert_called_once_with(("out", "panel-views-v1", "index.json"), preview.VIEW_INDEX)
+
     def test_origin(self):
         headers = preview.BaseHTTPRequestHandler.MessageClass()
         headers["Host"] = preview.HOST
