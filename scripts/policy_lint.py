@@ -4807,10 +4807,44 @@ def check_source(path, src):
             ):
                 v.hit(node, "B2", "unexpected mesh output path")
     arm_private = arm_checks(v, tree) if path in ARM_LIBS or path in {SENSE, INLET} else set()
-    if path == PANEL_VIEWS:
+    if path == MIX_FLOW:
+        private = {
+            "seed",
+            "layout",
+            "items",
+            "print_id",
+            "mass",
+            "ORDERS",
+            "CONTROLS",
+            "contacts",
+            "qpos",
+            "qvel",
+            "xpos",
+            "xquat",
+        }
         for n in ast.walk(tree):
             if (
-                isinstance(n, ast.FunctionDef)
+                isinstance(n, ast.Name)
+                and n.id in private
+                or isinstance(n, ast.Attribute)
+                and n.attr in private
+                or isinstance(n, ast.Constant)
+                and isinstance(n.value, str)
+                and n.value in private
+            ):
+                v.hit(n, "B1", "mixed controller cannot read fixture or contact history")
+    if path in {PANEL_VIEWS, MIX_VIEWS}:
+        for n in ast.walk(tree):
+            if (
+                path == MIX_VIEWS
+                and isinstance(n, ast.Attribute)
+                and n.attr
+                in {"step", "belt", "delivery", "trigger", "controls", "geom_surfacevel", "mj_applyFT", "mj_resetData"}
+            ):
+                v.hit(n, "B2", "mixed archive readback cannot run a station")
+            if (
+                path == PANEL_VIEWS
+                and isinstance(n, ast.FunctionDef)
                 and n.name == "pose"
                 and [ast.unparse(x) for x in n.body] == ["data.qpos[:] = q", "mj.mj_forward(model, data)"]
             ):

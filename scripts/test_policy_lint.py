@@ -16,6 +16,22 @@ def rules(path, src):
 
 
 class StaticRules(unittest.TestCase):
+    def test_mix_sensor_and_readback_boundaries(self):
+        for src in ("layout(41)", "item['mass']", "raw.get('print_id')", "from sim import mix_trial", "data.qpos[2]"):
+            self.assertTrue(rules(pl.MIX_FLOW, src), src)
+        for src in (
+            "station.step()",
+            "mix_trial.run(41)",
+            "mj.mj_step(m,d)",
+            "d.ctrl[0]=1",
+            "import socket",
+            "station.belt(0.15)",
+            "np.load(path)",
+        ):
+            self.assertTrue(rules(pl.MIX_VIEWS, src), src)
+        self.assertFalse(rules(pl.MIX_FLOW, "decode(view['associated'])"))
+        self.assertFalse(rules(pl.MIX_VIEWS, "panel_views.pose(model,data,q)"))
+
     def test_panel_views_only_reconstruct_private_poses(self):
         for src in ("mj.mj_step(m, d)", "d.ctrl[0] = 1", "import socket", "import subprocess", "np.load(path)"):
             self.assertTrue(rules(pl.PANEL_VIEWS, src), src)
