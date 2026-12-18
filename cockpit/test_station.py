@@ -32,7 +32,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import baseline  # noqa: E402
 import picking  # noqa: E402
-
 import station  # noqa: E402
 
 scene = station.scene
