@@ -302,6 +302,12 @@ def _bag(item, pos):
             centre_node = int(pick[len(pick) // 2, 0])
     # The grader projects this site to tell this label's reads from a neighbour's.
     nodes[centre_node].add_site(name="label", pos=[0, 0, 0])
+    # Rangefinders and mj_ray do not see a flex. Spheres on the outer nodes, half a node spacing across, nearly
+    # transparent and without contact, give light curtains and depth rays a surface within a few mm of the skin.
+    outer = (np.abs(local) >= np.abs(local).max(0) - 1e-6).any(1)
+    ghost = dict(contype=0, conaffinity=0, density=0, mass=0, rgba=[*COLOURS["bag"][:3], 0.004], group=3)
+    for k in np.flatnonzero(outer):
+        nodes[k].add_geom(name=f"ray{k}", type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[min(spacing) / 2, 0, 0], **ghost)
     return child
 
 
