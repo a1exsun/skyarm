@@ -1,7 +1,8 @@
 // Layout check of the NERO desk page in headless Chrome, against a stub server (no simulation).
 // usage: node cockpit/desk_layout.mjs [OUT_DIR]   (Chrome at the macOS default path, or CHROME=...)
-// At 1280x720, 1920x1080 and 2560x1600: no document or element overflows, every button sits inside the viewport,
-// and a click on the scaled overview posts the image pixel under it. Writes one screenshot per size.
+// At 1280x720, the second Mac's Safari viewport 1324x760, 1920x1080 and 2560x1600: no document or element overflows, every
+// button sits inside the viewport, both wrist cameras sit beside the overview at 280 px wide or more, and a click on
+// the scaled overview posts the image pixel under it. Writes one screenshot per size.
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -45,7 +46,12 @@ function png(width, height, rgb) {
   ]);
 }
 
-const views = { overview: png(1280, 800, [70, 80, 90]), label: png(640, 400, [60, 60, 60]) };
+const views = {
+  overview: png(1280, 800, [70, 80, 90]),
+  left_wrist: png(640, 400, [50, 70, 90]),
+  right_wrist: png(640, 400, [90, 70, 50]),
+  label: png(640, 400, [60, 60, 60]),
+};
 const rules = readFileSync(join(here, "../evaluation/nero_routes_v2.txt"), "utf8");
 const state = {
   arm: "left",
@@ -136,6 +142,7 @@ const evaluate = async (expression) =>
 const failures = [];
 for (const [width, height] of [
   [1280, 720],
+  [1324, 760],
   [1920, 1080],
   [2560, 1600],
 ]) {
@@ -154,12 +161,25 @@ for (const [width, height] of [
       return r.width < 20 || r.height < 20 || r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight;
     }).map((b) => b.textContent);
     const img = document.getElementById("overview").getBoundingClientRect();
-    return { doc: [doc.scrollWidth, doc.scrollHeight, innerWidth, innerHeight], over, outside, img: [img.left, img.top, img.width, img.height] };
+    // Drawn size of an image under object-fit: contain.
+    const drawn = (id) => {
+      const e = document.getElementById(id);
+      const r = e.getBoundingClientRect();
+      const k = Math.min(r.width / e.naturalWidth, r.height / e.naturalHeight);
+      return { left: r.left, top: r.top, w: e.naturalWidth * k, h: e.naturalHeight * k };
+    };
+    const wrists = ["left_wrist", "right_wrist"].map(drawn);
+    return { doc: [doc.scrollWidth, doc.scrollHeight, innerWidth, innerHeight], over, outside, img: [img.left, img.top, img.width, img.height], wrists };
   })()`);
   const [sw, sh, iw, ih] = report.doc;
   if (sw > iw || sh > ih) failures.push(`${width}x${height}: document ${sw}x${sh} overflows ${iw}x${ih}`);
   if (report.over.length) failures.push(`${width}x${height}: overflowing ${report.over.join(", ")}`);
   if (report.outside.length) failures.push(`${width}x${height}: buttons outside or tiny: ${report.outside.join(", ")}`);
+  for (const w of report.wrists) {
+    const beside = w.left >= report.img[0] + report.img[2] && w.top < report.img[1] + report.img[3];
+    if (w.w < 280 || !beside)
+      failures.push(`${width}x${height}: wrist camera ${JSON.stringify(w)} small or not beside the overview`);
+  }
   // Image pixels drawn at object-fit: contain, computed here independently of the page.
   const [left, top, w, h] = report.img;
   const scale = Math.min(w / 1280, h / 800);
@@ -191,5 +211,5 @@ if (failures.length) {
   console.error(failures.join("\n"));
   process.exit(1);
 }
-console.log("desk layout ok at 1280x720, 1920x1080, 2560x1600");
+console.log("desk layout ok at 1280x720, 1324x760, 1920x1080, 2560x1600");
 process.exit(0);

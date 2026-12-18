@@ -63,7 +63,21 @@
       overflow: hidden;
     }
     main {
-      grid-template-rows: minmax(0, 1fr) clamp(130px, 24vh, 380px);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    .top {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+      gap: 8px;
+      min-height: 0;
+      max-height: 70vh;
+      aspect-ratio: 2.4;
+    }
+    .wrists {
+      display: grid;
+      grid-template-rows: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      min-height: 0;
     }
     .strip {
       grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
@@ -164,6 +178,11 @@
       height: clamp(36px, 6.5vh, 64px);
       font-size: 1.15em;
     }
+    .axes {
+      margin: 0;
+      font-size: 0.85em;
+      opacity: 0.85;
+    }
     .grow {
       flex: 1;
       min-width: 0;
@@ -185,18 +204,31 @@
       <output id="message">连接中</output>
     </header>
     <main>
-      <figure>
-        <img
-          id="overview"
-          src="/view/overview"
-          alt="俯视相机：浅色框为各道，蓝框为左臂可达范围，橙框为右臂可达范围"
-          width="1280"
-          height="800"
-        >
-        <figcaption>
-          俯视 · 点一点：所选手臂移到该点表面上方 50 mm · 蓝框 左臂可达 · 橙框 右臂可达 · 白框 各道
-        </figcaption>
-      </figure>
+      <div class="top">
+        <figure>
+          <img
+            id="overview"
+            src="/view/overview"
+            alt="俯视相机：浅色框为各道，蓝框为左臂可达范围，橙框为右臂可达范围，L 和 R 圈为两臂的工具点"
+            width="1280"
+            height="800"
+          >
+          <figcaption>
+            俯视 · 点一点：所选手臂移到该点表面上方 50 mm · 蓝框 左臂可达 · 橙框 右臂可达 · 白框 各道 · L/R 圈
+            工具点（两指中点）
+          </figcaption>
+        </figure>
+        <div class="wrists">
+          <figure>
+            <img id="left_wrist" src="/view/left_wrist" alt="左臂腕部相机，沿手指向前看" width="640" height="400">
+            <figcaption>左臂腕部相机 · 黄圈 工具点</figcaption>
+          </figure>
+          <figure>
+            <img id="right_wrist" src="/view/right_wrist" alt="右臂腕部相机，沿手指向前看" width="640" height="400">
+            <figcaption>右臂腕部相机 · 黄圈 工具点</figcaption>
+          </figure>
+        </div>
+      </div>
       <div class="strip">
         <figure>
           <img id="label" src="/view/label" alt="带上快递的俯视特写" width="640" height="400">
@@ -221,6 +253,9 @@
           <span></span><button type="button" data-jog="y,-1" aria-label="-Y">↓ -Y</button><span></span><span></span
           ><button type="button" data-jog="z,-1" aria-label="-Z">▼ -Z</button>
         </div>
+        <p class="axes">
+          点动方向同俯视图：+X 向右（顺传送带），+Y 向上，+Z 抬高（朝相机）。腕部相机左上角箭头为它画面里的 +X、+Y。
+        </p>
         <div class="row">
           <span>步长 mm</span>
           <div id="steps" class="row grow"></div>

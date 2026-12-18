@@ -2,7 +2,8 @@
 const el = (id) => document.getElementById(id);
 let step = 5;
 let overviewShot = 0;
-const shown = { overview: 0, label: 0 };
+const VIEWS = ["overview", "left_wrist", "right_wrist", "label"];
+const shown = Object.fromEntries(VIEWS.map((name) => [name, 0]));
 const bad = (text) => /^(refused|stopped)/.test(text);
 const NAMES = { left: "左臂", right: "右臂" };
 
@@ -106,7 +107,7 @@ function show(s) {
   );
   for (const b of document.querySelectorAll('[data-op="arm"]'))
     b.setAttribute("aria-pressed", String(b.dataset.value === s.arm));
-  for (const name of ["overview", "label"]) {
+  for (const name of VIEWS) {
     if (s.shot !== shown[name]) {
       const img = new Image();
       img.onload = () => {

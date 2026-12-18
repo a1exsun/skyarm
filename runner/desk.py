@@ -31,7 +31,13 @@ from sim import nero_mixed as mixed
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "runner/out/desk"
 PAGES = {"/": ("desk.html", "text/html"), "/desk.js": ("desk.js", "text/javascript")}
-VIEWS = {"overview": ("feed_top", 1280, 800), "label": (None, 640, 400)}  # label: a zoom over the parcel
+# label: a zoom over the parcel; the wrist cameras ride on each gripper and look along its fingers
+VIEWS = {
+    "overview": ("feed_top", 1280, 800),
+    "label": (None, 640, 400),
+    "left_wrist": ("left_wrist", 640, 400),
+    "right_wrist": ("right_wrist", 640, 400),
+}
 RENDER = 0.5  # s between camera updates
 IDLE = 5.0  # s of empty belt and idle arms that end an item
 CAP = 600.0  # s, longest item
@@ -130,7 +136,12 @@ class Item:
             for name, (camera, w, h) in VIEWS.items():
                 view = cams.setdefault(name, mujoco.Renderer(m, h, w))
                 view.update_scene(data, camera=camera or zoom(m, data))
-                views[name] = png(overlay(view.render()) if name == "overview" else view.render())
+                rgb = view.render()
+                if name == "overview":
+                    rgb = overlay(rgb, tips(m, data))
+                elif camera:
+                    rgb = wrist(rgb, m, data, camera, tips(m, data)[camera.split("_")[0]])
+                views[name] = png(rgb)
                 if name == "overview":
                     view.enable_depth_rendering()
                     depth = view.render()
@@ -198,6 +209,7 @@ def zoom(model, data):
 
 
 FONT = ImageFont.load_default(size=36)
+SMALL = ImageFont.load_default(size=24)
 COLOURS = {"left": (90, 200, 255, 150), "right": (255, 170, 60, 150), "lane": (255, 255, 255, 120)}
 
 
@@ -213,11 +225,76 @@ def pixel(x, y, z):
     return (639.5 + x * FOCAL / d, 399.5 - y * FOCAL / d)
 
 
-def overlay(rgb):
-    """Faint outlines on the overview: each arm's reach at hover height, and each lane's receiver."""
+def tips(model, data):
+    """Each arm's tool point (the fingertip midpoint the readouts and moves use), in world metres."""
+    out = {}
+    for side in desk.SIDES:
+        link = model.body(f"{side}_link7").id
+        out[side] = data.xpos[link] + data.xmat[link].reshape(3, 3) @ desk.press.TIP
+    return out
+
+
+def arrow(pen, start, vector, text, colour, font):
+    end = (start[0] + vector[0], start[1] + vector[1])
+    pen.line([start, end], fill=colour, width=4)
+    n = max(1e-9, (vector[0] ** 2 + vector[1] ** 2) ** 0.5)
+    ux, uy = vector[0] / n, vector[1] / n
+    head = [
+        end,
+        (end[0] - 16 * ux - 8 * uy, end[1] - 16 * uy + 8 * ux),
+        (end[0] - 16 * ux + 8 * uy, end[1] - 16 * uy - 8 * ux),
+    ]
+    pen.polygon(head, fill=colour)
+    pen.text(
+        (end[0] + 22 * ux, end[1] + 22 * uy),
+        text,
+        fill=colour,
+        font=font,
+        anchor="mm",
+        stroke_width=2,
+        stroke_fill="black",
+    )
+
+
+def marker(pen, at, text, colour, font):
+    """A ringed cross at an image point, named beside it."""
+    u, v = at
+    pen.ellipse([u - 14, v - 14, u + 14, v + 14], outline=colour, width=3)
+    pen.line([(u - 22, v), (u + 22, v)], fill=colour, width=2)
+    pen.line([(u, v - 22), (u, v + 22)], fill=colour, width=2)
+    pen.text((u + 18, v - 18), text, fill=colour, font=font, anchor="lb", stroke_width=2, stroke_fill="black")
+
+
+def wrist(rgb, model, data, camera, tip):
+    """On a wrist image: where world +X and +Y point in it, and the tool point between the fingers."""
+    image = Image.fromarray(rgb)
+    pen = ImageDraw.Draw(image)
+    h, w = rgb.shape[:2]
+    cam = data.camera(camera)
+    axes = cam.xmat.reshape(3, 3)  # columns: image right, image up, back out of the lens, in world
+    for k, text in enumerate(("+X", "+Y")):
+        right, up = axes[k, 0], axes[k, 1]  # world axis k in image right and up
+        if right * right + up * up > 0.04:  # an axis seen nearly end-on gets no arrow
+            arrow(pen, (80, 90), (44 * right, -44 * up), text, (255, 255, 255), SMALL)
+    rel = axes.T @ (tip - cam.xpos)
+    if rel[2] < -1e-3:
+        f = h / 2 / np.tan(np.radians(model.cam_fovy[model.camera(camera).id]) / 2)
+        marker(pen, (w / 2 + f * rel[0] / -rel[2], h / 2 - f * rel[1] / -rel[2]), "tool", (255, 220, 0), SMALL)
+    return np.asarray(image)
+
+
+def overlay(rgb, tools=None):
+    """On the overview: each arm's reach at hover height, each lane's receiver, each arm's tool point, and the world
+    axes as the image shows them (+Z points up, out of the image towards the camera)."""
     image = Image.fromarray(rgb).convert("RGBA")
     layer = Image.new("RGBA", image.size)
     pen = ImageDraw.Draw(layer)
+    for side, tip in (tools or {}).items():
+        marker(pen, pixel(*tip), "L" if side == "left" else "R", COLOURS[side][:3] + (255,), FONT)
+    white = (255, 255, 255, 255)
+    arrow(pen, (50, 750), (110, 0), "+X", white, FONT)
+    arrow(pen, (50, 750), (0, -110), "+Y", white, FONT)
+    pen.text((50, 780), "+Z up", fill=white, font=SMALL, anchor="lm", stroke_width=2, stroke_fill="black")
     xs, ys = GRID
     half = 0.025
     for side, mask in list(REACH.items()):
