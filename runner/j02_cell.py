@@ -8,6 +8,7 @@ from pathlib import Path
 
 from cockpit import j02_gateway
 from runner import j02_station
+from sim import live
 
 ROOT = Path(__file__).resolve().parents[1]
 SECOND = j02_station.SECOND
@@ -49,6 +50,36 @@ class Observation(j02_station.Trial):
                 s.halt("no_selection")
                 return False
         return True
+
+
+def stream(op):
+    """Read-only live state on 127.0.0.1 for the owner's viewer, or None when the port is taken. Never an input.
+
+    The header carries the parcel's geometry so the viewer can rebuild it; its code is replaced by a placeholder.
+    """
+    try:
+        pub = live.Publisher()
+    except OSError:
+        return None
+    shown = op.item | dict(code="SA00000000" if op.item["code"] else None)
+    pub.start("j02", shown, op.station.model.nq)
+    return pub
+
+
+def events(station):
+    """The panel's latest point, lane and receipt as it shows them, plus the station phase. Who clicked stays
+    unverified here; the launcher that started Skydive is the only witness."""
+    with station.lock:
+        cmd = next((e["command"] for e in reversed(station.events) if e["kind"] == "command"), None)
+        reply = station.recent[0] if station.recent else None
+        ev = dict(source="unverified", panel="skydive", phase=station.phase, frame=station.frame)
+        if cmd:
+            ev.update(action=cmd.get("action"), point=cmd.get("point"), lane=cmd.get("lane"))
+        if reply:
+            ev["reply"] = " ".join(str(reply.get(k, "")) for k in ("action", "result", "reason"))
+        if station.terminal:
+            ev["terminal"] = f"{station.terminal['status']} {station.terminal['reason']}"
+    return ev
 
 
 def interrupt(trial):
@@ -118,6 +149,13 @@ def launch(trial, mode, assets, fd):
 
 
 class Online(j02_station.Trial):
+    stream = None
+
+    def pace(self, k):
+        if self.stream is not None and k % live.EVERY == 0:
+            self.stream.frame(self.op.station.data, events(self.gateway))
+        return super().pace(k)
+
     def integrate(self):
         (ROOT / "online").touch(exist_ok=False)
         super().integrate()
@@ -147,6 +185,7 @@ def main():
     fixture = json.loads(path.read_bytes()) if path.exists() else 0
     original = j02_station.build(fixture, rules, json.loads(history.read_bytes()) if history.exists() else [])
     trial = (OnlineObservation if mode == "observe" else Online)(original.op)
+    trial.stream = stream(original.op)
     return launch(trial, mode, assets, fd)
 
 

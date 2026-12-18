@@ -157,3 +157,18 @@ class Isolation(unittest.TestCase):
             altered = events.copy()
             altered[index] = events[index] | change
             self.assertFalse(sup.executed(report, altered))
+
+    def test_stream_shows_the_panel_never_the_truth(self):
+        class Panel:
+            lock = cell.threading.Lock()
+            phase, frame = "done", 3
+            events = [dict(kind="command", command=dict(action="route", point=[640, 400], lane="Q"))]
+            recent = [dict(action="execute", result="failed", reason="unreachable")]
+            terminal = dict(status="failed", reason="unreachable")
+
+        ev = cell.events(Panel())
+        self.assertEqual(
+            (ev["source"], ev["panel"], ev["lane"], ev["point"]), ("unverified", "skydive", "Q", [640, 400])
+        )
+        self.assertEqual((ev["reply"], ev["terminal"]), ("execute failed unreachable", "failed unreachable"))
+        self.assertNotIn("code", ev)

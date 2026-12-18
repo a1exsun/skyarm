@@ -8,6 +8,7 @@ keeps the settled scene up for review. Arms move only under Skydive commands, wh
 
   sim/.venv/bin/python -m sim.live_mix show [HOLD_S]    batches forever, each held HOLD_S seconds (default 60)
   sim/.venv/bin/python -m sim.live_mix mjb ARGS OUT     one batch's compiled model (JSON), for the viewer
+  sim/.venv/bin/python -m sim.live_mix mjb-j02 ARGS OUT one J02 Skydive item's model (Item fields), for the viewer
 """
 
 import dataclasses
@@ -23,6 +24,7 @@ import numpy as np
 from sim import live
 from sim import nero_index as idx
 from sim import nero_integrated as planner
+from sim import nero_mixed as mixed
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # parcel_mix keeps its flat sim/ imports
 import parcel_mix as pm  # noqa: E402
@@ -113,9 +115,16 @@ def save(args, path):
     mujoco.mj_saveModel(build(args), path, None)
 
 
+def save_j02(args, path):
+    """The Skydive J02 station with one mixed parcel, as the cell streams it (sim/nero_mixed.py)."""
+    mujoco.mj_saveModel(mixed.build(args), path, None)
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["mjb"]:
         save(json.loads(sys.argv[2]), sys.argv[3])
+    elif sys.argv[1:2] == ["mjb-j02"]:
+        save_j02(json.loads(sys.argv[2]), sys.argv[3])
     elif sys.argv[1:2] == ["show"]:
         show(float(sys.argv[2]) if len(sys.argv) > 2 else 60.0)
     else:

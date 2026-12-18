@@ -509,6 +509,7 @@ REQUIRED = {
         "test_j02_layout.Compact.test_refuse_ambiguous_or_already_patched",
         "test_j02_layout.Compact.test_pin_is_the_only_change",
         "test_j02_supervisor.Isolation.test_fresh_permit_and_full_index",
+        "test_j02_supervisor.Isolation.test_stream_shows_the_panel_never_the_truth",
         "test_j02_supervisor.Isolation.test_observation_rejects_input_and_missing_preview",
         "test_j02_supervisor.Isolation.test_focus_and_stop_preempt",
         "test_j02_supervisor.Isolation.test_absence_expires_only_after_publication",

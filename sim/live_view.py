@@ -27,7 +27,7 @@ PORT = 8782
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "out/live"
-BUILDS = {"mix": ("sim.live_mix", "mjb")}
+BUILDS = {"mix": ("sim.live_mix", "mjb"), "j02": ("sim.live_mix", "mjb-j02")}
 PAGES = {"/": ("live_view.html", "text/html"), "/live_view.js": ("live_view.js", "text/javascript")}
 
 
