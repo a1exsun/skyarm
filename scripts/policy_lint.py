@@ -296,6 +296,8 @@ SCRIPT_INTENT = "cockpit/j02_policy.py"
 SCRIPT_INTENT_CASE = "cockpit/test_j02_policy.py"
 SHUTTLE = "sim/feed_shuttle.py"
 SHUTTLE_TEST = "sim/test_feed_shuttle.py"
+MIX_FLOW = "sim/mix_flow.py"
+MIX_TEST = "sim/test_mix_flow.py"
 PANEL_VIEWS = "sim/panel_views.py"
 PREVIEW = "runner/j02_preview.py"
 PREVIEW_TEST = "runner/test_j02_preview.py"
@@ -603,6 +605,8 @@ ROLES = [
     (SCRIPT_INTENT_CASE, "audit"),
     (SHUTTLE, "policy"),
     (SHUTTLE_TEST, "audit"),
+    (MIX_FLOW, "policy"),
+    (MIX_TEST, "audit"),
     (PANEL_VIEWS, "audit"),
     (PREVIEW, "policy"),
     (PREVIEW_TEST, "policy"),
@@ -847,6 +851,8 @@ ARM_LIBS = {
     PRINT_CASE: {"unittest", "numpy", "sim"},
     PRINT_RUN: {"json", "pathlib", "time", "xml", "mujoco", "numpy", "sim", "perception"},
     HANDOVER_VERIFY: {"argparse", "hashlib", "json", "numpy", "mujoco", "nero_replay", "transfer_replay"},
+    MIX_FLOW: {"numpy", "sim"},
+    MIX_TEST: {"numpy", "sim", "unittest"},
     JOIN_RUN: {"json", "pathlib", "time", "xml", "mujoco", "numpy", "sim"},
     JOIN_TEST: {"unittest", "numpy", "sim"},
     RACK_TEST: {"unittest", "numpy", "sim"},
@@ -1154,6 +1160,8 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    MIX_FLOW: {INLET, PRESS, JOIN_PLAN},
+    MIX_TEST: {MIX_FLOW},
     PANEL_VIEWS: {PRINT_RUN},
     PREVIEW_TEST: {PREVIEW},
     PREVIEW: set(),
