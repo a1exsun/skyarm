@@ -14,6 +14,7 @@ import json
 import secrets
 import socket
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -242,7 +243,7 @@ def main(argv=None):
         run.close()
         time.sleep(0.5)  # let the stream deliver "closed"
         stream.close()
-    print(f"score: python3 -I runner/probe_score.py {run.dir}", flush=True)
+    print(f"score: {sys.executable} -I {ROOT / 'runner/probe_score.py'} {run.dir}", flush=True)
 
 
 if __name__ == "__main__":
