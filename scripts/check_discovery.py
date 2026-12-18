@@ -93,6 +93,7 @@ REQUIRED = {
         "test_nero_desk.Grade.test_closed_fingers_pressing_on_a_parcel_drag_it_along_the_pads",
         "test_nero_desk.Grade.test_the_bag_plate_carries_a_bag_to_the_belt_end_and_stops_there",
         "test_nero_desk.Grade.test_a_closed_gripper_pushes_a_bag_off_the_belt_end_whole",
+        "test_nero_desk.Grade.test_b_coded_box_tube_and_flat_are_pushed_into_lane_b",
         "test_nero_desk.Reach.test_both_arms_point_straight_down_over_the_belt_centre",
         "test_nero_desk.Reach.test_the_stop_zone_of_the_belt_is_within_some_arm",
         "test_nero_desk.Reach.test_every_lane_has_a_drop_square_within_one_arm_while_holding",

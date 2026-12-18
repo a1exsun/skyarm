@@ -251,6 +251,32 @@ class Reach(unittest.TestCase):
         self.assertLessEqual(len(blocked), 1, blocked)
 
 
+def footprint(d):
+    """The rigid parcel's half extents along world x and y: its outline as the overview shows it."""
+    rot = d.data.xmat[d.model.body("feed_000").id].reshape(3, 3)
+    return np.abs(rot[:2]) @ (np.array(d.item["size"]) / 2)
+
+
+def shove(d, side, axis, step, start, done):
+    """Closed fingers clicked down beside the parcel, lowered 40 mm, then jogged along +axis until done() or a
+    refusal (at most 30 jogs); then up and home."""
+    d.command("arm", side)
+    d.command("grip", "close")
+    d.command("point", np.array([*start, 0.0]))
+    run(d, 7)
+    for _ in range(2):
+        d.command("jog", ("z", -20))
+        run(d, 2)
+    for _ in range(30):
+        if done() or d.command("jog", (axis, step)).startswith("refused"):
+            break
+        run(d, 2.5)
+    d.command("jog", ("z", 50))
+    run(d, 2)
+    d.command("home")
+    run(d, 8)
+
+
 def pick(d):
     """Bring the parcel down the belt, then pick it with the left arm tool down, as a panel operator would."""
     d.command("belt", "run")
@@ -418,6 +444,34 @@ class Grade(unittest.TestCase):
         result = json.loads(out.stdout)
         self.assertEqual((result["actual"], result["correct"]), ("A", True), result)
         self.assertEqual(result["arm_arm_contact_steps"], 0)
+
+    def test_b_coded_box_tube_and_flat_are_pushed_into_lane_b(self):
+        # The B-coded items Skydive left centred in Q (5035, 5037, 5038), from the start, by clicks a person would
+        # make from the overview: belt to the eye, push +x onto the pads with either arm, then each arm in turn
+        # pushes +y from the parcel's -y side until it lies wholly in B or the arm's reach ends.
+        for seed in (5038, 5035, 5037):
+            with self.subTest(seed=seed):
+                d = nd.Desk(seed)
+                d.command("belt", "run")
+                while d.speed and d.data.time < 20:
+                    d.step()
+                run(d, 1)
+                for side in nd.SIDES:  # the gripper body is 164 mm along its closing line, which leads an x push
+                    p, (hx, _) = d.parcel(), footprint(d)
+                    shove(
+                        d, side, "x", 50, (p[0] - hx - 0.10, p[1]), lambda d=d: d.parcel()[0] - footprint(d)[0] > 0.12
+                    )
+                for side in ("right", "left"):
+                    p, (_, hy) = d.parcel(), footprint(d)
+                    shove(d, side, "y", 20, (p[0], p[1] - hy - 0.04), lambda d=d: d.parcel()[1] - footprint(d)[1] > 0.2)
+                with tempfile.TemporaryDirectory() as tmp:
+                    folder = d.seal(Path(tmp) / "trial")
+                    out = subprocess.run(
+                        [sys.executable, "-I", str(GRADER), str(folder), "B"], capture_output=True, check=True
+                    )
+                result = json.loads(out.stdout)
+                self.assertEqual((result["actual"], result["correct"]), ("B", True), result)
+                self.assertEqual((result["arm_arm_contact_steps"], result["arm_structure_contact_steps"]), (0, {}))
         # fingertips pushing low may brush the belt, which the desk allows; no other link touches the station
         touched = result["arm_structure_contact_steps"]
         self.assertEqual({k: n for k, n in touched.items() if "_gripper_link" not in k.split("|")[0]}, {})
