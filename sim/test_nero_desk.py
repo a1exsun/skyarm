@@ -275,6 +275,24 @@ class Grade(unittest.TestCase):
         self.assertEqual((result["actual"], result["correct"]), ("Q", True), result)
         self.assertEqual(result["arm_arm_contact_steps"], 0)
 
+    def test_closed_fingers_pressing_on_a_parcel_drag_it_along_the_pads(self):
+        d = nd.Desk(WIDE)
+        d.command("belt", "run")
+        run(d, 9)  # off the belt end onto the pads
+        d.command("belt", "stop")
+        run(d, 2)
+        p = d.parcel()
+        side = "left" if p[1] > 0 else "right"
+        d.command("arm", side)
+        d.command("grip", "close")
+        d.command("point", np.array([p[0], p[1], 2 * p[2] - nd.HOVER - 0.005]))  # 5 mm into its top
+        run(d, 4)
+        self.assertGreater(min(d.gripper(side)[1]), 3)
+        for _ in range(2):
+            d.command("jog", ("y", -50))
+            run(d, 2.5)
+        self.assertLess(d.parcel()[1] - p[1], -0.07)
+
     def test_a_flat_parcel_too_wide_to_grip_is_pushed_into_lane_a(self):
         d = nd.Desk(WIDE)
         a, b, h = d.item["size"]

@@ -27,6 +27,9 @@ PLATE = 0.002  # m, top of the bag plate above the fixed belt
 # belt, A on the right arm's side and B on the left's (sim/test_nero_desk.py, Reach and Grade).
 DESK_X, DESK_LONG = 0.41, 0.30  # pad centre x and half length: x 0.11 to 0.71
 DESK_LANES = {"A": (-0.385, 0.185), "Q": (0.0, 0.185), "B": (0.385, 0.185)}  # centre y and half width
+# Sliding friction of the lane pads, a smooth painted table (assumed). MuJoCo takes the larger of a pair, so a parcel
+# slides at its own 0.30 to 0.65; at the belt's 1.0 no finger pressing on a parcel's top could drag it along a lane.
+DESK_PAD_FRICTION = 0.3
 DESK_TABLE = TABLE.parent / "nero_routes_desk.txt"
 # Desk arm bases 0.45 m either side of the belt centre line, posts just clear of the 0.36 m belt edge: from 0.64 m a
 # stock NERO (0.58 m upper arm plus forearm) could not point its tool straight down over the belt centre.
@@ -109,6 +112,7 @@ def build(args, desk=False):
         for lane, (y, half) in DESK_LANES.items():
             spec.geom(f"receive_{lane}").pos = [DESK_X, y, -0.02]
             spec.geom(f"receive_{lane}").size = [DESK_LONG, half, 0.02]
+            spec.geom(f"receive_{lane}").friction[0] = DESK_PAD_FRICTION
         for frame in spec.frames:  # the two arm mounts, then their posts
             if abs(frame.pos[1]) > 0.3:
                 frame.pos = [frame.pos[0], np.sign(frame.pos[1]) * DESK_MOUNT, frame.pos[2]]

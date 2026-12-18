@@ -88,6 +88,7 @@ REQUIRED = {
         "test_nero_desk.Grip.test_closing_on_a_box_reads_the_squeeze_and_lifts_it",
         "test_nero_desk.Grade.test_a_box_carried_onto_lane_q_grades_as_q",
         "test_nero_desk.Grade.test_a_flat_parcel_too_wide_to_grip_is_pushed_into_lane_a",
+        "test_nero_desk.Grade.test_closed_fingers_pressing_on_a_parcel_drag_it_along_the_pads",
         "test_nero_desk.Reach.test_both_arms_point_straight_down_over_the_belt_centre",
         "test_nero_desk.Reach.test_the_stop_zone_of_the_belt_is_within_some_arm",
         "test_nero_desk.Reach.test_every_lane_has_a_drop_square_within_one_arm_while_holding",
