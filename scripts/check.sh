@@ -276,6 +276,15 @@ negatives() {
   printf 'let a=1\n' >"$tmp/bad_format.swift"
   expect_fail xcrun swift-format lint --strict "$tmp/bad_format.swift"
   expect_fail "${COMMITLINT[@]}" <<<"Fixed stuff"
+  # The three SHAs exempt in commitlint.config.mjs pass; a new or edited header over 100 characters still fails.
+  local repo=${SKYARM_REPO:-$PWD} sha
+  for sha in c11f97bbd753fc3b66632ca68ef9ee7780d00e94 f40b3a51c74df083e2682c8afb8fdad1f768b9eb \
+    bc5c39598eef97347795ccb73205e665762e7390; do
+    (cd "$repo" && "${COMMITLINT[@]}" --config "$OLDPWD/commitlint.config.mjs" --from "$sha^" --to "$sha") >/dev/null 2>&1 ||
+      { echo "exempt commit $sha rejected" >&2 && fail=1; }
+  done
+  expect_fail "${COMMITLINT[@]}" <<<"fix(cockpit): $(printf 'x%.0s' {1..100})"
+  expect_fail "${COMMITLINT[@]}" <<<"$(git -C "$repo" log -1 --format=%B bc5c395 | sed '1s/$/ again/')"
   printf 'x = {  "a":1 }\n' >"$tmp/bad_format.py"
   expect_fail "${RUFF[@]}" format --check --config ruff.toml "$tmp/bad_format.py"
   printf 'import os\n' >"$tmp/bad_lint.py"

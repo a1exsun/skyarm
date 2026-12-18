@@ -31,7 +31,7 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 | `html` | `results/` 下历史证据按 `scripts/evidence.sha256` 校验，不得覆盖；`results/index.html` 的完整性和它与 `results/metrics.json` 的一致性 |
 | `mvp` | 在两个临时 Python 3.12 环境串行执行相同 MVP 单测，只切换 zxing-cpp 2.3.0 和 3.2.2，保留根锁和 sim 环境。每版 `demo.py` 运行两次，字节一致，`trace.json` 等于 README 记录的哈希；生成页和 `benchmark.replay` 页过完整性检查和 html-validate |
 | `research` | 克隆清单检查器的单测；克隆存在时只用 git 读取元数据 |
-| `commits` | commitlint（Conventional Commits），默认从 MVP 末端 `55b6d55` 之后开始 |
+| `commits` | commitlint（Conventional Commits），默认从 MVP 末端 `55b6d55` 之后开始；三条标题超长的提交按完整 SHA 豁免，见下文 |
 | `negatives` | 每个外部工具都必须拒绝一个已知坏样本，CRLF 检查也一样 |
 | `render` | Blender 后台运行合成包验包、篡改反例、插值与投影测试，不渲染画面。测试未运行或跳过时记 UNTESTED |
 | `tests`（仅 full） | 各模块自己的单测。scripts/check_discovery.py 静态核对台架、连续评分、流式验证与封存等关键方法，运行后逐项比对测试源码与详细日志，缺项或跳过均失败。 |
@@ -236,6 +236,10 @@ runner 复用一条空管道。非脚本运行只给第 i 段预留 `RUN/evidenc
 | `f4332f8` | `0d1d63d` |
 | `e35cd53` | `43982bf` |
 | `cf3987e` | `02dd7a8` |
+
+## 标题超长豁免（2026-12-18）
+
+`c11f97bbd753fc3b66632ca68ef9ee7780d00e94`、`f40b3a51c74df083e2682c8afb8fdad1f768b9eb`、`bc5c39598eef97347795ccb73205e665762e7390` 的标题超过 100 字符。改写会改变它们及之后所有提交的哈希，破坏两轮 J02 盲测封存的 SHA（包括 `1e82081`），所以经主人决定不改历史，只在 `commitlint.config.mjs` 里按完整 SHA 登记豁免。commitlint 的 `ignores` 只拿得到提交信息，配置因此只跳过与这三条逐字相同的信息，并在检查的历史里发现其他提交带相同信息时直接报错。其他提交照常检查。`negatives` 分区核对这三条通过、新的或改过的超长标题仍被拒。
 
 ## 初版验收逐项对照（2026-12-17）
 
