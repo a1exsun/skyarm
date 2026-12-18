@@ -296,6 +296,7 @@ SCRIPT_INTENT = "cockpit/j02_policy.py"
 SCRIPT_INTENT_CASE = "cockpit/test_j02_policy.py"
 SHUTTLE = "sim/feed_shuttle.py"
 SHUTTLE_TEST = "sim/test_feed_shuttle.py"
+PANEL_VIEWS = "sim/panel_views.py"
 PREVIEW = "runner/j02_preview.py"
 PREVIEW_TEST = "runner/test_j02_preview.py"
 LIVE_TEST = "cockpit/test_nero_live.py"
@@ -602,6 +603,7 @@ ROLES = [
     (SCRIPT_INTENT_CASE, "audit"),
     (SHUTTLE, "policy"),
     (SHUTTLE_TEST, "audit"),
+    (PANEL_VIEWS, "audit"),
     (PREVIEW, "policy"),
     (PREVIEW_TEST, "policy"),
     (LIVE_TEST, "policy"),
@@ -1152,6 +1154,7 @@ CELL_LIBS = {
     CELL_FEED: {"math", "random", "xml", "sim"},
 }
 OFFLINE_IMPORTS = {
+    PANEL_VIEWS: {PRINT_RUN},
     PREVIEW_TEST: {PREVIEW},
     PREVIEW: set(),
     SHUTTLE_TEST: {SHUTTLE},
@@ -1488,6 +1491,7 @@ SIM_LIMITS = {
     **{path: {"numpy"} for path in OFFLINE_IMPORTS},
     PREVIEW: set(),
     PREVIEW_TEST: set(),
+    PANEL_VIEWS: {"numpy", "mujoco", "PIL"},
     PICK_AUDIT: {"numpy", "zxingcpp"},
     CLICK: set(),
     CLICK_TEST: set(),
@@ -2018,6 +2022,18 @@ class Visitor(ast.NodeVisitor):
             "validation",
         }:
             self.hit(node, "D2", "offline geometry audit only")
+            return
+        if self.path == PANEL_VIEWS and top not in {
+            "hashlib",
+            "io",
+            "json",
+            "pathlib",
+            "numpy",
+            "mujoco",
+            "PIL",
+            "sim",
+        }:
+            self.hit(node, "D2", "only the fixed public fixture and local image libraries")
             return
         if self.path in ARM_LIBS and top not in ARM_LIBS[self.path]:
             self.hit(node, "D2", "NERO assembly and open-loop trials run in isolation")
@@ -4774,6 +4790,16 @@ def check_source(path, src):
             ):
                 v.hit(node, "B2", "unexpected mesh output path")
     arm_private = arm_checks(v, tree) if path in ARM_LIBS or path in {SENSE, INLET} else set()
+    if path == PANEL_VIEWS:
+        for n in ast.walk(tree):
+            if (
+                isinstance(n, ast.FunctionDef)
+                and n.name == "pose"
+                and [ast.unparse(x) for x in n.body] == ["data.qpos[:] = q", "mj.mj_forward(model, data)"]
+            ):
+                arm_private.add(n.body[0].lineno)
+            if isinstance(n, ast.Attribute) and n.attr in {"mj_step", "mj_step1", "mj_step2", "run", "ctrl", "command"}:
+                v.hit(n, "B2", "sealed panel views cannot actuate or step")
     fk = nero_private_lines(v, tree) if path == NERO else set()
     if path in STATIC_FK:
         fk = face_private_lines(v, tree)

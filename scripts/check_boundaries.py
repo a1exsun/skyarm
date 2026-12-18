@@ -154,6 +154,7 @@ EXPERIMENTS = {
     "cockpit/native/compact/HostCompact.swift": "63728d6ad849253b4ef39ebaf2ba3186c400d4ec15aee32396cb236e447f1a00",
     "runner/test_j02_preview.py": "be459c1f173ddaaf0fe0234bc5767c05a8aa2b4423dcbd6b74e577aa0c95d860",
     "runner/j02_preview.py": "1a4edc0559c20a7e618d10bad9a372ccdeefb24b613eb0d57640741e0619985a",
+    "sim/panel_views.py": "8a5ede6a9523c6f71e2a23bf131eba1a300966ead9eaf1bdebdc0dea3bdf5e7d",
     "runner/j02_preview.html": "ab191e50844760e9dee163c8c33f51701ede804c8fc2bba11224c55f5cb18567",
     "perception/flag_scores.json": "40208f728bfb145be4240112807e1d13750c1e695633a66dae06eb68e52317bf",
     "sim/test_feed_shuttle.py": "0390acc02fba6f9a66258892011eafcbf54276ecbbb3cd011c431a26ab77247b",

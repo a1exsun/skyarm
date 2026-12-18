@@ -16,6 +16,12 @@ def rules(path, src):
 
 
 class StaticRules(unittest.TestCase):
+    def test_panel_views_only_reconstruct_private_poses(self):
+        for src in ("mj.mj_step(m, d)", "d.ctrl[0] = 1", "import socket", "import subprocess", "np.load(path)"):
+            self.assertTrue(rules(pl.PANEL_VIEWS, src), src)
+        self.assertTrue(rules(pl.PANEL_VIEWS, "data.qpos[:] = q  # policy: allow B2 private -- outside pose"))
+        self.assertFalse(rules(pl.PANEL_VIEWS, "np.load(stream, allow_pickle=False)"))
+
     def test_b1_truth_reads_only_in_policy_role(self):
         self.assertEqual(rules("perception/decoder.py", "x = d.xpos[3]\n"), [("B1", "reads xpos")])
         self.assertEqual(rules("perception/router.py", "y = getattr(d, 'contact')\n"), [("B1", "getattr contact")])
