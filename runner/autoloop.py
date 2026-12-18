@@ -231,13 +231,14 @@ def update():
 
 def monitor(alive, watch, counts):
     """Keep Skydive going while the desk runs."""
-    looked, shown = 0.0, None
+    looked, shown, waits = 0.0, None, 0  # waits: consecutive status reads in which Skydive waited for input
     while alive():
         state = fetch()
-        act = watch.feed(state or None, time.monotonic(), waiting(shown))
+        act = watch.feed(state or None, time.monotonic(), waits >= 2)  # one read can catch a turn mid-change
         if act:
             counts[act + "s"] += 1
             log(act, item=(state or {}).get("item"), idle_s=watch.idle)
+            waits = 0
             if act == "nudge":
                 nudge()
             else:
@@ -246,6 +247,7 @@ def monitor(alive, watch, counts):
         if time.monotonic() - looked > LOOK:
             looked = time.monotonic()
             status = skyctl("status")
+            waits = waits + 1 if waiting(status.get("shown")) else 0
             if status.get("shown") != shown:
                 shown = status.get("shown")
                 log("skydive", shown=shown, error=status.get("error"))
