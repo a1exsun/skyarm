@@ -25,7 +25,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from perception import top_read
-from sim import feed_transfer, feed_transfer_trial, live
+from sim import feed_transfer_trial, live
 from sim import nero_desk as desk
 from sim import nero_mixed as mixed
 
@@ -137,10 +137,13 @@ class Item:
             depth = None
             for name, (camera, w, h) in VIEWS.items():
                 view = cams.setdefault(name, mujoco.Renderer(m, h, w))
-                view.update_scene(data, camera=camera or zoom(m, data))
+                cam = camera or zoom(m, data)
+                view.update_scene(data, camera=cam)
                 rgb = view.render()
                 if name == "overview":
                     rgb = overlay(rgb, tips(m, data), fingers(m, data))
+                elif name == "label":
+                    rgb = close(rgb, cam, m)
                 elif camera:
                     rgb = wrist(rgb, m, data, camera, tips(m, data)[camera.split("_")[0]])
                 views[name] = png(rgb)
@@ -193,21 +196,23 @@ REACH = {}
 GRID = (np.arange(-0.90, 0.901, 0.05), np.arange(-0.55, 0.551, 0.05))  # the overview's footprint at hover height
 
 
+def footprint(model, data):
+    """The parcel's x and y range in world metres: its geoms' boxes, or a bag's nodes."""
+    ids = [g for g in range(model.ngeom) if model.body(model.geom_bodyid[g]).name.startswith("feed_000")]
+    corners = [data.xpos[b] for b in range(model.nbody) if model.body(b).name.startswith("feed_000_")]
+    for g in ids:
+        centre, half = model.geom_aabb[g, :3], model.geom_aabb[g, 3:]
+        box = centre + half * np.array(np.meshgrid(*[(-1, 1)] * 3)).reshape(3, -1).T
+        corners.extend(box @ data.geom_xmat[g].reshape(3, 3).T + data.geom_xpos[g])
+    pts = np.array(corners)[:, :2]
+    return pts.min(axis=0), pts.max(axis=0)
+
+
 def zoom(model, data):
-    """Top-down close view centred on whatever the infeed light curtain beams hit, else on the lane pads past the
-    belt end. Any hit counts, so a parcel held over the belt still stays in view; one that reaches the last beam may
-    stick out past the belt end, so the view takes in the first 0.25 m of the pads as well."""
-    d = feed_transfer_trial.sample(model, data)
-    seen = d >= 0
-    hit = seen[:, 0].any(axis=0)
-    x, y, along, across = 0.41, 0.0, 1.0, 1.0  # nothing on the belt: the pads, centred on Q
-    if hit.any():
-        near = np.where(seen, d, np.inf).min(axis=0)[:, hit]
-        lo, hi = near[0] - feed_transfer.Y, feed_transfer.Y - near[1]
-        x0, x1 = feed_transfer.X[hit].min(), feed_transfer.X[hit].max()
-        x1 = x1 + 0.25 if hit[-1] else x1
-        x, y = (x0 + x1) / 2, (lo.min() + hi.max()) / 2
-        along, across = x1 - x0 + 0.08, hi.max() - lo.min() + 0.08  # beam spacing and a margin
+    """Top-down close view of the parcel wherever it is: on the belt, held, or being pushed between lanes. Framed
+    on its outline, not on what the infeed curtain sees, which an arm reaching over the belt also blocks (5038)."""
+    lo, hi = footprint(model, data)
+    (x, y), (along, across) = (lo + hi) / 2, hi - lo + 0.08  # a margin
     cam = mujoco.MjvCamera()
     cam.lookat[:] = (x, y, 0.0)
     # close enough that the parcel fills the image along the belt (its long side) or across it (its short side),
@@ -221,7 +226,7 @@ def zoom(model, data):
 
 FONT = ImageFont.load_default(size=36)
 SMALL = ImageFont.load_default(size=24)
-COLOURS = {"left": (90, 200, 255, 150), "right": (255, 170, 60, 150), "lane": (255, 255, 255, 120)}
+COLOURS = {"left": (90, 200, 255, 150), "right": (255, 170, 60, 150), "lane": (255, 255, 255, 200)}
 
 
 def reach_cache():
@@ -359,11 +364,32 @@ def overlay(rgb, tools=None, pads=None):
                         continue  # no edge inside the reach, or at the survey's own border
                     ends = [pixel(x + sx * half, y + sy * half, desk.HOVER) for sx, sy in (a, b)]
                     pen.line(ends, fill=COLOURS[side], width=2)
+    lane_marks(pen, lambda x, y: pixel(x, y, 0.0), image.size)
+    return np.asarray(Image.alpha_composite(image, layer).convert("RGB"))
+
+
+def lane_marks(pen, project, size):
+    """Each lane's receiver outline, and its name inside the downstream end of the part in frame, where a parcel
+    pushed off the belt rarely covers it. `project` maps world (x, y) on the pad top to an image point."""
+    w, h = size
     for lane, r in lanes().items():
         (x0, x1), (y0, y1) = (np.array(r["x"]) / 1000, np.array(r["y"]) / 1000)
-        corners = [pixel(x, y, 0.0) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
-        pen.polygon(corners, outline=COLOURS["lane"], width=2)
-        pen.text(pixel((x0 + x1) / 2, (y0 + y1) / 2, 0.0), lane, fill=COLOURS["lane"], font=FONT, anchor="mm")
+        (u0, bottom), (u1, top) = project(x0, y0), project(x1, y1)  # image v grows downwards
+        pen.rectangle([u0, top, u1, bottom], outline=COLOURS["lane"], width=3)
+        u0, u1, top, bottom = max(u0, 0), min(u1, w), max(top, 0), min(bottom, h)
+        if u1 - u0 > 60 and bottom - top > 60:
+            at = (u1 - 30, (top + bottom) / 2)
+            pen.text(at, lane, fill=(255, 255, 255, 255), font=FONT, anchor="mm", stroke_width=2, stroke_fill="black")
+
+
+def close(rgb, cam, model):
+    """On the close view: the lane outlines and names, through its top-down camera."""
+    h, w = rgb.shape[:2]
+    f = h / 2 / np.tan(np.radians(model.vis.global_.fovy / 2)) / cam.distance  # px per m on the pad top
+    image = Image.fromarray(rgb).convert("RGBA")
+    layer = Image.new("RGBA", image.size)
+    lx, ly = cam.lookat[:2]
+    lane_marks(ImageDraw.Draw(layer), lambda x, y: (w / 2 + (x - lx) * f, h / 2 - (y - ly) * f), image.size)
     return np.asarray(Image.alpha_composite(image, layer).convert("RGB"))
 
 

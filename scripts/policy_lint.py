@@ -1098,7 +1098,7 @@ OFFLINE_IMPORTS = {
     DESK: {MIXED_J02, PRESS, ARM, INLET},  # ARM, INLET: the end-of-belt eye casts curtain beams with nero.ray
     DESK_TEST: {DESK, MIXED_J02},
     DESK_FRAME: {DESK_PANEL},
-    DESK_PANEL: {DESK, STREAM, MIXED_J02, RACK, TOP_READ, INLET, "sim/feed_transfer_trial.py"},
+    DESK_PANEL: {DESK, STREAM, MIXED_J02, RACK, TOP_READ, "sim/feed_transfer_trial.py"},
     "sim/test_parcel_mix.py": {INLET, INLET_RUN, "sim/parcel_mix.py"},
     STREAM_MIX: {STREAM, RACK, JOIN_PLAN, MIXED_J02, "sim/parcel_mix.py"},
     OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, MIXED_J02, TRANSFER},

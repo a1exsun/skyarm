@@ -51,6 +51,32 @@ class Frame(unittest.TestCase):
         half = cam.distance * np.tan(np.radians(d.model.vis.global_.fovy / 2))
         self.assertLess(abs(cam.lookat[0] - d.parcel()[0]), half / 2)
 
+    def test_the_close_view_follows_a_parcel_pushed_off_the_belt_onto_the_pads(self):
+        d = desk.desk.Desk(11)  # a small box
+        d.command("belt", "run")
+        while d.speed:  # to the end-of-belt eye
+            d.step()
+        p, (lo, _) = d.parcel(), desk.footprint(d.model, d.data)
+        d.command("grip", "close")
+        push = [("point", np.array([lo[0] - 0.06, p[1], 0.0])), ("jog", ("z", -40))] + [("jog", ("x", 50))] * 7
+        for op, value in push:
+            d.command(op, value)
+            for _ in range(3000):
+                d.step()
+        lo, _ = desk.footprint(d.model, d.data)
+        self.assertGreater(lo[0], 0.11)  # wholly on the pads, the left arm's fingers still over the belt
+        np.testing.assert_allclose(desk.zoom(d.model, d.data).lookat[:2], d.parcel()[:2], atol=0.03)
+
+    def test_the_close_view_marks_the_lane_edges(self):
+        cam = desk.mujoco.MjvCamera()
+        cam.lookat[:], cam.distance = (0.4, 0.19, 0.0), 0.4  # over the Q/B gap
+        model = desk.desk.mixed.mujoco.MjModel.from_xml_string("<mujoco/>")  # default 45 degree field of view
+        image = desk.close(np.zeros((400, 640, 3), np.uint8), cam, model)
+        f = 200 / np.tan(np.radians(model.vis.global_.fovy / 2)) / cam.distance
+        for y in (0.185, 0.2):  # the top of Q and the bottom of B, white lines either side of the gap
+            v = round(200 - (y - 0.19) * f)
+            self.assertGreater(image[v - 1 : v + 2, 100:540].min(axis=2).max(axis=0).mean(), 150, y)
+
     def test_a_click_back_projects_to_the_point_it_shows(self):
         for point in ([0.4, 0.22, 0.0], [-0.2, -0.3, 0.05], [0.6, -0.44, 0.0]):
             u, v = (round(c) for c in desk.pixel(*point))
