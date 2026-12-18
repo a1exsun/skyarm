@@ -21,7 +21,7 @@ from pathlib import Path
 
 import mujoco
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from perception import top_read
 from sim import feed_transfer, feed_transfer_trial, live
@@ -40,19 +40,20 @@ FOCAL = top_read.FOCAL["feed_top"]
 
 def lanes():
     """Each lane's receiver as world x and y ranges in mm."""
-    (x, (hx, hy)) = mixed.DESK_X, mixed.DESK_HALF
+    x, hx = mixed.DESK_X, mixed.DESK_LONG
     return {
         lane: dict(
             x=[round(1000 * (x - hx)), round(1000 * (x + hx))], y=[round(1000 * (y - hy)), round(1000 * (y + hy))]
         )
-        for lane, y in mixed.DESK_LANES.items()
+        for lane, (y, hy) in mixed.DESK_LANES.items()
     }
 
 
-def expected(code):
-    """The lane the public rules table gives this label; blank or unlisted is Q. For grading only, after the item."""
-    table = dict(row.split() for row in mixed.TABLE.read_text().splitlines() if row.startswith("SA"))
-    return table.get(code, "Q")
+def expected(code, seen=()):
+    """The lane the desk rules give this label: A or B by the table; blank, unlisted or already seen this run is Q.
+    For grading only, after the item."""
+    table = dict(row.split() for row in mixed.DESK_TABLE.read_text().splitlines() if row.startswith("SA"))
+    return "Q" if code in seen else table.get(code, "Q")
 
 
 def back_project(depth, u, v):
@@ -157,10 +158,10 @@ class Item:
         self.ops.put((op, value))
         return "sent"
 
-    def seal(self):
+    def seal(self, seen):
         folder = OUT / f"{time.strftime('%Y%m%d-%H%M%S')}-seed{self.desk.seed}"
         self.desk.seal(folder)
-        want = expected(self.desk.item["code"])
+        want = expected(self.desk.item["code"], seen)
         grade = subprocess.run(
             [sys.executable, "-I", str(ROOT / "evaluation/j02_landing.py"), str(folder), want],
             capture_output=True,
@@ -177,18 +178,24 @@ GRID = (np.arange(-0.90, 0.901, 0.05), np.arange(-0.55, 0.551, 0.05))  # the ove
 
 
 def zoom(model, data):
-    """Top-down close view centred on what the infeed light curtain sees on the belt, else on the belt end."""
-    try:
-        _, bounds = feed_transfer.profile(feed_transfer_trial.sample(model, data))
-        x, y = (bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2
-    except ValueError:
-        x, y = -0.1, 0.0
+    """Top-down close view centred on whatever the infeed light curtain beams hit, else on the belt end. Any hit
+    counts, so a parcel half past the last beam or held over the belt still stays in view."""
+    d = feed_transfer_trial.sample(model, data)
+    seen = d >= 0
+    hit = seen[:, 0].any(axis=0)
+    x, y = -0.1, 0.0
+    if hit.any():
+        near = np.where(seen, d, np.inf).min(axis=0)[:, hit]
+        lo, hi = near[0] - feed_transfer.Y, feed_transfer.Y - near[1]
+        x = (feed_transfer.X[hit].min() + feed_transfer.X[hit].max()) / 2
+        y = (lo.min() + hi.max()) / 2
     cam = mujoco.MjvCamera()
     cam.lookat[:] = (x, y, 0.0)
     cam.distance, cam.elevation, cam.azimuth = 0.55, -90.0, 90.0
     return cam
 
 
+FONT = ImageFont.load_default(size=36)
 COLOURS = {"left": (90, 200, 255, 150), "right": (255, 170, 60, 150), "lane": (255, 255, 255, 120)}
 
 
@@ -231,7 +238,7 @@ def overlay(rgb):
         (x0, x1), (y0, y1) = (np.array(r["x"]) / 1000, np.array(r["y"]) / 1000)
         corners = [pixel(x, y, 0.0) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
         pen.polygon(corners, outline=COLOURS["lane"], width=2)
-        pen.text(pixel((x0 + x1) / 2, (y0 + y1) / 2, 0.0), lane, fill=COLOURS["lane"])
+        pen.text(pixel((x0 + x1) / 2, (y0 + y1) / 2, 0.0), lane, fill=COLOURS["lane"], font=FONT, anchor="mm")
     return np.asarray(Image.alpha_composite(image, layer).convert("RGB"))
 
 
@@ -264,7 +271,7 @@ def handler(current):
                 with item.lock:
                     state = item.state | dict(shot=item.shot, item=item.desk.seed)
                 state |= dict(
-                    rules=mixed.TABLE.read_text(encoding="utf-8"), lanes=lanes(), steps=desk.JOG, turns=desk.TURN
+                    rules=mixed.DESK_TABLE.read_text(encoding="utf-8"), lanes=lanes(), steps=desk.JOG, turns=desk.TURN
                 )
                 return self.send(json.dumps(state, ensure_ascii=False).encode(), "application/json")
             if path.startswith("/view/") and item:
@@ -309,12 +316,14 @@ def main(items, seed, port):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"panel http://127.0.0.1:{port}/", flush=True)
     threading.Thread(target=survey, args=(seed,), daemon=True).start()
+    seen = set()  # codes on earlier parcels of this run: a repeat goes to Q
     for n in range(items):
         item = Item(seed + n, pub)
         current[0] = item
         threading.Thread(target=item.render, daemon=True).start()
         item.run()
-        folder, result = item.seal()
+        folder, result = item.seal(seen)
+        seen.add(item.desk.item["code"])
         want, got = result.get("expected"), result.get("actual")
         pub.result(
             source="unverified", expected=want, landed=got, correct=result.get("correct"), anomaly=want == "Q",
