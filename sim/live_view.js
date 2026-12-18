@@ -104,18 +104,29 @@ const left = document.getElementById("left");
 const right = document.getElementById("right");
 let loading = null;
 
+const RECEIPTS = { delivered: "成功", reposition: "需重新定位", quarantine: "隔离" };
+
+function outcome(r) {
+  const lanes = `期望 ${r.expected ?? "-"} 选道 ${r.lane ?? "-"} 实到 ${r.landed ?? "-"}`;
+  if (r.receipt) {
+    const why = r.why && r.why !== "ok" ? `（${r.why}）` : "";
+    return `${r.shape} ${r.size} ${r.facing}/${r.spot} ${lanes} ${RECEIPTS[r.receipt] ?? r.receipt}${why}`;
+  }
+  if (r.correct !== undefined) return `${lanes} ${r.correct ? "正确" : "错误"}`;
+  return `${lanes} ${r.error ? `错误 ${r.error[1]}` : "未评分"}`;
+}
+
 function board(s) {
-  const rows = s.last.map(
-    (r) =>
-      `#${r.item} ${r.source} 期望 ${r.expected ?? "-"} 选道 ${r.lane ?? "-"} 实到 ${r.landed ?? "-"} ` +
-      `${r.correct === undefined ? (r.error ? `错误 ${r.error[1]}` : "未评分") : r.correct ? "正确" : "错误"}`,
-  );
+  const rows = s.last.map((r) => `#${r.item} ${r.source} ${outcome(r)}`);
   return [
     `件数 ${s.items}（已评分 ${s.graded}）  第 ${s.batch} 批 ${s.in_batch}/6`,
     `正常正确 ${s.normal_correct}/${s.normal} ${s.rate === null ? "-" : `${s.rate}%`}`,
     `异常隔离 ${s.isolated}/${s.anomalies}`,
     `误投 ${s.misdelivered}   碰撞 ${s.collisions}`,
     `Skydive 用时 ${s.skydive_seconds} s`,
+    Object.entries(s.receipts)
+      .map(([k, n]) => `${RECEIPTS[k] ?? k} ${n}`)
+      .join("  "),
     "",
     ...rows,
   ].join("\n");
@@ -135,7 +146,7 @@ function apply(f) {
     });
   }
   const ev = Object.entries(f.ev ?? {}).map(([k, v]) => `${k} ${JSON.stringify(v)}`);
-  const last = f.result ? `上一件 #${f.result.item}: ${f.result.error ? f.result.error[1] : "完成"}` : "";
+  const last = f.result ? `上一件 #${f.result.item}: ${outcome(f.result)}` : "";
   left.textContent = [
     `件号 ${f.item ?? "-"}  ${f.link}`,
     `t ${(f.t ?? 0).toFixed(2)} s  延迟 ${f.lag ?? "-"} ms`,

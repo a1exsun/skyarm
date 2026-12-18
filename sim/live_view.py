@@ -8,6 +8,7 @@ poses over server-sent events at the stream rate; the page (live_view.html, live
 Scores append to sim/out/live/score.txt, one line per item, as each result arrives.
 """
 
+import collections
 import hashlib
 import json
 import socket
@@ -26,6 +27,7 @@ PORT = 8782
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "out/live"
+BUILDS = {"printed": ("sim.live_j02", "mjb"), "mix": ("sim.live_mix", "mjb")}
 PAGES = {"/": ("live_view.html", "text/html"), "/live_view.js": ("live_view.js", "text/javascript")}
 
 
@@ -34,9 +36,17 @@ def compiled(head):
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "item.mjb"
     subprocess.run(
-        [sys.executable, "-m", "sim.live", "mjb", head["build"], str(head["fixture"]), str(path)], cwd=ROOT, check=True
+        [sys.executable, "-m", *BUILDS[head["build"]], json.dumps(head["args"]), str(path)],
+        cwd=ROOT,
+        check=True,
     )
     return mujoco.MjModel.from_binary_path(str(path))
+
+
+def differs(commit):
+    """True when the station's commit is unknown here or its model code differs from this checkout's working tree."""
+    diff = ["git", "diff", "--quiet", commit, "--", "sim/*.py", "perception/*.py", "research/nero.sha256"]
+    return subprocess.run(diff, cwd=ROOT, capture_output=True).returncode != 0
 
 
 def scene(model):
@@ -118,6 +128,7 @@ class Score:
             misdelivered=sum(r.get("misdelivered") is True for r in self.rows),
             collisions=sum(r.get("collision") is True for r in self.rows),
             skydive_seconds=round(sum(r.get("seconds") or 0 for r in self.rows if r.get("source") == "skydive")),
+            receipts=collections.Counter(r["receipt"] for r in self.rows if r.get("receipt")),
             last=self.rows[-6:],
         )
 
@@ -132,9 +143,6 @@ class Live:
         self.frame = {}
         self.seq = 0
         self.link = "connecting"
-        self.here = subprocess.run(
-            ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
-        ).stdout.strip()
 
     def publish(self, **fields):
         with self.changed:
@@ -159,13 +167,13 @@ class Live:
     def handle(self, msg):
         if msg["type"] == "item":
             model = compiled(msg)
-            if model.nq != msg["nq"]:
+            if msg["nq"] is not None and model.nq != msg["nq"]:
                 raise ValueError("stream and local model differ; check out the commit the station runs")
             geoms, blobs = scene(model)
             with self.lock:
                 self.head, self.model, self.data = msg, model, mujoco.MjData(model)
                 self.geoms, self.blobs = geoms, self.blobs | blobs
-            self.publish(item=msg["item"], commit=msg["commit"], stale=msg["commit"] != self.here, ev={}, t=0)
+            self.publish(item=msg["item"], commit=msg["commit"], stale=differs(msg["commit"]), ev={}, t=0)
         elif msg["type"] == "frame" and self.head is not None and msg["item"] == self.head["item"]:
             data = self.data
             data.qpos[:] = msg["qpos"]  # policy: allow B2 private -- viewer-owned copy, posed and never stepped
