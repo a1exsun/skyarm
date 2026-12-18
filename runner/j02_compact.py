@@ -16,7 +16,7 @@ from runner import j02_layout as layout
 from runner import j02_supervisor as original
 from runner import nero_supervisor as base
 
-PARENT = "c42c2244c3a85b78a683bf1766ac3fec0988d24794167bd20ad0b87e05ec18bd"
+PARENT = "3e93de4972a86eb737625983aa566ddf7a4a0bafb2ff56670e47094907090c9f"
 SELF = "runner/j02_compact.py"
 HOST = "cockpit/native/out/Host-Compact"
 BACKDROP = "cockpit/native/out/Backdrop-Compact"

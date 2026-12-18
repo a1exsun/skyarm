@@ -52,7 +52,7 @@ class Panel(unittest.TestCase):
         self.assertEqual(panel.parse(["--interact"]), ("interact", 0))
         self.assertEqual(panel.parse(["--interact", "--fixture", "45"]), ("interact", 45))
         self.assertEqual(panel.plan("new", 3)["fixture"], 3)
-        for args in (["--interact", "--fixture", "46"], ["--interact", "--fixture", "B"], ["--fixture", "1"]):
+        for args in (["--interact", "--fixture", "77"], ["--interact", "--fixture", "B"], ["--fixture", "1"]):
             with self.assertRaises(ValueError):
                 panel.parse(args)
 

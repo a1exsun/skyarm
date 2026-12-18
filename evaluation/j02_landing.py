@@ -79,7 +79,7 @@ out = dict(
     arm_arm_contact_steps=len(arm_steps),
     arm_structure_contact_steps={k: len(v) for k, v in sorted(structure.items())},
 )
-publish = next(e["ns"] for e in events if e["kind"] == "publish")
+publish = next((e["ns"] for e in events if e["kind"] == "publish"), None)
 commands = [e for e in events if e["kind"] == "command"]
 native = json.load(open(os.path.join(run, "native.json")))
 handoff = None
@@ -93,6 +93,6 @@ out.update(
     native_clicks=len(native["clicks"]),
     handoff_to_first_click_s=(native["clicks"][0]["ns"] - handoff) / 1e9 if handoff and native["clicks"] else None,
     handoff_to_last_command_s=(commands[-1]["ns"] - handoff) / 1e9 if handoff and commands else None,
-    publish_to_last_command_s=(commands[-1]["ns"] - publish) / 1e9 if commands else None,
+    publish_to_last_command_s=(commands[-1]["ns"] - publish) / 1e9 if commands and publish else None,
 )
 print(json.dumps(out, ensure_ascii=False))

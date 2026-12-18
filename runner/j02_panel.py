@@ -17,7 +17,7 @@ from runner import j02_layout as layout
 from runner import j02_supervisor as original
 from runner import nero_supervisor as base
 
-PARENT = "d067f06115809c4ff430ce66ed5e3c4fbf9dcd6dcf453e3915cce6226ec7fc3d"
+PARENT = "c4b553468b4f60aea27513bed8986d50e95a576ee070ee6ed7d30a694df8e07c"
 SELF = "runner/j02_panel.py"
 HOST = "cockpit/native/out/Host-Panel"
 BACKDROP = "cockpit/native/out/Backdrop-Panel"
@@ -71,7 +71,7 @@ def plan(inputs, fixture=0):
 
 def parse(args):
     """--interact alone keeps public fixture 0. --fixture picks another public development fixture, never a lane."""
-    if len(args) == 3 and args[1] == "--fixture" and args[2] in {str(i) for i in range(46)}:
+    if len(args) == 3 and args[1] == "--fixture" and args[2] in {str(i) for i in range(77)}:
         return compact.parse(args[:1]), int(args[2])
     return compact.parse(args), 0
 
