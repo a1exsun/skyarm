@@ -33,9 +33,12 @@ class Frame(unittest.TestCase):
             d = desk.desk.Desk(seed)
             cam = desk.zoom(d.model, d.data)
             a, b = d.item["size"][:2]
-            seen = 2 * cam.distance * np.tan(np.radians(d.model.vis.global_.fovy / 2))
-            self.assertGreaterEqual(seen, min(np.hypot(a, b), 1.0), seed)  # the whole parcel in the short side
-            self.assertLess(seen, np.hypot(a, b) + 0.2, seed)  # and not much more
+            c, s = abs(np.cos(d.item["yaw"])), abs(np.sin(d.item["yaw"]))
+            along, across = a * c + b * s, a * s + b * c  # its footprint along and across the belt
+            tall = 2 * cam.distance * np.tan(np.radians(d.model.vis.global_.fovy / 2))
+            wide = tall * 640 / 400
+            self.assertTrue(wide >= along and tall >= across, seed)  # the whole parcel in frame
+            self.assertLess(min(wide - along, tall - across), 0.2, seed)  # and not much more on one side
             np.testing.assert_allclose(cam.lookat[:2], d.parcel()[:2], atol=0.03)
 
     def test_the_close_view_keeps_a_parcel_crossing_the_belt_end_in_frame(self):

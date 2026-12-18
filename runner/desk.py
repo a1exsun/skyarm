@@ -200,18 +200,21 @@ def zoom(model, data):
     d = feed_transfer_trial.sample(model, data)
     seen = d >= 0
     hit = seen[:, 0].any(axis=0)
-    x, y, span = 0.41, 0.0, 1.0  # nothing on the belt: the pads, centred on Q
+    x, y, along, across = 0.41, 0.0, 1.0, 1.0  # nothing on the belt: the pads, centred on Q
     if hit.any():
         near = np.where(seen, d, np.inf).min(axis=0)[:, hit]
         lo, hi = near[0] - feed_transfer.Y, feed_transfer.Y - near[1]
         x0, x1 = feed_transfer.X[hit].min(), feed_transfer.X[hit].max()
         x1 = x1 + 0.25 if hit[-1] else x1
         x, y = (x0 + x1) / 2, (lo.min() + hi.max()) / 2
-        span = max(x1 - x0, hi.max() - lo.min()) + 0.08  # beam spacing and a margin
+        along, across = x1 - x0 + 0.08, hi.max() - lo.min() + 0.08  # beam spacing and a margin
     cam = mujoco.MjvCamera()
     cam.lookat[:] = (x, y, 0.0)
-    # close enough that the parcel fills the shorter side of the image, so its printed number can be read
-    cam.distance = float(np.clip(span / (2 * np.tan(np.radians(model.vis.global_.fovy / 2))), 0.2, 0.55))
+    # close enough that the parcel fills the image along the belt (its long side) or across it (its short side),
+    # whichever comes first, so its printed number is as large as the frame allows
+    _, w, h = VIEWS["label"]
+    half = np.tan(np.radians(model.vis.global_.fovy / 2))
+    cam.distance = float(np.clip(max(along * h / w, across) / (2 * half), 0.2, 0.55))
     cam.elevation, cam.azimuth = -90.0, 90.0
     return cam
 
