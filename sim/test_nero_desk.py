@@ -55,6 +55,8 @@ class Atomic(unittest.TestCase):
         d.command("point", np.array([-0.1, 0.05, 0.0]))
         run(d, 3)
         np.testing.assert_allclose(d.tool("left")[0], [-0.1, 0.05, nd.HOVER], atol=0.003)
+        self.assertEqual(d.log[-1][1:], ["left", "point", [-100, 50, 0], "left arm moving"])
+        json.dumps(d.log)  # sealed as commands.json
 
     def test_gripper_closes_and_opens(self):
         d = self.d

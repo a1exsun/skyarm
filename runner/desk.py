@@ -174,6 +174,7 @@ class Item:
         self.desk.seal(folder)
         # every command outcome in order, for runner/autoloop.py
         (folder / "history.json").write_text(json.dumps(self.desk.history, ensure_ascii=False))
+        (folder / "commands.json").write_text(json.dumps(self.desk.log, ensure_ascii=False))
         want = expected(self.desk.item["code"], seen)
         grade = subprocess.run(
             [sys.executable, "-I", str(ROOT / "evaluation/j02_landing.py"), str(folder), want],

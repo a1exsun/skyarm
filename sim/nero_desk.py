@@ -81,6 +81,7 @@ class Desk:
         self.speed = 0.0
         self.message = "ready"
         self.history = []  # every command outcome and every contact stop, in order
+        self.log = []  # every command as [sim s, selected arm, op, value, outcome], for the review after a run
         self.steps = self.commands = 0
         self.rows = {k: [] for k in ("step", "geom", "force", "frame", "dist")}
         self.blocks = []
@@ -274,12 +275,14 @@ class Desk:
     def command(self, op, value=None):
         """One atomic operation. Returns the one-line outcome; a refused command changes nothing."""
         self.commands += 1
+        arm = self.arm
         try:
             self.message = self._run(op, value)
-            self.history.append(self.message)
         except Refused as exc:
             self.message = f"refused: {exc}"
-            self.history.append(self.message)
+        self.history.append(self.message)
+        shown = np.round(np.asarray(value) * 1000).astype(int).tolist() if op == "point" else value  # point: mm
+        self.log.append([round(self.data.time, 2), arm, op, shown, self.message])
         return self.message
 
     def _run(self, op, value):
