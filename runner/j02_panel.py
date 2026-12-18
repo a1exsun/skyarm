@@ -26,6 +26,8 @@ FIXED = {
     BACKDROP: "40b352c728fd1169bccae06432d075362de5bdfb4311789f4a8aec517241ad3f",
 }
 SOURCES = {SELF, "cockpit/native/panel/HostPanel.swift", "cockpit/native/panel/Backdrop.swift"}
+# Station-side paper sources for public fixtures 1 to 3. The page never serves them.
+PRINTS = {f"perception/prints/{i}.png" for i in (0, 2, 3)}
 RETIRED = {
     compact.HOST,
     compact.BACKDROP,
@@ -53,11 +55,11 @@ def assemble():
         and isinstance(n.targets[0], ast.Name)
         and n.targets[0].id == "EXPERIMENTS"
     ]
-    base.check(SOURCES <= pins.keys(), "unregistered panel sources")
+    base.check(SOURCES | PRINTS <= pins.keys(), "unregistered panel sources")
     result = {key: raw for key, raw in files.items() if key not in RETIRED}
-    for name, pin in (FIXED | {key: pins[key] for key in SOURCES}).items():
+    for name, pin in (FIXED | {key: pins[key] for key in SOURCES | PRINTS}).items():
         result[name] = base.read(base.ROOT / name, pin)
-    base.check(len(result) == 61, "invalid panel assembly")
+    base.check(len(result) == 64, "invalid panel assembly")
     return result, policy
 
 
