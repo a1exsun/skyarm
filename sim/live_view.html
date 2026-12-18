@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>SkyArm 实时 3D</title>
+    <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #dfe6ec;
+      font:
+        14px / 1.5 system-ui,
+        sans-serif;
+    }
+    canvas {
+      display: block;
+    }
+    .hud {
+      position: fixed;
+      top: 12px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      background: rgb(16 22 28 / 82%);
+      color: #ecf2f5;
+      white-space: pre;
+      font-variant-numeric: tabular-nums;
+    }
+    #left {
+      left: 12px;
+    }
+    #right {
+      right: 12px;
+    }
+    .warn {
+      color: #ffb347;
+    }
+    </style>
+    <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+    </script>
+  </head>
+  <body>
+    <div id="left" class="hud">连接中…</div>
+    <div id="right" class="hud">计分板</div>
+    <script type="module" src="/live_view.js"></script>
+  </body>
+</html>

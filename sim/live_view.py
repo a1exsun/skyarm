@@ -1,35 +1,92 @@
-"""Local 3D view of the live station stream (sim/live.py), rebuilt from this checkout's MJCF, with a HUD and score file.
+"""Local web 3D view of the live station stream (sim/live.py), rebuilt from this checkout's MJCF. No native window.
 
-  ssh -fN -o ExitOnForwardFailure=yes -L 8781:127.0.0.1:8781 "$SKYARM_REMOTE"
-  sim/.venv/bin/mjpython -m sim.live_view [PORT]
+  ssh -N -o ExitOnForwardFailure=yes -L 8781:127.0.0.1:8781 "$SKYARM_REMOTE"
+  sim/.venv/bin/python -m sim.live_view        then open http://127.0.0.1:8782/
 
+The server reads the station stream, poses a private copy of the same model with each frame's qpos and serves body
+poses over server-sent events at the stream rate; the page (live_view.html, live_view.js) draws them with three.js.
 Scores append to sim/out/live/score.txt, one line per item, as each result arrives.
 """
 
+import hashlib
 import json
 import socket
 import subprocess
 import sys
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import mujoco
-import mujoco.viewer
+import numpy as np
 
-PORT = 8781
-ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "sim/out/live"
+STREAM = 8781
+PORT = 8782
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+OUT = HERE / "out/live"
+PAGES = {"/": ("live_view.html", "text/html"), "/live_view.js": ("live_view.js", "text/javascript")}
 
 
 def compiled(head):
-    """The item's model from this checkout, compiled by sim.live in a child process (a 117 MB MJB, kept local)."""
+    """The item's model from this checkout, compiled by sim.live in a child process (a large MJB, kept local)."""
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "item.mjb"
     subprocess.run(
         [sys.executable, "-m", "sim.live", "mjb", head["build"], str(head["fixture"]), str(path)], cwd=ROOT, check=True
     )
     return mujoco.MjModel.from_binary_path(str(path))
+
+
+def scene(model):
+    """Static geometry of every visible geom, relative to its body, plus the mesh and texture blobs it needs."""
+    geoms, blobs = [], {}
+    for g in range(model.ngeom):
+        mat = model.geom_matid[g]
+        rgba = model.mat_rgba[mat] if mat >= 0 else model.geom_rgba[g]
+        if rgba[3] == 0 or model.geom_group[g] >= 3:
+            continue
+        row = dict(
+            name=model.geom(g).name,
+            body=model.body(model.geom_bodyid[g]).name,
+            b=int(model.geom_bodyid[g]),
+            type=int(model.geom_type[g]),
+            size=model.geom_size[g].tolist(),
+            pos=model.geom_pos[g].tolist(),
+            quat=model.geom_quat[g].tolist(),
+            rgba=rgba.tolist(),
+            mesh=None,
+            tex=None,
+        )
+        tex = model.mat_texid[mat][mujoco.mjtTextureRole.mjTEXROLE_RGB] if mat >= 0 else -1
+        if row["type"] == mujoco.mjtGeom.mjGEOM_MESH:
+            blob = mesh(model, model.geom_dataid[g], tex >= 0)
+            row["mesh"] = hashlib.sha256(blob).hexdigest()[:16]
+            blobs[row["mesh"]] = blob
+        if tex >= 0:
+            w, h, c = model.tex_width[tex], model.tex_height[tex], model.tex_nchannel[tex]
+            raw = model.tex_data[model.tex_adr[tex] : model.tex_adr[tex] + w * h * c].reshape(h, w, c)
+            rgba8 = np.dstack([raw[..., :3], np.full((h, w), 255, np.uint8)]) if c == 3 else raw
+            blob = np.array([w, h], np.uint32).tobytes() + rgba8.astype(np.uint8).tobytes()
+            row["tex"] = hashlib.sha256(blob).hexdigest()[:16]
+            blobs[row["tex"]] = blob
+        geoms.append(row)
+    return geoms, blobs
+
+
+def mesh(model, i, textured):
+    """uint32 nv, nf, uv flag; float32 positions; uint32 faces; float32 uv. Textured meshes are unrolled per corner."""
+    v = model.mesh_vert[model.mesh_vertadr[i] : model.mesh_vertadr[i] + model.mesh_vertnum[i]]
+    f = model.mesh_face[model.mesh_faceadr[i] : model.mesh_faceadr[i] + model.mesh_facenum[i]]
+    uv = b""
+    if textured and model.mesh_texcoordnum[i]:
+        t = model.mesh_texcoord[model.mesh_texcoordadr[i] : model.mesh_texcoordadr[i] + model.mesh_texcoordnum[i]]
+        ft = model.mesh_facetexcoord[model.mesh_faceadr[i] : model.mesh_faceadr[i] + model.mesh_facenum[i]]
+        v, uv = v[f.ravel()], t[ft.ravel()].astype(np.float32).tobytes()
+        f = np.arange(len(v)).reshape(-1, 3)
+    head = np.array([len(v), len(f), bool(uv)], np.uint32).tobytes()
+    return head + v.astype(np.float32).tobytes() + f.astype(np.uint32).tobytes() + uv
 
 
 class Score:
@@ -44,103 +101,140 @@ class Score:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     def board(self):
-        normal = [r for r in self.rows if not r.get("anomaly")]
-        anomaly = [r for r in self.rows if r.get("anomaly")]
+        graded = [r for r in self.rows if "correct" in r]  # scripted demo items carry no landing grade
+        normal = [r for r in graded if not r.get("anomaly")]
+        anomaly = [r for r in graded if r.get("anomaly")]
         right = sum(r.get("correct") is True for r in normal)
-        rate = f"{100 * right / len(normal):.0f}%" if normal else "-"
-        return (
-            f"items {len(self.rows)}  batch {len(self.rows) // 6 + 1} ({len(self.rows) % 6}/6)\n"
-            f"normal correct {right}/{len(normal)} {rate}\n"
-            f"isolated {sum(r.get('isolated') is True for r in anomaly)}/{len(anomaly)}\n"
-            f"misdelivered {sum(r.get('misdelivered') is True for r in self.rows)}\n"
-            f"collisions {sum(r.get('collision') is True for r in self.rows)}\n"
-            f"Skydive seconds {sum(r.get('seconds') or 0 for r in self.rows if r.get('source') == 'skydive'):.0f}"
+        return dict(
+            items=len(self.rows),
+            graded=len(graded),
+            batch=len(self.rows) // 6 + 1,
+            in_batch=len(self.rows) % 6,
+            normal_correct=right,
+            normal=len(normal),
+            rate=round(100 * right / len(normal)) if normal else None,
+            isolated=sum(r.get("isolated") is True for r in anomaly),
+            anomalies=len(anomaly),
+            misdelivered=sum(r.get("misdelivered") is True for r in self.rows),
+            collisions=sum(r.get("collision") is True for r in self.rows),
+            skydive_seconds=round(sum(r.get("seconds") or 0 for r in self.rows if r.get("source") == "skydive")),
+            last=self.rows[-6:],
         )
 
 
-def reader(port, state):
-    """Socket thread: keep only the newest frame, queue item headers and results."""
-    while True:
-        try:
-            with socket.create_connection(("127.0.0.1", port), timeout=5) as conn, conn.makefile("rb") as lines:
-                conn.settimeout(None)
-                state["link"] = "connected"
-                for line in lines:
-                    msg = json.loads(line)
-                    msg["at"] = time.monotonic()
-                    with state["lock"]:
-                        if msg["type"] == "frame":
-                            state["frame"] = msg
-                        else:
-                            state["queue"].append(msg)
-        except OSError as exc:
-            state["link"] = f"no stream ({exc.__class__.__name__}), retrying"
-        time.sleep(1)
+class Live:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.changed = threading.Condition(self.lock)
+        self.score = Score()
+        self.head = self.model = self.data = None
+        self.geoms, self.blobs = [], {}
+        self.frame = {}
+        self.seq = 0
+        self.link = "connecting"
+        self.here = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True
+        ).stdout.strip()
+
+    def publish(self, **fields):
+        with self.changed:
+            self.frame = self.frame | fields
+            self.seq += 1
+            self.changed.notify_all()
+
+    def read(self):
+        """Stream thread: rebuild the model per item, pose it per frame, score per result."""
+        while True:
+            try:
+                with socket.create_connection(("127.0.0.1", STREAM), timeout=5) as conn, conn.makefile("rb") as lines:
+                    conn.settimeout(None)
+                    self.link = "connected"
+                    for line in lines:
+                        self.handle(json.loads(line))
+            except OSError as exc:
+                self.link = f"no stream ({exc.__class__.__name__}), retrying"
+                self.publish(link=self.link)
+            time.sleep(1)
+
+    def handle(self, msg):
+        if msg["type"] == "item":
+            model = compiled(msg)
+            if model.nq != msg["nq"]:
+                raise ValueError("stream and local model differ; check out the commit the station runs")
+            geoms, blobs = scene(model)
+            with self.lock:
+                self.head, self.model, self.data = msg, model, mujoco.MjData(model)
+                self.geoms, self.blobs = geoms, self.blobs | blobs
+            self.publish(item=msg["item"], commit=msg["commit"], stale=msg["commit"] != self.here, ev={}, t=0)
+        elif msg["type"] == "frame" and self.head is not None and msg["item"] == self.head["item"]:
+            data = self.data
+            data.qpos[:] = msg["qpos"]  # policy: allow B2 private -- viewer-owned copy, posed and never stepped
+            mujoco.mj_kinematics(self.model, data)
+            self.publish(
+                t=msg["t"],
+                lag=round(1000 * (time.time() - msg["wall"])),
+                ev=msg["ev"],
+                xpos=np.round(data.xpos, 5).ravel().tolist(),
+                xquat=np.round(data.xquat, 5).ravel().tolist(),
+                link=self.link,
+            )
+        elif msg["type"] == "result":
+            self.score.add({k: v for k, v in msg.items() if k != "type"})
+            self.publish(result=msg)
+
+
+def handler(live):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, body, kind, cache="no-store"):
+            self.send_response(200)
+            self.send_header("Content-Type", kind)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path in PAGES:
+                name, kind = PAGES[path]
+                return self.send((HERE / name).read_bytes(), kind)
+            if path == "/scene.json":
+                with live.lock:
+                    body = dict(head=live.head, geoms=live.geoms)
+                return self.send(json.dumps(body).encode(), "application/json")
+            if path.startswith("/blob/") and path[6:] in live.blobs:
+                return self.send(live.blobs[path[6:]], "application/octet-stream", "max-age=86400, immutable")
+            if path == "/events":
+                return self.events()
+            self.send_error(404)
+
+        def events(self):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            seen = -1
+            try:
+                while True:
+                    with live.changed:
+                        live.changed.wait_for(lambda last=seen: live.seq != last, timeout=5)
+                        seen, frame = live.seq, live.frame | dict(score=live.score.board(), link=live.link)
+                    self.wfile.write(b"data: " + json.dumps(frame).encode() + b"\n\n")
+                    self.wfile.flush()
+                    time.sleep(1 / 40)  # at most 40 Hz per page; the stream itself runs at 31 Hz
+            except OSError:
+                return
+
+    return Handler
 
 
 def main(port):
-    state = dict(lock=threading.Lock(), queue=[], frame=None, link="connecting")
-    threading.Thread(target=reader, args=(port, state), daemon=True).start()
-    score = Score()
-    head = commit = cam = None
-    last = "-"
-    while True:
-        while head is None:
-            with state["lock"]:
-                msgs, state["queue"] = state["queue"], []
-            for msg in msgs:
-                if msg["type"] == "item":
-                    head = msg
-            time.sleep(0.05)
-        model = compiled(head)
-        if model.nq != head["nq"]:
-            raise ValueError("stream and local model differ; check out the commit the station runs")
-        commit = head["commit"]
-        here = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
-        data = mujoco.MjData(model)
-        item, head = head, None
-        with mujoco.viewer.launch_passive(model, data, show_left_ui=False, show_right_ui=False) as view:
-            if cam is None:
-                cam = dict(
-                    lookat=model.stat.center.copy(), distance=1.6 * model.stat.extent, azimuth=135, elevation=-35
-                )
-            view.cam.lookat[:] = cam["lookat"]
-            view.cam.distance, view.cam.azimuth, view.cam.elevation = cam["distance"], cam["azimuth"], cam["elevation"]
-            while view.is_running() and head is None:
-                with state["lock"]:
-                    msgs, state["queue"] = state["queue"], []
-                    frame, state["frame"] = state["frame"], None
-                for msg in msgs:
-                    if msg["type"] == "item":
-                        head = msg
-                    elif msg["type"] == "result":
-                        score.add(msg)
-                        last = " ".join(f"{k}={msg[k]}" for k in msg if k not in ("type", "at"))
-                hud = [f"item {item['item']}  {state['link']}"]
-                if commit != here:
-                    hud.append(f"WARNING station commit {commit[:7]} differs from local checkout")
-                if frame is not None and frame["item"] == item["item"]:
-                    data.qpos[:] = frame["qpos"]  # policy: allow B2 private -- viewer-owned copy, never stepped
-                    mujoco.mj_forward(model, data)
-                    hud.append(f"t {frame['t']:.2f}s  lag {1000 * (time.time() - frame['wall']):.0f} ms")
-                    hud += [f"{k} {v}" for k, v in frame["ev"].items()]
-                hud.append(f"last result: {last}")
-                view.set_texts(
-                    [
-                        (None, mujoco.mjtGridPos.mjGRID_TOPLEFT, "\n".join(hud), None),
-                        (None, mujoco.mjtGridPos.mjGRID_TOPRIGHT, score.board(), None),
-                    ]
-                )
-                view.sync()
-                time.sleep(1 / 60)
-            if not view.is_running():
-                return
-            cam = dict(
-                lookat=view.cam.lookat.copy(),
-                distance=view.cam.distance,
-                azimuth=view.cam.azimuth,
-                elevation=view.cam.elevation,
-            )
+    live = Live()
+    threading.Thread(target=live.read, daemon=True).start()
+    ThreadingHTTPServer(("127.0.0.1", port), handler(live)).serve_forever()
 
 
 if __name__ == "__main__":
