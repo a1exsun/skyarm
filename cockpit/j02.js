@@ -226,8 +226,15 @@ function can(action) {
   if (action === "route") return chain.action === "confirm" || chain.action === "route";
   return action === "execute" && chain.action === "route" && lanes.includes(chain.lane);
 }
+// A finished route waits for the next state before execute is allowed. Keep execute clickable then and queue it,
+// because a disabled button would swallow the click without any trace.
+function awaiting() {
+  return chain?.action === "route" && lanes.includes(chain.lane) && !pending && !committed && !terminal && !stopped;
+}
+let queued = null;
 function controls() {
-  for (const [id, action] of Object.entries(targets)) if (id !== "rgb") el(id).disabled = !can(action);
+  for (const [id, action] of Object.entries(targets))
+    if (id !== "rgb") el(id).disabled = !(can(action) || (action === "execute" && awaiting()));
   for (const lane of lanes) el(lane).setAttribute("aria-pressed", String(chain?.lane === lane));
   el("point").textContent = chain ? `原图 (${chain.point.join(", ")})` : "尚未选点";
   el("execute").textContent = chain?.lane ? `请求复拍并送往 ${chain.lane}` : "请求复拍并执行";
@@ -294,6 +301,12 @@ function update(s) {
   );
   shown = s;
   controls();
+  if (queued && (can("execute") || !awaiting() || performance.now() - queued.at > 3000)) {
+    const q = queued;
+    queued = null;
+    if (can("execute")) submit(q.id, q.e);
+    else el("reply").textContent = `排队的执行未受理 · ${guide()}`;
+  }
 }
 function lost() {
   generation++;
@@ -303,8 +316,13 @@ function lost() {
   if (!terminal) el("reply").textContent = "连接异常，回执待核";
   controls();
 }
-async function poll(planned = now()) {
-  if (polling) return;
+let again = false;
+async function poll(planned) {
+  if (polling) {
+    again ||= planned === undefined; // only a submit's refresh is retried, timer ticks stay dropped
+    return;
+  }
+  planned ??= now();
   polling = true;
   const version = revision;
   const timing = { seq: (previous?.seq ?? 0) + 1, returned_ms: null, drawn_ms: null, stage: "ok" };
@@ -358,7 +376,15 @@ async function poll(planned = now()) {
   } finally {
     previous = { ...timing, end_ms: now() };
     polling = false;
+    if (again) {
+      again = false;
+      poll();
+    }
   }
+}
+function pick(e) {
+  const { clientX, clientY, timeStamp, button, detail } = e;
+  return { clientX, clientY, timeStamp, button, detail };
 }
 function clickData(e, b) {
   if (e?.button !== 0 || !(e.detail > 0) || !globalThis.visualViewport) return null;
@@ -379,6 +405,11 @@ function clickData(e, b) {
 async function submit(id, e) {
   const action = targets[id];
   if (!can(action)) {
+    if (action === "execute" && awaiting() && !queued) {
+      const t = e?.currentTarget;
+      queued = { id, e: e && { ...pick(e), currentTarget: t }, at: performance.now() };
+      el("reply").textContent = "执行已排队 · 画面刷新后自动提交";
+    } else el("reply").textContent = `点击未受理 · ${guide()}`;
     controls();
     return;
   }

@@ -321,3 +321,29 @@ state = ready();
 await poll();
 await click("rgb");
 assert.equal(commands.length, 1);
+
+// Execute clicked while the station has not yet re-enabled it is queued, never dropped, then sent with its click data.
+await start();
+await click("rgb");
+await click("confirm");
+await click("B");
+state.enabled = ["estop"];
+state.intent_open = false;
+await poll();
+assert.equal(get("execute").disabled, false);
+await click("execute");
+assert.equal(commands.length, 3);
+assert.match(get("reply").textContent, /已排队/);
+state.enabled = ready().enabled;
+state.intent_open = true;
+await poll();
+await tick();
+assert.equal(commands.length, 4);
+assert.equal(commands.at(-1).action, "execute");
+assert.equal(commands.at(-1).lane, "B");
+assert.equal(commands.at(-1).click.target, "execute");
+// A blocked click that cannot be queued says so instead of vanishing.
+await start({ ...ready(), intent_open: false, enabled: ["estop"] });
+get("rgb").onclick({ currentTarget: get("rgb"), clientX: 1, clientY: 1, timeStamp: ms, button: 0, detail: 1 });
+await tick();
+assert.match(get("reply").textContent, /未受理/);
