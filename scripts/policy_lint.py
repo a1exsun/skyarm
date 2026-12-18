@@ -168,6 +168,8 @@ PAIR_CASE = "sim/test_feed_pair.py"
 J02 = "cockpit/j02_gateway.py"
 J02_TEST = "cockpit/test_j02_gateway.py"
 OPERATOR = "sim/nero_operator.py"
+STREAM = "sim/live.py"
+STREAM_VIEW = "sim/live_view.py"
 OPERATOR_TEST = "sim/test_nero_operator.py"
 J02_STATION = "runner/j02_station.py"
 J02_STATION_TEST = "runner/test_j02_station.py"
@@ -481,6 +483,8 @@ ROLES = [
     (J02, "policy"),
     (J02_TEST, "policy"),
     (OPERATOR, "plant"),
+    (STREAM, "audit"),  # read-only state stream of a running station, plus the scripted public demo
+    (STREAM_VIEW, "audit"),  # local viewer: writes qpos into its own never-stepped MjData
     (OPERATOR_TEST, "audit"),
     (J02_STATION, "plant"),
     (J02_STATION_TEST, "audit"),
@@ -851,6 +855,7 @@ ARM_LIBS = {
     H05_RUN: {"numpy", "mujoco", "json", "io", "hashlib", "pathlib", "sim"},
     WAIT_RUN: {"json", "time", "pathlib", "numpy", "sim"},
     OPERATOR: {"time", "json", "pathlib", "io", "numpy", "cockpit", "sim"},
+    STREAM: {"json", "socket", "subprocess", "sys", "tempfile", "threading", "time", "pathlib", "mujoco", "sim"},
     PAIR_RUN: {"numpy", "mujoco", "pathlib", "io", "json", "xml", "hashlib", "sim"},
     H04_CASE: {"unittest", "numpy", "sim"},
     H04: {"hashlib", "io", "json", "pathlib", "mujoco", "numpy", "sim"},
@@ -1345,6 +1350,7 @@ OFFLINE_IMPORTS = {
     J02_STATION_TEST: {J02_STATION},
     J02_STATION: {J02, OPERATOR},
     OPERATOR_TEST: {OPERATOR, J02},
+    STREAM: {PRINT_RUN, JOIN_RUN},
     OPERATOR: {J02, INLET, INLET_RUN, ARRIVAL, RACK, JOIN_PLAN, JOIN_RUN, PRINT_PLAN, PRINT_RUN, TRANSFER},
     J02_TEST: {J02, J_GATE_TEST},
     J02: {J_GATE},
