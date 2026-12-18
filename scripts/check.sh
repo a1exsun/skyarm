@@ -95,7 +95,7 @@ sh() {
 }
 
 swift() {
-  local reviewed=(cockpit/native/Audit.swift cockpit/native/Backdrop.swift cockpit/native/Checks.swift cockpit/native/Host.swift cockpit/native/Offscreen.swift cockpit/native/compact/Backdrop.swift cockpit/native/compact/HostCompact.swift cockpit/native/j02/Audit.swift cockpit/native/j02/Backdrop.swift cockpit/native/j02/Checks.swift cockpit/native/panel/Backdrop.swift cockpit/native/panel/HostPanel.swift cockpit/native/v4/Backdrop.swift cockpit/native/v4/HostV4.swift cockpit/window.swift)
+  local reviewed=(cockpit/native/Audit.swift cockpit/native/Backdrop.swift cockpit/native/Checks.swift cockpit/native/Host.swift cockpit/native/Offscreen.swift cockpit/native/compact/Backdrop.swift cockpit/native/compact/HostCompact.swift cockpit/native/j02/Audit.swift cockpit/native/j02/Backdrop.swift cockpit/native/j02/Checks.swift cockpit/native/v4/Backdrop.swift cockpit/native/v4/HostV4.swift cockpit/window.swift)
   local path
   [ "$(files '*.swift' | LC_ALL=C sort)" = "$(printf '%s\n' "${reviewed[@]}")" ] ||
     { echo "unexpected Swift inventory" >&2 && return 1; }
@@ -124,10 +124,6 @@ swift() {
   "${checker[@]}" -parse-as-library -D BACKDROP_CHECKS cockpit/native/compact/Backdrop.swift
   "${checker[@]}" -D HOST_V3 -D OFFSCREEN cockpit/native/j02/Audit.swift cockpit/native/Host.swift cockpit/native/compact/HostCompact.swift
   "${checker[@]}" -D HOST_V3 -D OFFSCREEN -D HOST_CHECKS cockpit/native/j02/Audit.swift cockpit/native/Host.swift cockpit/native/compact/HostCompact.swift
-  "${checker[@]}" -parse-as-library cockpit/native/panel/Backdrop.swift
-  "${checker[@]}" -parse-as-library -D BACKDROP_CHECKS cockpit/native/panel/Backdrop.swift
-  "${checker[@]}" -D HOST_V3 -D OFFSCREEN cockpit/native/j02/Audit.swift cockpit/native/Host.swift cockpit/native/panel/HostPanel.swift
-  "${checker[@]}" -D HOST_V3 -D OFFSCREEN -D HOST_CHECKS cockpit/native/j02/Audit.swift cockpit/native/Host.swift cockpit/native/panel/HostPanel.swift
   "${checker[@]}" -D OFFSCREEN cockpit/native/Audit.swift cockpit/native/Host.swift cockpit/native/Offscreen.swift
 }
 

@@ -281,7 +281,7 @@ class CellIsolation(unittest.TestCase):
             self.assertFalse(rules(path, "same = model.signature == original"))
 
     def test_launcher_handoff(self):
-        for path in (pl.HANDOFF, pl.PANEL_RUN):
+        for path in (pl.HANDOFF,):  # the J02 panel launcher is deleted; the compact handoff keeps the rule
             src = (pl.ROOT / path).read_text()
             self.assertFalse(rules(path, src))
             for old, new in (
