@@ -18,7 +18,8 @@ from sim import nero_mixed as mixed
 from sim import nero_press as press
 
 SIDES = ("left", "right")
-STANDBY = np.array([0.0, 0.479, 0.0, 2.087, 0.0, 0.0, -0.471])  # tool 0.25 m over the belt, 0.2 m off centre
+# Ready pose: tool straight down 0.3 m over the belt end, 0.15 m off centre, each joint 17 degrees or more off a limit
+STANDBY = np.array([0.0, 0.187, 0.0, 1.841, 0.0, 0.0, 1.113])
 HOVER = 0.05  # m above the clicked surface
 OPEN = press.OPEN  # finger travel; 2 x 50 mm = the stock 100 mm opening
 BELT = 0.2  # m/s
@@ -140,7 +141,8 @@ class Desk:
     def _solve(self, side, goal, spin=0.0):
         """Joint knots that put the fingertip at a world goal. First a straight fingertip line from where the arm was
         sent, keeping its orientation turned by spin degrees about the vertical; failing that, the goal itself from a
-        spread of seeds, where a move may tilt the tool towards pointing down and a turn may not."""
+        spread of seeds, with the tool straight down if any seed gets there, else leaning as little as the solver
+        finds. A turn never leans."""
         pos, mat = self.base[side]
         mat = mat.reshape(3, 3)
         start, now, _, _ = self.kin.pose(self.aim[side])
@@ -156,10 +158,11 @@ class Desk:
         else:
             return knots
         turn = want if spin else down(now)
-        for seed in (self.aim[side], *SEEDS):
-            q = self._ik(seed, target, turn, bool(spin))
-            if q is not None:
-                return [self.aim[side], q]
+        for strict in (True, False) if not spin else (True,):
+            for seed in (self.aim[side], *SEEDS):
+                q = self._ik(seed, target, turn, strict)
+                if q is not None:
+                    return [self.aim[side], q]
         raise Refused(f"outside {side} arm reach")
 
     def _ik(self, q, tip, turn, strict):

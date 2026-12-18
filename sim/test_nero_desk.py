@@ -93,6 +93,12 @@ class Atomic(unittest.TestCase):
         np.testing.assert_allclose(d.q("left"), q, atol=1e-3)
         self.assertIsNone(d.motion["left"])
 
+    def test_standby_is_a_tool_down_ready_pose_over_the_belt(self):
+        for side, y in (("left", 0.15), ("right", -0.15)):
+            tip, _, tilt = self.d.tool(side)
+            np.testing.assert_allclose(tip, [0.0, y, 0.30], atol=0.002)
+            self.assertLess(tilt, 1)
+
     def test_path_into_the_other_arm_is_refused(self):
         d = self.d
         d.command("arm", "right")
@@ -144,6 +150,14 @@ class Reach(unittest.TestCase):
         both = self.d.reach_grid("left", xs, ys, nd.HOVER) | self.d.reach_grid("right", xs, ys, nd.HOVER)
         self.assertTrue(both.all(), np.argwhere(~both))
 
+    def test_both_arms_point_straight_down_over_the_belt_centre(self):
+        for side in nd.SIDES:
+            for x in np.arange(-0.25, 0.09, 0.05):
+                d = nd.Desk(BOX)
+                d.command("arm", side)
+                self.assertEqual(d.command("point", np.array([x, 0.0, 0.0])), f"{side} arm moving")
+                self.assertLess(d.tool(side, d.aim[side])[2], 1, (side, x))
+
     def test_every_lane_has_a_drop_square_within_one_arm_while_holding(self):
         for lane, (y, half) in mixed.DESK_LANES.items():
             x0, x1 = mixed.DESK_X - mixed.DESK_LONG, mixed.DESK_X + mixed.DESK_LONG
@@ -160,7 +174,7 @@ class Reach(unittest.TestCase):
         for i, x in enumerate(xs):
             for j, y in enumerate(ys):
                 said = fresh.command("point", np.array([x, y, 0.0]))
-                self.assertEqual(said != "refused: outside left arm reach", mask[i, j], (x, y, said))
+                self.assertEqual(not said.startswith("refused: outside"), mask[i, j], (x, y, said))
                 fresh.motion["left"], fresh.aim["left"] = None, nd.STANDBY.copy()  # next point from standby again
 
 
@@ -173,31 +187,32 @@ class Grade(unittest.TestCase):
         d.command("belt", "stop")
         run(d, 1.2)
         p, half = d.parcel(), max(d.item["size"][:2]) / 2
-        # The belt centre line meets the gap between lanes B and Q: a shove from the left arm, then a push.
+        # Too wide for the stock fingers: the right arm shoves it across the belt, the left pushes it off the end.
+        d.command("arm", "right")
         d.command("grip", "close")
         run(d, 1.2)
-        d.command("point", np.array([p[0], p[1] + half + 0.03, 0.03 - nd.HOVER]))
+        d.command("point", np.array([p[0], p[1] - half - 0.03, 0.03 - nd.HOVER]))
         run(d, 4)
-        for _ in range(5):
-            d.command("jog", ("y", -20))
-            run(d, 2)
+        for _ in range(4):
+            d.command("jog", ("y", 50))
+            run(d, 2.5)
         d.command("jog", ("z", 50))
         run(d, 2)
         d.command("home")
         run(d, 5)
         p = d.parcel()
-        d.command("arm", "right")
+        d.command("arm", "left")
         d.command("grip", "close")
         run(d, 1.2)
         d.command("point", np.array([p[0] - half - 0.04, p[1], 0.03 - nd.HOVER]))
-        run(d, 7)
-        for _ in range(8):
+        run(d, 6)
+        for _ in range(9):
             d.command("jog", ("x", 50))
-            run(d, 3)
+            run(d, 2.5)
         d.command("jog", ("z", 50))
-        run(d, 3)
+        run(d, 2)
         d.command("home")
-        run(d, 12)
+        run(d, 8)
         with tempfile.TemporaryDirectory() as tmp:
             folder = d.seal(Path(tmp) / "trial")
             out = subprocess.run([sys.executable, "-I", str(GRADER), str(folder), "Q"], capture_output=True, check=True)

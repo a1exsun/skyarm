@@ -26,6 +26,9 @@ PLATE = 0.002  # m, top of the bag plate above the fixed belt
 DESK_X, DESK_LONG = 0.41, 0.30  # pad centre x and half length: x 0.11 to 0.71
 DESK_LANES = {"A": (-0.44, 0.13), "B": (-0.17, 0.13), "Q": (0.22, 0.18)}  # centre y and half width
 DESK_TABLE = TABLE.parent / "nero_routes_desk.txt"
+# Desk arm bases 0.45 m either side of the belt centre line, posts just clear of the 0.36 m belt edge: from 0.64 m a
+# stock NERO (0.58 m upper arm plus forearm) could not point its tool straight down over the belt centre.
+DESK_MOUNT = 0.45
 DRIVEN = 17  # arm, gripper and rack actuators the operator commands; a bag plate comes after them
 
 
@@ -94,6 +97,12 @@ def build(args, desk=False):
             spec.geom(f"receive_{lane}").size = [DESK_LONG, half, 0.02]
             spec.geom(f"reflect_{lane}").pos = [DESK_X, y + half + 0.012, -0.01]
             spec.geom(f"reflect_{lane}").size = [DESK_LONG, 0.002, 0.03]
+        for frame in spec.frames:  # the two arm mounts, then their posts
+            if abs(frame.pos[1]) > 0.3:
+                frame.pos = [frame.pos[0], np.sign(frame.pos[1]) * DESK_MOUNT, frame.pos[2]]
+        for post in ("post0", "post1"):
+            x, y, z = spec.geom(post).pos
+            spec.geom(post).pos = [x, np.sign(y) * DESK_MOUNT, z]
     spec.delete(spec.body("feed_000"))
     c, s = abs(np.cos(it.yaw)), abs(np.sin(it.yaw))
     dx = it.size[0] * c + it.size[1] * s
