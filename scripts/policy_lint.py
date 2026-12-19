@@ -149,6 +149,8 @@ DESK_TEST = "sim/test_nero_desk.py"
 DESK_PANEL = "runner/desk.py"
 DESK_FRAME = "runner/test_desk.py"
 DESK_REPLAY = "runner/desk_replay.py"
+DESK_PLAY = "runner/desk_play.py"
+DESK_PLAY_TEST = "runner/test_desk_play.py"
 STREAM_VIEW = "sim/live_view.py"
 OPERATOR_TEST = "sim/test_nero_operator.py"
 J02_MIXED_TEST = "sim/test_nero_mixed.py"
@@ -393,6 +395,8 @@ ROLES = [
     (DESK_PANEL, "audit"),  # panel server, cameras, live stream and sealing; reads state, never steers
     (DESK_FRAME, "audit"),  # the overview frames the three lanes and the desk rules route three ways
     (DESK_REPLAY, "audit"),  # a sealed item's logged commands replayed to a time, its panel served frozen for review
+    (DESK_PLAY, "audit"),  # 回放: sealed items replayed onto the live stream, looping
+    (DESK_PLAY_TEST, "audit"),
     (MIXED_J02, "plant"),  # one parcel_mix item on the J02 station infeed, plus raised side guides
     (STREAM_MIX, "audit"),  # still mixed parcels on the stream for review, HUD reads the drawn items
     (STREAM_VIEW, "audit"),  # local viewer: writes qpos into its own never-stepped MjData
@@ -1101,6 +1105,8 @@ OFFLINE_IMPORTS = {
     DESK_TEST: {DESK, MIXED_J02},
     DESK_FRAME: {DESK_PANEL},
     DESK_REPLAY: {DESK_PANEL},
+    DESK_PLAY: {DESK_REPLAY, STREAM},
+    DESK_PLAY_TEST: {DESK_PLAY},
     DESK_PANEL: {DESK, STREAM, MIXED_J02, RACK, TOP_READ, "sim/feed_transfer_trial.py"},
     "sim/test_parcel_mix.py": {INLET, INLET_RUN, "sim/parcel_mix.py"},
     STREAM_MIX: {STREAM, RACK, JOIN_PLAN, MIXED_J02, "sim/parcel_mix.py"},

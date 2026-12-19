@@ -18,20 +18,27 @@ import numpy as np
 from runner import desk
 
 
-def replay(archive, at=None):
-    """The desk item posed at sim time `at` (default: after the last command)."""
+def replay(archive, at=None, pub=None, each=None):
+    """The desk item posed at sim time `at` (default: after the last command). `pub` gets the desk's item message;
+    `each(desk)` runs after every step."""
     folder = Path(archive)
     seed = json.loads((folder / "report.json").read_text())["fixture"]
     log = json.loads((folder / "commands.json").read_text())
-    item = desk.Item(seed, desk.Unstreamed())
+    item = desk.Item(seed, pub or desk.Unstreamed())
     d = item.desk
+
+    def step():
+        d.step()
+        if each:
+            each(d)
+
     at = log[-1][0] if at is None else at
     for t, _, op, value, _ in [c for c in log if c[0] <= at]:
         while d.data.time < t - 1e-9:
-            d.step()
+            step()
         d.command(op, np.asarray(value) / 1000 if op == "point" else tuple(value) if op == "jog" else value)
     while d.data.time < at - 1e-9:
-        d.step()
+        step()
     item.pose, item.state = d.data.qpos.copy(), item.read()
     return item
 
