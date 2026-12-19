@@ -1,6 +1,7 @@
 """回放: stream sealed Skydive desk items to the live viewer, looping, by re-running each item's logged commands.
 
   sim/.venv/bin/python -m runner.desk_play [--speed X] ARCHIVE...
+  sim/.venv/bin/python -m runner.desk_play --frames ARCHIVE...     once each, as fast as it runs, into ARCHIVE/frames.npz
 
 The archives keep contacts, not poses, so each item is re-simulated from its seed with runner/desk_replay.py, which
 applies every logged command at its sim time (5037 lands within a millimetre of its archived parcel). The stream is
@@ -13,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from runner import desk_replay
+from runner import desk, desk_replay
 from sim import live
 
 
@@ -59,7 +60,15 @@ if __name__ == "__main__":
         i = argv.index("--speed")
         speed = float(argv.pop(i + 1))
         argv.pop(i)
-    folders = argv
+    frames = "--frames" in argv
+    folders = [a for a in argv if a != "--frames"]
     if not folders:
         raise SystemExit(__doc__)
-    main(folders, speed)
+    if frames:  # items sealed before runner/desk.py kept frames.npz
+        for folder in folders:
+            rec = desk.Recorder(desk.Unstreamed())
+            play(folder, rec, float("inf"))
+            rec.save(Path(folder) / "frames.npz")
+            print(folder, len(rec.t), flush=True)
+    else:
+        main(folders, speed)

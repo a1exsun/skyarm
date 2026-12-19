@@ -180,6 +180,8 @@ class Item:
         # every command outcome in order, for runner/autoloop.py
         (folder / "history.json").write_text(json.dumps(self.desk.history, ensure_ascii=False))
         (folder / "commands.json").write_text(json.dumps(self.desk.log, ensure_ascii=False))
+        if isinstance(self.pub, Recorder):
+            self.pub.save(folder / "frames.npz")  # exact poses for the viewer's 回放
         want = expected(self.desk.item["code"])
         grade = subprocess.run(
             [sys.executable, "-I", str(ROOT / "evaluation/j02_landing.py"), str(folder), want],
@@ -456,12 +458,36 @@ class Unstreamed:
     frame = result = start
 
 
+class Recorder:
+    """Passes the stream on to `pub` and keeps the item's frames (sim time, float32 qpos, event) for frames.npz."""
+
+    def __init__(self, pub):
+        self.pub = pub
+
+    def start(self, build, args, nq):
+        self.head, self.t, self.qpos, self.ev = dict(build=build, args=args, nq=nq), [], [], []
+        self.pub.start(build, args, nq)
+
+    def frame(self, data, ev):
+        self.t.append(data.time)
+        self.qpos.append(data.qpos.astype(np.float32))
+        self.ev.append(json.dumps(ev, ensure_ascii=False))
+        self.pub.frame(data, ev)
+
+    def result(self, **fields):
+        self.pub.result(**fields)
+
+    def save(self, path):
+        head = json.dumps(self.head, ensure_ascii=False)
+        np.savez_compressed(path, head=head, t=np.array(self.t), qpos=np.array(self.qpos), ev=np.array(self.ev))
+
+
 def main(items, seed, port):
     try:
-        pub = live.Publisher()
+        pub = Recorder(live.Publisher())
     except OSError:
         print(f"stream port {live.PORT} is taken; running without the live view", flush=True)
-        pub = Unstreamed()
+        pub = Recorder(Unstreamed())
     current = [None]
     server = ThreadingHTTPServer(("127.0.0.1", port), handler(current))
     threading.Thread(target=server.serve_forever, daemon=True).start()
