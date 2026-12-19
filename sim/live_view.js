@@ -187,7 +187,12 @@ function apply(f) {
   }
   const ev = Object.entries(f.ev ?? {}).map(([k, v]) => `${k} ${typeof v === "string" ? v : JSON.stringify(v)}`);
   const last = f.result ? `上一件 #${f.result.item}: ${outcome(f.result)}` : "";
+  replayed(f.replay);
+  const rp = f.replay
+    ? [`回放 seed ${f.replay.seed}  期望 ${f.replay.expected ?? "-"} 实到 ${f.replay.landed ?? "-"} ${f.replay.correct ? "正确" : "错误"}`]
+    : [];
   left.textContent = [
+    ...rp,
     `件号 ${f.item ?? "-"}  ${f.link}`,
     `t ${(f.t ?? 0).toFixed(2)} s  延迟 ${f.lag ?? "-"} ms`,
     ...ev,
@@ -201,6 +206,69 @@ function apply(f) {
   }
   right.textContent = board(f.score);
 }
+
+// 回放: the server plays a sealed item's frames; the bar only sends controls and shows the state it streams back.
+const $ = (id) => document.getElementById(id);
+const bar = $("bar");
+let rounds = [];
+let state = null;
+let dragging = false;
+const send = (q) => fetch(`/control?${new URLSearchParams(q)}`);
+const lane = (it) => `${it.seed} ${it.expected ?? "-"}→${it.landed ?? "-"} ${it.correct ? "✓" : "✗"} ${it.commands ?? "-"}令`;
+
+function fillRuns(r, pick) {
+  $("run").replaceChildren(...rounds[r].items.map((it) => new Option(lane(it), it.run)));
+  if (pick) $("run").value = pick;
+}
+
+async function loadRounds() {
+  rounds = await (await fetch("/rounds.json")).json();
+  $("round").replaceChildren(...rounds.map((r, i) => new Option(`${r.name}（${r.items.length} 件）`, i)));
+}
+
+async function openReplay() {
+  await loadRounds();
+  if (!rounds.length) return;
+  fillRuns(0);
+  send({ run: $("run").value, speed: $("speed").value });
+}
+
+function replayed(r) {
+  state = r ?? null;
+  bar.classList.toggle("live", !r);
+  $("mode").textContent = r ? "回放（点此回实时）" : "实时（点此回放）";
+  if (!r) return;
+  $("play").textContent = r.playing ? "⏸" : "▶";
+  $("seek").max = r.end;
+  if (!dragging) $("seek").value = r.at;
+  $("clock").textContent = `${r.at.toFixed(1)} / ${r.end.toFixed(1)} s`;
+  if ($("run").value !== r.run) {
+    const i = rounds.findIndex((g) => g.items.some((it) => it.run === r.run));
+    if (i >= 0) ($("round").value = i), fillRuns(i, r.run);
+  }
+}
+
+function step(d) {
+  const flat = rounds.flatMap((g) => g.items.map((it) => it.run));
+  const i = flat.indexOf(state?.run) + d;
+  if (i >= 0 && i < flat.length) send({ run: flat[i], speed: $("speed").value });
+}
+
+$("mode").onclick = () => (state ? send({ mode: "live" }) : openReplay());
+$("round").onchange = () => {
+  fillRuns(+$("round").value);
+  send({ run: $("run").value, speed: $("speed").value });
+};
+$("run").onchange = () => send({ run: $("run").value, speed: $("speed").value });
+$("play").onclick = () => send({ play: state?.playing ? 0 : 1 });
+$("back").onclick = () => send({ skip: -10 });
+$("fwd").onclick = () => send({ skip: 10 });
+$("prev").onclick = () => step(-1);
+$("next").onclick = () => step(1);
+$("speed").onchange = () => send({ speed: $("speed").value });
+$("seek").oninput = () => (dragging = true);
+$("seek").onchange = () => send({ seek: $("seek").value }).finally(() => (dragging = false));
+loadRounds();
 
 new EventSource("/events").onmessage = (e) => apply(JSON.parse(e.data));
 

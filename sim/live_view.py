@@ -6,6 +6,8 @@
 The server reads the station stream, poses a private copy of the same model with each frame's qpos and serves body
 poses over server-sent events at the stream rate; the page (live_view.html, live_view.js) draws them with three.js.
 Scores append to sim/out/live/score.txt, one line per item, as each result arrives.
+回放: sealed desk items with a frames.npz under runner/out/desk/ (fetched from the station) play on this server's clock;
+the page's bar picks the batch and item and sends play, pause, speed and seek to /control.
 """
 
 import collections
@@ -16,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -28,6 +31,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 OUT = HERE / "out/live"
 BUILDS = {"mix": ("sim.live_mix", "mjb"), "j02": ("sim.live_mix", "mjb-j02"), "desk": ("sim.live_mix", "mjb-desk")}
+DESK = ROOT / "runner/out/desk"  # sealed desk items; those with frames.npz can be replayed
+BATCHES = ROOT / "runner/out/autoloop/batches.jsonl"
+SPEEDS = (0.25, 0.5, 1, 2, 4, 8)
 PAGES = {"/": ("live_view.html", "text/html"), "/live_view.js": ("live_view.js", "text/javascript")}
 
 
@@ -200,6 +206,9 @@ class Live:
         self.frame = {}
         self.seq = 0
         self.link = "connecting"
+        self.last = None  # the latest live item message
+        self.models = {}
+        self.replay = Replay(self)
 
     def publish(self, **fields):
         with self.changed:
@@ -223,31 +232,140 @@ class Live:
 
     def handle(self, msg):
         if msg["type"] == "item":
-            model = compiled(msg)
-            if msg["nq"] is not None and model.nq != msg["nq"]:
-                raise ValueError("stream and local model differ; check out the commit the station runs")
-            geoms, blobs = scene(model)
-            parts, self.recipes = soft(model, blobs)
-            with self.lock:
-                self.head, self.model, self.data = msg, model, mujoco.MjData(model)
-                self.geoms, self.soft, self.blobs = geoms, parts, self.blobs | blobs
-            self.publish(item=msg["item"], commit=msg["commit"], stale=differs(msg["commit"]), ev={}, t=0)
-        elif msg["type"] == "frame" and self.head is not None and msg["item"] == self.head["item"]:
-            data = self.data
-            data.qpos[:] = msg["qpos"]  # policy: allow B2 private -- viewer-owned copy, posed and never stepped
-            mujoco.mj_kinematics(self.model, data)
-            self.publish(
-                t=msg["t"],
-                lag=round(1000 * (time.time() - msg["wall"])),
-                ev=msg["ev"],
-                xpos=np.round(data.xpos, 5).ravel().tolist(),
-                xquat=np.round(data.xquat, 5).ravel().tolist(),
-                soft=posed(data, self.recipes),
-                link=self.link,
-            )
-        elif msg["type"] == "result":
+            self.last = msg
+        if msg["type"] == "result":
             self.score.add({k: v for k, v in msg.items() if k != "type"})
+        if self.replay.run is not None:  # 回放 owns the view; the live item is shown again on 实时
+            return
+        if msg["type"] == "item":
+            self.adopt(msg)
+            self.publish(commit=msg["commit"], stale=differs(msg["commit"]), result=None, replay=None)
+        elif msg["type"] == "frame" and self.head is not None and msg["item"] == self.head["item"]:
+            self.show(msg["qpos"], msg["t"], msg["ev"], lag=round(1000 * (time.time() - msg["wall"])), link=self.link)
+        elif msg["type"] == "result":
             self.publish(result=msg)
+
+    def adopt(self, msg):
+        key = json.dumps([msg["build"], msg["args"]])
+        if key not in self.models:
+            self.models.clear()  # one model kept: they run to hundreds of MB
+            self.models[key] = compiled(msg)
+        model = self.models[key]
+        if msg["nq"] is not None and model.nq != msg["nq"]:
+            raise ValueError("stream and local model differ; check out the commit the station runs")
+        geoms, blobs = scene(model)
+        parts, recipes = soft(model, blobs)
+        with self.lock:
+            self.head, self.model, self.data, self.recipes = msg, model, mujoco.MjData(model), recipes
+            self.geoms, self.soft, self.blobs = geoms, parts, self.blobs | blobs
+        self.publish(item=msg["item"], ev={}, t=0)
+
+    def show(self, qpos, t, ev, **fields):
+        with self.lock:
+            model, data, recipes = self.model, self.data, self.recipes
+        data.qpos[:] = qpos  # policy: allow B2 private -- viewer-owned copy, posed and never stepped
+        mujoco.mj_kinematics(model, data)
+        self.publish(
+            t=t,
+            ev=ev,
+            xpos=np.round(data.xpos, 5).ravel().tolist(),
+            xquat=np.round(data.xquat, 5).ravel().tolist(),
+            soft=posed(data, recipes),
+            **fields,
+        )
+
+
+def rounds():
+    """Replayable desk items grouped by autoloop batch, in run order; items in no batch go last."""
+    have = {f.parent.name for f in DESK.glob("*/frames.npz")}
+    batches = [json.loads(line) for line in BATCHES.read_text().splitlines()] if BATCHES.exists() else []
+    out, used = [], set()
+    for n, b in enumerate(batches, 1):
+        runs = [r for r in b["trials"] if r in have]
+        used.update(runs)
+        if runs:
+            out.append(dict(name=f"第 {n} 批 seed {b['seed']} {b['head']}", runs=runs))
+    rest = sorted(have - used)
+    if rest:
+        out.append(dict(name="未成批（重启截断）", runs=rest))
+    for r in out:
+        r["items"] = [summary(run) for run in r.pop("runs")]
+    return out
+
+
+def summary(run):
+    grade = json.loads((DESK / run / "grade.json").read_text())
+    seed = json.loads((DESK / run / "report.json").read_text())["fixture"]
+    return dict(
+        run=run, seed=seed, expected=grade.get("expected"), landed=grade.get("actual"),
+        correct=grade.get("correct"), commands=grade.get("commands"),
+    )  # fmt: skip
+
+
+class Replay:
+    """回放 of one sealed item's frames.npz, played on this server's clock; the page only sends controls."""
+
+    def __init__(self, live):
+        self.live = live
+        self.run = None
+        self.playing, self.speed, self.at = False, 1.0, 0.0
+        self.shown = None
+
+    def control(self, q):
+        live = self.live
+        if q.get("mode") == "live":
+            self.run = None
+            if live.last is not None:
+                live.adopt(live.last)
+            live.publish(replay=None, result=None)
+            return
+        if "run" in q:
+            run = q["run"]
+            if "/" in run or run.startswith(".") or not (DESK / run / "frames.npz").is_file():
+                raise ValueError(run)
+            with np.load(DESK / run / "frames.npz") as f:
+                head, self.t, self.qpos, self.ev = json.loads(str(f["head"])), f["t"], f["qpos"], f["ev"]
+            self.run, self.at, self.playing, self.shown = None, 0.0, True, None
+            live.adopt(head | dict(item=f"回放 {run}"))
+            self.info = summary(run)
+            self.run = run
+            live.publish(result=None, stale=False)
+        if self.run is None:
+            return
+        if "speed" in q and float(q["speed"]) in SPEEDS:
+            self.speed = float(q["speed"])
+        if "play" in q:
+            self.playing = q["play"] == "1"
+            if self.playing and self.at >= self.t[-1]:
+                self.at = 0.0  # play at the end starts over
+        if "seek" in q:
+            self.at = float(q["seek"])
+        if "skip" in q:
+            self.at += float(q["skip"])
+        self.at = min(max(self.at, 0.0), float(self.t[-1]))
+        self.shown = None
+
+    def loop(self):
+        tick, last = 1 / 31, time.monotonic()
+        while True:
+            time.sleep(tick)
+            now, dt = time.monotonic(), time.monotonic() - last
+            last = now
+            if self.run is None:
+                continue
+            if self.playing:  # by the wall clock, so posing time does not slow the replay
+                self.at = min(self.at + dt * self.speed, float(self.t[-1]))
+                self.playing = self.at < float(self.t[-1])
+            i = min(int(np.searchsorted(self.t, self.at)), len(self.t) - 1)
+            if i == self.shown and not self.playing:
+                continue
+            self.shown = i
+            state = dict(run=self.run, at=round(self.at, 2), end=round(float(self.t[-1]), 2), playing=self.playing,
+                         speed=self.speed) | self.info  # fmt: skip
+            try:
+                self.live.show(self.qpos[i], round(float(self.t[i]), 3), json.loads(self.ev[i]), replay=state, lag=None)
+            except ValueError:  # an item switch landed mid-frame; the next tick poses the new one
+                self.shown = None
 
 
 def handler(live):
@@ -276,6 +394,15 @@ def handler(live):
                 return self.send(live.blobs[path[6:]], "application/octet-stream", "max-age=86400, immutable")
             if path == "/events":
                 return self.events()
+            if path == "/rounds.json":
+                return self.send(json.dumps(rounds(), ensure_ascii=False).encode(), "application/json")
+            if path == "/control":
+                q = {k: v[-1] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
+                try:
+                    live.replay.control(q)
+                except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
+                    return self.send_error(400, str(exc))
+                return self.send(b"{}", "application/json")
             self.send_error(404)
 
         def events(self):
@@ -301,6 +428,7 @@ def handler(live):
 def main(port):
     live = Live()
     threading.Thread(target=live.read, daemon=True).start()
+    threading.Thread(target=live.replay.loop, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", port), handler(live)).serve_forever()
 
 
