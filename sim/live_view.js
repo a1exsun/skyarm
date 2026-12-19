@@ -94,7 +94,12 @@ async function material(g) {
 
 async function load() {
   const { head, geoms, soft } = await (await fetch("/scene.json")).json();
-  if (!head) return;
+  if (!head) {
+    for (const group of [...bodies, ...softs]) if (group) world.remove(group);
+    bodies = softs = [];
+    item = null;
+    return;
+  }
   const next = [];
   for (const g of geoms) {
     if (!next[g.b]) next[g.b] = new THREE.Group();

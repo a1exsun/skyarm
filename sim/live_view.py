@@ -317,6 +317,10 @@ class Replay:
             self.run = None
             if live.last is not None:
                 live.adopt(live.last)
+            else:  # no live item yet: an empty scene, not the last 回放 frame
+                with live.lock:
+                    live.head, live.geoms, live.soft = None, [], []
+                live.publish(item=None, ev={}, t=0)
             live.publish(replay=None, result=None)
             return
         if "run" in q:
