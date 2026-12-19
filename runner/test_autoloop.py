@@ -68,29 +68,25 @@ class Idle(unittest.TestCase):
         self.assertFalse(autoloop.waiting(["Stop Skydive", "仿真分拣快递", "Listening"]))
         self.assertFalse(autoloop.waiting(None))
 
-    def test_a_usage_checkpoint_with_quota_left_is_continued_and_anything_else_waits(self):
-        self.assertEqual(autoloop.usage(["Usage", "Paused · 50% of weekly limit left", "Continue"]), "continue")
-        self.assertEqual(autoloop.usage(["Paused · 0% of weekly limit left", "Continue"]), "wait")
-        self.assertEqual(autoloop.usage(["Weekly limit reached"]), "wait")
-        self.assertEqual(autoloop.usage(["Weekly limit reached", "Buy credits"]), "halt")
-        self.assertEqual(autoloop.usage(["Paused · 5% of weekly limit left", "Add credits"]), "halt")
-        self.assertIsNone(autoloop.usage(["Usage", "Listening", "仿真分拣快递"]))
-        self.assertIsNone(autoloop.usage(None))
+    def test_any_pause_limit_usage_quota_or_credits_text_halts_and_nothing_else_does(self):
+        for shown in (
+            ["Usage", "Paused · 50% of weekly limit left", "Continue"],
+            ["Weekly limit reached"],
+            ["Mute microphone · ⌘D", "Listening", "Dismiss usage notice", "Weekly limit · 40% left", "Usage"],
+            ["Weekly limit · 40% left", "Upgrade plan"],
+            ["Quota exceeded"],
+            ["Paused · 5% of weekly limit left", "Add credits"],
+        ):
+            self.assertTrue(autoloop.usage(shown), shown)
+        self.assertFalse(autoloop.usage(["Usage", "Listening", "仿真分拣快递"]))  # the usage line's own label
+        self.assertFalse(autoloop.usage(None))
 
-    def test_an_informational_quota_banner_does_not_stop_the_nudges(self):
-        banner = ["Mute microphone · ⌘D", "Listening", "Dismiss usage notice", "Weekly limit · 40% left", "Usage"]
-        self.assertIsNone(autoloop.usage(banner))
-        self.assertEqual(autoloop.usage(["Dismiss usage notice", "Weekly limit · 0% left", "Usage"]), "wait")
-        self.assertEqual(autoloop.usage(["Weekly limit · 40% left", "Weekly limit reached"]), "wait")
-        self.assertEqual(autoloop.usage(["Weekly limit · 40% left", "Buy credits"]), "halt")
-        self.assertEqual(autoloop.usage(["Weekly limit · 40% left", "Upgrade plan"]), "wait")
-
-    def test_any_credits_text_halts_the_loop(self):
+    def test_a_usage_text_halts_the_loop_without_pressing_anything(self):
         shown = ["Stop Skydive", "Dismiss usage notice", "Using credits", "Usage"]  # 05:17 on the second Mac
-        self.assertEqual(autoloop.usage(shown), "halt")
+        self.assertTrue(autoloop.usage(shown))
         with (
             mock.patch.object(autoloop, "fetch", return_value=None),
-            mock.patch.object(autoloop, "skyctl", return_value=dict(shown=shown)),
+            mock.patch.object(autoloop, "skyctl", return_value=dict(shown=shown)) as skyctl,
             mock.patch.object(autoloop, "log") as log,
             mock.patch.object(autoloop.time, "sleep") as sleep,
         ):
@@ -98,6 +94,7 @@ class Idle(unittest.TestCase):
                 autoloop.monitor(lambda: True, autoloop.Watch(90), autoloop.Counter())
         self.assertEqual(log.call_args.args[0], "halt")
         sleep.assert_not_called()  # no 30-minute wait
+        self.assertNotIn("press", [c.args[0] for c in skyctl.call_args_list])
 
     def test_a_contact_stop_without_a_command_is_not_activity(self):
         w = autoloop.Watch(90)

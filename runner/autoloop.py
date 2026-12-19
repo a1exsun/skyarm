@@ -37,22 +37,14 @@ WAIT = 20.0  # s of silence after which a Skydive that shows it is waiting for i
 # after a few commands, and a longer wait spent half of each item idle
 GRIP = 0.5  # N; a peak gripper force above this counts as holding something
 FIRST_SEED = 5000
-# Skydive pauses at usage checkpoints, e.g. "Paused · 50% of weekly limit left" with a Continue button. Continuing
-# spends the plan's included quota, so the loop presses Continue only while some quota is left. Any other text about
-# limits, usage or credits means wait; the loop never presses anything near it.
-PAUSED = re.compile(r"Paused · ([1-9]\d*)% of \w+ limit left")
-LIMIT = re.compile(r"limit|credit|usage|额度|上限|用量", re.I)
-# An informational banner ("Weekly limit · 40% left", closed by "Dismiss usage notice") only reports quota; with some
-# left and no word about pausing, reaching or buying, the loop carries on with its voice nudges and presses nothing.
-NOTICE = re.compile(r"\w+ limit · ([1-9]\d*)% left")
-BLOCKING = re.compile(r"paused|reached|credit|purchase|upgrade|buy|额度|购买|升级", re.I)
-# Any text about credits, "Using credits" included, may mean paid use beyond the plan: the loop stops Skydive and the
-# desk and ends for good (coordinator, 2026-12-19 07:28, after "Using credits" showed at 05:17).
-CREDIT = re.compile(r"credit", re.I)
+# Any text about pausing, limits, usage, quota or credits stops Skydive and the desk and ends the loop for good; the
+# loop never presses Continue or anything else in such a notice. Paid credits were spent overnight on 2026-12-19
+# after a "Using credits" notice (owner); resuming needs the owner's explicit go-ahead each time.
+QUOTA = re.compile(r"paused|limit|usage|quota|credit|额度|上限|用量|配额|暂停", re.I)
 
 
 class Halt(Exception):
-    """Skydive showed a credits text; the loop must end."""
+    """Skydive showed a usage, limit or credits text; the loop must end."""
 
 
 def log(event, **fields):
@@ -219,16 +211,8 @@ def waiting(shown):
 
 
 def usage(shown):
-    """What Skydive's usage texts ask for: "halt" for any text about credits, "continue" at a checkpoint with quota
-    left, "wait" for anything else about limits, or None."""
-    texts = [s for s in shown or [] if s != "Usage"]  # "Usage" alone is the label of the usage line
-    if any(CREDIT.search(s) for s in texts):
-        return "halt"
-    if any(PAUSED.search(s) for s in texts) and not any(re.search(r"credit|额度", s, re.I) for s in texts):
-        return "continue"
-    if not any(BLOCKING.search(s) for s in texts):
-        texts = [s for s in texts if s != "Dismiss usage notice" and not NOTICE.fullmatch(s)]
-    return "wait" if any(LIMIT.search(s) for s in texts) else None
+    """Whether Skydive shows any text about pausing, limits, usage, quota or credits."""
+    return any(QUOTA.search(s) for s in shown or [] if s != "Usage")  # "Usage" alone is the label of the usage line
 
 
 def fetch():
@@ -276,15 +260,9 @@ def monitor(alive, watch, counts):
             if status.get("shown") != shown:
                 shown = status.get("shown")
                 log("skydive", shown=shown, error=status.get("error"))
-            ask = usage(status.get("shown"))
-            if ask == "halt":
-                log("halt", note="Skydive shows a credits text; stopping Skydive and the desk, ending the loop")
+            if usage(status.get("shown")):
+                log("halt", note="Skydive shows a usage, limit or credits text; stopping Skydive and the desk, ending")
                 raise Halt
-            if ask == "continue":
-                log("continue", **skyctl("press", "Continue"))
-            elif ask == "wait":
-                log("quota", note="Skydive shows a limit or credits text; waiting 30 min, pressing nothing")
-                time.sleep(1800)
         time.sleep(POLL)
 
 
@@ -317,7 +295,7 @@ def main(items, idle, limit):
             monitor(lambda: fetch() is not False, Watch(idle), Counter())
         except Halt:
             stop()  # a desk we did not start moves nothing without Skydive
-            raise SystemExit("halted: Skydive showed a credits text") from None
+            raise SystemExit("halted: Skydive showed a usage, limit or credits text") from None
         stop()  # its session must not act on our first parcel
     record = OUT / "batches.jsonl"
     done = [json.loads(x) for x in record.read_text().splitlines()] if record.exists() else []
@@ -346,7 +324,7 @@ def main(items, idle, limit):
             stop()
             desk.terminate()
             desk.wait()
-            raise SystemExit("halted: Skydive showed a credits text") from None
+            raise SystemExit("halted: Skydive showed a usage, limit or credits text") from None
         stop()
         records = collect(seed, items, since, watch.forces)
         summary = summarise(records) | dict(counts) | dict(n=n, seed=seed, head=git_head(), desk_exit=desk.returncode)
