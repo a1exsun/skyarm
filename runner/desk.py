@@ -452,7 +452,7 @@ def handler(current):
 class Unstreamed:
     """Stands in when the stream port is taken (another station already streams); the desk runs without a viewer."""
 
-    def start(self, *args):
+    def start(self, *args, **fields):
         pass
 
     frame = result = start
