@@ -11,7 +11,7 @@
 #                    A suite whose runtime is missing is reported UNTESTED and the gate ends "incomplete", exit 3.
 #   --rev REV        check the committed snapshot REV, exported to .cache/snapshot/<sha>, not the working tree,
 #                    which also holds other people's uncommitted work; this separates the two results.
-#   COMMITLINT_FROM  first commit to lint (default 55b6d55, the MVP tip; its own pre-convention commits are skipped)
+#   COMMITLINT_FROM  first commit to lint (default 2b93cac, the MVP tip; its own pre-convention commits are skipped)
 #   BLENDER          Blender executable for render/test_render.py (unset: UNTESTED)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -216,7 +216,7 @@ research() {
 commits() {
   local repo=${SKYARM_REPO:-$PWD}
   (cd "$repo" && "${COMMITLINT[@]}" --config "$OLDPWD/commitlint.config.mjs" \
-    --from "${COMMITLINT_FROM:-55b6d55}" --to "${SKYARM_REV:-HEAD}")
+    --from "${COMMITLINT_FROM:-2b93cac}" --to "${SKYARM_REV:-HEAD}")
 }
 
 # Each gate must reject a known-bad input. Policy, HTML and clone-manifest negatives are the unit tests above.
@@ -231,13 +231,13 @@ negatives() {
   expect_fail "${COMMITLINT[@]}" <<<"Fixed stuff"
   # The four SHAs exempt in commitlint.config.mjs pass; a new or edited header over 100 characters still fails.
   local repo=${SKYARM_REPO:-$PWD} sha
-  for sha in c11f97bbd753fc3b66632ca68ef9ee7780d00e94 f40b3a51c74df083e2682c8afb8fdad1f768b9eb \
-    bc5c39598eef97347795ccb73205e665762e7390 e9614e0ec77f583297432fcf24971134f3c12094; do
+  for sha in e178e545e4e57db9bad1e7289ae2c9cc00fe491f 0ecd20889a76e25569ffc3a527ea32cc649ad4fd \
+    0490e8e241e6f729c5730d78d210d18da0342990 a970c9ec9ff0e19a0d51abac33040a3e1bae3171; do
     (cd "$repo" && "${COMMITLINT[@]}" --config "$OLDPWD/commitlint.config.mjs" --from "$sha^" --to "$sha") >/dev/null 2>&1 ||
       { echo "exempt commit $sha rejected" >&2 && fail=1; }
   done
   expect_fail "${COMMITLINT[@]}" <<<"fix(cockpit): $(printf 'x%.0s' {1..100})"
-  expect_fail "${COMMITLINT[@]}" <<<"$(git -C "$repo" log -1 --format=%B bc5c395 | sed '1s/$/ again/')"
+  expect_fail "${COMMITLINT[@]}" <<<"$(git -C "$repo" log -1 --format=%B 0490e8e | sed '1s/$/ again/')"
   printf 'x = {  "a":1 }\n' >"$tmp/bad_format.py"
   expect_fail "${RUFF[@]}" format --check --config ruff.toml "$tmp/bad_format.py"
   printf 'import os\n' >"$tmp/bad_lint.py"

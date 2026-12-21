@@ -50,7 +50,7 @@ def embedded(page):
 
 
 def audit_line(row, base):
-    # Frozen format of benchmark.replay at 55b6d55, which produced results/index.html.
+    # Frozen format of benchmark.replay at 2b93cac, which produced results/index.html.
     head = ("通过" if row["pass"] else "失败") + f" · 模型闭环 {row['ms']:.1f} ms · 基线 {base['ms']:.1f} ms"
     return head + " ｜ " + " → ".join(f"{c.get('skill', '拒绝')} ({c['ms']:.0f} ms)" for c in row["calls"])
 
