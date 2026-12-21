@@ -25,4 +25,8 @@
 - 修正门禁：`sim/live_view` 的按钮类型与格式、`runner/desk_play.py` 行长、`runner/desk.py` 与 `sim/live_view.py` 中被误判为写 MjData 的回放帧数组改名、`desk_play` 对 `runner/desk.py` 的依赖登记进策略检查。
 - 文档去掉局域网地址与用户目录路径；`sim/pyproject.toml` 版本为 1.0.0。
 
+### 删除
+
+- 旧 UR5e 工位的分段批次入口 `runner/batch.py`、`runner/segment.py` 及其说明（`runner/README.md`、`runner/continuous.md`）和测试 `runner/test_batch.py`；UR5e 端到端测试 `evaluation/test_integration.py`；只核对 `batch.py` 源码的门禁 `scripts/test_batch_gate.py`、`scripts/test_sealed_gate.py`。Skydive 操作台不使用这些代码，它们的两项实测（交接复位被拒、漏气故障下基线操作员急停退出）确定性失败。
+
 [1.0.0]: https://github.com/a1exsun/skyarm/releases/tag/v1.0.0

@@ -35,64 +35,6 @@ def window_errors(data):
     return []
 
 
-def runner_errors(source):
-    tree = ast.parse(source)
-    errors = []
-    windows = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "Window"]
-    if len(windows) != 1:
-        return ["expected a single Window supervisor"]
-    launch = ast.parse(
-        """subprocess.Popen(
-            ["/usr/bin/swift", ROOT / "cockpit/window.swift", str(self.port), "--segments"],
-            cwd=ROOT, stdin=subprocess.PIPE, start_new_session=True
-        )""",
-        mode="eval",
-    ).body
-    calls = [n for n in ast.walk(windows[0]) if isinstance(n, ast.Call)]
-    launches = [n for n in calls if ast.unparse(n.func).startswith("subprocess.")]
-    if [structure(n) for n in launches] != [structure(launch)]:
-        errors.append("window helper takes only the local port and --segments, with a private pipe")
-    allowed = {
-        "str",
-        "RuntimeError",
-        "subprocess.Popen",
-        "self.check",
-        "self.child.poll",
-        "self.child.stdin.close",
-        "self.child.wait",
-        "self.child.terminate",
-        "self.child.kill",
-        "time.sleep",
-    }
-    if any(ast.unparse(n.func) not in allowed for n in calls):
-        errors.append("unexpected action in window supervisor")
-    if not any(ast.unparse(n.func) == "self.child.stdin.close" for n in calls):
-        errors.append("supervisor must close the pipe")
-    # Keep evidence references in exactly two statements. No read, write or fallback from station logs.
-    expected = {
-        "segments": 'if args.source != "script":\n    row["evidence"] = str(run / "evidence" / f"{i:02d}.json")',
-        "execute": 'if args.source != "script":\n    (run / "evidence").mkdir()',
-    }
-    for function, snippet in expected.items():
-        statements = [
-            n
-            for fn in tree.body
-            if isinstance(fn, ast.FunctionDef) and fn.name == function
-            for n in ast.walk(fn)
-            if isinstance(n, ast.If) and structure(n) == structure(ast.parse(snippet).body[0])
-        ]
-        if len(statements) != 1:
-            errors.append(f"{function}: expected independent per-segment evidence reservation")
-        for stmt in statements:
-            stmt.body.clear()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Constant) and isinstance(node.value, str) and "evidence" in node.value.lower():
-            errors.append(f"line {node.lineno}: runner must not produce evidence")
-        if isinstance(node, ast.keyword) and node.arg == "evidence":
-            errors.append(f"line {node.lineno}: unexpected evidence argument")
-    return errors
-
-
 def replay_errors(source):
     """Keep the only integration loop command-driven even when the source pin is renewed."""
     tree = ast.parse(source)
@@ -504,8 +446,7 @@ def reviewed(name, data):
 
 
 def main():
-    errors = runner_errors((ROOT / "runner/batch.py").read_text(encoding="utf-8"))
-    errors.extend(window_errors((ROOT / "cockpit/window.swift").read_bytes()))
+    errors = list(window_errors((ROOT / "cockpit/window.swift").read_bytes()))
     verifier = ROOT / "telemetry/mixed_replay.py"
     if verifier.resolve() != verifier or hashlib.sha256(verifier.read_bytes()).hexdigest() != MIXED_REPLAY_SHA:
         errors.append("review mixed replay initialization, command-only stepping and exact state comparisons")

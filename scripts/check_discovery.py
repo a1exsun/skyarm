@@ -622,12 +622,6 @@ REQUIRED = {
         "test_nero_station.Station.test_disconnect",
         "test_nero_station.Station.test_discontinuity",
         "test_nero_station.Station.test_recheck_and_lost",
-        "test_batch.CodeHistory",
-        "test_batch.SupportConfig",
-        "test_batch.ContinuousConfig.test_changed_series_prompt_stops_next_attempt",
-        "test_batch.SealedConfig.test_wrong_registration_or_private_fields",
-        "test_batch.SealedConfig.test_seal_binds_files_and_registration",
-        "test_batch.SealedConfig.test_synthetic_handshake_and_input_tamper",
     ),
     "evaluation": (
         "test_nero_custody.Custody.test_failure_while_committing_draw",

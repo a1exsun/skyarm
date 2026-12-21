@@ -135,8 +135,6 @@ boundaries() {
   "$PY" -I scripts/check_packets.py
   "$PY" -I scripts/test_boundaries.py
   "$PY" -I scripts/test_interlock_gate.py
-  "$PY" -I scripts/test_batch_gate.py
-  "$PY" -I scripts/test_sealed_gate.py
   "$PY" -I -B scripts/test_provenance.py
   "$PY" -I -B scripts/test_witness.py
   node cockpit/test_reply.mjs

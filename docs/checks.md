@@ -38,6 +38,8 @@ BLENDER=/Applications/Blender.app/Contents/MacOS/Blender nice -n 19 scripts/chec
 
 `scripts/check_html.py` 只用于旧版回放 `results/index.html`（生成它的 `demo.py` 和 `benchmark.py` 已删除，见提交 2e1c1a0）。它不会套用到 `cockpit/` 等新网页上，新网页只走 `web` 分区。它只读：页面只能有一个内联脚本，不能留模板占位符，不能引用网络，每步三视图都要解析成完整 PNG（逐块 CRC 和 IEND），嵌入数据要等于给定 trace 或与归档指标一致。
 
+v1.0.0 删除了旧 UR5e 工位的分段批次入口（`runner/batch.py`、`runner/segment.py`、`runner/test_batch.py`）、`evaluation/test_integration.py`，以及只核对 `batch.py` 源码的两个门禁（`scripts/test_batch_gate.py`、`scripts/test_sealed_gate.py`）。Skydive 操作台不使用它们。下文提到这些文件的段落和表格行是历史记录。
+
 ## NERO 装配与观测隔离
 
 `static` 逐文件查角色、导入、受限写入、源码摘要、预登记和关键测试名。它不导入工位或调用摄像头。改动锁定文件时先复审差异，再更新 `scripts/check_boundaries.py`，不得自动重签。旧报告按当次来源核对，当前源码摘要不能代替样包的来源摘要。

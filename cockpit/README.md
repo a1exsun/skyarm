@@ -211,15 +211,9 @@ A、B、C、D 和隔离 Q 在任何状态下都并列显示，顺序、样式和
 
 ```sh
 nice -n 15 sim/.venv/bin/python -B -m unittest cockpit.test_station.Interlocks cockpit.test_protocol
-nice -n 15 sim/.venv/bin/python -IB runner/test_batch.py -v SupportConfig
 ```
 
-以下联合测试需要另行安排物理窗口。分段冒烟只验证启动、交接和停机。连续开发批次须待模拟器、注册和评分均支持该布局后再运行。去掉 `--support` 可测无叉对照。
-
-```sh
-nice -n 15 sim/.venv/bin/python -IB runner/batch.py smoke --support
-nice -n 15 sim/.venv/bin/python -IB runner/batch.py run --line continuous30_v1 --support
-```
+分段批次入口 runner/batch.py、runner/segment.py 及其联合测试已在 v1.0.0 删除（旧 UR5e 工位，Skydive 操作台不使用）。
 
 单件联测可在以下脚本工位启动命令末尾加 `--support`，使用 HTTP 基线验证取件、退叉和底扫。
 

@@ -8,7 +8,7 @@ B8  a paused, non-continuous or invalid batch reports no throughput (data check 
 D1  no first-party code imports or puts on sys.path anything under research/ (third-party clones).
 D2  first-party imports stay inside one environment (root MVP vs sim/perception/telemetry vs stdlib-only tools);
     policy-role modules import only policy-role modules and no simulator package.
-    Only runner/segment.py may import FaultHook from evaluation.faults outside evaluation/.
+    Nothing outside evaluation/ may import FaultHook from evaluation.faults.
 D3  every third-party import is declared by the importing file's environment.
 
 Exemptions are one line each, on the reported line, with a reason after `--`:
@@ -587,9 +587,6 @@ ROLES = [
     ("perception/station_check.py", "audit"),  # grader: expected px and tilt from the station model
     ("perception/test_perception.py", "audit"),
     ("cockpit/station.py", "plant"),  # read: the one cockpit module that constructs and steps the Sim
-    ("runner/test_batch.py", "audit"),  # schedule, private fault fixtures and gateway handoff checks
-    ("runner/batch.py", "audit"),  # private registration, hashes and serial child processes
-    ("runner/segment.py", "plant"),  # private station and fault injection, no operator
     ("evaluation/capture.py", "audit"),  # standalone witness, never receives station input
     ("evaluation/test_capture.py", "audit"),  # simulated window trees and images only
     ("evaluation/test_support_audit.py", "audit"),  # forged support and recovery array fixtures
@@ -600,7 +597,6 @@ ROLES = [
     ("evaluation/faults.py", "plant"),  # read: in-process fault hook, writes only sim.leak_extra and sim.supply
     ("evaluation/trial.py", "audit"),  # read: truth-driven oracle harness, registered oracle_truth, never scored
     ("evaluation/test_evaluation.py", "audit"),  # read: grading rules on fixtures, no simulation
-    ("evaluation/test_integration.py", "audit"),  # read: runs cockpit run_batch, then grades it against truth
     ("cockpit/test_station.py", "audit"),  # read: runs the real bridge and checks it against truth
     ("render/feed_scene.py", "audit"),  # recorded geometry only
     ("render/feed.py", "audit"),  # numeric reconstruction only
@@ -1905,8 +1901,6 @@ class Visitor(ast.NodeVisitor):
             self.hit(node, "D2", "offline projection bounds cannot inform station decisions")
         elif target == "perception/optics.py":
             self.hit(node, "D2", "offline optics must not inform station decisions")
-        elif target == "runner/segment.py":
-            self.hit(node, "D2", "plant segment must run in a separate process")
         elif any(target.startswith(d) and not self.path.startswith(d) for d in ISOLATED):
             self.hit(node, "D2", f"only {target.split('/')[0]}/ may import {target}: offline output must not feed back")
         elif self.role == "policy" and role(target) != "policy":
@@ -1933,14 +1927,6 @@ class Visitor(ast.NodeVisitor):
             else:
                 for a in node.names:
                     self._module(node, f"{prefix}.{a.name}")
-            return
-        if (
-            self.path == "runner/segment.py"
-            and node.module == "evaluation.faults"
-            and len(node.names) == 1
-            and node.names[0].name == "FaultHook"
-            and node.names[0].asname is None
-        ):
             return
         if node.module in PACKAGES:
             for a in node.names:

@@ -27,7 +27,6 @@
 | `trial.py` | audit | 真值驱动的物理试判：用真实 `Sim`、技能和记录器产生已知意图的轨迹，再交给 `grade.py` 判分。来源标为 `oracle_truth`，不是成绩 |
 | `test_evaluation.py` | audit | 34 项不启动仿真的测试 |
 | `capture.py`、`test_capture.py` | audit | 单次双窗只读取证，合成 AX 测试 |
-| `test_integration.py` | audit | 与 cockpit 的集成测试，需设 `SKYARM_RUN_SIM=1`，会启动仿真 |
 
 本目录默认使用 Git 忽略的 `evaluation/out/`，由 runner 调用时按运行目录单独保存。
 
@@ -268,7 +267,6 @@ PY=sim/.venv/bin/python
 ```sh
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 nice -n 15 sim/.venv/bin/python -I evaluation/trial.py
-SKYARM_RUN_SIM=1 nice -n 15 sim/.venv/bin/python -I -m unittest discover -s evaluation -t evaluation -p test_integration.py -v
 ```
 
 **`trial.py` 的 8 个场景**，结果写到 `evaluation/out/trial/summary.json`，每项对比意图和评分结论：
