@@ -328,7 +328,7 @@ class Replay:
             if "/" in run or run.startswith(".") or not (DESK / run / "frames.npz").is_file():
                 raise ValueError(run)
             with np.load(DESK / run / "frames.npz") as f:
-                head, self.t, self.qpos, self.ev = json.loads(str(f["head"])), f["t"], f["qpos"], f["ev"]
+                head, self.t, self.qs, self.ev = json.loads(str(f["head"])), f["t"], f["qpos"], f["ev"]
             self.run, self.at, self.playing, self.shown = None, 0.0, True, None
             live.adopt(head | dict(item=f"回放 {run}"))
             self.info = summary(run)
@@ -367,7 +367,7 @@ class Replay:
             state = dict(run=self.run, at=round(self.at, 2), end=round(float(self.t[-1]), 2), playing=self.playing,
                          speed=self.speed) | self.info  # fmt: skip
             try:
-                self.live.show(self.qpos[i], round(float(self.t[i]), 3), json.loads(self.ev[i]), replay=state, lag=None)
+                self.live.show(self.qs[i], round(float(self.t[i]), 3), json.loads(self.ev[i]), replay=state, lag=None)
             except ValueError:  # an item switch landed mid-frame; the next tick poses the new one
                 self.shown = None
 

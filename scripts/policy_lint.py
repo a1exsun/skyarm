@@ -1105,7 +1105,7 @@ OFFLINE_IMPORTS = {
     DESK_TEST: {DESK, MIXED_J02},
     DESK_FRAME: {DESK_PANEL},
     DESK_REPLAY: {DESK_PANEL},
-    DESK_PLAY: {DESK_REPLAY, STREAM},
+    DESK_PLAY: {DESK_PANEL, DESK_REPLAY, STREAM},  # desk.Recorder writes frames.npz for older items
     DESK_PLAY_TEST: {DESK_PLAY},
     DESK_PANEL: {DESK, STREAM, MIXED_J02, RACK, TOP_READ, "sim/feed_transfer_trial.py"},
     "sim/test_parcel_mix.py": {INLET, INLET_RUN, "sim/parcel_mix.py"},

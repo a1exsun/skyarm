@@ -1,7 +1,7 @@
 """回放: stream sealed Skydive desk items to the live viewer, looping, by re-running each item's logged commands.
 
   sim/.venv/bin/python -m runner.desk_play [--speed X] ARCHIVE...
-  sim/.venv/bin/python -m runner.desk_play --frames ARCHIVE...     once each, as fast as it runs, into ARCHIVE/frames.npz
+  sim/.venv/bin/python -m runner.desk_play --frames ARCHIVE...    once each, as fast as it runs, into ARCHIVE/frames.npz
 
 The archives keep contacts, not poses, so each item is re-simulated from its seed with runner/desk_replay.py, which
 applies every logged command at its sim time (5037 lands within a millimetre of its archived parcel). The stream is

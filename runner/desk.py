@@ -465,12 +465,12 @@ class Recorder:
         self.pub = pub
 
     def start(self, build, args, nq):
-        self.head, self.t, self.qpos, self.ev = dict(build=build, args=args, nq=nq), [], [], []
+        self.head, self.t, self.qs, self.ev = dict(build=build, args=args, nq=nq), [], [], []
         self.pub.start(build, args, nq)
 
     def frame(self, data, ev):
         self.t.append(data.time)
-        self.qpos.append(data.qpos.astype(np.float32))
+        self.qs.append(data.qpos.astype(np.float32))
         self.ev.append(json.dumps(ev, ensure_ascii=False))
         self.pub.frame(data, ev)
 
@@ -479,7 +479,7 @@ class Recorder:
 
     def save(self, path):
         head = json.dumps(self.head, ensure_ascii=False)
-        np.savez_compressed(path, head=head, t=np.array(self.t), qpos=np.array(self.qpos), ev=np.array(self.ev))
+        np.savez_compressed(path, head=head, t=np.array(self.t), qpos=np.array(self.qs), ev=np.array(self.ev))
 
 
 def main(items, seed, port):

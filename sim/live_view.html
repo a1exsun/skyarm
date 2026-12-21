@@ -77,16 +77,21 @@
     <div id="left" class="hud">连接中…</div>
     <div id="right" class="hud">计分板</div>
     <div id="bar" class="live">
-      <button id="mode" title="实时 / 回放">实时</button>
+      <button type="button" id="mode" title="实时 / 回放">实时</button>
       <select id="round" class="rp" title="回放轮次"></select>
       <select id="run" class="rp" title="回放件"></select>
-      <button id="prev" class="rp" title="上一件">⏮</button>
-      <button id="back" class="rp" title="后退 10 s">⏪ 10s</button>
-      <button id="play" class="rp" title="播放 / 暂停">▶</button>
-      <button id="fwd" class="rp" title="前进 10 s">10s ⏩</button>
-      <button id="next" class="rp" title="下一件">⏭</button>
+      <button type="button" id="prev" class="rp" title="上一件">⏮</button>
+      <button type="button" id="back" class="rp" title="后退 10 s">⏪ 10s</button>
+      <button type="button" id="play" class="rp" title="播放 / 暂停">▶</button>
+      <button type="button" id="fwd" class="rp" title="前进 10 s">10s ⏩</button>
+      <button type="button" id="next" class="rp" title="下一件">⏭</button>
       <select id="speed" class="rp" title="速度">
-        <option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option><option>8</option>
+        <option>0.25</option>
+        <option>0.5</option>
+        <option selected>1</option>
+        <option>2</option>
+        <option>4</option>
+        <option>8</option>
       </select>
       <input id="seek" class="rp" type="range" min="0" max="1" step="0.01" value="0" aria-label="进度">
       <span id="clock" class="rp">0.0 / 0.0 s</span>

@@ -194,7 +194,9 @@ function apply(f) {
   const last = f.result ? `上一件 #${f.result.item}: ${outcome(f.result)}` : "";
   replayed(f.replay);
   const rp = f.replay
-    ? [`回放 seed ${f.replay.seed}  期望 ${f.replay.expected ?? "-"} 实到 ${f.replay.landed ?? "-"} ${f.replay.correct ? "正确" : "错误"}`]
+    ? [
+        `回放 seed ${f.replay.seed}  期望 ${f.replay.expected ?? "-"} 实到 ${f.replay.landed ?? "-"} ${f.replay.correct ? "正确" : "错误"}`,
+      ]
     : [];
   left.textContent = [
     ...rp,
@@ -219,7 +221,8 @@ let rounds = [];
 let state = null;
 let dragging = false;
 const send = (q) => fetch(`/control?${new URLSearchParams(q)}`);
-const lane = (it) => `${it.seed} ${it.expected ?? "-"}→${it.landed ?? "-"} ${it.correct ? "✓" : "✗"} ${it.commands ?? "-"}令`;
+const lane = (it) =>
+  `${it.seed} ${it.expected ?? "-"}→${it.landed ?? "-"} ${it.correct ? "✓" : "✗"} ${it.commands ?? "-"}令`;
 
 function fillRuns(r, pick) {
   $("run").replaceChildren(...rounds[r].items.map((it) => new Option(lane(it), it.run)));
@@ -249,7 +252,10 @@ function replayed(r) {
   $("clock").textContent = `${r.at.toFixed(1)} / ${r.end.toFixed(1)} s`;
   if ($("run").value !== r.run) {
     const i = rounds.findIndex((g) => g.items.some((it) => it.run === r.run));
-    if (i >= 0) ($("round").value = i), fillRuns(i, r.run);
+    if (i >= 0) {
+      $("round").value = i;
+      fillRuns(i, r.run);
+    }
   }
 }
 
