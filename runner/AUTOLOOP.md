@@ -13,6 +13,8 @@ orca terminal create --environment "$SKYARM_ORCA_ENV" --worktree path:"$REMOTE_C
   --command 'cd ~/Projects/SkyArm && mkdir -p runner/out/autoloop && sim/.venv/bin/python -m runner.autoloop --items 6 2>&1 | tee -a runner/out/autoloop/console.log'
 ```
 
+`$REMOTE_CHECKOUT` 是 第二台 Mac 上 `~/Projects/SkyArm` 展开后的绝对路径。
+
 ssh 断开后它照样运行。启动时如果 8790 上已有操作台在跑，它先接管看护，等那一批结束后再开自己的批次。
 
 ## 怎么给 Skydive 输入

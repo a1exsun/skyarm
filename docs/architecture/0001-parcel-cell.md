@@ -274,7 +274,7 @@
 渲染器只读轨迹和事件，不重算物理，开始前核对 manifest 里的模型哈希。关键点重投影误差不超过 1 像素。画面标注"离线重渲染"。
 
 - **Blender 5.3.1 先做。** 同为右手系、Z 向上、米制，无需换算。
-- **UE 5.9.0 作为后续选项。** 本机已安装在 `<UE 5.9 安装目录>`，`Engine/Binaries/Mac/UnrealEditor-Cmd` 存在，`Build.version` 为 5.9.0，CL 60738873 [源码：只读核对，未启动]。我上一轮评审写的"本机没有 UE 引擎"是错的，当时只查了 `/Applications` 和 `/Users/Shared`。本机 Xcode 27.3 下能否正常渲染未测。
+- **UE 5.9.0 作为后续选项。** 本机已安装在用户目录下，`Engine/Binaries/Mac/UnrealEditor-Cmd` 存在，`Build.version` 为 5.9.0，CL 60738873 [源码：只读核对，未启动]。我上一轮评审写的"本机没有 UE 引擎"是错的，当时只查了 `/Applications` 和 `/Users/Shared`。本机 Xcode 27.3 下能否正常渲染未测。
 - UE 是左手系、厘米：位置 `(x, y, z)` 换成 `(100x, -100y, 100z)`，四元数 `(w, x, y, z)` 换成 `(w, -x, y, -z)` [计算]。
 
 ## 10. 可编程 lint

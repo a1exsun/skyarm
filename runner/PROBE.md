@@ -52,7 +52,7 @@
 Skydive 在第二台 Mac 上。探针只用标准库，放在独立的分离工作树里，不碰运行中的 ~/Projects/SkyArm-live：
 
 ```sh
-ssh "$SKYARM_REMOTE"
+ssh "$SKYARM_REMOTE"   # 第二台 Mac 的 ssh 目标，与 scripts/live_agents.sh 相同
 git -C ~/Projects/SkyArm worktree add --detach ~/Projects/SkyArm-probe live   # 只需一次
 cd ~/Projects/SkyArm-probe && git checkout --detach live
 ~/Projects/SkyArm/sim/.venv/bin/python -m cockpit.probe --open
