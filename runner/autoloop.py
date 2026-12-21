@@ -1,10 +1,10 @@
-"""Unattended Skydive test loop on the second Mac: desk batches, Skydive started and kept going by voice, grades summarised.
+"""Unattended Skydive test loop on the second Mac: desk batches, Skydive kept going by voice, grades summarised.
 
   sim/.venv/bin/python -m runner.autoloop [--items 6] [--idle 90] [--batches 0]
 
-Launch it once, in a terminal Orca opened on the second Mac. Orca holds Accessibility, and runner/skyctl.swift needs it to read
-and choose Skydive's own menus. Skydive ignores synthetic key presses in its launcher, so its input is voice: Session >
-Start Voice, then `say` plays the frozen prompt through the speakers.
+Launch it once, in a terminal Orca opened on the second Mac. Orca holds Accessibility, and runner/skyctl.swift needs it
+to read and choose Skydive's own menus. Skydive ignores synthetic key presses in its launcher, so its input is voice:
+Session > Start Voice, then `say` plays the frozen prompt through the speakers.
 
 Each batch fast-forwards to the 'live' branch, starts runner.desk with a new seed and starts Skydive with
 runner/skydive_mixed_prompt.txt. When no desk command arrives for --idle seconds while a parcel is up, it says the fixed

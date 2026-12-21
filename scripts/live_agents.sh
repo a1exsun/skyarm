@@ -5,12 +5,12 @@
 # The probe set is separate, so installing it never restarts the two above:
 #   com.skyarm.probe-tunnel ssh -N forward of the second Mac's cockpit/probe.py event stream to 127.0.0.1:8785
 #   com.skyarm.probe-web    cockpit.probe_view on http://127.0.0.1:8783/ (logs in sim/out/live/probe-web.log)
-# Usage: scripts/live_agents.sh [install | remove] [live | probe]. Nothing listens beyond 127.0.0.1 on either Mac.
+# Usage: SKYARM_REMOTE=<ssh target of the second Mac> scripts/live_agents.sh [install | remove] [live | probe].
+# Nothing listens beyond 127.0.0.1 on either Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 repo=$PWD
 agents=$HOME/Library/LaunchAgents
-host=${SKYARM_REMOTE:?set SKYARM_REMOTE to the ssh target of the second Mac}
 mkdir -p sim/out/live "$agents"
 
 plist() {
@@ -31,6 +31,7 @@ case "${2:-live}" in
   probe) set -- "${1:-install}" probe 8785 cockpit.probe_view 8783 ;;
   *) echo "unknown set $2; use live or probe" >&2 && exit 2 ;;
 esac
+[ "$1" = remove ] || host=${SKYARM_REMOTE:?set SKYARM_REMOTE to the ssh target of the second Mac}
 for label in "com.skyarm.$2-tunnel" "com.skyarm.$2-web"; do
   launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
   rm -f "$agents/$label.plist"

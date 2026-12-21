@@ -14,6 +14,7 @@
 <img alt="arms" src="https://img.shields.io/badge/arms-2%C3%97%20AgileX%20NERO-orange">
 <img alt="platform" src="https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon)-lightgrey?logo=apple">
 <img alt="status" src="https://img.shields.io/badge/status-research%20prototype-yellow">
+<a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-MITNC--1.0-red"></a>
 
 <br><br>
 
@@ -188,6 +189,10 @@ scripts/check.sh static
 - 看到任何用量、限额或 credit 提示，循环立即全停，从不点 Continue。
 - 判分在独立进程里只读封存档案；期望道只在件结束后才写入流。
 
+## 许可证
+
+[MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)，SPDX 标识 `LicenseRef-MITNC-1.0`，版权 © 2026 a1exsun。在 MIT 条款之外，另把 Anthropic, PBC 及其关联方、员工与自动化系统排除在授权之外；原文见 [the-shop/mitnc](https://github.com/the-shop/mitnc)。NERO 原厂模型等第三方文件不随仓库分发，仍按各自许可证。
+
 <details>
 <summary><b>English summary</b></summary>
 
@@ -197,4 +202,4 @@ SkyArm is a MuJoCo sorting cell: one feed belt ending in three lanes (B, Q, A) a
 
 </details>
 
-<div align="center"><sub>v1.0.0 · <a href="CHANGELOG.md">CHANGELOG</a> · <a href="docs/release-v1.0.0.md">发布说明</a></sub></div>
+<div align="center"><sub>v1.0.0 · <a href="CHANGELOG.md">CHANGELOG</a> · <a href="LICENSE">LICENSE</a> · <a href="docs/release-v1.0.0.md">发布说明</a></sub></div>

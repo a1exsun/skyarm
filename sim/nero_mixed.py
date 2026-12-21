@@ -45,7 +45,7 @@ WRIST = {
     "right": dict(pos=[0.1, -0.045, -0.0235], xyaxes=[0, 0, -1, 0.26, -0.966, 0], fovy=70),
 }
 # Desk bags: nodes 0.07 m apart instead of 0.04 m (an L bag has 90 nodes, not 320) and edges 0.4 times the drawn
-# constraint time constant (0.019 to 0.023 s). The fine bag ran at a fifth of real time on the second Mac, and its edges were so
+# constraint time constant (0.019 to 0.023 s). The fine bag ran at a fifth of real time remotely, and its edges were so
 # weak against the plate's friction that a finger pushing it sank in and smeared it; this one runs about six times
 # faster and a closed gripper pushes it off the belt end whole, still deforming under the finger
 # (sim/test_nero_desk.py, Bag).

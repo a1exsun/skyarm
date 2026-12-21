@@ -58,7 +58,7 @@ cd ~/Projects/SkyArm-probe && git checkout --detach live
 ~/Projects/SkyArm/sim/.venv/bin/python -m cockpit.probe --open
 ```
 
-`--open` 用 第二台 Mac 的默认浏览器打开 <http://127.0.0.1:8784/>，不加则只打印网址。服务在页面记下结束后再留 20 秒，900 秒硬停，也可按 Ctrl-C 停止。日志写在 `runner/out/probe-<时间>-<随机>/`，其中 run.json 记种子、指令 SHA-256 和三份页面文件的 SHA-256，events.jsonl 为逐条事件。
+`--open` 用第二台 Mac 的默认浏览器打开 <http://127.0.0.1:8784/>，不加则只打印网址。服务在页面记下结束后再留 20 秒，900 秒硬停，也可按 Ctrl-C 停止。日志写在 `runner/out/probe-<时间>-<随机>/`，其中 run.json 记种子、指令 SHA-256 和三份页面文件的 SHA-256，events.jsonl 为逐条事件。
 
 ## 本机实时观看
 
@@ -66,7 +66,7 @@ cd ~/Projects/SkyArm-probe && git checkout --detach live
 scripts/live_agents.sh install probe   # 一次；移除用 scripts/live_agents.sh remove probe
 ```
 
-launchd 常驻两个用户代理：ssh 把 第二台 Mac 的 127.0.0.1:8785 转到本机同端口，`cockpit.probe_view` 在 <http://127.0.0.1:8783/> 提供观察页，自己打开即可，不会弹窗。不带参数的 `live` 组（8781、8782）不受影响。观察页只能读：事件流的读端在接入时关闭，观察服务没有写入路由。新开或刷新观察页时先重放本次运行全部事件，再接着实时显示。
+launchd 常驻两个用户代理：ssh 把第二台 Mac 的 127.0.0.1:8785 转到本机同端口，`cockpit.probe_view` 在 <http://127.0.0.1:8783/> 提供观察页，自己打开即可，不会弹窗。不带参数的 `live` 组（8781、8782）不受影响。观察页只能读：事件流的读端在接入时关闭，观察服务没有写入路由。新开或刷新观察页时先重放本次运行全部事件，再接着实时显示。
 
 ## 评分
 
