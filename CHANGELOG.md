@@ -2,7 +2,7 @@
 
 格式参照 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [1.0.0] - 2026-12-21
+## 1.0.0 - 2026-12-21
 
 第一个公开版本。官方 ChatGPT Skydive 通过一页网页操作台驱动 MuJoCo 中两台原装 AgileX NERO 机械臂，把快递分进三条道。
 
@@ -27,6 +27,4 @@
 
 ### 删除
 
-- 旧 UR5e 工位的分段批次入口 `runner/batch.py`、`runner/segment.py` 及其说明（`runner/README.md`、`runner/continuous.md`）和测试 `runner/test_batch.py`；UR5e 端到端测试 `evaluation/test_integration.py`；只核对 `batch.py` 源码的门禁 `scripts/test_batch_gate.py`、`scripts/test_sealed_gate.py`。Skydive 操作台不使用这些代码，它们的两项实测（交接复位被拒、漏气故障下基线操作员急停退出）确定性失败。
-
-[1.0.0]: https://github.com/a1exsun/skyarm/releases/tag/v1.0.0
+- 旧 UR5e 工位的分段批次入口 `runner/batch.py`、`runner/segment.py` 及其说明（`runner/README.md`、`runner/continuous.md`）和测试 `runner/test_batch.py`；UR5e 端到端测试 `evaluation/test_integration.py`；只核对 `batch.py` 源码的门禁 `scripts/test_batch_gate.py`、`scripts/test_sealed_gate.py`。Skydive 操作台不使用这些代码，它们的两项实测（交接复位被拒、漏气故障下基线操作员急停退出）在本次两轮运行中都失败。

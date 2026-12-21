@@ -35,6 +35,10 @@
 - 原厂 NERO 模型不随仓库分发（网格再分发权限未核），需自行取固定提交；部分全量测试还依赖本机生成、未入库的文件。
 - 只在 Apple Silicon macOS 上运行过；全新克隆的快速开始步骤未完整验证。
 
+## 删除
+
+旧 UR5e 工位的分段批次入口（`runner/batch.py`、`runner/segment.py`）、它们的测试与两个只核对 `batch.py` 的门禁，以及 UR5e 端到端测试 `evaluation/test_integration.py`。Skydive 操作台不使用这些代码。旧 UR5e 面板工位（`cockpit/station.py` 等）仍在仓库中，有自己的单元测试。
+
 ## 门禁
 
-见本次发布的检查结果（`scripts/check.sh static` 通过；`full` 模式的结果和例外写在协调报告中）。
+`scripts/check.sh full`（静态检查、全部模块的物理测试、Blender 5.3.1 渲染测试）在发布提交上通过。部分全量测试读取本机生成、未入库的文件（`research/work/`、`sim/assets/cache/`、`sim/out/solver_matrix/`、`out/audit-g1/`、空的 `telemetry/out/`），全新克隆缺少这些文件时会报错或跳过；`scripts/check.sh static` 不需要它们。
