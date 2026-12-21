@@ -1,7 +1,7 @@
 [project]
 name = "skyarm-sim"
-version = "0.1.0"
-description = "SkyArm G1 physical simulation: dual UR5e, suction and parallel gripper, accumulating conveyor"
+version = "1.0.0"
+description = "SkyArm simulation: two stock AgileX NERO arms, a feed belt and three receiving lanes, driven by Skydive"
 requires-python = "==3.12.*"
 dependencies = [
   "mujoco==4.1.0",
