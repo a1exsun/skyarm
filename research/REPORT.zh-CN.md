@@ -18,7 +18,7 @@
 | 清单 | `research/clones.manifest.json` 记录仓库、URL、分支、目录、40 位 SHA、是否 fork、SPDX、许可证文件及其 SHA-256、谱系、角色和对应的索引条目 id；另含 23 条排除理由和两条改名别名 |
 | 校验 | `python3 -I research/check_clones.py`，退出码 1 表示有问题，每行一个问题。它检查克隆数至少 10 个且必须包含 SkyRUA，检查 repo、dir、url、sha 不重复（repo 不区分大小写），检查 HEAD 与清单 SHA 一致、origin 与 URL 一致、工作区未改、代码文件至少 5 个（否则按空壳拒绝）、许可证文件哈希不变、不是 fork、目录里没有未登记的目录，并要求索引中每个仓库要么已克隆、要么写明排除理由，排除项不能是陈旧项 |
 | 负例 | `research/test_check_clones.py` 用临时本地仓库覆盖以下情形：缺失、不足 10 个、缺 SkyRUA、重复（含大小写变体）、磁盘上 SHA 漂移、清单中 SHA 漂移、fork、工作区已改、空壳、未分类、陈旧排除、许可证被改 |
-| 总门禁 | `bash scripts/check.sh` 依次运行 ruff 检查和格式检查、语法门禁、上述测试、commitlint（范围 `55b6d55..HEAD`）、`scripts/gate-negatives.sh` 和真实克隆校验 |
+| 总门禁 | `bash scripts/check.sh` 依次运行 ruff 检查和格式检查、语法门禁、上述测试、commitlint（范围 `2b93cac..HEAD`）、`scripts/gate-negatives.sh` 和真实克隆校验 |
 
 ### 2.1 克隆证据
 

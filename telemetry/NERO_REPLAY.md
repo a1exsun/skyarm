@@ -17,8 +17,8 @@
 
 `telemetry/nero_replay.py` 在包外固定各 `report.json` 的 SHA-256，连带固定
 `scene.xml`、`model.npz`、`trace.npz`、装配参数及两份生成源码摘要。
-源码对应 `b631216:sim/nero.py` 和 `2d66796:sim/nero_trial.py`，补测的后者为
-`78a9057:sim/nero_trial.py`。可用 `git show 提交:路径 | shasum -a 256` 复核。
+源码对应 `4f19cc7:sim/nero.py` 和 `23cc5b2:sim/nero_trial.py`，补测的后者为
+`9024d76:sim/nero_trial.py`。可用 `git show 提交:路径 | shasum -a 256` 复核。
 重放不导入这些源码。原厂 agx_arm_sim 快照为
 `10eb262ca3456da124c9eac08410277eece9b319`。先验证 `research/nero.sha256`
 及其列出的 XML 和 12 个网格，再独立编译原臂及左右两臂，与归档模型数组、

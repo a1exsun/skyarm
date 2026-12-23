@@ -1,10 +1,10 @@
 # j02 印刷件连续工位记录
 
-[预登记](NERO_PRINTED.md) dc88e69 与[离线对照](NERO_PRINTED_REFERENCE.md) 803c974。B、C 是开发期望，未按后来统一表回算正确率。本轮使用光幕生成的点和脚本明确给出的命令，不含真人操作、网关服务、盲测或多件队列。j01 的稳持失败仍保留。
+[预登记](NERO_PRINTED.md) a183f47 与[离线对照](NERO_PRINTED_REFERENCE.md) 92ce1b0。B、C 是开发期望，未按后来统一表回算正确率。本轮使用光幕生成的点和脚本明确给出的命令，不含真人操作、网关服务、盲测或多件队列。j01 的稳持失败仍保留。
 
 ## 可调用边界
 
-公开接口 df30fb7，装配、采集和纯测 c388cba。使用 `sim.nero_printed`，由上层管理时钟、交互、取消和互锁。
+公开接口 403065a，装配、采集和纯测 d6f50b1。使用 `sim.nero_printed`，由上层管理时钟、交互、取消和互锁。
 
 1. 在原进料 advance 同一步调用 `obs = expose(station.trigger, receipt, gate.step - 1)`，只交触发方法与公开回执。它按原图定位选镜，同一仿真时钟连续触发广角和窄场。无窄场拒绝。网关仅取 `publish(obs)`，包括实际 RGB8 字节、摘要、角点、关联与拒绝理由。不得公开 fixture、目录名、控制脚本或评分。
 2. `review(obs, shot, point)` 仅核原图点，点序为列、行。网关交付显式命令后调用 `first = select(obs, point, lane)`。脚本中空点先用回执投影，交互时须传操作者原点。原 i01 锁定与空架检查继续由执行端负责。
@@ -12,13 +12,13 @@
 
 ## 证据与限制
 
-按 [j01 时间层](NERO_INTEGRATED_RESULTS.md)，目录为 `sim/out/nero_printed/j02/<例名>/trial/`。frame1 至 frame4 均为原生 npz，奇数广角、偶数窄场，含 RGB、灰度、轴深与时钟。report.json 的 scans 是完整广窄读数，selected 是首次显式选择，timings 以秒计，plan 含复核和规划。refused 区间为拒绝后延录。初态与横架 XML、物理数组和每步控制、接触、关节、传感器、末态单独保存。只读复算用 `nice -n 19 sim/.venv/bin/python -B -m sim.nero_printed_score`，版本 68bc092。
+按 [j01 时间层](NERO_INTEGRATED_RESULTS.md)，目录为 `sim/out/nero_printed/j02/<例名>/trial/`。frame1 至 frame4 均为原生 npz，奇数广角、偶数窄场，含 RGB、灰度、轴深与时钟。report.json 的 scans 是完整广窄读数，selected 是首次显式选择，timings 以秒计，plan 含复核和规划。refused 区间为拒绝后延录。初态与横架 XML、物理数组和每步控制、接触、关节、传感器、末态单独保存。只读复算用 `nice -n 19 sim/.venv/bin/python -B -m sim.nero_printed_score`，版本 f1c7680。
 
 对照原 j01 和新种子不加纸的同场编译，纸面只增加视觉几何、索引和光学资源。新增面片改变自由件旋转尺度 dof_length[4:7]，以面片中心距和包围半径核算，容差 2×10⁻¹⁷。无原厂臂爪、物件质量惯量、驱动、原碰撞几何或求解器调整。
 
 ## 本机开发自核
 
-门禁 9f01f79。四文件策略与三项纯测通过后，单进程 nice 19、CGL 离屏，六例串行 24.040 s。22 帧均为原生 1280×800，六包共 126,057,863 B。CGL 提示缺少 ARB_clip_control，轴深精度有限。11 组广角均无读数，窄场两次结果逐件一致，拒绝例只有首次。每组采集与定位归属约 209–272 ms，复核含规划 50–57 ms。采图及求解期间不推进仿真，不代表真实生产节拍。
+门禁 5bb4fe7。四文件策略与三项纯测通过后，单进程 nice 19、CGL 离屏，六例串行 24.040 s。22 帧均为原生 1280×800，六包共 126,057,863 B。CGL 提示缺少 ARB_clip_control，轴深精度有限。11 组广角均无读数，窄场两次结果逐件一致，拒绝例只有首次。每组采集与定位归属约 209–272 ms，复核含规划 50–57 ms。采图及求解期间不推进仿真，不代表真实生产节拍。
 
 |例|拍摄步号|窄场结果|臂与偏航|命令 → 承重带|整段漂移 mm|横移最低净高 mm|实移 mm|
 |---|---|---|---|---|---:|---:|---:|

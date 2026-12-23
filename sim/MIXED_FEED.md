@@ -180,7 +180,7 @@ witness 对照旧包 13 个原始数组逐项相同。873614 条接触中有 656
 
 ### 开销分解
 
-运行环境为本机 arm64 macOS 27.2.1，Python 3.12.11、MuJoCo 4.1.0、NumPy 2.5.5，nice 19。记录与计时程序版本 4f3c8fe。三个 timed 输入的裸跑与完整记录首末状态摘要均一致，完整轨迹与冻结版原数组逐项相同。单位为 μs/步，完整记录包含积分和提取，不含压缩写盘。裸调用只累计 mj_step 内部的墙钟时间，裸循环包含指令与时钟检查。
+运行环境为本机 arm64 macOS 27.2.1，Python 3.12.11、MuJoCo 4.1.0、NumPy 2.5.5，nice 19。记录与计时程序版本 deba7ee。三个 timed 输入的裸跑与完整记录首末状态摘要均一致，完整轨迹与冻结版原数组逐项相同。单位为 μs/步，完整记录包含积分和提取，不含压缩写盘。裸调用只累计 mj_step 内部的墙钟时间，裸循环包含指令与时钟检查。
 
 |输入|步数|裸调用|裸循环|完整记录|其中积分|其中提取|另计压缩写盘|记录实时倍率|
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -253,7 +253,7 @@ PB 软从 1488519 变为 1437670 条接触，弯折峰从 1.759 变为 1.731 mm�
 
 保留 Newton 自动稀疏。CG 缩短了记录时间，但有 5 帧在限次内未收敛，轨迹也超限。Newton 稠密通过预登记数值比较，积分耗时约为原版的 2.71 倍。三组均出现接触点位置异常，不能由这些对照确认几何正确或材料已标定。
 
-冻结输入是 `sim/out/mixed_feed/engine/tight_pb/PB_soft.{xml,npz}`，同轮 tight_full 对应 KP。保留原有凸起。代码 109036c，macOS arm64、Python 3.12.11、NumPy 2.5.5、MuJoCo 4.1.0。原命令如下，已有目录禁止覆盖。
+冻结输入是 `sim/out/mixed_feed/engine/tight_pb/PB_soft.{xml,npz}`，同轮 tight_full 对应 KP。保留原有凸起。代码 8531b27，macOS arm64、Python 3.12.11、NumPy 2.5.5、MuJoCo 4.1.0。原命令如下，已有目录禁止覆盖。
 
 ```sh
 export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
@@ -294,7 +294,7 @@ nice -n 19 sim/.venv/bin/python sim/mixed_feed.py --solver-matrix pb01
 
 ### g01 结果
 
-预登记 9e0d689。Mac arm64，MuJoCo 4.1.0，Python 3.12.11，NumPy 2.5.5。独立目录 `sim/out/grid_matrix/g01` 占 138,934,833 B，进程峰值 RSS 867,172,352 B。ledger.jsonl 保存源码、参考及各 XML/NPZ 摘要、规则、尝试、异常及失败字段。原命令如下。
+预登记 b32d831。Mac arm64，MuJoCo 4.1.0，Python 3.12.11，NumPy 2.5.5。独立目录 `sim/out/grid_matrix/g01` 占 138,934,833 B，进程峰值 RSS 867,172,352 B。ledger.jsonl 保存源码、参考及各 XML/NPZ 摘要、规则、尝试、异常及失败字段。原命令如下。
 
 ```sh
 export VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1

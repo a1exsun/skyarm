@@ -4,7 +4,7 @@
 
 ## 交接与封存
 
-核 9de8a73 的清单原字节 SHA-256 为 e10914d2544b0396a68072dc641797653617eb9dcf68654c36c386cc8a854fa0。仅将已核原字节的 24 份 NPZ 按摘要重命名复制到本机 evaluation/out/p02_public，包内仅 rgb、depth、focal。八件随机换序，index.json 仅给原始 step、停带回执及三拍 camera、shot、t、focal、sha256，合计 1368363 字节。未向预测端提供旧预测、文件名、答案或坐标真值。属于同源公开开发回查，不能证明盲测泛化。
+核 b159c2f 的清单原字节 SHA-256 为 e10914d2544b0396a68072dc641797653617eb9dcf68654c36c386cc8a854fa0。仅将已核原字节的 24 份 NPZ 按摘要重命名复制到本机 evaluation/out/p02_public，包内仅 rgb、depth、focal。八件随机换序，index.json 仅给原始 step、停带回执及三拍 camera、shot、t、focal、sha256，合计 1368363 字节。未向预测端提供旧预测、文件名、答案或坐标真值。属于同源公开开发回查，不能证明盲测泛化。
 
 - 清单 c1310ab71bddf88ed2ef9544f014e641a60a2a3f6d62ebf6669f593d3db16b86。
 - 预测 896ff3c559fdbe70161b9dd98410a54ebd5766dbbdbece7cc83d2d5d6ceaf31e，八行封存后按三份原图摘要逐件复核。[分项](paper02.json)按原 00–07 排列，角点以对应像素轴深反投到本体坐标，须构成凸四边形、四角均在同一张 28 mm 纸内且离面 ≤1 mm。按 A、B 印刷位置核文字，不从预测选择答案。另用拟合顶面核画幅、局部支持和整面深度。未重复调用解码器、未重拍。

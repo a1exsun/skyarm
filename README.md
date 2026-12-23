@@ -108,7 +108,7 @@ flowchart LR
 ## 快速开始
 
 > [!NOTE]
-> 只在 Apple Silicon 的 macOS 上用过。NERO 原厂模型不随仓库分发（agx_arm_sim 的 README 声明 MIT，但没有独立 LICENSE，网格再分发权限未核），需要自己取到固定提交。以下步骤在全新克隆上**未完整验证**。
+> 只在 Apple Silicon 的 macOS 上用过。NERO 原厂模型不随仓库分发（agx_arm_sim 的 README 声明 MIT，但没有独立 LICENSE，网格再分发权限未核），需要自己取到固定提交。以下五步已在全新克隆上逐一跑通（2026-12-23，Apple Silicon macOS）。端口被占时可换：`runner.desk --port N`、`sim.live_view N`；状态流端口 8781 被占时操作台照常运行，只是不出实时流。
 
 ```sh
 # 1. 仿真环境（Python 3.12、MuJoCo 4.1.0）
@@ -145,7 +145,7 @@ scripts/check.sh static
 | 7 | 5036 | 1/3 | 3/3 | 2 | 0 | 224 |
 | 8 | 5042 | 0/0 | 1/1 | 0 | 0 | 34 |
 
-在最终页面与指令上（61f823b、81680ac，5030–5043）：
+在最终页面与指令上（8d3893e、6a95a6c，5030–5043）：
 
 | 指标 | 结果 |
 |---|---|

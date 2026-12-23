@@ -1,7 +1,7 @@
 # J02 第一轮盲集离线回放预览
 
 这是按真实 Skydive 试次封存轨迹的离线回放，不是 Skydive 屏幕录像。第一轮 28 件（结果见
-[runner/BLIND_J02.md](../runner/BLIND_J02.md)，f009aac）没有录屏。画面由
+[runner/BLIND_J02.md](../runner/BLIND_J02.md)，81c720f）没有录屏。画面由
 runner/out/j02-panel-interact-*/ 中封存的 trace 分块逐步取 xpos、xquat，用原厂网格在 Blender 摆位渲染，
 不步进物理，不改结果。面单按快照里的 FIXTURES 和 labels.FACES 贴回箱面，纸心与 model.npz 的 geom_pos 对齐核过，
 印图按登记哈希读取。

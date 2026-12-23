@@ -9,13 +9,13 @@
 ## 两份来源
 
 - flip.json 只用 sim/out/telemetry/flip_300_rest_931761b，程序控制，
-  dirty 931761b，82.188 s。前版 dff96d5 在终点仍滑行，未拼用。
+  dirty a6fc1ee，82.188 s。前版 3ffed3f 在终点仍滑行，未拼用。
   原包 41095 行、773984 接触，峰值 0.612792 mm（第 3458 行，belt_z3 与 p）。
   底板峰值 0.087851 mm，最后 501 行箱心位置不变，末步四个 bin_A_floor 接触。
   14.960 s 底扫 SA51902866，28.584 s 交接，72.962 s 放置指令 A。
   实测 366 帧，15.25 秒。
 - window.json 只用 cockpit/out/batches/20261217-170216/telemetry，单件窗口开发实测，
-  dirty 8abf74f，141.746 s。原包 70874 行、493607 接触，峰值 0.578220 mm
+  dirty 38327e8，141.746 s。原包 70874 行、493607 接触，峰值 0.578220 mm
   （第 58341 行，belt_z3 与 d0_769624）。底板峰值 0.059060 mm。
   evaluation/out/window-170216.json 的 source 为 unverified，register 为空，
   ops_bound、manifest_bound 和 asset_hash_ok 为真，终态 A、支持归因 supported，

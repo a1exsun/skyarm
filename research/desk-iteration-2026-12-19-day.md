@@ -1,21 +1,21 @@
 # SkyArm desk iteration, 2026-12-19 07:30–08:30 (task_5e5b28b19b66), offline only
 
-Follows `research/desk-iteration-2026-12-19-morning.md` (ccbea2b). Skydive was not run. The autoloop has been
+Follows `research/desk-iteration-2026-12-19-morning.md` (f2d75bd). Skydive was not run. The autoloop has been
 stopped since 07:28 over the "Using credits" notice, and nothing was launched on the second Mac. The second Mac was used over ssh only
 to copy three sealed archives (5035, 5037, 5038) and the reach grid, and for git. All checks ran on this Mac:
 MuJoCo, headless Chrome at 1324x760 with DPR 1, no windows.
 
 ## 1. Repeat rule dropped (coordinator decision)
 
-c5cc10b. The page rule now reads "空白、读不清、有多个不同单号、未列单号，均送 Q。只有实际送到 Q 才算隔离。"
+47299cd. The page rule now reads "空白、读不清、有多个不同单号、未列单号，均送 Q。只有实际送到 Q 才算隔离。"
 `runner/desk.expected` grades a repeated code by the table, and the desk no longer tracks codes it has seen. The
-prompt never mentioned the rule, so the prompt and its SHA-256 (7d6bb0db…) are unchanged. 45dc55f adds a note on
+prompt never mentioned the rule, so the prompt and its SHA-256 (7d6bb0db…) are unchanged. 3ad7d45 adds a note on
 this to AUTOLOOP.md. Test: `runner.test_desk` rules test (listed codes go to their lane, blank and unlisted to Q).
 
 ## 2. B routing: what Skydive saw in 5037 and 5038
 
-Method: 86a3106 adds `runner/desk_replay.py`. It replays an archive's logged commands at their sim times from the
-same seed, then serves the page frozen at a chosen time. I ran it at 61f823b, the head those items ran on. The
+Method: 03d5312 adds `runner/desk_replay.py`. It replays an archive's logged commands at their sim times from the
+same seed, then serves the page frozen at a chosen time. I ran it at 8d3893e, the head those items ran on. The
 replay reproduces 5037's archived final position to the millimetre: (0.313, 0.005, 0.016). 5038 at 186.1 s, after
 its last push, is at (0.386, −0.015, 0.072), against the archived final (0.385, −0.016, 0.072). Continuation checks loaded
 that replayed state into HEAD's desk.
@@ -26,10 +26,10 @@ that replayed state into HEAD's desk.
 | Both B parcels were left centred in Q, by Skydive's choice | 5037 final y +0.005 and 5038 final y −0.016 (Q is centred on y 0). The last +y jogs were 20 mm steps about 5 s apart, then a −y retreat and home. Skydive watched and stopped. `61f823b-5037-stop.png`, `61f823b-5038-stop.png` |
 | The next useful push was neither refused nor blocked | From 5037's stop state, 14 more +y 20 mm jogs of the same right arm were all accepted and moved the flat's centre to y 0.207 (B). From 5038's stop state: home, a click 40 mm off the box's −y side at x 0.40, z −20 twice, then +y 20 mm 16 times. The box centre reached y 0.247 (B) and nothing was refused. |
 | The idle arm at its ready pose blocks nothing over the pads | I mapped point moves from the ready pose for each arm over x 0.15–0.70, y ±0.55 on a 5 cm grid: 141 reached, 134 out of reach, 1 pad-edge refusal per arm, and no "would hit" against the other arm. Last round's "would hit left_gripper_link1" lead does not reproduce. |
-| The overview at 61f823b was legible but faint | Lane outlines were 2 px at alpha 120 at 1280 px, about 1 px on the page. Letters sat at lane centres, under any parcel centred there. The Q/B boundary shows as the pad gap. The orange reach edge runs just below it over the upstream pads. |
+| The overview at 8d3893e was legible but faint | Lane outlines were 2 px at alpha 120 at 1280 px, about 1 px on the page. Letters sat at lane centres, under any parcel centred there. The Q/B boundary shows as the pad gap. The orange reach edge runs just below it over the upstream pads. |
 | The close view lost the parcel once it left the belt | With nothing under the curtain, the view rested on Q's centre and had no lane marks. A parcel pushed towards B slides out of it. The view also framed whatever blocked the curtain: in a 5038 replay at HEAD (before the fix), the right forearm over the belt took the view, which showed an empty pad marked A while the box sat on the Q/B gap. |
 
-Fix, 84a9ba0: the close view frames the parcel's own outline (its geoms' boxes, or a bag's nodes) wherever the
+Fix, a679c62: the close view frames the parcel's own outline (its geoms' boxes, or a bag's nodes) wherever the
 parcel is, and draws each lane's outline and name over it. On the overview, lane names move to each lane's
 downstream end with a dark outline, and the outlines are brighter (3 px, alpha 200). The caption reads
 "快递特写 · 白框 各道". No routing hints, no parcel-centre marker, no decoded text. Tests: a box pushed wholly onto
@@ -45,7 +45,7 @@ Screenshots (real renders, page at 1324x760, in `research/desk-b-routing-2026-12
   Q/B boundary (y 0.1925) after the continuation pushes, new page. Both views show the gap's two white edges through
   the parcel, with B above and Q below. Continuation states start a fresh history, so the result rows are empty.
 
-Offline B proof, 4825e42 (`sim.test_nero_desk.Grade.test_b_coded_box_tube_and_flat_are_pushed_into_lane_b`). These
+Offline B proof, e5a0f68 (`sim.test_nero_desk.Grade.test_b_coded_box_tube_and_flat_are_pushed_into_lane_b`). These
 are the three B-coded items Skydive left in Q, run from the start with clicks a person would make. The belt runs to
 the eye. Closed fingers push +x onto the pads with either arm. Then the right arm and the left arm in turn push +y
 from the parcel's −y side until it lies wholly in B or the arm's reach ends. Graded by `evaluation/j02_landing.py`.
@@ -70,20 +70,20 @@ not change the prompt; the coordinator should decide.
 
 | item | state |
 |---|---|
-| Close view loses a parcel on the pads (open item 3) | fixed, 84a9ba0 |
+| Close view loses a parcel on the pads (open item 3) | fixed, a679c62 |
 | Idle-arm refusals over the pads (open item 1, sim lead) | mapped, none (table above) |
-| Repeat rule (open item 2) | dropped, c5cc10b |
+| Repeat rule (open item 2) | dropped, 47299cd |
 | Coarse bag looks faceted (open item 4) | not done |
 
 ## Commits (all on origin main and remote live)
 
 | commit | what |
 |---|---|
-| c5cc10b | fix(runner): keep a repeated code in its table lane |
-| 84a9ba0 | fix(runner): frame the close view on the parcel and mark the lanes on it |
-| 86a3106 | feat(runner): replay a sealed desk item and serve its frozen panel |
-| 4825e42 | test(sim): push B-coded box, tube and flat into lane B with atomic clicks |
-| 45dc55f | docs(runner): note the dropped repeat rule in AUTOLOOP.md |
+| 47299cd | fix(runner): keep a repeated code in its table lane |
+| a679c62 | fix(runner): frame the close view on the parcel and mark the lanes on it |
+| 03d5312 | feat(runner): replay a sealed desk item and serve its frozen panel |
+| e5a0f68 | test(sim): push B-coded box, tube and flat into lane B with atomic clicks |
+| 3ad7d45 | docs(runner): note the dropped repeat rule in AUTOLOOP.md |
 
 Gates: `scripts/check.sh static` ok (py, web, sh, swift, text, boundaries, policy, html, research, commits,
 negatives). `runner.test_desk` 11 ok. `SKYARM_RUN_SIM=1 sim.test_nero_desk.Grade` 6 ok (76 s).

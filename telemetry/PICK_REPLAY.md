@@ -43,7 +43,7 @@
   三帧均以 NPZ 原像素复算，PNG 只核摘要。原包未独立保存 final_ctrl，p01 同样缺此项，
   a03 已核。未重跑客户端或控制器，网络延迟和控制决策正确性未核。
 - 原厂清单与 XML、计划、报告、曝光和回执从包外固定摘要核对。在线 intent 所列源码
-  与当前目录有四处不同。nero_station.py 和 nero_pick.py 分别在 da81fbe、24b4494
+  与当前目录有四处不同。nero_station.py 和 nero_pick.py 分别在 83295a9、08f0b5e
   找到对应内容，feed_sense.py 和 nero_live.py 未找到同摘要历史版本，源码未完全冻结。
   在线引擎版本按引用的 a02 计划核对，没有独立运行时版本证明。
 

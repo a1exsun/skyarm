@@ -2,7 +2,7 @@
 
 **未通过。** [预登记](NERO_ROUND_TRIAL.md)的右爪把裸筒从整面进料带提离并放到固定 C，但稳持及全段滑移均超 1 mm，释放后还有右指再接触。输送带走 300 mm，筒心到记录结束只净前移 94.985 mm。此例不验证分道或扫码。
 
-6b7076a 门禁，eb8ba5b、2ffd424 登记，f284a9c、1187452 实现。本机 nice 19 单线程串行运行一次 sim.nero_round_trial，退出后一次 sim.nero_round_audit 和只读核对。归档 `sim/out/nero_round/r01/trial` 共 24,447,318 B，report.json 的 SHA256 为 `c9cb3cb68349721021c9b1946181b1798c04fb92c6682ec68843f59320aec97a`。18,376 步，36.752 s，无采集异常和求解警告。离屏发出 `ARB_clip_control unavailable while mjDEPTH_ZEROFAR requested, depth accuracy will be limited`，保留深度精度限制。未重试。
+1180f53 门禁，388ca08、e33e29e 登记，113cd51、50bc53f 实现。本机 nice 19 单线程串行运行一次 sim.nero_round_trial，退出后一次 sim.nero_round_audit 和只读核对。归档 `sim/out/nero_round/r01/trial` 共 24,447,318 B，report.json 的 SHA256 为 `c9cb3cb68349721021c9b1946181b1798c04fb92c6682ec68843f59320aec97a`。18,376 步，36.752 s，无采集异常和求解警告。离屏发出 `ARB_clip_control unavailable while mjDEPTH_ZEROFAR requested, depth accuracy will be limited`，保留深度精度限制。未重试。
 
 进料滚转 31.978020 rad，最近侧边和前缘分别余 64.017、51.777 mm。第 2825 步光幕与原广角通过开发几何复核，估计中心 (−9.817,−84.175) mm、法向角 0.086548 rad。裸筒扫码 none。下表步号从零开始，区间右端不含。滑移按右腕系筒心相对该段起点的最大距离，轴倾为筒轴离水平面最大角，滚转按局部轴速度有符号积分。
 

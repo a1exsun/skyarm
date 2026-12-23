@@ -2,7 +2,7 @@
 
 **四包均未开指或撤臂。** H06 等待超时，H07 标称与迟到在承重突变后一拍锁停，急停仍有后续触带。各末窗只证明有源夹持下的短时稳定。按 [H06](../../sim/NERO_HANDOVER_H06.md) 和 [H07](../../sim/NERO_HANDOVER_H07.md) 的原门槛判，未改变 H04 等既有失败。
 
-入口 dd47863，门禁 7356d65。[四包明细](holds.json) 可在项目根目录按序复算。
+入口 5eb61f1，门禁 21cf5b4。[四包明细](holds.json) 可在项目根目录按序复算。
 
 ```sh
 VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 19 sim/.venv/bin/python -B -c 'from validation.pick import holds;import json;print(json.dumps(holds(),indent=2,allow_nan=False))'

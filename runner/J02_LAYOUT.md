@@ -1,6 +1,6 @@
 # J02 紧凑样式独立预登记
 
-本次仅静态与内存验证。原版单件记录见 [独立退出核验](J02_OBSERVATION.md)。页面 eda97b5，入口 a3d119f。独立装配先核 [原版](J02_SUPERVISED.md) 58 项，再用 cockpit/j02_compact.css 的原始字节映射快照内 cockpit/j01.css。仅在内存构造快照时将 cockpit/j02_gateway.py 唯一的 `j01_gateway.PINS["/j01.css"]` 换为新样式摘要字面量。反向替换逐字节还原旧源。旧版原件、HTML、JS、专窗、原地复拍和逐步许可逻辑均保留。
+本次仅静态与内存验证。原版单件记录见 [独立退出核验](J02_OBSERVATION.md)。页面 1454618，入口 a6d2518。独立装配先核 [原版](J02_SUPERVISED.md) 58 项，再用 cockpit/j02_compact.css 的原始字节映射快照内 cockpit/j01.css。仅在内存构造快照时将 cockpit/j02_gateway.py 唯一的 `j01_gateway.PINS["/j01.css"]` 换为新样式摘要字面量。反向替换逐字节还原旧源。旧版原件、HTML、JS、专窗、原地复拍和逐步许可逻辑均保留。
 
 |项目|SHA256|
 |---|---|

@@ -4,7 +4,7 @@
 
 沿用 [三拍协议](NERO_THREE.md)。独立保管方预先固定唯一的本机私有目录与完整提交号。目录应为已存在的真实绝对路径，由当前账号独占，权限 0700。每个提交只允许首次创建其子目录的进程登记。换目录或删账重来违反协议。以下步骤限私域，尚未投入实际抽样。
 
-1. 在 `with Journal(root, commit) as j` 中调用 `plan = j.register(candidates, store, rules, quotas, verify_domain)`。受信任启动方必须从冻结的 5e46b7b 对应版本传入 `perception.private_fixture.verify_domain`，先核原纸、同码不同实体、身份和盐唯一、各角色与重复位置的布局频率，再核公开表和配额。调用者需独立校验回调来源，本模块不会导入或启动装配端。只有合成测试使用替身。
+1. 在 `with Journal(root, commit) as j` 中调用 `plan = j.register(candidates, store, rules, quotas, verify_domain)`。受信任启动方必须从冻结的 d078f55 对应版本传入 `perception.private_fixture.verify_domain`，先核原纸、同码不同实体、身份和盐唯一、各角色与重复位置的布局频率，再核公开表和配额。调用者需独立校验回调来源，本模块不会导入或启动装配端。只有合成测试使用替身。
 2. 保管方另存计划、私域和初始签收。在同一上下文内仅一次调用 `head = j.book.start(plan, seed, candidates, rules)`。账上依次为占位、running、种子与抽样顺序承诺。随机量由独立保管方提供，接口不生成。执行前由协调员把 `j.checkpoint()` 返回的 **一个 64 位十六进制摘要** 写入既定 Orca 事项作第二份签收，确认后再发件。勿发原件、题序、清单、随机量或明文会话。代码不联网也不代签。
 3. 每件按三拍协议使用 `j.book.begin`、`fixture` 和 `record`。发件前另存 begun 账头的检查点和 `nero_three.binding` 摘要，根页开放前完成第二份签收。每次转换后更新外部签收，最终 `j.book.close_batch` 后再签收。检查点为规范摘要 `digest([VERSION, commit, len(log), digest(log)])`，绑定提交、版本、长度及完整前缀。它与传给 begin、record、reveal 的账头不同。原始文件与独立物理投影在私域另存，账里仅有证据摘要。
 4. 重开只可用 `head = j.recover(plan, pinned)` 对照**上次独立保存的精确检查点**。已封账返回账头，未封账将当前件记失败，其余记未开始，禁止从中断点继续派件。随后独立保存新检查点，再按三拍协议全账 reveal。只有占位或 running、空目录、断写、签收滞后或丢失时拒绝自动恢复，保留原目录和计划全部失败名额，不可重抽。不得用重开后现算的摘要代替原签收。

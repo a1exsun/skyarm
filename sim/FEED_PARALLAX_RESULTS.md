@@ -2,7 +2,7 @@
 
 **四组均按原联锁拒绝并停稳，均未到达 K05 的 1717.105 mm。** 三组先失载，四组各有一次错层。新增测距支持倾角解释，未撤销任何报警。
 
-按 [预登记](FEED_PARALLAX.md) 54843a0 和 [实采补充](FEED_PARALLAX_CAPTURE.md) 0e34db1，核 851126a 五份源码 SHA-256 一致后，Mac 本机 nice 19 串行单线程各一次，未重试或渲染。动态 9.22 s，共 14383 步，sim/out/feed_pair/k07 共 18515262 字节。退出后独立调用 sim.feed_parallax_score.score(case)。初态匹配，命令、制动及观察时长均符合登记，无额外碰撞、求解警告或迭代触顶。
+按 [预登记](FEED_PARALLAX.md) f0ba520 和 [实采补充](FEED_PARALLAX_CAPTURE.md) 369842f，核 77a2035 五份源码 SHA-256 一致后，Mac 本机 nice 19 串行单线程各一次，未重试或渲染。动态 9.22 s，共 14383 步，sim/out/feed_pair/k07 共 18515262 字节。退出后独立调用 sim.feed_parallax_score.score(case)。初态匹配，命令、制动及观察时长均符合登记，无额外碰撞、求解警告或迭代触顶。
 
 ## 共同范围与停机
 

@@ -2,7 +2,7 @@
 
 ## 本机单件专窗监督入口
 
-仅用于本机开发。入口 `e494ae1`、纯测 `ea76df9`、专窗 `6f5d672`、门禁 `b90111a`。本轮只完成静态检查、内存替身和只读装配检查，**未运行受监督专窗或物理**。没有操作者认证、自动输入、应用接管或计分。
+仅用于本机开发。入口 `3ff2513`、纯测 `3f97c1a`、专窗 `1b562f4`、门禁 `32a8715`。本轮只完成静态检查、内存替身和只读装配检查，**未运行受监督专窗或物理**。没有操作者认证、自动输入、应用接管或计分。
 
 在主项目根目录用下列命令只读核对装配。无需手动准备端口、登记、复制场景或单独打开专窗。
 
@@ -35,7 +35,7 @@ nice -n 19 sim/.venv/bin/python -B -m unittest -v runner.test_nero_supervisor
 
 仅用于获准后的独占联调。工位和专窗是两个进程，均由可信启动器管理。**当前仅做合成回环检查，未运行此入口的真实物理或专窗。** 固定 a02 的 cube，来源始终为 unverified，无来源切换、未见题、自动选点或计分。
 
-已核对入口 `3c332df` 与页面 `245c689` 的协议。固定复现时，将同一提交中 `runner/nero_interactive.py` 的 FILES 清单 17 项及 `research/nero.sha256` 归档到项目内新目录。按相对路径复制原厂 `research/work/grip8e1/a/mujoco/agilex_arm/agilex_nero` 实体文件和 `sim/out/feed_arrival/a02` 下的 `plan.json`、`cube/scene.xml`。前后核对所有输入摘要，确保快照内 `runner/out` 可写。清除 PYTHONPATH，设 PYTHONNOUSERSITE=1，工作目录切到快照根，将下方解释器换成原项目虚拟环境解释器的绝对路径。
+已核对入口 `09eb0d9` 与页面 `2d7b459` 的协议。固定复现时，将同一提交中 `runner/nero_interactive.py` 的 FILES 清单 17 项及 `research/nero.sha256` 归档到项目内新目录。按相对路径复制原厂 `research/work/grip8e1/a/mujoco/agilex_arm/agilex_nero` 实体文件和 `sim/out/feed_arrival/a02` 下的 `plan.json`、`cube/scene.xml`。前后核对所有输入摘要，确保快照内 `runner/out` 可写。清除 PYTHONPATH，设 PYTHONNOUSERSITE=1，工作目录切到快照根，将下方解释器换成原项目虚拟环境解释器的绝对路径。
 
 以独立标准输入、输出和错误管道启动下列工位。不要用会等待工位退出的命令替换来取端口。
 
@@ -54,7 +54,7 @@ nice -n 19 env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 
 ### 首次无输入离屏失联
 
-专窗方已用 `1ff90dc` 做过上述联验。原包位于 `cockpit/native/out/observe-5010d40f/snapshot/runner/out/interactive-1797502840102301000`。本轮只读核对了报告及所列文件摘要，报告 SHA-256 为 `ac0438e391bd59156ae52c49f35f828d9a42c668e33c83326099059875d92e3d`。
+专窗方已用 `4b7b631` 做过上述联验。原包位于 `cockpit/native/out/observe-5010d40f/snapshot/runner/out/interactive-1797502840102301000`。本轮只读核对了报告及所列文件摘要，报告 SHA-256 为 `ac0438e391bd59156ae52c49f35f828d9a42c668e33c83326099059875d92e3d`。
 
 共收到 10 次心跳，首拍前后各 5 次，最大相邻间隔 1094.432 ms。最后心跳为单调时钟 464679501488333 ns，锁停为 464681502681625 ns，间隔 2001.193 ms。此时距首拍发布仅 5.725 s，故先触发 2 秒失联守卫，未满 10 秒等待上限。终态 signal_lost，4354 步，滞后峰值 170.863 ms，未触发时钟守卫。无操作回执、无首控。工位关服记录为 464681524423791 ns，锁停会提前结束只读保持。专窗方记录工位退出码 1、专窗退出码 0，未记录精确进程退出时刻。单看退出码不能判定未选件。
 
@@ -62,7 +62,7 @@ nice -n 19 env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 
 ### 页面请求与独立核对
 
-`c3aa9ba` 含页面 `7dba29e`。旧实现以回执 point 覆盖原值，且遗漏没有 ID 的拒绝。新实现把原始参数、控制决定和执行分开记录。服务端仍按原六键、会话、帧、ack、允许动作、连续静止、重拍、心跳和急停联锁决定能否执行。映射缺失或不符不能放宽这些检查，也不阻止急停。
+`e3cb5cb` 含页面 `75983e2`。旧实现以回执 point 覆盖原值，且遗漏没有 ID 的拒绝。新实现把原始参数、控制决定和执行分开记录。服务端仍按原六键、会话、帧、ack、允许动作、连续静止、重拍、心跳和急停联锁决定能否执行。映射缺失或不符不能放宽这些检查，也不阻止急停。
 
 - `timeline.command` 按进入命令处理的顺序分配 attempt，从 1 开始。command 保留六键合法字段及原始整数点对，含越界点，不从回执推算。无关字段、非法类型和任意文本不落盘。observed_ack、frame 是决定时的工位版本；reply 是即时决定，拒绝或重放即使没有回执序号也会留下记录。网关解析前拒绝另记 http_rejected，保留方法、状态和时刻，不保留正文或首部。
 - `queued` 只表示受理。report.request_attempt 关联出队请求。实际完成首次施控步才写 execution，列出操作 ID、attempt、重拍帧、复核点、首控步和单调时间。timeline.outcome 关联首次受理的 attempt 和最终 receipts 序号，后续同 ID 重放不能替换原受理。terminal 与最终 status、close_reason 分开核对。
@@ -102,7 +102,7 @@ nice -n 19 env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 
 ## 首例失败记录
 
-入口版本 `da81fbe`，原包 `runner/out/nero-1797501394473930000` 共 45,798,186 字节。报告 SHA-256 为 `2a767c2df7490145691c32bfe13c2b96f4a9e15cc6f462b120e065265b616ad4`。依赖当时仍在修改，未冻结。离屏深度精度受 ARB_clip_control 不可用限制。
+入口版本 `83295a9`，原包 `runner/out/nero-1797501394473930000` 共 45,798,186 字节。报告 SHA-256 为 `2a767c2df7490145691c32bfe13c2b96f4a9e15cc6f462b120e065265b616ad4`。依赖当时仍在修改，未冻结。离屏深度精度受 ARB_clip_control 不可用限制。
 
 | 事件 | 相对点击墙钟 | 仿真记录 |
 |---|---:|---|
@@ -120,13 +120,13 @@ nice -n 19 env OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
 
 ## 次版边界
 
-`9adc2c2` 以单调时钟按 2 ms 调度，等候指令也推进，每 5 步检查队列。没有暂停和跳步。排队超过 2 秒拒绝，等待命令限 10 秒，新拍超过 5 秒不得起动，运动中失联 2 秒停止。瞬时滞后超过 500 ms 或持续 250 ms 超过 250 ms 预算触发 clock_lag。同步拍摄、编码与规划计入滞后。
+`ebfcb0a` 以单调时钟按 2 ms 调度，等候指令也推进，每 5 步检查队列。没有暂停和跳步。排队超过 2 秒拒绝，等待命令限 10 秒，新拍超过 5 秒不得起动，运动中失联 2 秒停止。瞬时滞后超过 500 ms 或持续 250 ms 超过 250 ms 预算触发 clock_lag。同步拍摄、编码与规划计入滞后。
 
 新增 sources.npz 保存清单内源码，导入前后及结束核对，变动不可认证。新增 wall_ns、首末控时间、末步结束时间、心跳和独立 final_ctrl。仅通过八项合成测试，尚未动态验证。
 
 ## 一倍时钟实测与仅复看
 
-版本 `9ebe9e0` 保留首例单爪规划和动作，接入 p02 的 ReturnWatch。首个 rest 采样后显式请求复看，末拍几何步须等于请求步加五倍后续采样数，绑定会话、原动作、同点与触发号。轨迹结束与复看结论分别记录。复看后仍锁存 lost，不授权再抓或走带。
+版本 `35d7f4e` 保留首例单爪规划和动作，接入 p02 的 ReturnWatch。首个 rest 采样后显式请求复看，末拍几何步须等于请求步加五倍后续采样数，绑定会话、原动作、同点与触发号。轨迹结束与复看结论分别记录。复看后仍锁存 lost，不授权再抓或走带。
 
 本机固定归档 `runner/out/nero-1x-9ebe9e0` 含提交源码、原厂资产副本和 a02 输入。预登记 `prereg.txt` 的 SHA-256 为 `aeb1230a34ef1c53b31afe6640ec5b05d4f9e808fa67ac79af6af6b73293a6a8`。该目录下 `runner/out/nero-1797502082928871000/report.json` 的 SHA-256 为 `adb4fa729d9beb89fb66c74450cce5c0acae641dc42d15c291b8a9c1bcb4e600`。53 个输入前后摘要一致，包内 17 份项目源码逐字节与归档一致，报告列出的产物摘要及脚本所见两张 PNG 均已核对。总增量约 91 MiB。仅一次开发脚本，未重试。沿用本机解释器，未冻结操作系统和第三方二进制。仍有 ARB_clip_control 深度精度警告。
 

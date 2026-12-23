@@ -196,7 +196,7 @@ sim/.venv/bin/python -m perception.station_check                  # 整机静态
 
 ## 6. 整机静态联测（`station_check.py`）
 
-以下为本机 Mac 在光学配置变更前的基线，使用 `d5ae36e` 更新后的 `sim/scene.py` 工位灯光和相机，直接调用工位的贴标逻辑。顶视包裹靠端挡，扫码时箱底离输送带平面 0.40 m。只做 `mj_forward`，不步进物理。单进程运行 `nice -n 19 sim/.venv/bin/python -m perception.station_check`，明细写入 `perception/out/station.json`。
+以下为本机 Mac 在光学配置变更前的基线，使用 `8787f58` 更新后的 `sim/scene.py` 工位灯光和相机，直接调用工位的贴标逻辑。顶视包裹靠端挡，扫码时箱底离输送带平面 0.40 m。只做 `mj_forward`，不步进物理。单进程运行 `nice -n 19 sim/.venv/bin/python -m perception.station_check`，明细写入 `perception/out/station.json`。
 
 **扫码验收只计 scan_bottom 和 scan_side**。每个工况固定姿态，依次换上两个不同号码的面单，解码器只看全帧像素。底扫 8/8、侧扫 6/6 与对应号码完全一致，单帧解码约 102–108 ms。侧扫视场已收窄到 55°，70 mm Code128 的有效窄条宽从 2.31 px 升至 2.56 px，略高于 2.5 px 目标。
 

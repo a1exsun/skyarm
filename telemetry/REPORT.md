@@ -46,7 +46,7 @@
 
 `sim/.venv/bin/python telemetry/bench.py cell --seconds 60`，结果写在 `telemetry/out/cell60.json`（被 git 忽略）。
 
-- 被测版本是物理开发者的工作区，未提交：`sim/runtime.py` SHA-256 `421c343f…`，`sim/scene.py` `9968dcf3…`。HEAD（452c753）的版本分别是 `312e99f4…` 和 `a6860411…`，与被测版本不同。
+- 被测版本是物理开发者的工作区，未提交：`sim/runtime.py` SHA-256 `421c343f…`，`sim/scene.py` `9968dcf3…`。HEAD（893a3c0）的版本分别是 `312e99f4…` 和 `a6860411…`，与被测版本不同。
 - 记录的包在 `telemetry/out/cell`。把它复制到 `telemetry/out/cell_indep` 后，在 `sandbox-exec` 中运行验证、重放和渲染。沙箱禁止读取 `sim/assets`（UR5e 缓存）、`telemetry/out/labels`（面单原图）和原包目录。
   - 沙箱确实生效：读取 `sim/assets` 下的文件得到 PermissionError。
   - 验证通过；重放 30000 步逐位一致；`model.xml` 只用包内资产就能重新编译。
@@ -78,7 +78,7 @@
 
 ## 7. 补充：严格物理基准核验
 
-代码在 2ab227b、1763671，平台记录和可移植性修正在 949b4f3。测试在本机 Mac 上以 `nice -n 19` 逐个单独运行，没有并行。
+代码在 c515f51、1552585，平台记录和可移植性修正在 53efbc7。测试在本机 Mac 上以 `nice -n 19` 逐个单独运行，没有并行。
 
 **起因。** 审计 `out/audit-g1/probe_cheat.py` 发现：开局前把摩擦改成 5 倍并加重力补偿，`reader.verify` 和 `replay.replay` 都能通过。我在本机复现了：审计的 9 种情形中，诚实对照照常通过，7 种作弊被拦下，只有这一种漏过。原因是记录器保存的 model.mjb 来自已经被改过的模型，而一般重放用的正是包里这份模型。
 

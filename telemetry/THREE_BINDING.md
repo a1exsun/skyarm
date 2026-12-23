@@ -1,6 +1,6 @@
 # 新批次的三拍保管与工位接口
 
-复核侧 f660775，静态门禁 6548e0c。仅做内存合成核验。未出题、调用装配、步进、渲染、启动服务或读取历史试卷。
+复核侧 a5cb6ef，静态门禁 aa02fe3。仅做内存合成核验。未出题、调用装配、步进、渲染、启动服务或读取历史试卷。
 受控入口在独立复核进程中按模块名 `three_binding` 导入，使用冻结仓库和 telemetry 两个受信导入根。
 本接口只用于新提交和新账。原 [Operator](../sim/NERO_OPERATOR.md) 和旧档均不符合开场签收条件。
 
@@ -27,7 +27,7 @@
 ## 独立保管顺序
 
 - 在 [Journal](../evaluation/NERO_CUSTODY.md) 的新上下文内先按原协议 register，
-  用 5e46b7b 的 private_fixture.verify_domain 核完整候选域。抽取随机量前构造
+  用 d078f55 的 private_fixture.verify_domain 核完整候选域。抽取随机量前构造
   `b = Batch(j, plan, pins, append, build=private_fixture.build, arm_type=nero_press.Arm, binding=nero_three.binding, receipt=nero_three.receipt, verify=nero_three.verify)`。
   pins 来自事前审定的完整提交，键为项目相对路径，值为逐字节 SHA256，至少包含 REQUIRED，
   同时覆盖新入口、实际加载依赖、原生程序和资源。复核侧逐文件核对，另锁原厂清单和装配源。

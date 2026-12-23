@@ -1,6 +1,6 @@
 # V4 单件无输入观察预登记
 
-本轮仅实现和纯测，尚未实跑。19187cf 的 runner/nero_v4.py 仍只接受 `--check`，43 项摘要固定为 `11592e7583759da5e45ac10855f5791a12ee343c1e68a871d65e42af0baa1fab`。独立监督入口另核自己和只读工位两个源码摘要，共 45 项。观察入口提交 3cd8b26，预登记摘要为 `81bf4ab678e1b02ce06c005de6713ad2ed35c0d11182eaaaf9b1eb7ee16f0d9d`。旧 V3、V4 入口和快照均保留。来源始终 unverified，不评分。
+本轮仅实现和纯测，尚未实跑。146b303 的 runner/nero_v4.py 仍只接受 `--check`，43 项摘要固定为 `11592e7583759da5e45ac10855f5791a12ee343c1e68a871d65e42af0baa1fab`。独立监督入口另核自己和只读工位两个源码摘要，共 45 项。观察入口提交 65f1e4e，预登记摘要为 `81bf4ab678e1b02ce06c005de6713ad2ed35c0d11182eaaaf9b1eb7ee16f0d9d`。旧 V3、V4 入口和快照均保留。来源始终 unverified，不评分。
 
 ## 预约一例
 

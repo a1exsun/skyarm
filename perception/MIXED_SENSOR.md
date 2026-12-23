@@ -12,7 +12,7 @@
 
 ## 实测结果
 
-本机 Mac，冻结方案 aac07f4，传感器 062c9b4，串行离屏。输入经 XML、NPZ、台账、节点顺序和初始边长核对。cells 交面检查和独立轨迹分析来源为 `validation/enclosure/cells_*.json`、`validation/mixed_v2/cells.json`。未重新积分。两包共 26 张主图，另有 4 张负对照和 2 张失败包诊断。所有 32 张 PNG 重新从磁盘取灰度像素复读，文本、状态、角点及错误均与首次一致。[逐帧记录](mixed_frames.csv) 保留帧号、摘要、原文、耗时及投影和可见面积。实际码值见 `mixed_sensor.py` 的 CODES。
+本机 Mac，冻结方案 8f78265，传感器 07dc101，串行离屏。输入经 XML、NPZ、台账、节点顺序和初始边长核对。cells 交面检查和独立轨迹分析来源为 `validation/enclosure/cells_*.json`、`validation/mixed_v2/cells.json`。未重新积分。两包共 26 张主图，另有 4 张负对照和 2 张失败包诊断。所有 32 张 PNG 重新从磁盘取灰度像素复读，文本、状态、角点及错误均与首次一致。[逐帧记录](mixed_frames.csv) 保留帧号、摘要、原文、耗时及投影和可见面积。实际码值见 `mixed_sensor.py` 的 CODES。
 
 | 目标 | 固定时刻检出 | 未检出 | 独占读对 | 仅读出其他件 | 至少一次检出的样本 | 至少一次独占的样本 |
 |---|---|---|---|---|---|---|

@@ -22,9 +22,9 @@ nice -n 15 xcrun swiftc -warnings-as-errors -j 1 -module-cache-path out/cache -D
 
 ### 同帧分段诊断
 
-沿用上面的固定公开样本和 d7b97d3 离屏程序。真实 gateway 在原响应方法外核对图像类型、长度和内容，不更换请求路径、主体、导航规则或 CSP。页面 a0fba2f 在 [首次诊断图](out/panel-610F2434-71C8-4B40-9024-976D457B159E.png) 标出 `rgb-bitmap`。六次 RGB 响应均为 HTTP 200、image/png、4825 字节，响应内容与固定 PNG 一致。页面已读完 blob，在 createImageBitmap 阶段失败，未请求深度图。该标记不能区分 WebKit 内部失败原因。两幅画布取样均为背景色 (16,24,32)，回执未知。
+沿用上面的固定公开样本和 ef6d197 离屏程序。真实 gateway 在原响应方法外核对图像类型、长度和内容，不更换请求路径、主体、导航规则或 CSP。页面 64e7ab6 在 [首次诊断图](out/panel-610F2434-71C8-4B40-9024-976D457B159E.png) 标出 `rgb-bitmap`。六次 RGB 响应均为 HTTP 200、image/png、4825 字节，响应内容与固定 PNG 一致。页面已读完 blob，在 createImageBitmap 阶段失败，未请求深度图。该标记不能区分 WebKit 内部失败原因。两幅画布取样均为背景色 (16,24,32)，回执未知。
 
-固定页面与服务版本 cea3479 后复测。使用同一工位样本，两条路径各一次 GET 200，均为 application/octet-stream 和 no-store。X-Nero-Preview 为对应路径加空格及 1280x800。逐字节比较网关响应与同帧 PNG 解码结果，两路完全一致。
+固定页面与服务版本 0c36fe4 后复测。使用同一工位样本，两条路径各一次 GET 200，均为 application/octet-stream 和 no-store。X-Nero-Preview 为对应路径加空格及 1280x800。逐字节比较网关响应与同帧 PNG 解码结果，两路完全一致。
 
 | 路径 | PNG 字节 | 响应字节 | 原始像素 SHA-256 |
 |---|---:|---:|---|
@@ -57,7 +57,7 @@ window session registered_ns expires_ns pinned_sha256 commitment1 ... commitment
 
 v2 原档 `runner/out/foreground-dfe81b096f491c5d4e85506a5bb853b0` 中，完整外框和关闭控件均通过检查，应用仍未激活，窗口也未成为键窗。15 秒未就绪，随后读到停止确认并退出 0。本机 SDK 的 NSApplication.h 说明 activate 不保证成功，yieldActivation 仅允许目标稍后自行请求激活。v3 沿用普通二进制和私有管道。以下只做过编译及纯测，实际前台顺序待核。
 
-在 cockpit/native 目录串行构建，输出应放入同一受监督快照目录。旧 Host 源可从 6f5d672 取得，旧背景源可从 13d1e01 取得。旧二进制与新入口分开保留。
+在 cockpit/native 目录串行构建，输出应放入同一受监督快照目录。旧 Host 源可从 1b562f4 取得，旧背景源可从 9da69ea 取得。旧二进制与新入口分开保留。
 
 ```sh
 swiftc -j 1 -warnings-as-errors -parse-as-library Backdrop.swift -o out/Backdrop-v3
@@ -73,7 +73,7 @@ swiftc -j 1 -warnings-as-errors -D HOST_V3 -D OFFSCREEN Audit.swift Host.swift C
 
 ### 独立普通背景（v2 历史协议）
 
-Backdrop.swift 是独立无参数程序，不加载 WebKit，不访问工位。以下构建须使用 13d1e01 当时的源文件。以 `swiftc -parse-as-library -j 1 -warnings-as-errors Backdrop.swift -o out/Backdrop-v2` 编译背景，以 `-D BACKDROP_CHECKS` 编译独立纯测到另一文件。纯测分支不导入 AppKit。原 out/Backdrop 与[首次失败记录](../../docs/checks.md)保留。
+Backdrop.swift 是独立无参数程序，不加载 WebKit，不访问工位。以下构建须使用 9da69ea 当时的源文件。以 `swiftc -parse-as-library -j 1 -warnings-as-errors Backdrop.swift -o out/Backdrop-v2` 编译背景，以 `-D BACKDROP_CHECKS` 编译独立纯测到另一文件。纯测分支不导入 AppKit。原 out/Backdrop 与[首次失败记录](../../docs/checks.md)保留。
 
 监督方先单独提供背景的标准输入、输出管道。普通无边框黑色窗口以一个屏幕的完整 frame 为目标，关闭按钮放在可用区域内。背景尚未激活时仅请求一次 `NSApp.activate()`，系统可拒绝或延后。只有实际策略为 regular、应用已激活、本窗为键窗且可见、本窗外框与完整屏幕边界相等、关闭控件位于可用区域内时，才允许发一次 `ready`。监督方仍等待最多 15 秒。准备期间允许切换到 Launcher。此时不启动工位或操作面。外部核查实际可见范围并明确启用后，监督方才能另启工位与 Host。背景不接收启用指令。工位在线不证明 Host 已经获得键窗，Host 获焦后再失焦仍异常退出并由监督方锁停。
 
@@ -94,6 +94,6 @@ Backdrop.swift 是独立无参数程序，不加载 WebKit，不访问工位。�
 
 ### 2026-12-17 本机离屏记录
 
-macOS 27.2.1。首次 d88f2cb 在共用启动检查退出 2，无请求，未记录实际激活策略。修正 d7b97d3 后获准复测一次，初始与生效策略均为 prohibited（2），跳过设置，视图未挂窗。根页面、样式和脚本各一次，状态及 RGB 各六次，均返回 HTTP 200。没有深度请求和操作事件。截图显示双画布空白、失联禁止确认、回执未知。页面从 RGB 响应到深度请求之间未完成，具体失败点未证实。截图保存成功，工位验收失败。
+macOS 27.2.1。首次 315342b 在共用启动检查退出 2，无请求，未记录实际激活策略。修正 ef6d197 后获准复测一次，初始与生效策略均为 prohibited（2），跳过设置，视图未挂窗。根页面、样式和脚本各一次，状态及 RGB 各六次，均返回 HTTP 200。没有深度请求和操作事件。截图显示双画布空白、失联禁止确认、回执未知。页面从 RGB 响应到深度请求之间未完成，具体失败点未证实。截图保存成功，工位验收失败。
 
 本机保留 [离屏截图](out/panel-30FA6AC2-4248-4FE3-99F7-5464EE44C7CC.png)，2880 × 1800 像素，SHA-256 为 `e213e0cd764c7c6647ad65945d222475a2f7bf30ae061ea5cb9a35ba396e843a`。

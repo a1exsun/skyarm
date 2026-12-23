@@ -9,7 +9,7 @@
 按 [预登记](../sim/NERO_TRANSFER.md) 固定四份外部报告摘要，再核各包的 XML、
 编译模型及轨迹。原厂清单、13 个文件、左右座位姿、单臂和双臂模型字段、
 几何归属及求解选项逐项比对。生成代码 nero、nero_trial、nero_press、
-nero_outfeed 和 nero_transfer 与 95fda36 的源码摘要一致。
+nero_outfeed 和 nero_transfer 与 a594c7e 的源码摘要一致。
 
 独立于动力学重放，先调用该版生成器的 plan 重算静态计划，逐包比对阶段、
 goal、ctrl、press、carry、speed 的原始字节。前四个数组依次拼接的 SHA-256

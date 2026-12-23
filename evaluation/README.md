@@ -250,7 +250,7 @@ PY=sim/.venv/bin/python
 
 **G1 评审样本的只读分析**
 
-样本在 `out/audit-g1/`，由 0012087 生成，不在本目录。这 4 个包都没有 drop 事件，仿真自报 success。
+样本在 `out/audit-g1/`，由 9b8ea38 生成，不在本目录。这 4 个包都没有 drop 事件，仿真自报 success。
 
 | 包 | 评分结论 |
 |---|---|
@@ -286,7 +286,7 @@ nice -n 15 sim/.venv/bin/python -I evaluation/trial.py
 
 试判以 `matches` 核对预期结论，偏离时退出非零。缺告警掉件、串码和跨带分别按位姿落差、帧投影和物理支撑判定。
 
-本轮四项集成分别实测，保留每轮失败。首次固定 A 负对照通过，漏气批次实时比 0.9863，按规则拒绝。调整启动计时后漏气达到 1.0002，路由 16 帧与篡改对照 8 帧均重渲零差，删除 decode 的副本判无效。这轮过渡几何在 Q 槽有持续碰撞，物理验收不通过。86ffe54 后双件固定 A 第二件四向扫描均完成，空白面单引发超行程交接失败和急停。固定 A 改为直接投放后的复测待续，不能声称当前快照四项全过。
+本轮四项集成分别实测，保留每轮失败。首次固定 A 负对照通过，漏气批次实时比 0.9863，按规则拒绝。调整启动计时后漏气达到 1.0002，路由 16 帧与篡改对照 8 帧均重渲零差，删除 decode 的副本判无效。这轮过渡几何在 Q 槽有持续碰撞，物理验收不通过。dd67ad1 后双件固定 A 第二件四向扫描均完成，空白面单引发超行程交接失败和急停。固定 A 改为直接投放后的复测待续，不能声称当前快照四项全过。
 
 **单件开发轨迹 20261217-170216（只读）**。记录未预登记，保留 `unverified`。底扫的单号投影属于本件，公开路由为 A，侧扫无读码，两帧重渲均零差。末步为 A 箱底四点支撑合计 9.81 N，最长连续稳定 2.314 s，释放落差 2.2 mm，最大穿透 0.57822 mm，实时比 1.0000。五条外部操作按 start、pick、scan、place、item_done 顺序完成。未发现额外外部指令、暂停、急停或重试，日志不能证明操作者身份或排除外部接管。
 
@@ -363,8 +363,8 @@ nice -n 15 python3 -I -m unittest discover -s evaluation -t evaluation -p test_c
 
 `click_audit.compare_nero(public, native=None, binding_sha256=None)` 只接收内存对象。返回值固定含 `operator=unverified` 和 `alignment=incomplete`。即使出现 `paired`，也只表示能逐条对应的工位内部事件数。没有独立应用动作和逐件挑战原始记录，不能给上面的三方接口填入推测值，不能据此证明操作者、识别 Skydive 或改动正式评分。同账号可重写两份记录，未发现接管也无法排除场外干预。
 
-- 旧版 runner 3c332df 和页面 245c689 可查空流水。原命令的 point 会被回执覆盖，部分拒绝没有命令行，页面会话与原生登记无绑定，也缺少视口换算。不得用最近时间、相似坐标、图片、脚本或命令流水补造点击。
-- 映射版按原生 ee0894f、页面 7dba29e、运行器 c3aa9ba 的单件结构。仅传本次专用合成窗口的原生 Audit 对象和工位 report.json 的必要投影。保留原顺序，拒绝重复 JSON 键。空档只需 timeline、receipts、heartbeat_ns、status、terminal、close_reason、closed_ns、first_control、score、certified、identity、source、source_consistent。命令核对另需 session、clock_domains、attempts、transport 的 kind 列。发生首控时另取 execution、first_control_ns 和 request。使用 report 内的命令 receipts，独立文件 receipts.json 是光幕记录。命令会话只在本地比对时使用，禁止输出、外传或作启动参数。
+- 旧版 runner 09eb0d9 和页面 2d7b459 可查空流水。原命令的 point 会被回执覆盖，部分拒绝没有命令行，页面会话与原生登记无绑定，也缺少视口换算。不得用最近时间、相似坐标、图片、脚本或命令流水补造点击。
+- 映射版按原生 051ba6b、页面 75983e2、运行器 e3cb5cb 的单件结构。仅传本次专用合成窗口的原生 Audit 对象和工位 report.json 的必要投影。保留原顺序，拒绝重复 JSON 键。空档只需 timeline、receipts、heartbeat_ns、status、terminal、close_reason、closed_ns、first_control、score、certified、identity、source、source_consistent。命令核对另需 session、clock_domains、attempts、transport 的 kind 列。发生首控时另取 execution、first_control_ns 和 request。使用 report 内的命令 receipts，独立文件 receipts.json 是光幕记录。命令会话只在本地比对时使用，禁止输出、外传或作启动参数。
 - 监督方须在首击前独立固定 `digest({"registration_sha256": digest(registration), "page_session_sha256": page_hash})`。page_hash 是工位在开放端口前对 32 位小写十六进制页面会话的 ASCII 字节所算 SHA-256 小写摘要。核对时从报告重算它，严禁用事后重算结果充当先验。该接口不提供独立保管渠道，也无法验证该摘要的实际保存时间。未获独立登记就保留缺项。
 - 每对左键边缘的 order、click_seq、抬起时刻和原生 clicks 逐项对应。两端视口等大，左上为原点，visual 无偏移且缩放为 1。按 1024 格量化区间再容许 1 CSS px，图内点击另按绘制矩形向下取整到 1280 × 800。只对单件、完整一一对应的请求诊断，无请求点击、拖动歧义、丢边或停录均不能推作已配对。
 - 只比较 CLOCK_UPTIME_RAW 的抬起与请求采样，间隔限 0 至 2 秒。monotonic_ns 夹取跨度至多 1 ms，页面 event.timeStamp 只核先后。校验当前发布帧、双预览、状态 ack、完整六键命令、入队及异步终态、首控关联。预览摘要仅核同帧是否变化，无法证明显示内容或排除整体重写。页面轮询的末次绘制耗时也不能从后续缺失的请求反推。

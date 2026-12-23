@@ -1,6 +1,6 @@
 # 偏轴纸面 P03 与裸筒 r01 独立复核
 
-入口 7191440，[逐件和逐段结果](offset_drum.json)。先按 [P03 登记](../../perception/PAPER_OUTLINE.md) 的三批顺序核封存，再核 [r01 原包](../../sim/NERO_ROUND_TRIAL.md)。没有重积分、曝光、调用识别实现或读取开发评分值。项目根目录可串行复算。
+入口 a58314b，[逐件和逐段结果](offset_drum.json)。先按 [P03 登记](../../perception/PAPER_OUTLINE.md) 的三批顺序核封存，再核 [r01 原包](../../sim/NERO_ROUND_TRIAL.md)。没有重积分、曝光、调用识别实现或读取开发评分值。项目根目录可串行复算。
 
 ```sh
 VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 19 sim/.venv/bin/python -B -c 'from validation.pick import offset_review,drum_review;import json;print(json.dumps([offset_review(),drum_review()],indent=2,allow_nan=False))'
@@ -8,7 +8,7 @@ VECLIB_MAXIMUM_THREADS=1 OPENBLAS_NUM_THREADS=1 nice -n 19 sim/.venv/bin/python 
 
 ## 三批 12 件
 
-seal.json 原字节 SHA-256 为 `0d330b1a7d93c0d5b0b853293c81497bcb291606ba835134a46e234f47d1aca2`。依序绑定 00–11 的 sealed、prediction、clearance 及 32 个原图包。原文件修改时间符合每件广角、已触发窄场两档、预测、净空、单件封存，最后总封存、评分。采集代码 f2f9f0e 中预测也先于私有姿态写出。摘要能核内容和列表顺序，本地时间不能独立证明不可篡改的先后或进程隔离。前八件与已锁 p01 对照的是逐步状态、接触及光幕摘要，未重算原轨迹。
+seal.json 原字节 SHA-256 为 `0d330b1a7d93c0d5b0b853293c81497bcb291606ba835134a46e234f47d1aca2`。依序绑定 00–11 的 sealed、prediction、clearance 及 32 个原图包。原文件修改时间符合每件广角、已触发窄场两档、预测、净空、单件封存，最后总封存、评分。采集代码 191b101 中预测也先于私有姿态写出。摘要能核内容和列表顺序，本地时间不能独立证明不可篡改的先后或进程隔离。前八件与已锁 p01 对照的是逐步状态、接触及光幕摘要，未重算原轨迹。
 
 |件号|800|1000|归属及未通过原因|
 |---|---:|---:|---|

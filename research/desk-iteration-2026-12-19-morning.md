@@ -11,19 +11,19 @@ graded by the old rule (only receiver carrying the parcel); batches 6 to 8 by th
 
 | batch | seed | head | A/B-coded correct | Q-coded correct | wrong lane | no lane | commands | top refusals |
 |---|---|---|---|---|---|---|---|---|
-| 1 | 5000 | f26584a | 0/4 | 0/2 | 3 | 3 | 261 | outside right arm reach 6 |
-| 2 | 5006 | b6ca2b5 | 0/3 | 2/3 | 1 | 3 | 452 | left arm still moving 5, outside left reach 5 |
-| 3 | 5012 | 3429083 | 0/1 | 0/0 | 0 | 1 | 187 | right arm still moving 2 (5 items never ran) |
-| 4 | 5018 | d441754 | 0/3 | 2/3 | 3 | 1 | 216 | would hit right_link7 1 |
-| 5 | 5024 | 394b9ce | 0/1 | 4/5 | 1 | 1 | 416 | outside both arms' reach 1 |
-| 6 | 5030 | 61f823b | 1/4 | 0/2 | 5 | 0 | 311 | belt end 2, outside right 1, outside left 1 |
-| 7 | 5036 | 61f823b | 1/3 | 3/3 | 2 | 0 | 224 | outside both arms' reach 1 (plus 1 safety stop by Skydive) |
-| 8 | 5042 | 81680ac | 0/0 | 1/1 | 0 | 0 | 34 | none; stopped after 1 item |
+| 1 | 5000 | 3a5c105 | 0/4 | 0/2 | 3 | 3 | 261 | outside right arm reach 6 |
+| 2 | 5006 | 9c58392 | 0/3 | 2/3 | 1 | 3 | 452 | left arm still moving 5, outside left reach 5 |
+| 3 | 5012 | 7aa4d5a | 0/1 | 0/0 | 0 | 1 | 187 | right arm still moving 2 (5 items never ran) |
+| 4 | 5018 | b2102d9 | 0/3 | 2/3 | 3 | 1 | 216 | would hit right_link7 1 |
+| 5 | 5024 | c9d8913 | 0/1 | 4/5 | 1 | 1 | 416 | outside both arms' reach 1 |
+| 6 | 5030 | 8d3893e | 1/4 | 0/2 | 5 | 0 | 311 | belt end 2, outside right 1, outside left 1 |
+| 7 | 5036 | 8d3893e | 1/3 | 3/3 | 2 | 0 | 224 | outside both arms' reach 1 (plus 1 safety stop by Skydive) |
+| 8 | 5042 | 6a95a6c | 0/0 | 1/1 | 0 | 0 | 34 | none; stopped after 1 item |
 
-Items sealed by runs that restarts cut short (not in batches.jsonl): 5030 A→Q (394b9ce); 5030 A→Q, 5031 A bag→Q, 5032
-A→Q (af9ac69); 5030 A→Q (ae16f4b); 5042 Q ok, 5043 B→Q (61f823b, first run of batch 8).
+Items sealed by runs that restarts cut short (not in batches.jsonl): 5030 A→Q (c9d8913); 5030 A→Q, 5031 A bag→Q, 5032
+A→Q (247e023); 5030 A→Q (d9e91af); 5042 Q ok, 5043 B→Q (8d3893e, first run of batch 8).
 
-Per item on the final page and prompt (61f823b and 81680ac):
+Per item on the final page and prompt (8d3893e and 6a95a6c):
 
 | item | parcel | coded | landed | commands | what Skydive did |
 |---|---|---|---|---|---|
@@ -35,7 +35,7 @@ Per item on the final page and prompt (61f823b and 81680ac):
 | 5035 | tube | B | Q | 43 | right +x; the tube slid off the finger towards +y, the left arm's +x push swung it back onto Q |
 | 5036 | box | A | **A** | 60 | both arms, −y into A |
 | 5037 | flat | B | Q | 38 | left +x onto Q, right arm pushes +y only 80 mm and stops at y −9 mm |
-| 5038 | box | B | Q | 60 | left +x; right point swept the box towards A (fixed in 81680ac); right pushes +y back to y −8 mm and stops |
+| 5038 | box | B | Q | 60 | left +x; right point swept the box towards A (fixed in 6a95a6c); right pushes +y back to y −8 mm and stops |
 | 5039–5042 | mixed | Q | Q | 21–34 | straight +x into Q |
 | 5043 | — | B | Q | 22 | straight +x into Q |
 
@@ -43,11 +43,11 @@ Restarts (stop the autoloop, then the desk, then relaunch with the AUTOLOOP.md c
 
 | # | time | head | why |
 |---|---|---|---|
-| 1 | 06:09:52 | af9ac69 | centre-of-mass grade, A/B vs Q counts, ready pose, bags, prompt drops "拿不准" |
-| 2 | 06:20:53 | ae16f4b | larger close view, end-of-belt eye |
-| 3 | 06:26:54 | 61f823b | prompt names the close view |
-| 4 | 07:18:48 | 81680ac | point moves travel over parcels |
-| stop | 07:28 | 81680ac | coordinator: "Using credits" notice; autoloop, then desk, then Stop Skydive; not relaunched |
+| 1 | 06:09:52 | 247e023 | centre-of-mass grade, A/B vs Q counts, ready pose, bags, prompt drops "拿不准" |
+| 2 | 06:20:53 | d9e91af | larger close view, end-of-belt eye |
+| 3 | 06:26:54 | 8d3893e | prompt names the close view |
+| 4 | 07:18:48 | 6a95a6c | point moves travel over parcels |
+| stop | 07:28 | 6a95a6c | coordinator: "Using credits" notice; autoloop, then desk, then Stop Skydive; not relaunched |
 
 Before each restart the reach outline for the new source was copied or solved in advance
 (`runner/out/desk/reach-*.npz`), so no desk started without it.
@@ -56,16 +56,16 @@ Before each restart the reach outline for the new source was copied or solved in
 
 | cause (evidence) | fix |
 |---|---|
-| A parcel wider than a lane rests on two pads and graded as no lane (5012, 5023, 5025) | 7f4c71e: the desk writes lane ranges into report.json; `evaluation/j02_landing.py` grades by the lane under the final centre of mass with receivers carrying it and no gripper for 500 steps. Regrade: 5023 → Q (correct), 5012 → Q (wrong lane, was no lane), 5025 stays no lane |
-| A correct Q on a Q-coded parcel hid that nothing was read | 7f4c71e: autoloop counts `ab_items/ab_correct` and `q_items/q_correct` |
-| Idle arm's ready pose over the belt end blocked the other arm (batch 4) | 2e2bf2f: tool straight down at (−0.2, ±0.25, 0.35) m, 16°+ off every limit; refusals for hitting the idle arm over 432 test moves per arm drop from 13 to 5–6. Home rises straight up first |
-| Soft bag ran at ~0.2x real time; an item hit the 15-min wall cap after 161 sim-s (5025); a finger sank 0.3 m into it and moved it 0.09 m | 2c8b68e: desk bags at 0.07 m node pitch (90 nodes for L, was 320) and 0.4x edge time constant. 6.5x faster here; on the second Mac 5031 ran ~1x real time. A closed gripper pushes the L bag off the belt end whole (test). Other stations keep the 0.04 m grid |
-| Skydive took the "拿不准的放进 Q" shortcut (5021, 5026) | af9ac69: "读不出或看不清的放进 Q" (decision 3). SHA-256 55994def… |
-| Close view was 374x234 px on the 1324x760 page; numbers a few px tall; every A-coded parcel went to Q | c6f0fcc: close view takes 3/5 of the strip (~505x316 px), rules list in 2 columns; zoom fits the parcel to the image width along the belt too (tube number 1.6x larger) |
-| A running belt carried every rigid parcel off its end onto Q before Skydive could react (5026, 5030; 5027 tried 0.6 s belt pulses) | 2be57de: end-of-belt photo-eye (two curtain beams, 40 mm before the end) stops the belt; "belt run" refused while blocked. f1f0db5, ae16f4b: policy allowlist and test inventory for it |
-| The prompt described every view except the close view | 61f823b (coordinator approved): "俯视图下方是带上快递的俯视特写". SHA-256 7d6bb0db… |
-| A point move from the ready pose went in a straight line through a 144 mm box and shoved it 85 mm (5038, 70 N peak) | 81680ac: a point goes via the spot over its goal at 0.25 m (straight rise if lower, straight descent), else the plain solve; the reach outline is unchanged. Test fails on the old path |
-| "Using credits" showed at 05:17; the loop would have resumed after 30 min | d48c7f6: any text containing "credit" stops Skydive and the desk and ends the loop (coordinator); test with the 05:17 texts |
+| A parcel wider than a lane rests on two pads and graded as no lane (5012, 5023, 5025) | ec7c3c5: the desk writes lane ranges into report.json; `evaluation/j02_landing.py` grades by the lane under the final centre of mass with receivers carrying it and no gripper for 500 steps. Regrade: 5023 → Q (correct), 5012 → Q (wrong lane, was no lane), 5025 stays no lane |
+| A correct Q on a Q-coded parcel hid that nothing was read | ec7c3c5: autoloop counts `ab_items/ab_correct` and `q_items/q_correct` |
+| Idle arm's ready pose over the belt end blocked the other arm (batch 4) | 40dc281: tool straight down at (−0.2, ±0.25, 0.35) m, 16°+ off every limit; refusals for hitting the idle arm over 432 test moves per arm drop from 13 to 5–6. Home rises straight up first |
+| Soft bag ran at ~0.2x real time; an item hit the 15-min wall cap after 161 sim-s (5025); a finger sank 0.3 m into it and moved it 0.09 m | 959e626: desk bags at 0.07 m node pitch (90 nodes for L, was 320) and 0.4x edge time constant. 6.5x faster here; on the second Mac 5031 ran ~1x real time. A closed gripper pushes the L bag off the belt end whole (test). Other stations keep the 0.04 m grid |
+| Skydive took the "拿不准的放进 Q" shortcut (5021, 5026) | 247e023: "读不出或看不清的放进 Q" (decision 3). SHA-256 55994def… |
+| Close view was 374x234 px on the 1324x760 page; numbers a few px tall; every A-coded parcel went to Q | 0241ed2: close view takes 3/5 of the strip (~505x316 px), rules list in 2 columns; zoom fits the parcel to the image width along the belt too (tube number 1.6x larger) |
+| A running belt carried every rigid parcel off its end onto Q before Skydive could react (5026, 5030; 5027 tried 0.6 s belt pulses) | 4b04f87: end-of-belt photo-eye (two curtain beams, 40 mm before the end) stops the belt; "belt run" refused while blocked. 8595482, d9e91af: policy allowlist and test inventory for it |
+| The prompt described every view except the close view | 8d3893e (coordinator approved): "俯视图下方是带上快递的俯视特写". SHA-256 7d6bb0db… |
+| A point move from the ready pose went in a straight line through a 144 mm box and shoved it 85 mm (5038, 70 N peak) | 6a95a6c: a point goes via the spot over its goal at 0.25 m (straight rise if lower, straight descent), else the plain solve; the reach outline is unchanged. Test fails on the old path |
+| "Using credits" showed at 05:17; the loop would have resumed after 30 min | d847440: any text containing "credit" stops Skydive and the desk and ends the loop (coordinator); test with the 05:17 texts |
 
 ## What the evidence says now
 
@@ -109,6 +109,6 @@ relaunched until the owner decides about credits.
 - Skydive's own screen: the page was checked in headless Chrome at 1324x760 (DPR 1) against the live desk through
   the ssh tunnel, and against a local desk, not in the second Mac's Safari.
 - The voice transcript of the new prompt (autoloop logged 411 characters).
-- The 81680ac point path ran for one live item only (5042); its tests are offline.
+- The 6a95a6c point path ran for one live item only (5042); its tests are offline.
 - Bags: three live bag items (5031 twice, 5033); the bag-push test is one L bag.
 - Batches 1–5 were not regraded with the centre-of-mass rule except the four no-lane items listed above.
